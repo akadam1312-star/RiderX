@@ -1,0 +1,8 @@
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+sourcemap.json
+node_modules/
+roblox.yml
+tools/.cache/

@@ -1,0 +1,281 @@
+--!strict
+-- Runs the bike on the client for instant response, sends inputs to the server,
+-- and rewinds to the server's state whenever they disagree (the server's
+-- simulation is the one that counts). Also drives the ghost, HUD and effects.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
+local BikeView = require("./BikeView")
+local CameraController = require("./CameraController")
+local Config = require(ReplicatedStorage.Shared.Config)
+local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local Hud = require("./Hud")
+local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
+local InputController = require("./InputController")
+local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local LevelView = require("./LevelView")
+local Prediction = require(ReplicatedStorage.Shared.Prediction)
+local Remotes = require("./Remotes")
+local Track = require(ReplicatedStorage.Shared.Track)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+local RunController = {}
+
+local HISTORY_TICKS = 300 -- how far back the client can rewind
+local CRASH_RETRY_DELAY = 1.2
+local RESULT_TIMEOUT = 4
+local MIN_RETRY_DELAY = 0.35
+
+local levelId = LevelRegistry.DEFAULT_ID
+local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
+
+local runId: number? = nil
+local predictor: Prediction.Predictor? = nil
+local pending: { string } = {}
+local pendingFirst = 1
+local accumulator = 0
+
+local endedAt: number? = nil -- when the local run stopped (crash or finish)
+local result: Types.RunResult? = nil
+local resultAt = 0
+local pressesAtEnd = 0
+local awaitingStart = false
+local requestedAt = -math.huge
+
+local ghostData: Types.GhostData? = nil
+local bestTicks: number? = nil
+
+local hud: Hud.Hud
+local bike: BikeView.BikeView
+local ghostBike: BikeView.BikeView
+local levelView: LevelView.LevelView
+
+local function requestStart()
+	local now = os.clock()
+	if now - requestedAt < Config.Net.startCooldown + 0.05 then
+		return
+	end
+	requestedAt = now
+	awaitingStart = true
+	Remotes.RequestStart:FireServer(levelId)
+end
+
+local function onRunStarted(id: unknown, startedLevel: unknown)
+	if typeof(id) ~= "number" or startedLevel ~= levelId then
+		return
+	end
+	runId = id
+	predictor = Prediction.new(level, HISTORY_TICKS)
+	table.clear(pending)
+	pendingFirst = 1
+	accumulator = 0
+	endedAt = nil
+	result = nil
+	awaitingStart = false
+	BikeView.reset(bike)
+	CameraController.snap()
+	Hud.hideMessage(hud)
+end
+
+local function handleEvent(e: Types.SimEvent)
+	if e.kind == "Flip" then
+		BikeView.popOutline(bike, e.count)
+	elseif e.kind == "Land" then
+		if e.points > 0 then
+			Hud.popPoints(hud, if e.perfect then `+{e.points}  PERFECT` else `+{e.points}`)
+		end
+	elseif e.kind == "Crash" then
+		BikeView.explode(bike)
+		Hud.showMessage(hud, "CRASHED", e.reason)
+	elseif e.kind == "PhaseRefill" then
+		Hud.popPoints(hud, "PHASE READY")
+	elseif e.kind == "Finish" then
+		Hud.showMessage(hud, Hud.formatTime(e.ticks), "FINISHED")
+	end
+end
+
+local function onSnapshot(id: unknown, server: unknown)
+	local p = predictor
+	if id ~= runId or p == nil or typeof(server) ~= "table" then
+		return
+	end
+	local authoritative = server :: Types.BikeState
+	if typeof(authoritative.tick) ~= "number" then
+		return
+	end
+	local wasRunning = p.state.status == "running"
+	if not Prediction.reconcile(p, authoritative) then
+		return
+	end
+	local fixed = p.state
+	if fixed.status == "running" and not wasRunning then
+		-- We predicted a crash the server didn't agree with; carry on.
+		endedAt = nil
+		BikeView.reset(bike)
+		Hud.hideMessage(hud)
+	elseif fixed.status == "crashed" and wasRunning then
+		BikeView.explode(bike)
+		Hud.showMessage(hud, "CRASHED", fixed.crashReason)
+	end
+	if fixed.status ~= "running" and endedAt == nil then
+		endedAt = os.clock()
+		pressesAtEnd = InputController.pressCount()
+	end
+end
+
+local function onRunResult(id: unknown, r: unknown)
+	if id ~= runId or typeof(r) ~= "table" then
+		return
+	end
+	local res = r :: Types.RunResult
+	result = res
+	resultAt = os.clock()
+	if typeof(res.bestTicks) == "number" then
+		bestTicks = res.bestTicks
+	end
+	local retryHint = if UserInputService.TouchEnabled then "Tap to ride again" else "Click to ride again"
+	if res.kind == "finish" and res.ticks then
+		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
+		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips  ·  {retryHint}`)
+	elseif res.kind == "crash" then
+		Hud.showMessage(hud, "CRASHED", res.reason)
+	else
+		Hud.showMessage(hud, "RUN ENDED", res.reason)
+	end
+	pressesAtEnd = InputController.pressCount()
+end
+
+local function onGhost(id: unknown, data: unknown, ticks: unknown)
+	if id ~= levelId then
+		return
+	end
+	if data ~= nil and Ghost.isValid(data) then
+		ghostData = data :: Types.GhostData
+	else
+		ghostData = nil
+	end
+	bestTicks = if typeof(ticks) == "number" then ticks else nil
+end
+
+local function flushInputs(id: number)
+	if #pending == 0 then
+		return
+	end
+	local str = table.concat(pending)
+	-- Respect the server's per-message cap.
+	local maxLen = Config.Net.maxInputsPerMessage
+	local offset = 0
+	while offset < #str do
+		local chunk = string.sub(str, offset + 1, offset + maxLen)
+		Remotes.Inputs:FireServer(id, pendingFirst + offset, chunk)
+		offset += #chunk
+	end
+	pendingFirst += #str
+	table.clear(pending)
+end
+
+local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
+	accumulator = math.min(accumulator + dt, 0.25)
+	local events: { Types.SimEvent } = {}
+	while accumulator >= Config.DT and p.state.status == "running" do
+		accumulator -= Config.DT
+		local input = 0
+		if InputController.isHolding() then
+			input += BikeSim.INPUT_HOLD
+		end
+		if InputController.consumePhase() then
+			input += BikeSim.INPUT_PHASE
+		end
+		Prediction.step(p, input, events)
+		table.insert(pending, InputCodec.encode(input))
+	end
+	flushInputs(id)
+	for _, e in events do
+		handleEvent(e)
+	end
+	if p.state.status ~= "running" and endedAt == nil then
+		endedAt = os.clock()
+		pressesAtEnd = InputController.pressCount()
+	end
+end
+
+local function maybeRetry()
+	local ended = endedAt
+	if awaitingStart or ended == nil then
+		return
+	end
+	local now = os.clock()
+	local res = result
+	local pressed = InputController.pressCount() ~= pressesAtEnd
+	if res then
+		local sinceResult = now - resultAt
+		local autoRetry = res.kind ~= "finish" and sinceResult > CRASH_RETRY_DELAY
+		if autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
+			requestStart()
+		end
+	elseif now - ended > RESULT_TIMEOUT then
+		requestStart() -- server result never arrived; start fresh anyway
+	end
+end
+
+local function onRender(dt: number)
+	local p = predictor
+	local id = runId
+	if p and id and p.state.status == "running" then
+		stepSimulation(p, id, dt)
+	else
+		InputController.consumePhase() -- presses between runs don't carry into the next one
+	end
+	maybeRetry()
+
+	local s = if p then p.state else nil
+	if p and s then
+		-- Interpolate between the last two ticks for smooth motion at any frame rate.
+		local prev = p.history[s.tick - 1] or s
+		local alpha = if s.status == "running" then accumulator / Config.DT else 1
+		local x = prev.x + (s.x - prev.x) * alpha
+		local y = prev.y + (s.y - prev.y) * alpha
+		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
+		BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
+		CameraController.update(x, y, dt)
+
+		local g = ghostData
+		local gx, gy, ga = nil, 0, 0
+		if g then
+			gx, gy, ga = Ghost.poseAt(g, s.tick + alpha)
+		end
+		if gx then
+			BikeView.setVisible(ghostBike, true)
+			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
+		else
+			BikeView.setVisible(ghostBike, false)
+		end
+		LevelView.update(levelView, s, level, CameraController.focusX(), y)
+	end
+	Hud.update(hud, s, bestTicks)
+end
+
+function RunController.start()
+	hud = Hud.new(UserInputService.TouchEnabled)
+	InputController.start()
+	InputController.bindPhaseButton(hud.phaseButton)
+	levelView = LevelView.build(level)
+	ghostBike = BikeView.new(true)
+	BikeView.setVisible(ghostBike, false)
+	bike = BikeView.new(false)
+
+	Remotes.RunStarted.OnClientEvent:Connect(onRunStarted)
+	Remotes.Snapshot.OnClientEvent:Connect(onSnapshot)
+	Remotes.RunResult.OnClientEvent:Connect(onRunResult)
+	Remotes.Ghost.OnClientEvent:Connect(onGhost)
+
+	RunService:BindToRenderStep("PhaseFlipperRun", Enum.RenderPriority.Camera.Value + 1, onRender)
+
+	Hud.showMessage(hud, string.upper(Config.GAME_NAME), "Hold to ride")
+	requestStart()
+end
+
+return RunController

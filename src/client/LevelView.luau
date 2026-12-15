@@ -1,0 +1,200 @@
+--!strict
+-- Draws a level on the client from its data: glowing cyan track, indigo neon
+-- spikes, teal phase blocks, a finish gate and a teal glow backdrop over black.
+-- The simulation never reads these parts; they are visuals only.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Theme = require("./Theme")
+local Track = require(ReplicatedStorage.Shared.Track)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+export type LevelView = {
+	folder: Folder,
+	givers: { BasePart },
+	backdrop: BasePart,
+}
+
+local LevelView = {}
+
+local TRACK_THICKNESS = 0.5
+local TRACK_DEPTH = 3
+
+local function basePart(props: { name: string, size: Vector3, cframe: CFrame, color: Color3, parent: Instance }): Part
+	local p = Instance.new("Part")
+	p.Name = props.name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = props.color
+	p.Size = props.size
+	p.CFrame = props.cframe
+	p.Parent = props.parent
+	return p
+end
+
+local function buildTrack(level: Track.CompiledLevel, parent: Instance)
+	for i, seg in level.segments do
+		local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
+		local len = math.sqrt(dx * dx + dy * dy)
+		local mid = Vector3.new((seg.x0 + seg.x1) / 2, (seg.y0 + seg.y1) / 2, 0)
+		local rot = CFrame.new(mid) * CFrame.Angles(0, 0, seg.slope)
+		basePart({
+			name = `Track{i}`,
+			size = Vector3.new(len, TRACK_THICKNESS, TRACK_DEPTH),
+			cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, 0),
+			color = Theme.track,
+			parent = parent,
+		})
+		-- Soft teal glow hanging under the line.
+		local glow = basePart({
+			name = `Glow{i}`,
+			size = Vector3.new(len, 7, 0.2),
+			cframe = rot * CFrame.new(0, -3.8, -TRACK_DEPTH / 2 - 0.3),
+			color = Theme.glow,
+			parent = parent,
+		})
+		glow.Transparency = 0.82
+		-- Round joints so corners read as one continuous line.
+		for _, p in { Vector3.new(seg.x0, seg.y0, 0), Vector3.new(seg.x1, seg.y1, 0) } do
+			-- Cylinders run along X; turning 90 degrees about Y points them into the screen.
+			local joint = basePart({
+				name = "Joint",
+				size = Vector3.new(TRACK_DEPTH, TRACK_THICKNESS, TRACK_THICKNESS),
+				cframe = CFrame.new(p - Vector3.new(0, TRACK_THICKNESS / 2, 0)) * CFrame.Angles(0, math.pi / 2, 0),
+				color = Theme.track,
+				parent = parent,
+			})
+			joint.Shape = Enum.PartType.Cylinder
+		end
+	end
+end
+
+local function buildSpike(sp: Types.SpikeDef, index: number, parent: Instance)
+	-- Two wedges back to back make a triangle in the side view.
+	local halfW = sp.w / 2
+	local size = Vector3.new(1.6, sp.h, halfW)
+	local cy = sp.y + sp.h / 2
+	for side = -1, 1, 2 do
+		local w = Instance.new("WedgePart")
+		w.Name = `Spike{index}`
+		w.Anchored = true
+		w.CanCollide = false
+		w.CanQuery = false
+		w.CanTouch = false
+		w.CastShadow = false
+		w.Material = Enum.Material.Neon
+		w.Color = Theme.spike
+		w.Size = size
+		-- side -1: left half rises to the right; side 1: mirrored.
+		w.CFrame = CFrame.new(sp.x + side * halfW / 2, cy, 0) * CFrame.Angles(0, -side * math.pi / 2, 0)
+		w.Parent = parent
+	end
+end
+
+local function buildGiver(g: Types.Vec2, index: number, parent: Instance): BasePart
+	local p = basePart({
+		name = `PhaseBlock{index}`,
+		size = Vector3.new(1.8, 1.8, 1.8),
+		cframe = CFrame.new(g.x, g.y, 0),
+		color = Theme.giver,
+		parent = parent,
+	})
+	local light = Instance.new("PointLight")
+	light.Color = Theme.giver
+	light.Range = 10
+	light.Brightness = 2
+	light.Parent = p
+	return p
+end
+
+local function buildFinish(level: Track.CompiledLevel, parent: Instance)
+	local x = level.def.finishX
+	local groundY = Track.heightAt(level, x) or 0
+	local bar = basePart({
+		name = "Finish",
+		size = Vector3.new(0.6, 30, 0.6),
+		cframe = CFrame.new(x, groundY + 15, 0),
+		color = Theme.finish,
+		parent = parent,
+	})
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(200, 50)
+	gui.StudsOffset = Vector3.new(0, 17, 0)
+	gui.AlwaysOnTop = true
+	gui.Parent = bar
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = "FINISH"
+	label.TextColor3 = Theme.finish
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.Parent = gui
+end
+
+local function buildBackdrop(parent: Instance): BasePart
+	local p = basePart({
+		name = "Backdrop",
+		size = Vector3.new(900, 400, 1),
+		cframe = CFrame.new(0, 0, -60),
+		color = Theme.background,
+		parent = parent,
+	})
+	p.Material = Enum.Material.SmoothPlastic
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back -- faces +Z, toward the camera
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(512, 256)
+	gui.LightInfluence = 0
+	gui.Brightness = 1.5
+	gui.Parent = p
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	frame.BorderSizePixel = 0
+	frame.Parent = gui
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90 -- top to bottom
+	gradient.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Theme.background),
+		ColorSequenceKeypoint.new(0.45, Theme.background),
+		ColorSequenceKeypoint.new(1, Theme.glow),
+	})
+	gradient.Parent = frame
+	return p
+end
+
+function LevelView.build(level: Track.CompiledLevel): LevelView
+	local folder = Instance.new("Folder")
+	folder.Name = "Level"
+	buildTrack(level, folder)
+	for i, sp in level.def.spikes do
+		buildSpike(sp, i, folder)
+	end
+	local givers: { BasePart } = {}
+	for i, g in level.def.givers do
+		givers[i] = buildGiver(g, i, folder)
+	end
+	buildFinish(level, folder)
+	local backdrop = buildBackdrop(folder)
+	folder.Parent = workspace
+	return { folder = folder, givers = givers, backdrop = backdrop }
+end
+
+function LevelView.update(view: LevelView, state: Types.BikeState?, level: Track.CompiledLevel, cameraX: number, cameraY: number)
+	local t = os.clock()
+	for i, part in view.givers do
+		local used = state ~= nil and table.find(state.usedGivers, i) ~= nil
+		part.Transparency = if used then 1 else 0
+		local g = level.def.givers[i]
+		part.CFrame = CFrame.new(g.x, g.y + math.sin(t * 3 + i) * 0.3, 0) * CFrame.Angles(t * 1.7, t * 2.3, math.pi / 4)
+	end
+	-- The backdrop is large but finite; keep it behind the camera.
+	view.backdrop.CFrame = CFrame.new(cameraX, cameraY, -60)
+end
+
+return LevelView

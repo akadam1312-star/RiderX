@@ -1,0 +1,67 @@
+--!strict
+-- All tuning lives here so the game can be renamed and rebalanced in one place.
+-- Shared by client (prediction) and server (authority): change both together.
+
+local Config = {}
+
+-- Working name, not trademark-cleared yet. Every player-facing mention reads from here.
+Config.GAME_NAME = "PhaseFlipper"
+
+Config.TICK_RATE = 60
+Config.DT = 1 / Config.TICK_RATE
+
+Config.Bike = {
+	halfWheelBase = 1.9, -- distance from body centre to each axle, studs
+	wheelRadius = 1.0,
+	bodyRadius = 0.9, -- collision circle at the body centre (rider/frame)
+	headHeight = 2.6, -- head point above body centre, in body space
+}
+
+Config.Physics = {
+	gravity = 110,
+	accel = 62, -- ground acceleration while holding
+	rollDrag = 0.25, -- per-second linear drag on the ground
+	minSpeed = -30,
+	maxSpeed = 100,
+	phaseMaxSpeed = 140,
+	overSpeedDecay = 40, -- how fast speed above the cap bleeds off, studs/s^2
+	spinAccel = 70, -- rad/s^2 while holding in the air
+	spinMax = 11, -- rad/s
+	spinDamping = 7, -- per-second decay of spin when released
+	liftoffEpsilon = 0.05,
+}
+
+Config.Score = {
+	flipPoints = 100, -- nth flip in a chain is worth flipPoints * n
+	perfectBonus = 50,
+	perfectTolerance = math.rad(12),
+	landTolerance = math.rad(50), -- landing further off the slope than this ends the run
+	flipGrace = math.rad(25), -- a flip counts this far before a full 360
+	chainWindow = 3.0, -- seconds on the ground without a new flip before the chain resets
+	glowChain = 3, -- wheels go white-hot at this chain size
+}
+
+Config.Phase = {
+	fillDistance = 400, -- studs of forward progress to fill the meter from empty
+	duration = 1.4, -- seconds
+	boost = 30, -- speed added when phase starts
+	spikeBoost = 8, -- speed added per spike passed while phasing
+	giverRadius = 3.2,
+}
+
+Config.Net = {
+	snapshotEvery = 6, -- ticks between server snapshots (10 Hz)
+	maxInputsPerMessage = 240,
+	tickSlack = 30, -- how far ahead of wall clock a client may run, in ticks
+	maxQueuedTicks = 600, -- buffered input beyond this invalidates the run
+	maxLagSeconds = 5, -- a run this far behind wall clock is ended (stops slow-motion play)
+	startCooldown = 0.5,
+}
+
+Config.Ghost = {
+	sampleEvery = 2, -- record one ghost frame every N ticks
+	posScale = 20, -- quantisation: 1/20 stud
+	angleScale = 1000,
+}
+
+return Config

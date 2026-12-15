@@ -1,0 +1,13 @@
+{
+  "name": "phaseflipper-tools",
+  "private": true,
+  "type": "module",
+  "description": "Headless Luau test runner and strict type check (no Roblox Studio needed).",
+  "scripts": {
+    "test": "node luau.mjs test",
+    "check": "node luau.mjs check"
+  },
+  "dependencies": {
+    "@luau-rs/luau": "0.739.0"
+  }
+}

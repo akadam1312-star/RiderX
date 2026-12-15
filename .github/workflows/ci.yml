@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  luau:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install tools
+        working-directory: tools
+        run: npm install
+      - name: Simulation tests
+        working-directory: tools
+        run: node luau.mjs test
+      - name: Strict type check
+        working-directory: tools
+        run: node luau.mjs check
