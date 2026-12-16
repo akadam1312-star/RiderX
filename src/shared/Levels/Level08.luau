@@ -1,6 +1,7 @@
 --!strict
 -- Level 8 "Turning Squares": bridges of rotating squares and triangles over spike
--- pits. Ride across their tops; they turn under you, so pick your moment.
+-- pits. Ride across the squares' tops; they turn under you, so pick your moment.
+-- The triangles are spaced out as jumps, with a flat run-in to set your speed.
 
 local LevelKit = require("../LevelKit")
 
@@ -15,10 +16,10 @@ LevelKit.rotorBridge(k, 5, { spin = 0.5 })
 LevelKit.flat(k, 120)
 LevelKit.shard(k, -60)
 LevelKit.hill(k, 120, -30)
-LevelKit.flat(k, 60)
-LevelKit.hint(k, -40, "Triangles turn too. Watch their tops")
-LevelKit.rotorBridge(k, 6, { sides = 3, spin = 0.5, gap = 12 })
-LevelKit.flat(k, 120)
+LevelKit.flat(k, 170)
+LevelKit.hint(k, -110, "Triangle jumps! Slow down and time the first one")
+LevelKit.triangleJumps(k, 4)
+LevelKit.flat(k, 130)
 LevelKit.shard(k, -60)
 LevelKit.waves(k, 280, 2, 8)
 LevelKit.flat(k, 60)

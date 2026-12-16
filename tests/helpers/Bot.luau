@@ -27,6 +27,10 @@ local Bot = {}
 -- check that phasing early still gets you through.
 Bot.lead = 24
 
+-- When set, the bot only throttles on the ground below this speed, like a player
+-- holding a steady pace. Used to check that a section works at sensible speeds.
+Bot.cruise = nil :: number?
+
 local function airInput(s: Types.BikeState, target: number): number
 	local coast = s.angVel / Config.Physics.spinDamping
 	return if s.airRotation + coast < target then HOLD else 0
@@ -111,7 +115,9 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 			end
 		end
 		wasGrounded = s.grounded
-		local input = if s.grounded then (if inCoast(coasts, s.x) then 0 else HOLD) else airInput(s, jumpTarget)
+		local cruise = Bot.cruise
+		local throttle = not inCoast(coasts, s.x) and (cruise == nil or s.speed < cruise)
+		local input = if s.grounded then (if throttle then HOLD else 0) else airInput(s, jumpTarget)
 		if usePhase and s.meter >= 1 and s.phaseTime <= 0 and hazardAhead(level, s) then
 			input += PHASE
 		end
@@ -122,7 +128,8 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 end
 
 -- Tries plain full throttle first, then greedily adds throttle-off windows before
--- wherever it fails, keeping any that get further. Deterministic (fixed seed).
+-- wherever it fails, keeping any that get further; if that stalls, it tries longer
+-- windows on a grid. Deterministic (fixed seed).
 function Bot.solve(level: Track.CompiledLevel, maxFlips: number, attempts: number, usePhase: boolean?): Result
 	local phase = usePhase ~= false
 	-- Tiny LCG so the search is deterministic without Roblox's Random.
@@ -132,16 +139,46 @@ function Bot.solve(level: Track.CompiledLevel, maxFlips: number, attempts: numbe
 		return lo + (hi - lo) * seed / 2147483648
 	end
 	local best = Bot.run(level, maxFlips, phase, {})
-	local tries = 0
-	while best.state.status ~= "finished" and tries < attempts do
-		tries += 1
-		local failX = best.state.x
-		local coasts = table.clone(best.coasts)
-		local x0 = failX - nextNumber(10, 260)
-		table.insert(coasts, { x0 = x0, x1 = x0 + nextNumber(5, 90) })
-		local r = Bot.run(level, maxFlips, phase, coasts)
+	local function keep(r: Result): boolean
 		if r.state.status == "finished" or r.state.x > best.state.x + 1 then
 			best = r
+			return true
+		end
+		return false
+	end
+	for _ = 1, 4 do
+		local tries = 0
+		while best.state.status ~= "finished" and tries < attempts do
+			tries += 1
+			local failX = best.state.x
+			local coasts = table.clone(best.coasts)
+			local x0 = failX - nextNumber(10, 260)
+			table.insert(coasts, { x0 = x0, x1 = x0 + nextNumber(5, 90) })
+			keep(Bot.run(level, maxFlips, phase, coasts))
+		end
+		if best.state.status == "finished" or attempts == 0 then
+			break
+		end
+		-- Still stuck: try longer, evenly spread throttle-off windows, like a player
+		-- easing right off on a run-out to time something (turning triangles).
+		local failX = best.state.x
+		local base = best.coasts
+		local moved = false
+		for d = 20, 300, 40 do
+			for len = 40, 200, 40 do
+				local coasts = table.clone(base)
+				table.insert(coasts, { x0 = failX - d - len, x1 = failX - d })
+				if keep(Bot.run(level, maxFlips, phase, coasts)) then
+					moved = true
+					break
+				end
+			end
+			if moved then
+				break
+			end
+		end
+		if not moved then
+			break
 		end
 	end
 	return best
