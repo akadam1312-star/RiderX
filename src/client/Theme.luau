@@ -1,16 +1,20 @@
 --!strict
--- Neon palette: cyan track, indigo spikes, teal glow over black.
+-- Palette: cyan track, indigo spikes, teal glow over black.
+-- Kept deliberately dim so the landing surface and the flip effects stay readable;
+-- only effects (flip outlines, white-hot wheels, phase) are allowed to be bright.
 
 local Theme = {
-	track = Color3.fromRGB(0, 240, 255),
-	bike = Color3.fromRGB(0, 230, 255),
-	wheelIdle = Color3.fromRGB(0, 110, 130),
+	track = Color3.fromRGB(0, 150, 170), -- neon, dim
+	trackHalo = Color3.fromRGB(0, 120, 140),
+	bike = Color3.fromRGB(0, 130, 155), -- neon, really dim glow
+	outline = Color3.fromRGB(0, 230, 255), -- flip outline pops (bright on purpose)
+	wheel = Color3.fromRGB(170, 182, 182), -- soft white neon: a slight glow, below the bloom threshold
 	wheelHot = Color3.fromRGB(255, 255, 255),
-	spike = Color3.fromRGB(95, 60, 255),
-	giver = Color3.fromRGB(0, 255, 200),
-	glow = Color3.fromRGB(0, 120, 110),
+	spike = Color3.fromRGB(75, 45, 200),
+	giver = Color3.fromRGB(0, 190, 155),
+	glow = Color3.fromRGB(0, 90, 85),
 	ghost = Color3.fromRGB(180, 255, 250),
-	finish = Color3.fromRGB(255, 255, 255),
+	finish = Color3.fromRGB(220, 230, 230),
 	text = Color3.fromRGB(220, 255, 255),
 	background = Color3.fromRGB(0, 0, 0),
 	silhouette = Color3.fromRGB(0, 22, 26),

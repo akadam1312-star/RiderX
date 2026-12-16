@@ -10,6 +10,12 @@ export type SpikeDef = {
 	h: number,
 }
 
+export type HintDef = {
+	x: number, -- shown once the bike passes this x
+	text: string,
+	touchText: string?, -- mobile wording, if different
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -19,6 +25,7 @@ export type LevelDef = {
 	givers: { Vec2 }, -- phase blocks that refill the meter
 	finishX: number,
 	killY: number,
+	hints: { HintDef }?, -- tutorial tips along the track
 }
 
 export type RunStatus = "running" | "crashed" | "finished"

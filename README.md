@@ -28,8 +28,8 @@ Saving personal bests needs a published place with **Enable Studio Access to API
 - **Flip effects.** Every completed flip pops cyan outlines off the bike. The more flips in the chain, the more outlines stack (up to 5). At 3+ flips the wheels go white-hot neon with sparks, and the bike stays cyan.
 - **Phase.** The meter fills as you move forward and starts empty on every run. With a full meter, phase passes you through spikes and gives a speed boost, plus a little extra for each spike you pass. Teal phase blocks refill the meter.
 - **Personal ghost.** When you finish faster than your best, that run becomes your ghost. It rides alongside you on later runs, and your best time shows top right.
-- **Level 1 "Neon Run".** Two kickers, a big drop, a long launch, and three spike floors that each need phase.
-- **Look.** Cyan glowing track, indigo neon spikes, teal glow over black, with bloom.
+- **Level 1 is a tutorial.** On-screen tips along the track teach riding, flipping, landing and phase (with mobile wording on touch devices). Curved kickers, a big drop, a long launch, and three spike floors that each need phase.
+- **Look.** Dim cyan neon track (kept dim so you can read the landing surface), indigo spikes, teal glow over black, soft bloom. The bike has a dim glow and soft white wheels; only effects like flip outlines and white-hot wheels are bright.
 
 ## How it fits together
 

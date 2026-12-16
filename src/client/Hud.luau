@@ -23,6 +23,8 @@ export type Hud = {
 	subMessage: TextLabel,
 	popup: TextLabel,
 	phaseButton: TextButton,
+	hint: TextLabel,
+	isTouch: boolean,
 	lastChain: number,
 }
 
@@ -166,6 +168,14 @@ function Hud.new(isTouch: boolean): Hud
 		color = Theme.ghost,
 	})
 
+	local hint = label(gui, {
+		name = "Hint",
+		size = UDim2.new(0.7, 0, 0.04, 0),
+		position = UDim2.fromScale(0.5, 0.84),
+		anchor = Vector2.new(0.5, 0.5),
+		text = "",
+	})
+
 	local phaseButton = Instance.new("TextButton")
 	phaseButton.Name = "PhaseButton"
 	phaseButton.Size = UDim2.fromScale(0.16, 0.16)
@@ -210,6 +220,8 @@ function Hud.new(isTouch: boolean): Hud
 		subMessage = subMessage,
 		popup = popup,
 		phaseButton = phaseButton,
+		hint = hint,
+		isTouch = isTouch,
 		lastChain = 0,
 	}
 end
@@ -245,6 +257,27 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?)
 		elseif full then Theme.giver:Lerp(Theme.wheelHot, pulse * 0.5)
 		else Theme.glow
 	hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
+end
+
+local HINT_RANGE = 140 -- studs a tip stays up after its trigger point
+
+-- Tutorial tip for the bike's position, if the level has tips.
+function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running: boolean)
+	local text = ""
+	if hints and running then
+		local current: Types.HintDef? = nil
+		for _, h in hints do
+			if x >= h.x and x < h.x + HINT_RANGE then
+				current = h
+			end
+		end
+		if current then
+			text = if hud.isTouch and current.touchText then current.touchText else current.text
+		end
+	end
+	if hud.hint.Text ~= text then
+		hud.hint.Text = text
+	end
 end
 
 function Hud.showMessage(hud: Hud, title: string, sub: string?)

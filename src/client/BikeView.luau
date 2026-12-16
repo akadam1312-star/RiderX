@@ -118,7 +118,7 @@ function BikeView.new(isGhost: boolean): BikeView
 	-- Wheels: a neon ring (outer disc with a dark disc in front of it) plus a spoke so spin reads.
 	for i, axleX in { -H, H } do
 		local axle = Vector3.new(axleX, 0, 0)
-		local ring = newPart(model, `Wheel{i}`, Vector3.new(0.35, 2 * R, 2 * R), Theme.wheelIdle, Enum.PartType.Cylinder)
+		local ring = newPart(model, `Wheel{i}`, Vector3.new(0.35, 2 * R, 2 * R), Theme.wheel, Enum.PartType.Cylinder)
 		addPart(view, ring, CFrame.new(axle) * WHEEL_TURN, true)
 		table.insert(view.wheelParts, ring)
 		table.insert(view.wheelAxles, axle)
@@ -150,19 +150,19 @@ local function setHot(view: BikeView, hot: boolean)
 	end
 	table.clear(view.hotFx)
 	for _, wheel in view.wheelParts do
-		wheel.Color = if hot then Theme.wheelHot else Theme.wheelIdle
+		wheel.Color = if hot then Theme.wheelHot else Theme.wheel
 		if hot then
 			local light = Instance.new("PointLight")
 			light.Color = Theme.wheelHot
-			light.Range = 9
-			light.Brightness = 3
+			light.Range = 8
+			light.Brightness = 2.5
 			light.Parent = wheel
 			table.insert(view.hotFx, light)
 			local att = Instance.new("Attachment")
 			att.Parent = wheel
 			table.insert(view.hotFx, att)
 			local fire = Instance.new("ParticleEmitter")
-			fire.Color = ColorSequence.new(Theme.wheelHot, Theme.bike)
+			fire.Color = ColorSequence.new(Theme.wheelHot, Theme.outline)
 			fire.LightEmission = 1
 			fire.LightInfluence = 0
 			fire.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) })
@@ -189,7 +189,7 @@ end
 -- One outline pops out per flip; the nth flip of a chain stacks n outlines (capped).
 function BikeView.popOutline(view: BikeView, chainCount: number)
 	local count = math.min(chainCount, MAX_SHELLS_PER_FLIP)
-	local color = if chainCount >= Config.Score.glowChain then Theme.wheelHot else Theme.bike
+	local color = if chainCount >= Config.Score.glowChain then Theme.wheelHot else Theme.outline
 	local now = os.clock()
 	for i = 1, count do
 		local shell: Shell = { parts = {}, offsets = {}, sizes = {}, born = now + (i - 1) * SHELL_STAGGER, maxScale = 1.25 + 0.18 * i }
@@ -198,6 +198,7 @@ function BikeView.popOutline(view: BikeView, chainCount: number)
 			local copy = src:Clone() :: BasePart
 			copy:ClearAllChildren()
 			copy.Color = color
+			copy.Material = Enum.Material.Neon
 			copy.Transparency = 1
 			copy.Parent = view.model
 			table.insert(shell.parts, copy)

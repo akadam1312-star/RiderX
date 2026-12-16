@@ -49,17 +49,15 @@ local function buildTrack(level: Track.CompiledLevel, parent: Instance)
 			color = Theme.track,
 			parent = parent,
 		})
-		-- Wide soft halo around the line, so it reads as glowing neon.
-		for _, layer in { { 2.2, 0.8 }, { 5, 0.92 } } do
-			local halo = basePart({
-				name = `Halo{i}`,
-				size = Vector3.new(len, layer[1], 0.2),
-				cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, -TRACK_DEPTH / 2 - 0.2),
-				color = Theme.track,
-				parent = parent,
-			})
-			halo.Transparency = layer[2]
-		end
+		-- Faint halo so the line reads as neon without blurring the landing surface.
+		local halo = basePart({
+			name = `Halo{i}`,
+			size = Vector3.new(len, 1.6, 0.2),
+			cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, -TRACK_DEPTH / 2 - 0.2),
+			color = Theme.trackHalo,
+			parent = parent,
+		})
+		halo.Transparency = 0.9
 		-- Teal glow fading down under the line.
 		local glow = basePart({
 			name = `Glow{i}`,
@@ -68,7 +66,7 @@ local function buildTrack(level: Track.CompiledLevel, parent: Instance)
 			color = Theme.glow,
 			parent = parent,
 		})
-		glow.Transparency = 0.88
+		glow.Transparency = 0.94
 		-- Round joints so corners read as one continuous line.
 		for _, p in { Vector3.new(seg.x0, seg.y0, 0), Vector3.new(seg.x1, seg.y1, 0) } do
 			-- Cylinders run along X; turning 90 degrees about Y points them into the screen.

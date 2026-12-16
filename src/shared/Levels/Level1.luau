@@ -1,6 +1,7 @@
 --!strict
--- First prototype level. Original layout: curved kickers, a big drop, a long
--- launch, and three spike floors that need phase. Units are studs; x runs to the
+-- Level 1 is the tutorial: tips along the track teach riding, flipping, landing
+-- and phase. Original layout: curved kickers, a big drop, a long launch, and
+-- three spike floors that need phase. Units are studs; x runs to the
 -- right, y is up. Curves are quadratic Beziers flattened into short segments.
 
 local Types = require("../Types")
@@ -78,7 +79,7 @@ spikeRow(1470, 3, -72, spikes)
 
 local level: Types.LevelDef = {
 	id = "level1",
-	name = "Neon Run",
+	name = "Tutorial",
 	startX = 0,
 	pieces = { p1, p2, p3, p4, p5 },
 	spikes = spikes,
@@ -89,6 +90,19 @@ local level: Types.LevelDef = {
 	},
 	finishX = 1540,
 	killY = -140,
+	hints = {
+		{ x = -100, text = "Hold LEFT CLICK to ride", touchText = "Hold the screen to ride" },
+		{ x = 40, text = "In the air, keep holding to flip. Let go to stop spinning." },
+		{ x = 120, text = "Land with both wheels lined up with the slope, or you crash" },
+		{ x = 222, text = "Grab the teal block to fill your PHASE meter" },
+		{ x = 255, text = "Press SPACE to phase through the spikes", touchText = "Tap PHASE to phase through the spikes" },
+		{ x = 330, text = "Big ramp ahead: try a double flip" },
+		{ x = 560, text = "Keep landing clean to build your flip chain. 3+ flips light up your wheels." },
+		{ x = 640, text = "Grab the block, then phase again", touchText = "Grab the block, then tap PHASE again" },
+		{ x = 760, text = "Phase gives a speed boost. The meter also fills as you ride." },
+		{ x = 1000, text = "Last big launch. Watch the ground and line up your landing!" },
+		{ x = 1420, text = "Phase through the last spikes to finish" },
+	},
 }
 
 return level

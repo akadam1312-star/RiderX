@@ -140,7 +140,8 @@ local function onRunResult(id: unknown, r: unknown)
 	local retryHint = if UserInputService.TouchEnabled then "Tap to ride again" else "Click to ride again"
 	if res.kind == "finish" and res.ticks then
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
-		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips  ·  {retryHint}`)
+		local ghostHint = if res.isBest then `Ghost saved  ·  {retryHint}` else retryHint
+		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips  ·  {ghostHint}`)
 	elseif res.kind == "crash" then
 		Hud.showMessage(hud, "CRASHED", res.reason)
 	else
@@ -257,6 +258,7 @@ local function onRender(dt: number)
 		LevelView.update(levelView, s, level, CameraController.focusX(), y)
 	end
 	Hud.update(hud, s, bestTicks)
+	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
 end
 
 function RunController.start()
