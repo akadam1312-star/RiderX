@@ -12,6 +12,10 @@ Net.Names = {
 	Snapshot = "Snapshot", -- server -> client: (runId, BikeState), 10 Hz
 	RunResult = "RunResult", -- server -> client: (runId, RunResult)
 	Ghost = "Ghost", -- server -> client: (levelId, GhostData?, bestTicks?)
+	Profile = "Profile", -- server -> client: (ProfileView)
+	Shop = "Shop", -- client -> server: ("buy" | "equip", vehicleId)
+	Debug = "Debug", -- client -> server: (action) - only works for debug users
+	Notice = "Notice", -- server -> client: (text) short message for the HUD
 }
 
 return Net

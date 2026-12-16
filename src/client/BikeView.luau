@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 type Shell = {
 	parts: { BasePart },
@@ -28,7 +29,11 @@ type Debris = {
 
 export type BikeView = {
 	model: Model,
+	home: Instance,
 	isGhost: boolean,
+	vehicleId: string,
+	baseTransparency: { number },
+	wheelRadii: { number },
 	parts: { BasePart },
 	offsets: { CFrame }, -- body-space CFrame for each part (wheels re-computed per frame)
 	outlineParts: { number }, -- indices of parts copied into outline shells
@@ -47,7 +52,6 @@ export type BikeView = {
 local BikeView = {}
 
 local R = Config.Bike.wheelRadius
-local H = Config.Bike.halfWheelBase
 local WHEEL_TURN = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
 local SHELL_LIFETIME = 0.45
 local SHELL_STAGGER = 0.07
@@ -80,28 +84,34 @@ local function addPart(view: BikeView, part: BasePart, offset: CFrame, outline: 
 	end
 end
 
-local function addBar(view: BikeView, name: string, a: Vector2, b: Vector2, thickness: number, color: Color3)
-	local d = b - a
-	local len = d.Magnitude
-	local mid = (a + b) / 2
-	local part = newPart(view.model, name, Vector3.new(len, thickness, thickness), color)
-	local offset = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
-	addPart(view, part, offset, true)
+local DARK = Color3.fromRGB(18, 18, 22)
+local LIGHT = Color3.fromRGB(225, 235, 235)
+local GLASS = Color3.fromRGB(40, 90, 110)
+
+local function rgb(c: { number }): Color3
+	return Color3.fromRGB(c[1], c[2], c[3])
 end
 
-function BikeView.new(isGhost: boolean): BikeView
+-- Builds the ride `vehicleId` (see shared/Vehicles). `parent` defaults to the workspace;
+-- the shop passes a ViewportFrame's WorldModel for previews.
+function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): BikeView
+	local spec = Vehicles.get(vehicleId or Vehicles.STARTER_ID) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
 	local model = Instance.new("Model")
 	model.Name = if isGhost then "GhostBike" else "Bike"
 	local view: BikeView = {
 		model = model,
+		home = parent or workspace,
 		isGhost = isGhost,
+		vehicleId = spec.id,
 		parts = {},
 		offsets = {},
+		baseTransparency = {},
 		outlineParts = {},
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
 		wheelSpin = 0,
+		wheelRadii = {},
 		lastX = 0,
 		flames = {},
 		shells = {},
@@ -109,25 +119,59 @@ function BikeView.new(isGhost: boolean): BikeView
 		pivot = CFrame.new(),
 		cframes = {},
 	}
-	local color = if isGhost then Theme.ghost else Theme.bike
-	local v2 = Vector2.new
+	local colors: { [Vehicles.ColorKey]: Color3 } = {
+		body = rgb(spec.body),
+		accent = rgb(spec.accent),
+		dark = DARK,
+		light = LIGHT,
+		glass = GLASS,
+	}
 
-	-- Minimal low-slung body: a chassis bar between the axles and a short cabin.
-	addBar(view, "Chassis", v2(-H - 0.35, 0.3), v2(H + 0.35, 0.3), 0.7, color)
-	addBar(view, "Cabin", v2(-0.9, 0.95), v2(0.7, 1.0), 0.55, color)
-	addBar(view, "Nose", v2(0.7, 1.0), v2(H, 0.55), 0.3, color)
+	for i, shape in spec.shapes do
+		local color = if isGhost then Theme.ghost else colors[shape.c]
+		local outline = if shape.outline ~= nil then shape.outline else (shape.c == "body" or shape.c == "accent")
+		local part: Part
+		local offset: CFrame
+		if shape.kind == "bar" then
+			local a = Vector2.new(shape.x, shape.y)
+			local d = Vector2.new(shape.x2 or shape.x, shape.y2 or shape.y) - a
+			local t = shape.t or 0.2
+			part = newPart(model, `Bar{i}`, Vector3.new(math.max(d.Magnitude, t), t, t), color)
+			local mid = a + d / 2
+			offset = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
+		elseif shape.kind == "box" then
+			part = newPart(model, `Box{i}`, Vector3.new(shape.w or 1, shape.h or 1, 1.1), color)
+			offset = CFrame.new(shape.x, shape.y, 0) * CFrame.Angles(0, 0, shape.rot or 0)
+		else
+			local dia = shape.w or 1
+			part = newPart(model, `Disc{i}`, Vector3.new(1.15, dia, dia), color, Enum.PartType.Cylinder)
+			offset = CFrame.new(shape.x, shape.y, 0) * WHEEL_TURN
+		end
+		if shape.c == "dark" and not isGhost then
+			part.Material = Enum.Material.SmoothPlastic
+		end
+		addPart(view, part, offset, outline)
+		if shape.c == "glass" then
+			view.baseTransparency[#view.parts] = 0.45
+		end
+	end
 
-	-- Wheels: a neon ring (outer disc with a dark disc in front of it) plus a spoke so spin reads.
-	for i, axleX in { -H, H } do
-		local axle = Vector3.new(axleX, 0, 0)
-		local ring = newPart(model, `Wheel{i}`, Vector3.new(0.35, 2 * R, 2 * R), Theme.wheel, Enum.PartType.Cylinder)
+	-- Wheels: a soft white ring (outer disc with a dark disc in front of it) plus a spoke
+	-- so spin reads. A wheel of radius r sits at y = r - R so it still meets the ground.
+	local spokeColor = if isGhost then Theme.ghost else colors.body
+	for i, w in spec.wheels do
+		local r = w.r
+		local axle = Vector3.new(w.x, r - R, 0)
+		local ring = newPart(model, `Wheel{i}`, Vector3.new(0.35, 2 * r, 2 * r), Theme.wheel, Enum.PartType.Cylinder)
 		addPart(view, ring, CFrame.new(axle) * WHEEL_TURN, true)
 		table.insert(view.wheelParts, ring)
 		table.insert(view.wheelAxles, axle)
-		local hub = newPart(model, `Hub{i}`, Vector3.new(0.45, 2 * R - 0.45, 2 * R - 0.45), Theme.background, Enum.PartType.Cylinder)
+		table.insert(view.wheelRadii, r)
+		local inner = math.max(0.3, 2 * r - 0.45 * math.min(1, r))
+		local hub = newPart(model, `Hub{i}`, Vector3.new(0.45, inner, inner), Theme.background, Enum.PartType.Cylinder)
 		hub.Material = Enum.Material.SmoothPlastic
 		addPart(view, hub, CFrame.new(axle) * WHEEL_TURN, false)
-		local spoke = newPart(model, `Spoke{i}`, Vector3.new(0.15, 2 * R - 0.5, 0.5), color)
+		local spoke = newPart(model, `Spoke{i}`, Vector3.new(0.15, math.max(0.2, 2 * r - 0.5), 0.5), spokeColor)
 		addPart(view, spoke, CFrame.new(axle), false)
 		table.insert(view.wheelSpokes, spoke)
 	end
@@ -166,12 +210,15 @@ function BikeView.new(isGhost: boolean): BikeView
 		end
 	end
 
-	if isGhost then
-		for _, p in view.parts do
-			p.Transparency = 0.7
+	for i, p in view.parts do
+		local base = view.baseTransparency[i] or 0
+		if isGhost then
+			base = math.max(base, 0.7)
 		end
+		view.baseTransparency[i] = base
+		p.Transparency = base
 	end
-	model.Parent = workspace
+	model.Parent = view.home
 	return view
 end
 
@@ -187,9 +234,9 @@ local function setPhasing(view: BikeView, phasing: boolean)
 	if view.isGhost then
 		return
 	end
-	local transparency = if phasing then 0.45 + 0.25 * math.sin(os.clock() * 30) else 0
-	for _, p in view.parts do
-		p.Transparency = transparency
+	local shimmer = if phasing then 0.45 + 0.25 * math.sin(os.clock() * 30) else 0
+	for i, p in view.parts do
+		p.Transparency = math.max(shimmer, view.baseTransparency[i])
 	end
 end
 
@@ -294,11 +341,11 @@ function BikeView.reset(view: BikeView)
 	table.clear(view.shells)
 	setFlames(view, false)
 	setPhasing(view, false)
-	view.model.Parent = workspace
+	view.model.Parent = view.home
 end
 
 function BikeView.setVisible(view: BikeView, visible: boolean)
-	view.model.Parent = if visible then workspace else nil
+	view.model.Parent = if visible then view.home else nil
 end
 
 -- Place the bike. `chain` lights the wheel flames and `phasing` the shimmer (pass
@@ -329,13 +376,14 @@ function BikeView.update(
 	view.pivot = pivot
 
 	-- Recompute wheel and spoke offsets with spin.
-	local spin = CFrame.Angles(0, 0, -view.wheelSpin)
 	local cframes = view.cframes
 	for i, part in view.parts do
 		local o = view.offsets[i]
 		local wheelIndex = table.find(view.wheelSpokes, part)
 		if wheelIndex then
-			o = CFrame.new(view.wheelAxles[wheelIndex]) * spin
+			-- Smaller wheels turn faster for the same distance.
+			local turn = view.wheelSpin * R / view.wheelRadii[wheelIndex]
+			o = CFrame.new(view.wheelAxles[wheelIndex]) * CFrame.Angles(0, 0, -turn)
 		end
 		cframes[i] = o
 	end
@@ -348,6 +396,13 @@ function BikeView.update(
 	setFlames(view, chain >= Config.Score.flameChain)
 	setPhasing(view, phasing)
 	updateShells(view)
+end
+
+-- Pose the ride once at `cframe` without the per-frame machinery (shop previews).
+function BikeView.placeStatic(view: BikeView, cframe: CFrame)
+	for i, p in view.parts do
+		p.CFrame = cframe * view.offsets[i]
+	end
 end
 
 function BikeView.destroy(view: BikeView)

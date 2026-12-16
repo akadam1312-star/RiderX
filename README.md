@@ -20,6 +20,7 @@ Saving personal bests needs a published place with **Enable Studio Access to API
 | Phase | Space | PHASE button |
 | Retry / next level | Click | Tap |
 | Pick a level | LEVELS button (top right) | LEVELS button |
+| Shop | SHOP button | SHOP button |
 
 ## What works
 
@@ -35,6 +36,15 @@ Saving personal bests needs a published place with **Enable Studio Access to API
   - 4 to 6 (Lifts, Shuttles, Pistons): moving ground. Platforms ride up and down or slide across gaps. Few phase blocks, so you have to save your phase.
   - 7 to 10 (Saws, Spinners, Spiked Cubes, Gauntlet): spinning and moving spiked hazards that block the track, so you must phase through them. Phase blocks sit just before each group, plus one stretch of pop-up spikes with no phase block.
 - **Moving things have their own colour.** Moving ground is magenta, spinning or moving spikes are pink-red; static track stays cyan and static spikes indigo.
+- **Shards.** Every level holds 5 shards on the riding line (one over the jump-the-spikes gap). You pick them up while riding, but they only bank when you finish the level, and each shard banks once per player: replaying a level only offers the ones you missed. Banked shards show faint.
+- **Rides and the shop.** 17 original rides, all cosmetic (same physics, so runs stay fair):
+  - Common: Phaser (starter), Pedal Pusher (bicycle), Torque (motorbike), Volt Cruiser (e-bike), Tri-Rider (3-wheeler), Furrow (tractor), Daily Driver (car).
+  - Rare: Starline Coupe (car with a star emblem), Long Hauler (stretched chopper), Grand Stretch (limo), Workhorse (pickup truck).
+  - Epic: Crusher (monster truck), Long Haul (cargo truck), Little Loco (mini train).
+  - Legendary: Vortex GT, Aurora V12, Shadow Interceptor. These are original supercars on purpose: real brand names, logos and characters can get a game taken down.
+  - Prices (shards): common 2, rare 4, epic 7, legendary 12, set in `shared/Vehicles.luau`.
+- **Debug menu.** A DEBUG button for the user ids in `Config.DEBUG_USER_IDS` (and anyone in Studio): +100 shards, unlock all rides, reset picked-up shards, reset profile. The server checks the id on every action.
+- **Profiles are safe to save from two servers at once.** The shard balance isn't stored; it's worked out from banked shards minus prices of owned rides, and saves merge by union, so nothing is lost or duplicated.
 - **Moving pieces are part of the simulation.** Platforms and hazards move as a function of run time, so the client and server agree on exactly where they are.
 - **Look.** Dim cyan neon track (kept dim so you can read the landing surface), indigo spikes, teal glow over black, soft bloom. The bike has a dim glow and soft white wheels; only the flip outlines and phase are bright. All HUD text is white.
 
@@ -48,13 +58,16 @@ src/shared   pure Luau, used by both sides
   Prediction     client prediction with rewind/replay
   LevelKit       cursor-style helpers for writing levels (hills, kickers, gaps, platforms, hazards)
   Levels/        Tutorial and Level01-Level10 data
+  Vehicles       every ride: rarity, price and look (plain data)
   Ghost, InputCodec, LevelRegistry, Net, Types
 src/server
-  RunManager     authoritative runs: replays client inputs, scores, ends runs
+  RunManager     authoritative runs: replays client inputs, scores, ends runs, banks shards
+  Profiles       shards banked, rides owned/equipped (DataStore, merge-safe)
+  ShopService    profile on join, shop and debug requests (all validated here)
   BestTimes      personal best + ghost in a DataStore (UpdateAsync keeps the faster)
 src/client
   RunController  input -> prediction -> HUD/effects; rewinds on server mismatch
-  BikeView, LevelView, Hud, CameraController, InputController, Theme
+  BikeView, LevelView, Hud, ShopUi, DebugUi, CameraController, InputController, Theme
 ```
 
 **The server decides the score.** The client sends only its inputs: one digit per tick for hold and phase. The server runs those inputs through the same `BikeSim`, so flips, score, crashes and finish times are all the server's results. Some limits on top of that:
@@ -86,7 +99,7 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 - Infinite mode.
 - Loop-de-loops. The simulation treats the ground as one height per x position, which a loop breaks; it needs a track model that can follow curves all the way round.
 - Duels, live ghosts and any other multiplayer.
-- Cars and cosmetics, shards, XP, milestone loot boxes.
+- XP and milestone loot boxes.
 - Sound and music.
 - A start countdown. A run starts as soon as a level loads.
 - Phase can be used anywhere when the meter is full. The design doc leaves "anywhere vs. set zones" open.

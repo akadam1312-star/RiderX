@@ -8,7 +8,11 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.5"
+Config.BUILD = "v0.6"
+
+-- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
+-- the menu always works, for testing.
+Config.DEBUG_USER_IDS = {} :: { number }
 
 Config.TICK_RATE = 60
 Config.DT = 1 / Config.TICK_RATE
@@ -50,6 +54,10 @@ Config.Phase = {
 	boost = 30, -- speed added when phase starts
 	spikeBoost = 8, -- speed added per spike passed while phasing
 	giverRadius = 3.2,
+}
+
+Config.Shards = {
+	pickupRadius = 3.4,
 }
 
 Config.Net = {

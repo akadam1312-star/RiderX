@@ -22,4 +22,8 @@ return {
 	Snapshot = get(Net.Names.Snapshot),
 	RunResult = get(Net.Names.RunResult),
 	Ghost = get(Net.Names.Ghost),
+	Profile = get(Net.Names.Profile),
+	Shop = get(Net.Names.Shop),
+	Debug = get(Net.Names.Debug),
+	Notice = get(Net.Names.Notice),
 }

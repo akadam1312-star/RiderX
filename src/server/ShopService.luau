@@ -1,0 +1,114 @@
+--!strict
+-- Profiles on join/leave, the shop (buy and equip rides) and the debug menu.
+-- Every request is checked here; the client only asks.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local Profiles = require("./Profiles")
+local Remotes = require("./Remotes")
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+
+local ShopService = {}
+
+local REQUEST_COOLDOWN = 0.25 -- seconds between shop/debug requests per player
+local lastRequest: { [Player]: number } = {}
+
+function ShopService.isDebugUser(player: Player): boolean
+	return RunService:IsStudio() or table.find(Config.DEBUG_USER_IDS, player.UserId) ~= nil
+end
+
+function ShopService.sendProfile(player: Player)
+	local view = Profiles.view(player, ShopService.isDebugUser(player))
+	if view then
+		Remotes.Profile:FireClient(player, view)
+	end
+end
+
+local function notice(player: Player, text: string)
+	Remotes.Notice:FireClient(player, text)
+end
+
+local function throttled(player: Player): boolean
+	local now = os.clock()
+	if now - (lastRequest[player] or -math.huge) < REQUEST_COOLDOWN then
+		return true
+	end
+	lastRequest[player] = now
+	return false
+end
+
+local function onShop(player: Player, action: unknown, vehicleId: unknown)
+	if throttled(player) or typeof(vehicleId) ~= "string" or #vehicleId > 32 then
+		return
+	end
+	local v = Vehicles.get(vehicleId)
+	if not v then
+		return
+	end
+	if action == "buy" then
+		local ok, reason = Profiles.buy(player, vehicleId)
+		notice(player, if ok then `Unlocked {v.name}!` else reason or "Can't buy that")
+	elseif action == "equip" then
+		Profiles.equip(player, vehicleId)
+	else
+		return
+	end
+	ShopService.sendProfile(player)
+end
+
+local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
+	shards100 = function(player)
+		Profiles.debugGrant(player, 100)
+		return "+100 shards"
+	end,
+	unlockAll = function(player)
+		Profiles.debugUnlockAll(player)
+		return "All rides unlocked"
+	end,
+	resetShards = function(player)
+		Profiles.debugResetShards(player)
+		return "Shards can be picked up again"
+	end,
+	resetAll = function(player)
+		Profiles.debugResetAll(player)
+		return "Profile reset"
+	end,
+}
+
+local function onDebug(player: Player, action: unknown)
+	if not ShopService.isDebugUser(player) then
+		return -- not allowed; say nothing
+	end
+	if throttled(player) or typeof(action) ~= "string" then
+		return
+	end
+	local run = DEBUG_ACTIONS[action]
+	if run and Profiles.get(player) then
+		notice(player, run(player))
+		ShopService.sendProfile(player)
+	end
+end
+
+function ShopService.start()
+	Remotes.Shop.OnServerEvent:Connect(onShop)
+	Remotes.Debug.OnServerEvent:Connect(onDebug)
+	local function onPlayerAdded(player: Player)
+		Profiles.load(player)
+		if player.Parent then
+			ShopService.sendProfile(player)
+		end
+	end
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, p in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, p)
+	end
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastRequest[player] = nil
+		Profiles.release(player)
+	end)
+end
+
+return ShopService

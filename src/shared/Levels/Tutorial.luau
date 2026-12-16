@@ -101,12 +101,33 @@ spikeRow(820, 3, 0, spikes)
 spikeRow(1540, 6, -20, spikes)
 spikeRow(2280, 3, -72, spikes)
 
+local pieces: { Piece } = { p1, p2, p3, p4, p5 }
+
+-- Ground height at x from the polylines (for placing shards on the riding line).
+local function groundY(x: number): number
+	for _, piece in pieces do
+		for i = 1, #piece - 1 do
+			local a, b = piece[i], piece[i + 1]
+			if x >= a.x and x <= b.x then
+				return a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+			end
+		end
+	end
+	error(`no ground at {x}`)
+end
+
+local shards: { Types.Vec2 } = {}
+for _, x in { 100, 600, 1300, 1700, 2200 } do
+	table.insert(shards, { x = x, y = groundY(x) + 1.5 })
+end
+
 local level: Types.LevelDef = {
 	id = "tutorial",
 	name = "Tutorial",
 	startX = 0,
-	pieces = { p1, p2, p3, p4, p5 },
+	pieces = pieces,
 	spikes = spikes,
+	shards = shards,
 	givers = {
 		{ x = 775, y = 1.5 },
 		{ x = 1510, y = -18.5 },

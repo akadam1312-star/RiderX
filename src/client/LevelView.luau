@@ -15,6 +15,8 @@ export type LevelView = {
 	backdrop: BasePart,
 	movers: { Model }, -- one per level.movers entry, pivot at the origin
 	obstacles: { Model }, -- one per def.obstacles entry, pivot at the obstacle centre
+	shards: { BasePart },
+	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
 
 local LevelView = {}
@@ -334,6 +336,16 @@ local function buildBoostMark(level: Track.CompiledLevel, x: number, parent: Ins
 	end
 end
 
+local function buildShard(sh: Types.Vec2, index: number, parent: Instance): BasePart
+	return basePart({
+		name = `Shard{index}`,
+		size = Vector3.new(0.9, 1.5, 0.4),
+		cframe = CFrame.new(sh.x, sh.y, 0),
+		color = Theme.shard,
+		parent = parent,
+	})
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"
@@ -356,11 +368,23 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	for _, bx in level.def.boosts or {} do
 		buildBoostMark(level, bx, folder)
 	end
+	local shards: { BasePart } = {}
+	for i, sh in level.def.shards or {} do
+		shards[i] = buildShard(sh, i, folder)
+	end
 	buildFinish(level, folder)
 	buildSilhouettes(level, folder)
 	local backdrop = buildBackdrop(folder)
 	folder.Parent = workspace
-	return { folder = folder, givers = givers, backdrop = backdrop, movers = movers, obstacles = obstacles }
+	return {
+		folder = folder,
+		givers = givers,
+		backdrop = backdrop,
+		movers = movers,
+		obstacles = obstacles,
+		shards = shards,
+		banked = {},
+	}
 end
 
 function LevelView.destroy(view: LevelView)
@@ -389,6 +413,13 @@ function LevelView.update(
 		end
 	end
 	local t = os.clock()
+	-- Shards spin; ones picked up this run vanish, ones banked before are faint.
+	for i, part in view.shards do
+		local taken = state ~= nil and table.find(state.shards, i) ~= nil
+		part.Transparency = if taken then 1 elseif table.find(view.banked, i) then 0.8 else 0
+		local sh = (level.def.shards :: { Types.Vec2 })[i]
+		part.CFrame = CFrame.new(sh.x, sh.y + math.sin(t * 2.5 + i) * 0.25, 0) * CFrame.Angles(0, t * 2.2, math.pi / 4)
+	end
 	for i, part in view.givers do
 		local used = state ~= nil and table.find(state.usedGivers, i) ~= nil
 		part.Transparency = if used then 1 else 0

@@ -26,6 +26,8 @@ export type Hud = {
 	phaseButton: TextButton,
 	hint: TextLabel,
 	levelName: TextLabel,
+	shards: TextLabel,
+	notice: TextLabel,
 	levelsButton: TextButton,
 	levelPanel: Frame,
 	isTouch: boolean,
@@ -89,6 +91,20 @@ function Hud.new(isTouch: boolean): Hud
 		position = UDim2.fromScale(0.02, 0.125),
 		text = "",
 		align = Enum.TextXAlignment.Left,
+	})
+	local shards = label(gui, {
+		name = "Shards",
+		size = UDim2.new(0.3, 0, 0.032, 0),
+		position = UDim2.fromScale(0.02, 0.165),
+		text = "",
+		align = Enum.TextXAlignment.Left,
+	})
+	local notice = label(gui, {
+		name = "Notice",
+		size = UDim2.new(0.5, 0, 0.04, 0),
+		position = UDim2.fromScale(0.5, 0.28),
+		anchor = Vector2.new(0.5, 0.5),
+		text = "",
 	})
 	local score = label(gui, {
 		name = "Score",
@@ -276,6 +292,8 @@ function Hud.new(isTouch: boolean): Hud
 		phaseButton = phaseButton,
 		hint = hint,
 		levelName = levelName,
+		shards = shards,
+		notice = notice,
 		levelsButton = levelsButton,
 		levelPanel = levelPanel,
 		isTouch = isTouch,
@@ -336,6 +354,60 @@ function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running:
 	end
 end
 
+function Hud.setShards(hud: Hud, count: number)
+	hud.shards.Text = `SHARDS  {count}`
+end
+
+-- A short message in the middle of the screen that fades out.
+function Hud.showNotice(hud: Hud, text: string)
+	local l = hud.notice
+	l.Text = text
+	l.TextTransparency = 0
+	local info = TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	TweenService:Create(l, info, { TextTransparency = 1 }):Play()
+end
+
+-- A small button in the top-right column, under LEVELS (row 1, 2, ...).
+function Hud.topButton(hud: Hud, name: string, text: string, row: number): TextButton
+	local b = hud.levelsButton:Clone() :: TextButton
+	b.Name = name
+	b.Text = text
+	b.Position = UDim2.fromScale(0.98, 0.145 + row * 0.055)
+	b.Parent = hud.gui
+	return b
+end
+
+-- A centred panel like the level picker, hidden until opened.
+function Hud.panel(hud: Hud, name: string): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = UDim2.fromScale(0.6, 0.7)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.BackgroundColor3 = Color3.fromRGB(0, 8, 10)
+	f.BackgroundTransparency = 0.05
+	f.Visible = false
+	f.ZIndex = 5
+	f:SetAttribute("Panel", true)
+	f.Parent = hud.gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Theme.track
+	stroke.Parent = f
+	return f
+end
+
+-- Close every panel except `keep`.
+function Hud.closePanels(hud: Hud, keep: GuiObject?)
+	for _, child in hud.gui:GetChildren() do
+		if child:IsA("Frame") and child ~= keep and child:GetAttribute("Panel") then
+			(child :: Frame).Visible = false
+		end
+	end
+	if hud.levelPanel ~= keep then
+		hud.levelPanel.Visible = false
+	end
+end
+
 function Hud.setLevelName(hud: Hud, name: string)
 	hud.levelName.Text = string.upper(name)
 end
@@ -371,7 +443,9 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 		end)
 	end
 	hud.levelsButton.Activated:Connect(function()
-		hud.levelPanel.Visible = not hud.levelPanel.Visible
+		local open = not hud.levelPanel.Visible
+		Hud.closePanels(hud)
+		hud.levelPanel.Visible = open
 	end)
 end
 

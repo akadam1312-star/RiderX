@@ -1,5 +1,6 @@
 --!strict
--- Every level must be finishable by the bot through the real simulation.
+-- Every level must be finishable by the bot through the real simulation, picking up
+-- every shard on the way.
 
 local Bot = require("./helpers/Bot")
 local LevelRegistry = require("../src/shared/LevelRegistry")
@@ -28,6 +29,11 @@ for _, id in LevelRegistry.ORDER do
 	)
 	if s.status ~= "finished" then
 		table.insert(failed, id)
+	end
+	-- Every shard must sit on a line the bot actually rides.
+	local shards = level.def.shards or {}
+	if #shards == 0 or #s.shards ~= #shards then
+		table.insert(failed, `{id} (shards {#s.shards}/{#shards})`)
 	end
 end
 if #failed > 0 then

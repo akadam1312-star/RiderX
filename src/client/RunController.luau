@@ -19,9 +19,12 @@ local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local LevelView = require("./LevelView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
+local DebugUi = require("./DebugUi")
 local Remotes = require("./Remotes")
+local ShopUi = require("./ShopUi")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local RunController = {}
 
@@ -53,9 +56,19 @@ local bestTicks: number? = nil
 type Best = { ghost: Types.GhostData?, ticks: number? }
 local bests: { [string]: Best } = {}
 
+-- Profile from the server: shards, rides, and which shards are banked per level.
+type ProfileView = {
+	shards: number,
+	owned: { string },
+	equipped: string,
+	collected: { [string]: { number } },
+	debug: boolean,
+}
+local profile: ProfileView? = nil
+
 local hud: Hud.Hud
-local bike: BikeView.BikeView
-local ghostBike: BikeView.BikeView
+local bike: BikeView.BikeView = nil :: any
+local ghostBike: BikeView.BikeView = nil :: any
 local levelView: LevelView.LevelView? = nil
 
 local function requestStart()
@@ -78,7 +91,10 @@ local function loadLevel(id: string)
 	if levelView then
 		LevelView.destroy(levelView)
 	end
-	levelView = LevelView.build(level)
+	local view = LevelView.build(level)
+	levelView = view
+	local prof = profile
+	view.banked = if prof then prof.collected[id] or {} else {}
 	local b = bests[id]
 	ghostData = if b then b.ghost else nil
 	bestTicks = if b then b.ticks else nil
@@ -125,6 +141,8 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)
 		Hud.showMessage(hud, "CRASHED", e.reason)
+	elseif e.kind == "ShardPickup" then
+		Hud.popAtWorld(hud, bike.pivot.Position, "SHARD")
 	elseif e.kind == "PhaseRefill" then
 		Hud.popPoints(hud, "PHASE READY")
 	elseif e.kind == "Finish" then
@@ -176,6 +194,10 @@ local function onRunResult(id: unknown, r: unknown)
 	if res.kind == "finish" and res.ticks then
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
 		local ghostHint = if res.isBest then `Ghost saved  ·  {retryHint}` else retryHint
+		local gained = res.shardsGained
+		if typeof(gained) == "number" and gained > 0 then
+			ghostHint = `+{gained} {if gained == 1 then "shard" else "shards"}  ·  {ghostHint}`
+		end
 		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips  ·  {ghostHint}`)
 	elseif res.kind == "crash" then
 		Hud.showMessage(hud, "CRASHED", res.reason)
@@ -197,6 +219,58 @@ local function onGhost(id: unknown, data: unknown, ticks: unknown)
 	if id == levelId then
 		ghostData = entry.ghost
 		bestTicks = entry.ticks
+	end
+end
+
+-- Swap the player's ride (and the ghost's) for `vehicleId`.
+local function setVehicle(vehicleId: string)
+	if bike and bike.vehicleId == vehicleId then
+		return
+	end
+	local crashed = bike ~= nil and bike.debris ~= nil
+	if bike then
+		BikeView.destroy(bike)
+	end
+	if ghostBike then
+		BikeView.destroy(ghostBike)
+	end
+	ghostBike = BikeView.new(true, vehicleId)
+	BikeView.setVisible(ghostBike, false)
+	bike = BikeView.new(false, vehicleId)
+	if crashed then
+		BikeView.setVisible(bike, false)
+	end
+end
+
+local function onProfile(data: unknown)
+	if typeof(data) ~= "table" then
+		return
+	end
+	local d = data :: any
+	if typeof(d.shards) ~= "number" or typeof(d.owned) ~= "table" or typeof(d.equipped) ~= "string" then
+		return
+	end
+	local view: ProfileView = {
+		shards = d.shards,
+		owned = d.owned,
+		equipped = d.equipped,
+		collected = if typeof(d.collected) == "table" then d.collected else {},
+		debug = d.debug == true,
+	}
+	profile = view
+	Hud.setShards(hud, view.shards)
+	ShopUi.refresh(view)
+	DebugUi.setAllowed(view.debug)
+	local lv = levelView
+	if lv then
+		lv.banked = view.collected[levelId] or {}
+	end
+	setVehicle(view.equipped)
+end
+
+local function onNotice(text: unknown)
+	if typeof(text) == "string" and #text <= 120 then
+		Hud.showNotice(hud, text)
 	end
 end
 
@@ -324,14 +398,16 @@ function RunController.start()
 	hud = Hud.new(UserInputService.TouchEnabled)
 	InputController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
-	ghostBike = BikeView.new(true)
-	BikeView.setVisible(ghostBike, false)
-	bike = BikeView.new(false)
+	setVehicle(Vehicles.STARTER_ID)
+	ShopUi.build(hud)
+	DebugUi.build(hud)
 
 	Remotes.RunStarted.OnClientEvent:Connect(onRunStarted)
 	Remotes.Snapshot.OnClientEvent:Connect(onSnapshot)
 	Remotes.RunResult.OnClientEvent:Connect(onRunResult)
 	Remotes.Ghost.OnClientEvent:Connect(onGhost)
+	Remotes.Profile.OnClientEvent:Connect(onProfile)
+	Remotes.Notice.OnClientEvent:Connect(onNotice)
 
 	RunService:BindToRenderStep("PhaseFlipperRun", Enum.RenderPriority.Camera.Value + 1, onRender)
 
