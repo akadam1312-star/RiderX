@@ -3,6 +3,7 @@
 -- every shard on the way.
 
 local Bot = require("./helpers/Bot")
+local Fairness = require("./helpers/Fairness")
 local LevelRegistry = require("../src/shared/LevelRegistry")
 local Track = require("../src/shared/Track")
 local Types = require("../src/shared/Types")
@@ -46,6 +47,11 @@ local function hasSpinners(def: Types.LevelDef): boolean
 			return true
 		end
 	end
+	for _, r in def.rotors or {} do
+		if r.spiked then
+			return true
+		end
+	end
 	return false
 end
 
@@ -76,3 +82,9 @@ for _, id in LevelRegistry.ORDER do
 	end
 end
 print("  phase jumps need phase: ok")
+
+-- Fair phasing: every hazard group must fit in one phase (see helpers/Fairness).
+for _, id in LevelRegistry.ORDER do
+	Fairness.check(id, (LevelRegistry.get(id) :: Track.CompiledLevel).def)
+end
+print("  hazard groups fit in one phase: ok")

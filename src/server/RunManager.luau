@@ -12,6 +12,7 @@ local BestTimes = require("./BestTimes")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Profiles = require("./Profiles")
@@ -29,7 +30,7 @@ type Run = {
 	queueHead: number,
 	received: number, -- ticks of input received so far
 	startClock: number,
-	ghost: Types.GhostData,
+	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
 }
 
 type PlayerData = {
@@ -46,6 +47,7 @@ local NetCfg = Config.Net
 local RunManager = {}
 
 local players: { [Player]: PlayerData } = {}
+local rng = Random.new()
 
 local function dataFor(player: Player): PlayerData
 	local d = players[player]
@@ -73,8 +75,29 @@ end
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?)
 	d.run = nil
 	local s = run.state
-	local best = BestTimes.get(player, run.levelId)
 	local result: Types.RunResult
+	if run.levelId == Infinite.ID then
+		-- No timer in infinite: the score is flip points plus distance, and a run that
+		-- ended early on bad input still counts up to where it got.
+		local score = Infinite.score(s, run.level.def.startX)
+		local isBest = Profiles.submitInfinite(player, score)
+		local p = Profiles.get(player)
+		result = {
+			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
+			reason = invalidReason or s.crashReason,
+			score = score,
+			flips = s.totalFlips,
+			isBest = isBest,
+			bestScore = if p then p.bestInfinite else score,
+		}
+		Remotes.Snapshot:FireClient(player, run.id, s)
+		Remotes.RunResult:FireClient(player, run.id, result)
+		if isBest then
+			ShopService.sendProfile(player)
+		end
+		return
+	end
+	local best = BestTimes.get(player, run.levelId)
 	if invalidReason then
 		result = {
 			kind = "invalid",
@@ -86,7 +109,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		}
 	elseif s.status == "finished" then
 		local ticks = s.finishTick or s.tick
-		local isBest = BestTimes.submit(player, run.levelId, ticks, s.score, run.ghost)
+		local isBest = BestTimes.submit(player, run.levelId, ticks, s.score, run.ghost :: Types.GhostData)
 		local newBest = BestTimes.get(player, run.levelId)
 		-- Shards only count once the level is finished, and only ones not banked before.
 		local gained = Profiles.bankShards(player, run.levelId, s.shards)
@@ -139,8 +162,8 @@ local function onRequestStart(player: Player, levelId: unknown)
 	if typeof(levelId) ~= "string" or #levelId > 64 then
 		return
 	end
-	local level = LevelRegistry.get(levelId)
-	if not level then
+	local isInfinite = levelId == Infinite.ID
+	if not isInfinite and not LevelRegistry.get(levelId) then
 		return
 	end
 	local d = dataFor(player)
@@ -149,6 +172,10 @@ local function onRequestStart(player: Player, levelId: unknown)
 		return
 	end
 	d.lastStart = now
+	-- Infinite mode: a fresh random course every run. The client builds the same one
+	-- from the seed.
+	local seed = if isInfinite then rng:NextInteger(1, 2147483646) else nil
+	local level = if seed then Infinite.compile(seed) else LevelRegistry.get(levelId) :: Track.CompiledLevel
 
 	local runId = d.nextRunId
 	d.nextRunId += 1
@@ -161,11 +188,13 @@ local function onRequestStart(player: Player, levelId: unknown)
 		queueHead = 1,
 		received = 0,
 		startClock = now,
-		ghost = Ghost.newRecording(),
+		ghost = if isInfinite then nil else Ghost.newRecording(),
 	}
-	ensureLoaded(player, d, levelId)
-	sendGhostIfChanged(player, d, levelId)
-	Remotes.RunStarted:FireClient(player, runId, levelId)
+	if not isInfinite then
+		ensureLoaded(player, d, levelId)
+		sendGhostIfChanged(player, d, levelId)
+	end
+	Remotes.RunStarted:FireClient(player, runId, levelId, seed)
 end
 
 local function onInputs(player: Player, runId: unknown, firstTick: unknown, inputs: unknown)
@@ -203,7 +232,10 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		local input = q[run.queueHead]
 		run.queueHead += 1
 		BikeSim.step(s, input, run.level)
-		Ghost.record(run.ghost, s)
+		local ghost = run.ghost
+		if ghost then
+			Ghost.record(ghost, s)
+		end
 		if s.tick % NetCfg.snapshotEvery == 0 then
 			Remotes.Snapshot:FireClient(player, run.id, s)
 		end

@@ -42,6 +42,19 @@ export type ObstacleDef = {
 	motion: Motion?,
 }
 
+-- A rotating outline (square or triangle) you can ride on, like a floating platform
+-- that turns. A spiked one is deadly to touch: phase through it.
+export type RotorDef = {
+	x: number,
+	y: number,
+	radius: number, -- centre to corner
+	sides: number, -- 3 or 4
+	spin: number, -- rad/s (sign = direction)
+	angle: number?, -- starting angle
+	motion: Motion?,
+	spiked: boolean?,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -51,6 +64,9 @@ export type LevelDef = {
 	givers: { Vec2 }, -- phase blocks that refill the meter
 	finishX: number,
 	killY: number,
+	-- Falling this far below the last ground touched ends the run (for courses with no
+	-- fixed floor, like infinite mode).
+	fallDepth: number?,
 	hints: { HintDef }?, -- tutorial tips along the track
 	-- Phase-jump marks: x positions where phasing on the run-up is how you clear the
 	-- jump ahead. Drawn as chevrons on the track.
@@ -60,6 +76,9 @@ export type LevelDef = {
 	shards: { Vec2 }?,
 	movers: { MoverDef }?,
 	obstacles: { ObstacleDef }?,
+	rotors: { RotorDef }?,
+	-- Spike pits: falling below y while between x0 and x1 ends the run.
+	pits: { { x0: number, x1: number, y: number } }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"
@@ -86,6 +105,7 @@ export type BikeState = {
 	meter: number, -- 0..1
 	phaseTime: number, -- seconds of phase left, 0 when not phasing
 	maxX: number,
+	lastGroundY: number, -- body height the last time the bike was on the ground
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
@@ -118,6 +138,7 @@ export type RunResult = {
 	bestTicks: number?,
 	isBest: boolean,
 	shardsGained: number?, -- new shards banked by this finish
+	bestScore: number?, -- infinite mode high score after this run
 }
 
 return {}

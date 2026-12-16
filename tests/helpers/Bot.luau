@@ -23,6 +23,10 @@ export type Result = {
 
 local Bot = {}
 
+-- How far ahead of a hazard the bot presses phase. The fairness test raises this to
+-- check that phasing early still gets you through.
+Bot.lead = 24
+
 local function airInput(s: Types.BikeState, target: number): number
 	local coast = s.angVel / Config.Physics.spinDamping
 	return if s.airRotation + coast < target then HOLD else 0
@@ -32,7 +36,7 @@ local function hazardAhead(level: Track.CompiledLevel, s: Types.BikeState): bool
 	local def = level.def
 	for i, sp in def.spikes do
 		local d = sp.x - s.x
-		if d > -2 and d < 24 and not table.find(s.passedSpikes, i) then
+		if d > -2 and d < Bot.lead and not table.find(s.passedSpikes, i) then
 			return true
 		end
 	end
@@ -41,8 +45,18 @@ local function hazardAhead(level: Track.CompiledLevel, s: Types.BikeState): bool
 		local cx = Track.obstaclePose(o, t)
 		local extent = math.max(o.hx, o.hy) * 1.42
 		local d = cx - extent - s.x
-		if d > -extent * 2 and d < 24 and not table.find(s.passedSpikes, #def.spikes + j) then
+		if d > -extent * 2 and d < Bot.lead and not table.find(s.passedSpikes, #def.spikes + j) then
 			return true
+		end
+	end
+	local base = #def.spikes + #(def.obstacles or {})
+	for j, r in def.rotors or {} do
+		if r.spiked then
+			local cx = Track.motionOffset(r.motion, t) + r.x
+			local d = cx - r.radius - s.x
+			if d > -r.radius * 2 and d < Bot.lead and not table.find(s.passedSpikes, base + j) then
+				return true
+			end
 		end
 	end
 	-- Phase-jump marks: phase on the run-up.

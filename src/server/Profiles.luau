@@ -21,6 +21,7 @@ export type Profile = {
 	owned: { string }, -- vehicle ids (the starter is always owned)
 	equipped: string,
 	bonus: number, -- shards granted from the debug menu
+	bestInfinite: number, -- infinite mode high score
 }
 
 -- What the client is told.
@@ -29,6 +30,7 @@ export type ProfileView = {
 	owned: { string },
 	equipped: string,
 	collected: { [string]: { number } },
+	bestInfinite: number,
 	debug: boolean,
 }
 
@@ -36,6 +38,7 @@ local SCHEMA_VERSION = 1
 local STORE_NAME = "Profiles_v1"
 local MAX_ATTEMPTS = 4
 local MAX_BONUS = 100000
+local MAX_SCORE = 1e9
 
 local Profiles = {}
 
@@ -64,6 +67,7 @@ local function newProfile(): Profile
 		owned = { Vehicles.STARTER_ID },
 		equipped = Vehicles.STARTER_ID,
 		bonus = 0,
+		bestInfinite = 0,
 	}
 end
 
@@ -79,6 +83,9 @@ local function sanitize(value: unknown): Profile
 	end
 	if typeof(t.bonus) == "number" then
 		p.bonus = math.clamp(math.floor(t.bonus), 0, MAX_BONUS)
+	end
+	if typeof(t.bestInfinite) == "number" and t.bestInfinite == t.bestInfinite then
+		p.bestInfinite = math.clamp(math.floor(t.bestInfinite), 0, MAX_SCORE)
 	end
 	if typeof(t.collected) == "table" then
 		for levelId, list in t.collected do
@@ -118,6 +125,7 @@ local function merge(stored: Profile, mine: Profile): Profile
 	local out = newProfile()
 	out.epoch = mine.epoch
 	out.bonus = math.max(stored.bonus, mine.bonus)
+	out.bestInfinite = math.max(stored.bestInfinite, mine.bestInfinite)
 	out.equipped = mine.equipped
 	for _, src in { stored, mine } do
 		for levelId, list in src.collected do
@@ -243,6 +251,17 @@ function Profiles.bankShards(player: Player, levelId: string, indices: { number 
 	return gained
 end
 
+-- Record an infinite mode score. Returns true if it beat the saved high score.
+function Profiles.submitInfinite(player: Player, score: number): boolean
+	local p = profiles[player]
+	if not p or score <= p.bestInfinite then
+		return false
+	end
+	p.bestInfinite = math.min(math.floor(score), MAX_SCORE)
+	Profiles.save(player)
+	return true
+end
+
 -- Returns (ok, reason).
 function Profiles.buy(player: Player, vehicleId: string): (boolean, string?)
 	local p = profiles[player]
@@ -334,6 +353,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		owned = table.clone(p.owned),
 		equipped = p.equipped,
 		collected = p.collected,
+		bestInfinite = p.bestInfinite,
 		debug = isDebug,
 	}
 end

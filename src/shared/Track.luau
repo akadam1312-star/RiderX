@@ -21,15 +21,78 @@ export type CompiledMover = {
 	maxX: number,
 }
 
+export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits"
+
 export type CompiledLevel = {
 	def: Types.LevelDef,
 	segments: { Segment }, -- static ground, sorted by x0, non-overlapping
 	movers: { CompiledMover },
+	-- Spatial index: for each kind, cell -> indices of the things that can reach into
+	-- that cell. Long courses (infinite mode) only look at what's nearby.
+	cells: { [Kind]: { [number]: { number } } },
 }
 
 local Track = {}
 
 local TAU = 2 * math.pi
+local CELL = 50
+local NONE: { number } = {} -- shared empty result; never written to
+
+local function addRange(index: { [number]: { number } }, lo: number, hi: number, i: number)
+	for c = math.floor(lo / CELL), math.floor(hi / CELL) do
+		local list = index[c]
+		if list then
+			table.insert(list, i)
+		else
+			index[c] = { i }
+		end
+	end
+end
+
+-- Build the spatial index. Ranges are padded by the bike's reach so a lookup at the
+-- bike's x finds everything it could touch.
+local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Kind]: { [number]: { number } } }
+	local pad = 8
+	local cells: { [Kind]: { [number]: { number } } } = {
+		movers = {},
+		rotors = {},
+		spikes = {},
+		obstacles = {},
+		givers = {},
+		shards = {},
+		pits = {},
+	}
+	for i, m in movers do
+		local dx = math.abs(m.def.motion.dx)
+		addRange(cells.movers, m.minX - dx - pad, m.maxX + dx + pad, i)
+	end
+	for i, r in def.rotors or {} do
+		local dx = if r.motion then math.abs(r.motion.dx) else 0
+		addRange(cells.rotors, r.x - r.radius - dx - pad, r.x + r.radius + dx + pad, i)
+	end
+	for i, sp in def.spikes do
+		addRange(cells.spikes, sp.x - sp.w - pad, sp.x + sp.w + pad, i)
+	end
+	for i, o in def.obstacles or {} do
+		local reach = math.max(o.hx, o.hy) * 1.5 + (if o.motion then math.abs(o.motion.dx) else 0)
+		addRange(cells.obstacles, o.x - reach - pad, o.x + reach + pad, i)
+	end
+	for i, g in def.givers do
+		addRange(cells.givers, g.x - pad, g.x + pad, i)
+	end
+	for i, sh in def.shards or {} do
+		addRange(cells.shards, sh.x - pad, sh.x + pad, i)
+	end
+	for i, pit in def.pits or {} do
+		addRange(cells.pits, pit.x0, pit.x1, i)
+	end
+	return cells
+end
+
+-- Indices (into the level's list of `kind`) of things that can matter at x.
+function Track.near(level: CompiledLevel, kind: Kind, x: number): { number }
+	return level.cells[kind][math.floor(x / CELL)] or NONE
+end
 
 local function segmentsOf(points: { Types.Vec2 }, id: string, into: { Segment })
 	for i = 1, #points - 1 do
@@ -62,7 +125,7 @@ function Track.compile(def: Types.LevelDef): CompiledLevel
 		segmentsOf(m.points, def.id, segs)
 		table.insert(movers, { def = m, segments = segs, minX = m.points[1].x, maxX = m.points[#m.points].x })
 	end
-	return { def = def, segments = segments, movers = movers }
+	return { def = def, segments = segments, movers = movers, cells = buildCells(def, movers) }
 end
 
 function Track.motionOffset(m: Types.Motion?, t: number): (number, number)
@@ -97,6 +160,39 @@ local function onSegment(s: Segment, x: number): number
 	return s.y0 + (s.y1 - s.y0) * (x - s.x0) / (s.x1 - s.x0)
 end
 
+-- Corners of a rotor at time t, counter-clockwise.
+function Track.rotorCorners(r: Types.RotorDef, t: number): { Types.Vec2 }
+	local ox, oy = Track.motionOffset(r.motion, t)
+	local cx, cy = r.x + ox, r.y + oy
+	local a0 = (r.angle or 0) + r.spin * t
+	local pts: { Types.Vec2 } = {}
+	for i = 0, r.sides - 1 do
+		local a = a0 + TAU * i / r.sides
+		table.insert(pts, { x = cx + r.radius * math.cos(a), y = cy + r.radius * math.sin(a) })
+	end
+	return pts
+end
+
+-- Top edge of a rotor's outline at x: (y, slope), or nil if x misses it.
+local function rotorTop(r: Types.RotorDef, x: number, t: number): (number?, number)
+	local pts = Track.rotorCorners(r, t)
+	local bestY: number? = nil
+	local bestSlope = 0
+	for i = 1, #pts do
+		local a, b = pts[i], pts[i % #pts + 1]
+		local lo, hi = math.min(a.x, b.x), math.max(a.x, b.x)
+		if hi - lo > 1e-6 and x >= lo and x <= hi then
+			local y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+			if bestY == nil or y > bestY then
+				bestY = y
+				-- Slope of the edge read left to right.
+				bestSlope = if b.x > a.x then math.atan2(b.y - a.y, b.x - a.x) else math.atan2(a.y - b.y, a.x - b.x)
+			end
+		end
+	end
+	return bestY, bestSlope
+end
+
 -- Highest ground at x at time t, and its slope. nil over a gap.
 function Track.groundAt(level: CompiledLevel, x: number, t: number): (number?, number)
 	local bestY: number? = nil
@@ -106,7 +202,8 @@ function Track.groundAt(level: CompiledLevel, x: number, t: number): (number?, n
 		bestY = onSegment(s, x)
 		bestSlope = s.slope
 	end
-	for _, m in level.movers do
+	for _, mi in Track.near(level, "movers", x) do
+		local m = level.movers[mi]
 		local ox, oy = Track.motionOffset(m.def.motion, t)
 		local lx = x - ox
 		if lx >= m.minX and lx <= m.maxX then
@@ -118,6 +215,20 @@ function Track.groundAt(level: CompiledLevel, x: number, t: number): (number?, n
 						bestSlope = seg.slope
 					end
 					break
+				end
+			end
+		end
+	end
+	local rotors = level.def.rotors
+	for _, ri in if rotors then Track.near(level, "rotors", x) else NONE do
+		local r = (rotors :: { Types.RotorDef })[ri]
+		if not r.spiked then
+			local ox = if r.motion then math.abs(r.motion.dx) else 0
+			if math.abs(x - r.x) <= r.radius + ox then
+				local y, slope = rotorTop(r, x, t)
+				if y and (bestY == nil or y > bestY) then
+					bestY = y
+					bestSlope = slope
 				end
 			end
 		end
