@@ -6,7 +6,7 @@
 
 local SfxConfig = {}
 
-SfxConfig.sprite = 0
+SfxConfig.sprite = 111180839068465 -- phaseflipper-sfx.mp3, uploaded by adam
 SfxConfig.slot = 3 -- seconds per effect in the file
 
 -- Effect names in file order, with how long each one rings (seconds, within its slot).
