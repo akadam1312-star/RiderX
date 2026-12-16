@@ -8,11 +8,12 @@ TPB = 480  # ticks per beat
 NBARS = 40
 SF2 = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
-# channel: (program, volume, pan 0..127, reverb send)
+# channel: (program, volume, pan 0..127, reverb send). Soft and airy: high violin, cymbal-led
+# drums with no low drums, a fingered bass guitar underneath, flute as a quiet background colour.
 CH = {
-    "violin": (0, 40, 100, 52, 70), "violin2": (1, 40, 70, 40, 70), "flute": (2, 73, 95, 84, 75),
-    "piano": (3, 0, 85, 72, 60), "strings": (4, 48, 70, 44, 80), "stacc": (5, 45, 75, 50, 50),
-    "cello": (6, 42, 95, 64, 40), "timp": (7, 47, 110, 64, 70), "drums": (9, None, 100, 64, 40),
+    "violin": (0, 40, 92, 54, 85), "violin2": (1, 40, 62, 74, 85), "flute": (2, 73, 58, 84, 90),
+    "piano": (3, 0, 80, 70, 70), "strings": (4, 49, 62, 44, 95), "bass": (5, 33, 100, 64, 25),
+    "pizz": (6, 45, 55, 40, 60), "drums": (9, None, 85, 64, 45),
 }
 events = []  # (tick, order, msg)
 def note(inst, bar, beat, beats, m, vel):
@@ -23,7 +24,8 @@ def note(inst, bar, beat, beats, m, vel):
     events.append((t0, 1, mido.Message("note_on", channel=ch, note=int(m), velocity=v)))
     events.append((t1, 0, mido.Message("note_off", channel=ch, note=int(m), velocity=0)))
 def drum(bar, beat, key, vel): note("drums", bar, beat, 0.25, key, vel)
-KICK, SNARE, HAT, CRASH, TOMS = 36, 38, 42, 49, [41, 45, 48]
+HAT, PEDAL, OPEN, RIDE, BELL, CRASH, SPLASH = 42, 44, 46, 51, 53, 49, 55
+SHAKER, TAMB, STICK, CLAP = 70, 54, 37, 39
 
 CYCLE = [(38, [62, 65, 69]), (46, [58, 62, 65]), (41, [60, 65, 69]), (36, [60, 64, 67]),
          (38, [62, 65, 69]), (46, [58, 62, 65]), (36, [60, 64, 67]), (45, [61, 64, 69])]
@@ -37,95 +39,89 @@ THEME = [
     (6, 0, 1.5, 82), (6, 1.5, .5, 81), (6, 2, 1, 77), (6, 3, 1, 74),
     (7, 0, 1, 76), (7, 1, 1, 79), (7, 2, 1, 84), (7, 3, .5, 82), (7, 3.5, .5, 81),
     (8, 0, 2, 81), (8, 2, 1, 76), (8, 3, 1, 73)]
-def theme(start, inst, tr=0, vel=90, only_bars=8):
+def theme(start, inst, tr=0, vel=70, only_bars=8):
     for b, beat, beats, m in THEME:
         if b <= only_bars:
-            accent = 8 if beat == 0 else 0
-            note(inst, start + b - 1, beat, beats * 0.97, m + tr, vel + accent)
+            note(inst, start + b - 1, beat, beats * 1.0, m + tr, vel + (6 if beat == 0 else 0))
 
-def drums_main(bar, k=1.0, fill=False):
-    for b in (0, 2.5, 3): drum(bar, b, KICK, 105 * k)
-    for b in (1, 3): drum(bar, b, SNARE, 95 * k)
-    for e in range(8): drum(bar, e * 0.5, HAT, (70 if e % 2 else 90) * k)
-    if fill:
-        for i, b in enumerate([2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75]):
-            drum(bar, b, TOMS[2 - (i // 3) % 3], (80 + 4 * i) * k)
-def timp(bar, beat, vel, beats=1.5):
-    root = chord(bar)[0]
-    note("timp", bar, beat, beats, root + (12 if root < 41 else 0), vel)
-def stacc(bar, vel=70):
-    _, tri = chord(bar)
-    for e in range(8):
-        acc = e in (0, 3, 6)
-        for m in tri: note("stacc", bar, e * 0.5, 0.3, m, vel + (15 if acc else 0))
-def cello(bar, vel=80):
-    root = chord(bar)[0]
-    for e in range(8): note("cello", bar, e * 0.5, 0.4, root + (12 if e in (3, 7) else 0), vel + (12 if e % 2 == 0 else 0))
-def pad(bar, vel=55, up=0):
+# Cymbal-led groove: 16th hats with a lilt, open hat on the off-beats, shaker, a soft
+# side-stick backbeat. `level` 0..3 adds layers so the drums intensify without any low drum.
+def groove(bar, level, k=1.0):
+    for i in range(16):
+        b = i * 0.25
+        if level >= 1 or i % 2 == 0:
+            drum(bar, b, HAT, (78 if i % 4 == 0 else 62 if i % 2 == 0 else 48) * k)
+    if level >= 1:
+        for b in (0.5, 1.5, 2.5, 3.5): drum(bar, b, OPEN, 58 * k)
+    if level >= 2:
+        for i in range(8): drum(bar, i * 0.5 + 0.25, SHAKER, 55 * k)
+        for b in (1, 3): drum(bar, b, STICK, 70 * k)
+    if level >= 3:
+        for b in (1, 3): drum(bar, b, CLAP, 52 * k)
+        for b in (0, 1, 2, 3): drum(bar, b, RIDE, 50 * k)
+        drum(bar, 3.75, TAMB, 50 * k)
+def swell(bar):  # soft cymbal roll building into the next bar
+    for i in range(16): drum(bar, i * 0.25, RIDE, 25 + 60 * i / 16)
+def bassline(bar, vel=80):
     root, tri = chord(bar)
-    for m in [root + 12] + [x + up for x in tri]: note("strings", bar, 0, 3.95, m, vel)
-def piano_arp(bar, vel=60):
+    r = root + 0 if root >= 40 else root + 12  # keep it in the bass guitar's sweet spot
+    pat = [(0, 1.4, r), (1.5, 0.45, r), (2, 0.9, r + 7), (3, 0.45, r + 12), (3.5, 0.45, r + 10 if (bar % 8) in (1, 5) else r + 7)]
+    for beat, beats, m in pat: note("bass", bar, beat, beats, m, vel + (10 if beat == 0 else 0))
+def pad(bar, vel=45, up=12):
+    root, tri = chord(bar)
+    for m in [x + up for x in tri]: note("strings", bar, 0, 3.95, m, vel)
+def pizz(bar, vel=50):
+    _, tri = chord(bar)
+    for j, p in enumerate([0, 2, 1, 2, 0, 2, 1, 2]): note("pizz", bar, j * 0.5, 0.3, tri[p] + 12, vel)
+def piano_arp(bar, vel=55):
     root, tri = chord(bar)
     ns = [root + 24, tri[0], tri[1], tri[2], tri[0] + 12, tri[2], tri[1], tri[0]]
-    for e, m in enumerate(ns): note("piano", bar, e * 0.5, 0.9, m + 12, vel + (12 if e == 0 else 0))
-def piano_chord(bar, beat, vel=60):
-    root, tri = chord(bar)
-    for m in [root + 24] + [x + 12 for x in tri]: note("piano", bar, beat, 1.9, m, vel)
-def flute_arp(bar, vel=70):
+    for e, m in enumerate(ns): note("piano", bar, e * 0.5, 0.9, m + 12, vel + (10 if e == 0 else 0))
+def flute_bg(bar, vel=45):  # long, low-ish chord tones under the violin
     _, tri = chord(bar)
-    tones = [tri[0] + 12, tri[1] + 12, tri[2] + 12, tri[0] + 24]
-    for j, p in enumerate([0, 1, 2, 3, 2, 1, 2, 3]): note("flute", bar, j * 0.5, 0.45, tones[p], vel + (8 if j % 2 == 0 else 0))
+    note("flute", bar, 0, 1.9, tri[1] + 12 if tri[1] + 12 <= 77 else tri[1], vel)
+    note("flute", bar, 2, 1.9, tri[0] + 12, vel - 5)
 
-# Bars 1-8: drums build from a lone timpani to a full roll; strings and piano fade in.
+# Bars 1-8: hats build from sparse eighths to a full cymbal groove; piano and strings fade in.
 for bar in range(1, 9):
-    g = (bar - 1) / 7
-    timp(bar, 0, 60 + 50 * g)
-    if bar >= 2: timp(bar, 2, 50 + 50 * g)
-    if bar >= 3:
-        step = 0.5 if bar < 7 else 0.25
-        b = 0.0; i = 0
-        while b < 4:
-            drum(bar, b, TOMS[(i // 2) % 3], (55 + 55 * g) * (1.0 if b % 1 == 0 else 0.75)); b += step; i += 1
-    if bar >= 5:
-        for e in range(8): drum(bar, e * 0.5, HAT, 45 + 30 * g)
-        pad(bar, 40 + 6 * (bar - 5)); piano_arp(bar, 45 + 6 * (bar - 5))
-    if bar >= 7: cello(bar, 60)
-for i in range(32): drum(8, i * 0.125, SNARE, 30 + 85 * i / 32)
+    lvl = 0 if bar <= 2 else 1 if bar <= 4 else 2
+    groove(bar, lvl, 0.95 + 0.25 * (bar - 1) / 7)
+    piano_arp(bar, 50 + 3 * bar)
+    if bar <= 4: pad(bar, 30 + 3 * bar)
+    if bar >= 5: pad(bar, 30 + 5 * (bar - 5)); bassline(bar, 60 + 4 * (bar - 5))
+swell(8)
 
-# Bars 9-16: violin theme over full drums.
-drum(9, 0, CRASH, 110)
+# Bars 9-16: soft high violin theme.
+drum(9, 0, SPLASH, 70)
 for bar in range(9, 17):
-    drums_main(bar, 0.95, bar == 16); stacc(bar, 62); cello(bar, 80); pad(bar, 50); timp(bar, 0, 95, 1)
-theme(9, "violin", 0, 100)
+    groove(bar, 2); bassline(bar, 82); pad(bar, 42); piano_arp(bar, 48)
+theme(9, "violin", 12, 70)
 
-# Bars 17-24: flute takes the theme up an octave, violins harmonise, piano chords.
-drum(17, 0, CRASH, 105)
+# Bars 17-24: violin carries on with a harmony a third below; flute and pizzicato underneath.
+drum(17, 0, CRASH, 65)
 for bar in range(17, 25):
-    drums_main(bar, 1.0, bar == 24); stacc(bar, 66); cello(bar, 82); pad(bar, 52); timp(bar, 0, 95, 1)
-    piano_chord(bar, 0, 60)
-theme(17, "flute", 12, 95)
-theme(17, "violin2", -5, 72)
+    groove(bar, 3, 0.95); bassline(bar, 85); pad(bar, 45); pizz(bar, 48); flute_bg(bar, 48)
+theme(17, "violin", 12, 74)
+theme(17, "violin2", 8, 55)
+swell(24)
 
-# Bars 25-28: breakdown. Timpani, high strings, piano arpeggios, lone flute.
+# Bars 25-28: breakdown. Just hats, piano, strings and bass.
 for bar in range(25, 29):
-    timp(bar, 0, 90, 3); pad(bar, 55, 12); piano_arp(bar, 70)
-for i in range(16): drum(28, i * 0.25, TOMS[i % 3], 40 + 70 * i / 16)
-theme(25, "flute", 12, 75, only_bars=4)
+    groove(bar, 0, 0.7); piano_arp(bar, 58); pad(bar, 48); bassline(bar, 65)
+theme(25, "violin", 12, 58, only_bars=4)
+swell(28)
 
-# Bars 29-38: climax. Violin theme in octaves, flute counter-melody, piano, everything.
-drum(29, 0, CRASH, 120); drum(37, 0, CRASH, 115)
+# Bars 29-38: everything, still soft: violin theme with its octave, flute colour, full cymbals.
+drum(29, 0, CRASH, 75); drum(37, 0, SPLASH, 70)
 for bar in range(29, 39):
-    drums_main(bar, 1.05, bar in (32, 36)); stacc(bar, 72); cello(bar, 88); pad(bar, 58, 12); timp(bar, 0, 105, 1)
-    if bar < 37: piano_chord(bar, 0, 70); piano_chord(bar, 2, 58)
-theme(29, "violin", 0, 110)
-theme(29, "violin2", -12, 90)
-for bar in range(29, 37): flute_arp(bar, 70)
-note("violin", 37, 0, 7.8, 74, 105); note("flute", 37, 0, 7.8, 81, 85); note("violin2", 37, 0, 7.8, 69, 85)
+    groove(bar, 3); bassline(bar, 90); pad(bar, 50); piano_arp(bar, 52); pizz(bar, 50); flute_bg(bar, 50)
+theme(29, "violin", 12, 78)
+theme(29, "violin2", 0, 58)
+note("violin", 37, 0, 7.8, 86, 70); note("violin2", 37, 0, 7.8, 81, 55)
 
-# Bars 39-40: settle back to the opening so the track loops into itself.
+# Bars 39-40: settle back to the opening hats so the track loops into itself.
 for bar in (39, 40):
-    timp(bar, 0, 85 - 15 * (bar - 39)); timp(bar, 2, 70 - 15 * (bar - 39))
-    pad(bar, 45 - 8 * (bar - 39)); piano_arp(bar, 55 - 10 * (bar - 39))
+    groove(bar, 1 if bar == 39 else 0, 0.8); pad(bar, 38); piano_arp(bar, 45 - 5 * (bar - 39)); bassline(bar, 60)
 
 # ---------- write MIDI ----------
 mid = mido.MidiFile(ticks_per_beat=TPB)
