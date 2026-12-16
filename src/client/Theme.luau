@@ -16,6 +16,7 @@ local Theme = {
 	moverGlow = Color3.fromRGB(70, 15, 60),
 	hazardMoving = Color3.fromRGB(240, 55, 95), -- spinning / moving spikes
 	giver = Color3.fromRGB(0, 190, 155),
+	shard = Color3.fromRGB(190, 240, 255), -- collectible shards: pale ice white
 	glow = Color3.fromRGB(0, 90, 85),
 	ghost = Color3.fromRGB(180, 255, 250),
 	finish = Color3.fromRGB(220, 230, 230),

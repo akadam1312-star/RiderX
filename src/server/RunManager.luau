@@ -14,7 +14,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
+local ShopService = require("./ShopService")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -86,6 +88,8 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local ticks = s.finishTick or s.tick
 		local isBest = BestTimes.submit(player, run.levelId, ticks, s.score, run.ghost)
 		local newBest = BestTimes.get(player, run.levelId)
+		-- Shards only count once the level is finished, and only ones not banked before.
+		local gained = Profiles.bankShards(player, run.levelId, s.shards)
 		result = {
 			kind = "finish",
 			score = s.score,
@@ -93,7 +97,11 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			ticks = ticks,
 			bestTicks = if newBest then newBest.ticks else ticks,
 			isBest = isBest,
+			shardsGained = gained,
 		}
+		if gained > 0 then
+			ShopService.sendProfile(player)
+		end
 	else
 		result = {
 			kind = "crash",

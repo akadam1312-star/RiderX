@@ -15,6 +15,7 @@ export type Kit = {
 	hints: { Types.HintDef },
 	movers: { Types.MoverDef },
 	boosts: { number },
+	shards: { Types.Vec2 },
 	obstacles: { Types.ObstacleDef },
 }
 
@@ -35,6 +36,7 @@ function LevelKit.new(x: number, y: number): Kit
 		hints = {},
 		movers = {},
 		boosts = {},
+		shards = {},
 		obstacles = {},
 	}
 end
@@ -160,6 +162,12 @@ end
 -- Timed spikes: a spiked block `count` spikes wide that pops up out of flat ground and
 -- sinks back below it every `period` seconds. Fully hidden at the bottom of its travel,
 -- so you can drive over it by timing your speed instead of phasing.
+-- A shard `offset` ahead, `yOffset` above the cursor's ground height (default: on the
+-- ground line, where you ride through it).
+function LevelKit.shard(k: Kit, offset: number, yOffset: number?)
+	table.insert(k.shards, { x = k.x + offset, y = k.y + (yOffset or 1.5) })
+end
+
 -- Phase-jump mark `offset` ahead: phase here and the boost carries you over the jump.
 function LevelKit.boost(k: Kit, offset: number)
 	table.insert(k.boosts, k.x + offset)
@@ -191,6 +199,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		movers = if #k.movers > 0 then k.movers else nil,
 		obstacles = if #k.obstacles > 0 then k.obstacles else nil,
 		boosts = if #k.boosts > 0 then k.boosts else nil,
+		shards = if #k.shards > 0 then k.shards else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

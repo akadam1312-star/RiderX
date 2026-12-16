@@ -55,6 +55,9 @@ export type LevelDef = {
 	-- Phase-jump marks: x positions where phasing on the run-up is how you clear the
 	-- jump ahead. Drawn as chevrons on the track.
 	boosts: { number }?,
+	-- Shards to pick up. Only banked when the level is finished, and each one only once
+	-- per player (the server remembers which).
+	shards: { Vec2 }?,
 	movers: { MoverDef }?,
 	obstacles: { ObstacleDef }?,
 }
@@ -84,6 +87,7 @@ export type BikeState = {
 	phaseTime: number, -- seconds of phase left, 0 when not phasing
 	maxX: number,
 	usedGivers: { number },
+	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
 	finishTick: number?,
 }
@@ -95,6 +99,7 @@ export type SimEvent =
 	| { kind: "PhaseStart" }
 	| { kind: "PhaseEnd" }
 	| { kind: "PhaseRefill", index: number }
+	| { kind: "ShardPickup", index: number }
 	| { kind: "SpikePass", index: number }
 	| { kind: "ChainEnd", chain: number }
 	| { kind: "Finish", ticks: number }
@@ -112,6 +117,7 @@ export type RunResult = {
 	ticks: number?,
 	bestTicks: number?,
 	isBest: boolean,
+	shardsGained: number?, -- new shards banked by this finish
 }
 
 return {}

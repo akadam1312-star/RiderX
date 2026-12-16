@@ -5,6 +5,7 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 
 local RunManager = require("./RunManager")
+local ShopService = require("./ShopService")
 
 -- Players ride a client-drawn bike; no characters needed.
 Players.CharacterAutoLoads = false
@@ -33,4 +34,5 @@ bloom.Size = 16
 bloom.Threshold = 0.9
 bloom.Parent = Lighting
 
+ShopService.start()
 RunManager.start()

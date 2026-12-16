@@ -64,6 +64,7 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		phaseTime = 0,
 		maxX = x,
 		usedGivers = {},
+		shards = {},
 		passedSpikes = {},
 		finishTick = nil,
 	}
@@ -72,6 +73,7 @@ end
 function BikeSim.clone(s: BikeState): BikeState
 	local c = table.clone(s)
 	c.usedGivers = table.clone(s.usedGivers)
+	c.shards = table.clone(s.shards)
 	c.passedSpikes = table.clone(s.passedSpikes)
 	return c
 end
@@ -361,6 +363,13 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 			emit(events, { kind = "PhaseRefill", index = i })
 		end
 	end
+	for i, sh in def.shards or {} do
+		local dx, dy = s.x - sh.x, s.y - sh.y
+		if dx * dx + dy * dy <= Config.Shards.pickupRadius ^ 2 and not table.find(s.shards, i) then
+			table.insert(s.shards, i)
+			emit(events, { kind = "ShardPickup", index = i })
+		end
+	end
 
 	for i, sp in def.spikes do
 		if math.abs(sp.x - s.x) < sp.w + 4 and touchesSpike(s, sp) then
@@ -404,6 +413,7 @@ function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 		or a.chain ~= b.chain
 		or a.jumpFlips ~= b.jumpFlips
 		or #a.usedGivers ~= #b.usedGivers
+		or #a.shards ~= #b.shards
 		or math.abs(a.x - b.x) > 0.05
 		or math.abs(a.y - b.y) > 0.05
 		or math.abs(a.angle - b.angle) > 0.01

@@ -22,6 +22,10 @@ local Remotes = {
 	Snapshot = event(Net.Names.Snapshot),
 	RunResult = event(Net.Names.RunResult),
 	Ghost = event(Net.Names.Ghost),
+	Profile = event(Net.Names.Profile),
+	Shop = event(Net.Names.Shop),
+	Debug = event(Net.Names.Debug),
+	Notice = event(Net.Names.Notice),
 }
 
 folder.Parent = ReplicatedStorage
