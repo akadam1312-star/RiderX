@@ -467,6 +467,13 @@ export type LevelEntry = { id: string, name: string }
 
 -- Fill the level picker. `onPick` gets the chosen level id; the panel closes itself.
 function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string) -> ())
+	-- Three to a row; shrink the rows so every level fits on the panel.
+	local grid = hud.levelPanel:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout?
+	if grid then
+		local rows = math.max(4, math.ceil(#entries / 3))
+		grid.CellSize = UDim2.fromScale(0.3, 0.96 / rows - 0.03)
+		grid.CellPadding = UDim2.fromScale(0.03, 0.03)
+	end
 	for i, entry in entries do
 		local b = Instance.new("TextButton")
 		b.Name = entry.id

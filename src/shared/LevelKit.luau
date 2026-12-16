@@ -20,6 +20,7 @@ export type Kit = {
 	pits: { { x0: number, x1: number, y: number } },
 	obstacles: { Types.ObstacleDef },
 	loops: { Types.LoopDef },
+	circles: { Types.CircleDef },
 }
 
 local CURVE_STEPS = 12
@@ -44,6 +45,7 @@ function LevelKit.new(x: number, y: number): Kit
 		pits = {},
 		obstacles = {},
 		loops = {},
+		circles = {},
 	}
 end
 
@@ -223,6 +225,63 @@ function LevelKit.loop(k: Kit, r: number)
 	LevelKit.flat(k, r + 20)
 end
 
+-- A bow loop: a big loop hanging over a spike pit. The run-in is a thin bridge over
+-- the spikes into the bottom of the loop; you go round once and leave up a ramp on its
+-- right. Nothing under it: hold the throttle the whole way round, or you fall off the
+-- top onto the spikes.
+LevelKit.BOW_EXIT = math.rad(30)
+function LevelKit.bowLoop(k: Kit, r: number, depth: number?)
+	local e1 = LevelKit.BOW_EXIT
+	local cx = k.x + r + 10
+	local y = k.y
+	table.insert(k.pits, { x0 = cx - r - 4, x1 = cx + r + 8, y = y - (depth or 30) })
+	LevelKit.flat(k, r + 10)
+	table.insert(k.loops, { x = cx, y = y, r = r, exit = e1 })
+	local xx, xy = cx + r * math.sin(e1), y + r - r * math.cos(e1)
+	LevelKit.gap(k, xx - cx, xy - y)
+	-- Up and out, easing back to flat.
+	local d = 18
+	LevelKit.curve(k, d * math.cos(e1), d * math.sin(e1), d * math.cos(e1) + d, d * math.sin(e1))
+end
+
+-- A steep ramp that bends up to `angle` (degrees, up to about 80) over `rise` studs and
+-- ends in a lip: it throws you up high with the nose up, ready to land on the side of a
+-- disc. Follow it with a gap.
+function LevelKit.wall(k: Kit, rise: number, angle: number)
+	local a = math.rad(angle)
+	LevelKit.curve(k, rise * 0.8, 0, rise * 0.8 + rise / math.tan(a), rise)
+end
+
+-- A spinning disc you can ride, centred `offset` ahead and `dy` above the cursor.
+-- Negative spin turns clockwise, which carries a rider forward over the top.
+function LevelKit.circle(k: Kit, offset: number, dy: number, r: number, spin: number, motion: Types.Motion?)
+	table.insert(k.circles, { x = k.x + offset, y = k.y + dy, r = r, spin = spin, motion = motion })
+end
+
+type DiscOpts = { step: number?, drop: number?, r: number?, spin: number?, bob: number?, sway: number?, period: number? }
+
+-- A run of spinning discs over a spike pit. A steep wall throws you up onto the side of
+-- the first disc; hold to stick and drive over it, let go on the far side to jump to the
+-- next one, and so on, then drop onto the landing. `bob` / `sway` make the discs move
+-- up and down / side to side (out of step with each other).
+function LevelKit.discRun(k: Kit, count: number, opts: DiscOpts?)
+	local o: DiscOpts = opts or {}
+	local step, drop = o.step or 36, o.drop or 8
+	local r, spin = o.r or 8, o.spin or -1.5
+	LevelKit.wall(k, 10, 70)
+	for i = 0, count - 1 do
+		local motion: Types.Motion? = nil
+		if o.bob or o.sway then
+			local m: Types.Motion = { dx = o.sway or 0, dy = o.bob or 0, period = o.period or 3, phase = i * 0.5 }
+			motion = m
+		end
+		LevelKit.circle(k, 27 + i * step, 20 - i * drop, r, spin, motion)
+	end
+	local last = 27 + (count - 1) * step
+	LevelKit.pit(k, last + 25, 40, -10 - math.max(0, (count - 3) * drop))
+	LevelKit.landing(k, 60, 20)
+end
+
 type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }
 
 -- A spike pit `len` wide: no ground, and a spike floor `depth` below that ends the run.
@@ -300,6 +359,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		rotors = if #k.rotors > 0 then k.rotors else nil,
 		pits = if #k.pits > 0 then k.pits else nil,
 		loops = if #k.loops > 0 then k.loops else nil,
+		circles = if #k.circles > 0 then k.circles else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

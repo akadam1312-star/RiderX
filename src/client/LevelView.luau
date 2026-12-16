@@ -30,6 +30,7 @@ export type LevelView = {
 	obstacles: { [number]: Model },
 	shards: { [number]: BasePart },
 	rotors: { [number]: Model },
+	circles: { [number]: Model },
 	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
 
@@ -430,6 +431,54 @@ local function buildRotor(r: Types.RotorDef, index: number, parent: Instance): M
 	return model
 end
 
+-- Spinning disc: a rim in the moving-ground colour, built round its centre so it can be
+-- turned as a whole, with spokes and a faint fill so the spin reads.
+local DISC_STEPS = 24
+local function buildCircle(c: Types.CircleDef, index: number, parent: Instance): Model
+	local model = Instance.new("Model")
+	model.Name = `Disc{index}`
+	for i = 1, DISC_STEPS do
+		local a0 = (i - 1) / DISC_STEPS * 2 * math.pi
+		local a1 = i / DISC_STEPS * 2 * math.pi
+		-- The riding surface is the outside of the rim; the part sits just inside it.
+		local p0 = Vector2.new(math.cos(a0), math.sin(a0)) * (c.r - TRACK_THICKNESS / 2)
+		local p1 = Vector2.new(math.cos(a1), math.sin(a1)) * (c.r - TRACK_THICKNESS / 2)
+		local d = p1 - p0
+		local mid = (p0 + p1) / 2
+		basePart({
+			name = "Rim",
+			size = Vector3.new(d.Magnitude + 0.15, TRACK_THICKNESS, TRACK_DEPTH),
+			cframe = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X)),
+			color = Theme.mover,
+			parent = model,
+		})
+	end
+	for i = 0, 2 do
+		local a = i / 3 * math.pi
+		local spoke = basePart({
+			name = "Spoke",
+			size = Vector3.new(c.r * 2 - 1, 0.3, 0.3),
+			cframe = CFrame.Angles(0, 0, a) * CFrame.new(0, 0, -0.5),
+			color = Theme.moverHalo,
+			parent = model,
+		})
+		spoke.Transparency = 0.4
+	end
+	local fill = basePart({
+		name = "Fill",
+		size = Vector3.new(0.2, c.r * 2 - 0.4, c.r * 2 - 0.4),
+		cframe = CFrame.new(0, 0, -TRACK_DEPTH / 2 - 0.3) * CFrame.Angles(0, math.pi / 2, 0),
+		color = Theme.moverGlow,
+		parent = model,
+	})
+	fill.Shape = Enum.PartType.Cylinder
+	fill.Transparency = 0.9
+	model.WorldPivot = CFrame.new()
+	model:PivotTo(CFrame.new(c.x, c.y, 0))
+	model.Parent = parent
+	return model
+end
+
 -- Spike floor along the bottom of a pit.
 local function buildPit(pit: { x0: number, x1: number, y: number }, parent: Instance)
 	basePart({
@@ -512,6 +561,11 @@ local function addBuilders(view: LevelView)
 			track(tile, view.rotors, i, buildRotor(r, i, tile.folder))
 		end)
 	end
+	for i, c in def.circles or {} do
+		at(c.x, function(tile)
+			track(tile, view.circles, i, buildCircle(c, i, tile.folder))
+		end)
+	end
 	for _, pit in def.pits or {} do
 		at((pit.x0 + pit.x1) / 2, function(tile)
 			buildPit(pit, tile.folder)
@@ -558,6 +612,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		obstacles = {},
 		shards = {},
 		rotors = {},
+		circles = {},
 		banked = {},
 	}
 	addBuilders(view)
@@ -657,6 +712,13 @@ function LevelView.update(
 			local r = rotorDefs[i]
 			local ox, oy = Track.motionOffset(r.motion, simTime)
 			model:PivotTo(CFrame.new(r.x + ox, r.y + oy, 0) * CFrame.Angles(0, 0, (r.angle or 0) + r.spin * simTime))
+		end
+	end
+	local circleDefs = level.def.circles
+	if circleDefs then
+		for i, model in view.circles do
+			local cx, cy, angle = Track.circlePose(circleDefs[i], simTime)
+			model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
 		end
 	end
 	local t = os.clock()

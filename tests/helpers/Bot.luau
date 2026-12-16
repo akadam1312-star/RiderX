@@ -69,6 +69,53 @@ local function hazardAhead(level: Track.CompiledLevel, s: Types.BikeState): bool
 	return false
 end
 
+-- Plays a jump out to its landing with a fixed rotation target. True if it lands (on
+-- the ground or a disc) and is still riding a moment later.
+local function airProbe(level: Track.CompiledLevel, probe: Types.BikeState, target: number, from: number?): boolean
+	while probe.status == "running" and not probe.grounded and probe.tick < 60 * 180 do
+		BikeSim.step(probe, airInput(probe, target), level)
+	end
+	if probe.status ~= "running" or (from ~= nil and probe.circle == from) then
+		return false
+	end
+	-- Ride on a little: holding on a disc, full throttle on the ground.
+	for _ = 1, 40 do
+		if probe.status ~= "running" or not probe.grounded then
+			break
+		end
+		BikeSim.step(probe, HOLD, level)
+	end
+	return probe.status == "running"
+end
+
+-- On a disc: hold to stick and drive round, let go to fly off. Picks how many ticks to
+-- hold before letting go so the jump lands on the next disc or back on the ground.
+local function planRelease(level: Track.CompiledLevel, s: Types.BikeState): number
+	local from = s.circle
+	for n = 0, 150, 2 do
+		local base = BikeSim.clone(s)
+		for _ = 1, n do
+			BikeSim.step(base, HOLD, level)
+		end
+		if base.status ~= "running" or base.circle ~= from then
+			break
+		end
+		-- Let go; if that doesn't take it off the rim yet, it's not a jump.
+		local off = BikeSim.clone(base)
+		BikeSim.step(off, 0, level)
+		if off.status == "running" and not off.grounded then
+			for offset = 0, 1.2, 0.3 do
+				for _, sign in { 1, -1 } do
+					if airProbe(level, BikeSim.clone(off), offset * sign, from) then
+						return s.tick + n
+					end
+				end
+			end
+		end
+	end
+	return math.huge
+end
+
 local function inCoast(coasts: { Coast }, x: number): boolean
 	for _, c in coasts do
 		if x >= c.x0 and x <= c.x1 then
@@ -84,6 +131,8 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 	local events: { Types.SimEvent } = {}
 	local jumpTarget = 0
 	local wasGrounded = true
+	local onCircle: number? = nil
+	local releaseAt = math.huge
 	while s.status == "running" and s.tick < 60 * 180 do
 		if wasGrounded and not s.grounded then
 			jumpTarget = 0
@@ -111,7 +160,14 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 			end
 		end
 		wasGrounded = s.grounded
-		local input = if s.grounded then (if inCoast(coasts, s.x) then 0 else HOLD) else airInput(s, jumpTarget)
+		if s.circle ~= onCircle then
+			onCircle = s.circle
+			releaseAt = if s.circle then planRelease(level, s) else math.huge
+		end
+		local input = if s.circle
+			then (if s.tick < releaseAt then HOLD else 0)
+			elseif s.grounded then (if inCoast(coasts, s.x) then 0 else HOLD)
+			else airInput(s, jumpTarget)
 		if usePhase and s.meter >= 1 and s.phaseTime <= 0 and hazardAhead(level, s) then
 			input += PHASE
 		end
@@ -123,8 +179,26 @@ end
 
 -- Tries plain full throttle first, then greedily adds throttle-off windows before
 -- wherever it fails, keeping any that get further. Deterministic (fixed seed).
+local solveOnce: (Track.CompiledLevel, number, number, boolean) -> Result
+
 function Bot.solve(level: Track.CompiledLevel, maxFlips: number, attempts: number, usePhase: boolean?): Result
 	local phase = usePhase ~= false
+	-- Doing fewer flips changes when the bot gets to timed pieces further on (as it
+	-- would for a player), so if the most flips can't be timed, try fewer.
+	local best = solveOnce(level, maxFlips, attempts, phase)
+	for flips = maxFlips - 1, 0, -1 do
+		if best.state.status == "finished" then
+			break
+		end
+		local r = solveOnce(level, flips, attempts, phase)
+		if r.state.status == "finished" or r.state.x > best.state.x then
+			best = r
+		end
+	end
+	return best
+end
+
+function solveOnce(level: Track.CompiledLevel, maxFlips: number, attempts: number, phase: boolean): Result
 	-- Tiny LCG so the search is deterministic without Roblox's Random.
 	local seed = 1234
 	local function nextNumber(lo: number, hi: number): number

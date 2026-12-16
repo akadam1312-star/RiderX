@@ -17,6 +17,8 @@ local DEFS: { Types.LevelDef } = {
 	require("./Levels/Level09"),
 	require("./Levels/Level10"),
 	require("./Levels/Level11"),
+	require("./Levels/Level12"),
+	require("./Levels/Level13"),
 }
 
 local LevelRegistry = {}

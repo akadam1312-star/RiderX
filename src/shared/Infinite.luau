@@ -132,6 +132,8 @@ Infinite.CHUNKS = {
 	{
 		name = "spin bar",
 		tier = 2,
+		-- Timing only, no phase block: never straight after a phase section.
+		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 50)
 			LevelKit.spinBar(k, 50, 9, 17, 1.1)
@@ -251,6 +253,7 @@ Infinite.CHUNKS = {
 	{
 		name = "spiked square",
 		tier = 3,
+		fussy = true, -- a bridge: needs normal speed going in
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
@@ -284,6 +287,8 @@ Infinite.CHUNKS = {
 	{
 		name = "bar pair",
 		tier = 4,
+		-- Timing only, no phase block: never straight after a phase section.
+		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 60)
 			LevelKit.spinBar(k, 40, 9, 17, 1.3)
@@ -294,6 +299,7 @@ Infinite.CHUNKS = {
 	{
 		name = "spiked pair",
 		tier = 4,
+		fussy = true, -- a bridge: needs normal speed going in
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
@@ -315,6 +321,7 @@ Infinite.CHUNKS = {
 	{
 		name = "spiked triangles",
 		tier = 4,
+		fussy = true, -- a bridge: needs normal speed going in
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
@@ -398,6 +405,137 @@ Infinite.CHUNKS = {
 			LevelKit.kicker(k, 45, 18)
 			LevelKit.gap(k, 75, -8)
 			LevelKit.landing(k, 75, 45)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	-- Jumps, diagonal movers, bow loops and discs (v0.28).
+	{
+		name = "gap jumps",
+		tier = 1,
+		fussy = true,
+		build = function(k)
+			for _ = 1, 3 do
+				LevelKit.kicker(k, 30, 8)
+				LevelKit.gap(k, 45, -8)
+				LevelKit.landing(k, 40, 12)
+				LevelKit.flat(k, 40)
+			end
+		end,
+	},
+	{
+		name = "step up",
+		tier = 1,
+		build = function(k)
+			LevelKit.flat(k, 30)
+			LevelKit.kicker(k, 45, 16)
+			LevelKit.gap(k, 55, -4)
+			LevelKit.flat(k, 70)
+		end,
+	},
+	{
+		name = "pit jump",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 20)
+			LevelKit.kicker(k, 45, 14)
+			LevelKit.pit(k, 75, 30, -12)
+			LevelKit.landing(k, 50, 20)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "diagonal lift",
+		tier = 2,
+		fussy = true,
+		build = function(k)
+			LevelKit.kicker(k, 40, 10)
+			LevelKit.platform(k, 40, -4, 75, 10, 8, 3.2)
+			LevelKit.pit(k, 125, 40, -8)
+			LevelKit.landing(k, 40, 14)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "bow loop",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.bowLoop(k, 18)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "diagonal steps",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.kicker(k, 40, 10)
+			LevelKit.platform(k, 45, -4, 60, 12, 10, 3, 0)
+			LevelKit.platform(k, 130, -10, 60, 12, -10, 3, 0.5)
+			LevelKit.pit(k, 215, 40, -18)
+			LevelKit.landing(k, 40, 10)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "disc hop",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.discRun(k, 2)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "bow kick",
+		tier = 3,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.bowLoop(k, 18)
+			LevelKit.flat(k, 30)
+			LevelKit.kicker(k, 45, 14)
+			LevelKit.gap(k, 65, -10)
+			LevelKit.landing(k, 65, 35)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "disc chain",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.discRun(k, 4)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "swaying discs",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.discRun(k, 3, { sway = 6, spin = -2.5 })
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "bobbing discs",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.discRun(k, 3, { bob = 5, period = 2.6 })
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "big bow",
+		tier = 4,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.bowLoop(k, 21)
 			LevelKit.flat(k, 50)
 		end,
 	},
@@ -528,6 +666,7 @@ function Infinite.newGenerator(seed: number): Generator
 		rotors = k.rotors,
 		pits = k.pits,
 		loops = k.loops,
+		circles = k.circles,
 	}
 	return {
 		rand = rng(seed),

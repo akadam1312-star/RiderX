@@ -60,10 +60,25 @@ export type RotorDef = {
 -- A loop-de-loop standing on flat ground: you ride in at its bottom (x), round the
 -- inside of the circle and out again where you came in. Too slow and you fall off the
 -- top. `y` is the ground height at x.
+--
+-- A bow loop hangs over a spike pit instead: you go round once and leave up a ramp
+-- `exit` radians past the bottom. There is no ground under it, so falling off is death.
 export type LoopDef = {
 	x: number,
 	y: number,
 	r: number,
+	exit: number?,
+}
+
+-- A spinning disc you can ride round the outside of. Land on it (usually on its side,
+-- off a steep ramp), hold to grip and drive round, let go to fly off along the rim.
+-- spin is rad/s, positive anticlockwise; a clockwise disc carries you forward.
+export type CircleDef = {
+	x: number,
+	y: number,
+	r: number,
+	spin: number,
+	motion: Motion?,
 }
 
 export type LevelDef = {
@@ -91,6 +106,7 @@ export type LevelDef = {
 	-- Spike pits: falling below y while between x0 and x1 ends the run.
 	pits: { { x0: number, x1: number, y: number } }?,
 	loops: { LoopDef }?,
+	circles: { CircleDef }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"
@@ -120,6 +136,8 @@ export type BikeState = {
 	lastGroundY: number, -- body height the last time the bike was on the ground
 	loop: number?, -- index of the loop being ridden round, if any
 	loopAngle: number, -- how far round it (0 at the bottom, 2*pi all the way)
+	circle: number?, -- index of the disc being ridden, if any
+	circleAngle: number, -- where on it: angle from the disc's centre (pi/2 = on top)
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
