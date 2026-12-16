@@ -1,6 +1,6 @@
 --!strict
 -- Level 11 "Gauntlet": a bit of everything. Saws to phase through, a sliding
--- platform, spiked square bridges, pop-up spikes to time and a triangle bridge.
+-- platform, spiked square bridges, pop-up spikes to time and triangle jumps.
 -- Every phase section ends on safe ground, and each spiked bridge has only one
 -- spiked square, so one phase always covers it.
 
@@ -44,9 +44,11 @@ LevelKit.popper(k, 20, 2, 2.4)
 LevelKit.flat(k, 120)
 LevelKit.shard(k, -40)
 LevelKit.hill(k, 120, -30)
-LevelKit.flat(k, 60)
-LevelKit.rotorBridge(k, 6, { sides = 3, spin = 0.6, gap = 12 })
-LevelKit.flat(k, 100)
+-- Long flat run-out after the slope: room to ease off and time the first triangle.
+LevelKit.flat(k, 170)
+LevelKit.hint(k, -110, "Ease off here, then hop triangle to triangle")
+LevelKit.triangleJumps(k, 4)
+LevelKit.flat(k, 110)
 LevelKit.giver(k, -25)
 LevelKit.rotorBridge(k, 6, { spiked = { 4 }, spin = 0.5 })
 LevelKit.flat(k, 160)
