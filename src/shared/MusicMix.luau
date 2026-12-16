@@ -72,4 +72,18 @@ function MusicMix.shuffle(count: number, nextInt: (number, number) -> number, av
 	return order
 end
 
+-- Whether the local rider is in first place, with hysteresis: you take the lead only once
+-- you are `margin` ahead of everyone, and lose it only once someone is `margin` ahead of you.
+-- `others` are the other riders' x positions; alone in a race you are always leading.
+function MusicMix.isLeading(myX: number, others: { number }, wasLeading: boolean, margin: number): boolean
+	local best = -math.huge
+	for _, x in others do
+		best = math.max(best, x)
+	end
+	if wasLeading then
+		return best <= myX + margin
+	end
+	return myX > best + margin
+end
+
 return MusicMix

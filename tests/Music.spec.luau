@@ -52,3 +52,12 @@ for mode, list in MusicConfig.tracks do
 	end
 end
 print("  ok  track lists")
+
+-- Race leader detection with hysteresis.
+assert(MusicMix.isLeading(10, {}, false, 2), "alone: leading")
+assert(not MusicMix.isLeading(0, { 0, 0 }, false, 2), "side by side at the start: nobody leads")
+assert(MusicMix.isLeading(5, { 0, 2 }, false, 2), "clear ahead takes the lead")
+assert(not MusicMix.isLeading(3, { 2 }, false, 2), "barely ahead doesn't take it yet")
+assert(MusicMix.isLeading(3, { 4 }, true, 2), "barely passed keeps it (no flicker)")
+assert(not MusicMix.isLeading(3, { 6 }, true, 2), "clearly passed loses it")
+print("  ok  race leader")

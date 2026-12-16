@@ -16,6 +16,16 @@ MusicConfig.tracks = {
 	race = {},
 } :: { [Mode]: { number } }
 
+-- Races: two versions of the same race track (same tempo and length), played in sync.
+-- Whoever is in first place hears `leader`; everyone behind hears `chaser`. On an overtake
+-- the music crossfades on the beat. Set both to use it (0 = off, falls back to tracks.race).
+MusicConfig.race = {
+	leader = 0, -- hard rock guitar version (race-guitar-hardrock.mp3)
+	chaser = 0, -- roots rock guitar version (race-guitar-rootsrock.mp3)
+	overtakeFade = 0.6, -- seconds
+	leadMargin = 2, -- studs you must be clear by to take (or lose) first place, so it doesn't flicker
+}
+
 MusicConfig.volume = 0.5 -- master music volume when riding, 0..1
 MusicConfig.crossfade = 1.5 -- seconds to fade between tracks (and between modes)
 MusicConfig.smoothing = 4 -- how quickly the mix follows the ride, per second

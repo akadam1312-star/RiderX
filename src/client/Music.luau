@@ -2,8 +2,12 @@
 -- Background music. Plays a shuffled playlist per mode (levels, infinite, race),
 -- crossfades between tracks and modes, and shapes the mix from the ride: muffled while
 -- not riding, a little louder with each flip in a chain, brighter while phasing.
+-- In races (when MusicConfig.race has both ids) two synced versions of the race track
+-- play at once: first place hears one, everyone behind hears the other, and an overtake
+-- crossfades between them on the beat.
 -- Tracks live in shared/MusicConfig; the mix rules in shared/MusicMix.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
@@ -11,16 +15,21 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Hud = require("./Hud")
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
+local Remotes = require("./Remotes")
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local Music = {}
 
 local LOAD_TIMEOUT = 8 -- seconds; a track that hasn't loaded by then is skipped
+local RESYNC = 0.08 -- seconds of drift between the two race layers before they are realigned
 
 type Voice = {
 	sound: Sound,
+	id: number,
 	gain: number, -- crossfade gain, 0..1
-	fadingOut: boolean,
+	target: number, -- where gain is heading
+	fade: number, -- seconds for a full fade
+	dispose: boolean, -- destroy once faded out
 	startedAt: number,
 }
 
@@ -40,25 +49,64 @@ local current: Voice? = nil
 local failed: { [number]: boolean } = {} -- track ids that never loaded, skipped from then on
 local mix: MusicMix.Mix = { volume = MusicConfig.idleVolume, highGain = 0, midGain = 0 }
 
+-- Race layers (leader / chaser), when in use.
+local leaderVoice: Voice? = nil
+local chaserVoice: Voice? = nil
+local leading = false
+local othersX: { number } = {}
+
 local function anyTracks(): boolean
 	for _, list in MusicConfig.tracks do
 		if #list > 0 then
 			return true
 		end
 	end
-	return false
+	return MusicConfig.race.leader > 0 and MusicConfig.race.chaser > 0
 end
 
-local function fadeOutCurrent()
-	local v = current
+local function raceLayers(): boolean
+	return MusicConfig.race.leader > 0 and MusicConfig.race.chaser > 0
+end
+
+local function newVoice(id: number, looped: boolean, gain: number, target: number): Voice
+	local sound = Instance.new("Sound")
+	sound.Name = `Music{id}`
+	sound.SoundId = `rbxassetid://{id}`
+	sound.Looped = looped
+	sound.Volume = 0
+	sound.SoundGroup = group
+	sound.Parent = SoundService
+	local v: Voice = {
+		sound = sound,
+		id = id,
+		gain = gain,
+		target = target,
+		fade = MusicConfig.crossfade,
+		dispose = false,
+		startedAt = os.clock(),
+	}
+	table.insert(voices, v)
+	return v
+end
+
+local function fadeOut(v: Voice?)
 	if v then
-		v.fadingOut = true
+		v.target = 0
+		v.fade = MusicConfig.crossfade
+		v.dispose = true
 	end
-	current = nil
+end
+
+local function stopLayers()
+	fadeOut(leaderVoice)
+	fadeOut(chaserVoice)
+	leaderVoice = nil
+	chaserVoice = nil
 end
 
 local function playNext()
-	fadeOutCurrent()
+	fadeOut(current)
+	current = nil
 	local count = #playlist
 	if count == 0 then
 		return
@@ -76,26 +124,40 @@ local function playNext()
 		local id = playlist[index]
 		if not failed[id] then
 			lastIndex = index
-			local sound = Instance.new("Sound")
-			sound.Name = `Music{id}`
-			sound.SoundId = `rbxassetid://{id}`
-			sound.Looped = count == 1
-			sound.Volume = 0
-			sound.SoundGroup = group
-			sound.Parent = SoundService
-			sound:Play()
-			local v: Voice = { sound = sound, gain = 0, fadingOut = false, startedAt = os.clock() }
-			table.insert(voices, v)
+			local v = newVoice(id, count == 1, 0, 1)
+			v.sound:Play()
 			current = v
 			return
 		end
 	end
 end
 
+local function startLayers()
+	fadeOut(current)
+	current = nil
+	playlist = {}
+	leading = false
+	local lead = newVoice(MusicConfig.race.leader, true, 0, 0)
+	local chase = newVoice(MusicConfig.race.chaser, true, 0, 1)
+	-- Start both in the same frame so they stay on the same beat.
+	lead.sound:Play()
+	chase.sound:Play()
+	leaderVoice = lead
+	chaserVoice = chase
+end
+
 local function setMode(newMode: MusicConfig.Mode)
+	local wasRace = mode == "race"
 	mode = newMode
+	if newMode == "race" and raceLayers() then
+		startLayers()
+		return
+	end
+	if wasRace then
+		stopLayers()
+	end
 	local list = MusicMix.playlist(newMode)
-	if list == playlist then
+	if list == playlist and current then
 		return -- same tracks (a mode falling back to the level list): keep playing
 	end
 	playlist = list
@@ -110,6 +172,20 @@ local function refreshButton()
 	if b then
 		b.Text = if muted then "MUSIC OFF" else "MUSIC ON"
 	end
+end
+
+local function onRacePos(list: unknown)
+	if typeof(list) ~= "table" then
+		return
+	end
+	local me = Players.LocalPlayer.UserId
+	local xs: { number } = {}
+	for _, pos in list :: { Types.RiderPos } do
+		if typeof(pos) == "table" and pos.id ~= me and typeof(pos.x) == "number" then
+			table.insert(xs, pos.x)
+		end
+	end
+	othersX = xs
 end
 
 function Music.isMuted(): boolean
@@ -133,6 +209,7 @@ function Music.start(hud: Hud.Hud)
 	e.Parent = g
 	group = g
 	eq = e
+	Remotes.RacePos.OnClientEvent:Connect(onRacePos)
 	if anyTracks() then
 		local b = Hud.topButton(hud, "MusicButton", "MUSIC ON", 4)
 		b.Activated:Connect(function()
@@ -143,6 +220,50 @@ function Music.start(hud: Hud.Hud)
 	end
 end
 
+local function updateLayers(s: Types.BikeState?)
+	local lead, chase = leaderVoice, chaserVoice
+	if lead == nil or chase == nil then
+		return
+	end
+	if s then
+		local now = MusicMix.isLeading(s.x, othersX, leading, MusicConfig.race.leadMargin)
+		if now ~= leading then
+			leading = now
+			lead.fade = MusicConfig.race.overtakeFade
+			chase.fade = MusicConfig.race.overtakeFade
+		end
+	end
+	lead.target = if leading then 1 else 0
+	chase.target = if leading then 0 else 1
+	-- Keep the two layers on the same beat.
+	local a, b = lead.sound, chase.sound
+	if a.IsLoaded and b.IsLoaded and math.abs(a.TimePosition - b.TimePosition) > RESYNC then
+		b.TimePosition = a.TimePosition
+	end
+end
+
+local function updatePlaylist()
+	-- Next track: crossfade in before this one ends, or skip one that won't load.
+	local cur = current
+	if cur == nil then
+		return
+	end
+	local sound = cur.sound
+	local now = os.clock()
+	if not sound.IsLoaded then
+		if now - cur.startedAt > LOAD_TIMEOUT then
+			failed[cur.id] = true
+			warn(`[Music] track {cur.id} did not load; skipping it (check the id in MusicConfig)`)
+			playNext()
+		end
+	elseif not sound.Looped and sound.TimeLength > 0 then
+		local left = sound.TimeLength - sound.TimePosition
+		if left <= MusicConfig.crossfade or (not sound.IsPlaying and now - cur.startedAt > 1) then
+			playNext()
+		end
+	end
+end
+
 -- Called every frame with the mode and the local bike state (nil before the first run).
 function Music.update(dt: number, newMode: MusicConfig.Mode, s: Types.BikeState?)
 	local g = group
@@ -150,6 +271,7 @@ function Music.update(dt: number, newMode: MusicConfig.Mode, s: Types.BikeState?
 		return
 	end
 	if newMode ~= mode then
+		othersX = {}
 		setMode(newMode)
 	end
 
@@ -166,40 +288,24 @@ function Music.update(dt: number, newMode: MusicConfig.Mode, s: Types.BikeState?
 		e.MidGain = mix.midGain
 	end
 
-	-- Next track: crossfade in before this one ends, or skip one that won't load.
-	local cur = current
-	if cur then
-		local sound = cur.sound
-		local now = os.clock()
-		if not sound.IsLoaded then
-			if now - cur.startedAt > LOAD_TIMEOUT then
-				local id = playlist[lastIndex or 0]
-				if id then
-					failed[id] = true
-					warn(`[Music] track {id} did not load; skipping it (check the id in MusicConfig)`)
-				end
-				playNext()
-			end
-		elseif not sound.Looped and sound.TimeLength > 0 then
-			local left = sound.TimeLength - sound.TimePosition
-			if left <= MusicConfig.crossfade or (not sound.IsPlaying and now - cur.startedAt > 1) then
-				playNext()
-			end
-		end
+	if leaderVoice then
+		updateLayers(s)
+	else
+		updatePlaylist()
 	end
 
-	local step = dt / math.max(MusicConfig.crossfade, 0.01)
 	for i = #voices, 1, -1 do
 		local v = voices[i]
-		if v.fadingOut then
-			v.gain -= step
-			if v.gain <= 0 then
-				v.sound:Destroy()
-				table.remove(voices, i)
-				continue
-			end
-		else
-			v.gain = math.min(v.gain + step, 1)
+		local step = dt / math.max(v.fade, 0.01)
+		if v.gain < v.target then
+			v.gain = math.min(v.gain + step, v.target)
+		elseif v.gain > v.target then
+			v.gain = math.max(v.gain - step, v.target)
+		end
+		if v.dispose and v.gain <= 0 then
+			v.sound:Destroy()
+			table.remove(voices, i)
+			continue
 		end
 		v.sound.Volume = v.gain
 	end
