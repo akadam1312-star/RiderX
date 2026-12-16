@@ -25,11 +25,11 @@ local Infinite = {}
 
 Infinite.ID = "infinite"
 Infinite.NAME = "Infinite"
-Infinite.SECTIONS = 120
+Infinite.PAGE_SECTIONS = 4 -- sections added at a time as you ride
 -- Falling this far below the last ground you touched ends the run (there is no fixed
 -- floor, because the course wanders up and down).
 Infinite.FALL_DEPTH = 200
-Infinite.DISTANCE_PER_POINT = 50
+Infinite.DISTANCE_PER_POINT = 400
 
 local function saw(k: Kit, offset: number, bob: number, period: number, phase: number, r: number?)
 	LevelKit.obstacle(k, offset, 3, {
@@ -116,7 +116,7 @@ Infinite.CHUNKS = {
 		build = function(k)
 			LevelKit.flat(k, 40)
 			LevelKit.peak(k, 30, 60)
-			LevelKit.flat(k, 45)
+			LevelKit.flat(k, 65)
 			LevelKit.peak(k, 30, 60)
 			LevelKit.flat(k, 50)
 		end,
@@ -351,6 +351,57 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 140)
 		end,
 	},
+	-- Loops and swoops: momentum terrain. A loop needs speed going in; a swoop drops you
+	-- into a deep curve that throws you up a ramp into a big jump.
+	{
+		name = "loop",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 50)
+			LevelKit.loop(k, 13)
+			LevelKit.flat(k, 30)
+		end,
+	},
+	{
+		name = "swoop",
+		tier = 2,
+		drops = true,
+		build = function(k)
+			LevelKit.kicker(k, 40, 12)
+			LevelKit.gap(k, 55, -6)
+			-- Land on the top of a deep curve that bottoms out and sweeps up into a kicker.
+			LevelKit.landing(k, 70, 45)
+			-- No gap after the ramp: a slow bike just rolls over the top and down.
+			LevelKit.curve(k, 35, 0, 60, 22)
+			LevelKit.landing(k, 120, 60)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "loop kick",
+		tier = 3,
+		build = function(k)
+			LevelKit.flat(k, 50)
+			LevelKit.loop(k, 13)
+			LevelKit.kicker(k, 45, 14)
+			LevelKit.gap(k, 65, -10)
+			LevelKit.landing(k, 65, 35)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "swoop loop",
+		tier = 4,
+		drops = true,
+		build = function(k)
+			LevelKit.hill(k, 90, -45)
+			LevelKit.loop(k, 14)
+			LevelKit.kicker(k, 45, 18)
+			LevelKit.gap(k, 75, -8)
+			LevelKit.landing(k, 75, 45)
+			LevelKit.flat(k, 50)
+		end,
+	},
 } :: { Chunk }
 
 -- Tiny deterministic RNG (same numbers on client and server, no Roblox Random needed).
@@ -365,9 +416,16 @@ local function rng(seed: number): () -> number
 	end
 end
 
--- How hard the course is around section `i`: 1 at the start, approaching 4.2.
+-- How hard the course is around section `i` (used for fixed-length test courses):
+-- 1 at the start, approaching 4.2.
 function Infinite.difficulty(i: number): number
 	return 1 + 3.2 * (1 - math.exp(-i / 30))
+end
+
+-- How hard the next sections are for a player on `score` points: 1 at the start,
+-- about 3.4 at 50 and 4 (almost all of the hardest sections) by 100.
+function Infinite.difficultyForScore(score: number): number
+	return 1 + 3.2 * (1 - math.exp(-math.max(0, score) / 38))
 end
 
 local function weight(chunk: Chunk, d: number): number
@@ -377,67 +435,150 @@ end
 
 export type Placed = { x: number, name: string }
 
--- Build the course for `seed`. `sections` defaults to Infinite.SECTIONS. `skip` starts
--- the difficulty that many sections in (tests use it to try the hard end on a short
--- course). Also returns where each section starts (for tests and debugging).
-function Infinite.generate(seed: number, sections: number?, skip: number?): (Types.LevelDef, { Placed })
-	local count = sections or Infinite.SECTIONS
-	local rand = rng(seed)
+-- Builds an infinite course a page at a time. The same seed and the same sequence of
+-- addPage scores always give the same course, so the server (which decides the score)
+-- and the client (told the score for each page) build identical tracks.
+export type Generator = {
+	rand: () -> number,
+	kit: LevelKit.Kit,
+	def: Types.LevelDef,
+	last: Chunk?,
+	runOut: number,
+	afterPhase: boolean,
+	layout: { Placed },
+	pages: { number }, -- x where each page starts
+}
+
+-- Shards placed before a section at difficulty d: none at first, up to 4 when hard.
+local function shardCount(rand: () -> number, d: number): number
+	local n = (d - 1) * 1.3 + rand() * 0.8 - 0.3
+	return math.clamp(math.floor(n), 0, 4)
+end
+
+local function addSection(gen: Generator, d: number)
+	local k = gen.kit
+	local rand = gen.rand
+	-- Between sections: a slope back toward height 0 so the course doesn't wander off
+	-- forever, then a run-up (longer after a phase section, so phase speed has worn off
+	-- before the next jump). Shards sit on the run-up.
+	if math.abs(k.y) > 70 then
+		LevelKit.flat(k, 30)
+		LevelKit.hill(k, 140, math.clamp(-k.y * 0.7, -50, 40))
+	end
+	local shards = shardCount(rand, d)
+	local runOut = math.max(gen.runOut, 10 + shards * 8)
+	LevelKit.flat(k, runOut)
+	for i = 1, shards do
+		LevelKit.shard(k, -runOut + 2 + i * 8)
+	end
+	local total = 0
+	local pool: { Chunk } = {}
+	local weights: { number } = {}
+	for _, c in Infinite.CHUNKS do
+		if c ~= gen.last and not (c.drops and k.y < -90) and not (c.fussy and gen.afterPhase) then
+			local w = weight(c, d)
+			table.insert(pool, c)
+			table.insert(weights, w)
+			total += w
+		end
+	end
+	local r = rand() * total
+	local chosen = pool[#pool]
+	for j, c in pool do
+		r -= weights[j]
+		if r <= 0 then
+			chosen = c
+			break
+		end
+	end
+	table.insert(gen.layout, { x = k.x, name = chosen.name })
+	local giversBefore = #k.givers
+	chosen.build(k)
+	gen.last = chosen
+	gen.afterPhase = #k.givers > giversBefore
+	gen.runOut = if gen.afterPhase then 120 else 30
+end
+
+-- A new generator with just the opening stretch built.
+function Infinite.newGenerator(seed: number): Generator
 	local k = LevelKit.new(-40, 0)
 	LevelKit.flat(k, 100)
 	LevelKit.hint(k, 0, "INFINITE: flips score the points. Chain them!")
 	LevelKit.flat(k, 40)
-	local last: Chunk? = nil
-	local layout: { Placed } = {}
-	local runOut = 30
-	local afterPhase = false
-	for i = 1, count do
-		-- Between sections: a run-up (longer after a phase section, so phase speed has
-		-- worn off before the next jump), and a slope back toward height 0 so the course
-		-- doesn't wander off forever.
-		if math.abs(k.y) > 70 then
-			LevelKit.flat(k, 30)
-			LevelKit.hill(k, 140, math.clamp(-k.y * 0.7, -50, 40))
-		end
-		LevelKit.flat(k, runOut)
-		local d = Infinite.difficulty(i - 1 + (skip or 0))
-		local total = 0
-		local pool: { Chunk } = {}
-		local weights: { number } = {}
-		for _, c in Infinite.CHUNKS do
-			if c ~= last and not (c.drops and k.y < -90) and not (c.fussy and afterPhase) then
-				local w = weight(c, d)
-				table.insert(pool, c)
-				table.insert(weights, w)
-				total += w
-			end
-		end
-		local r = rand() * total
-		local chosen = pool[#pool]
-		for j, c in pool do
-			r -= weights[j]
-			if r <= 0 then
-				chosen = c
-				break
-			end
-		end
-		table.insert(layout, { x = k.x, name = chosen.name })
-		local giversBefore = #k.givers
-		chosen.build(k)
-		last = chosen
-		afterPhase = #k.givers > giversBefore
-		runOut = if afterPhase then 120 else 30
-	end
-	LevelKit.flat(k, 260)
-	local def = LevelKit.build(k, Infinite.ID, Infinite.NAME, -80)
-	def.killY = -math.huge
-	def.fallDepth = Infinite.FALL_DEPTH
-	return def, layout
+	-- The def shares the kit's lists, so sections added later show up in it.
+	local def: Types.LevelDef = {
+		id = Infinite.ID,
+		name = Infinite.NAME,
+		startX = 0,
+		pieces = k.pieces,
+		spikes = k.spikes,
+		givers = k.givers,
+		finishX = math.huge,
+		killY = -math.huge,
+		fallDepth = Infinite.FALL_DEPTH,
+		hints = k.hints,
+		movers = k.movers,
+		obstacles = k.obstacles,
+		boosts = k.boosts,
+		shards = k.shards,
+		rotors = k.rotors,
+		pits = k.pits,
+		loops = k.loops,
+	}
+	return {
+		rand = rng(seed),
+		kit = k,
+		def = def,
+		last = nil,
+		runOut = 30,
+		afterPhase = false,
+		layout = {},
+		pages = {},
+	}
 end
 
-function Infinite.compile(seed: number, sections: number?): Track.CompiledLevel
-	local def = Infinite.generate(seed, sections)
-	return Track.compile(def)
+-- Append one page of sections, as hard as `score` calls for.
+function Infinite.addPage(gen: Generator, score: number)
+	table.insert(gen.pages, gen.kit.x)
+	local d = Infinite.difficultyForScore(score)
+	for _ = 1, Infinite.PAGE_SECTIONS do
+		addSection(gen, d)
+	end
+end
+
+-- Start a live infinite course: the opening plus two pages at score 0.
+function Infinite.newCourse(seed: number): (Track.CompiledLevel, Generator)
+	local gen = Infinite.newGenerator(seed)
+	Infinite.addPage(gen, 0)
+	Infinite.addPage(gen, 0)
+	return Track.compile(gen.def), gen
+end
+
+-- True once the bike has reached the last page: time to add the next one.
+function Infinite.needsPage(gen: Generator, x: number): boolean
+	return x >= gen.pages[#gen.pages]
+end
+
+-- Add a page to a live course and update its compiled level in place.
+function Infinite.extend(level: Track.CompiledLevel, gen: Generator, score: number)
+	Infinite.addPage(gen, score)
+	local fresh = Track.compile(gen.def)
+	level.segments = fresh.segments
+	level.movers = fresh.movers
+	level.cells = fresh.cells
+end
+
+-- A fixed-length course (tests): `sections` sections whose difficulty climbs with the
+-- section number, starting `skip` sections in, then a finish. Also returns where each
+-- section starts.
+function Infinite.generate(seed: number, sections: number?, skip: number?): (Types.LevelDef, { Placed })
+	local gen = Infinite.newGenerator(seed)
+	for i = 1, sections or 120 do
+		addSection(gen, Infinite.difficulty(i - 1 + (skip or 0)))
+	end
+	LevelKit.flat(gen.kit, 260)
+	gen.def.finishX = gen.kit.x - 80
+	return gen.def, gen.layout
 end
 
 -- Points for a run: flip points (the main thing) plus a trickle for distance, one per

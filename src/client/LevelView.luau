@@ -22,6 +22,7 @@ export type LevelView = {
 	tiles: { [number]: Tile }, -- tiles currently built
 	firstTile: number?, -- range of tiles currently built
 	lastTile: number?,
+	endTile: number, -- last tile with anything in it
 	-- Built pieces that move or animate, by index in the level's lists. Entries are
 	-- missing while their tile isn't built.
 	givers: { [number]: BasePart },
@@ -100,6 +101,21 @@ local function buildSegment(seg: Track.Segment, i: number, parent: Instance, col
 			})
 			joint.Shape = Enum.PartType.Cylinder
 		end
+	end
+end
+
+-- A loop-de-loop: a full circle of track standing on the ground at (x, y).
+local LOOP_STEPS = 28
+local function buildLoop(l: Types.LoopDef, parent: Instance)
+	local cx, cy = l.x, l.y + l.r
+	for i = 1, LOOP_STEPS do
+		local a0 = (i - 1) / LOOP_STEPS * 2 * math.pi
+		local a1 = i / LOOP_STEPS * 2 * math.pi
+		-- Drawn as the inside surface the wheels ride on, so the line faces the centre.
+		local x0, y0 = cx + l.r * math.sin(a0), cy - l.r * math.cos(a0)
+		local x1, y1 = cx + l.r * math.sin(a1), cy - l.r * math.cos(a1)
+		local seg: Track.Segment = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, slope = math.atan2(y1 - y0, x1 - x0) }
+		buildSegment(seg, i, parent, STATIC_COLORS)
 	end
 end
 
@@ -446,27 +462,13 @@ local function track<T>(tile: Tile, map: { [number]: T }, index: number, inst: T
 	end)
 end
 
-function LevelView.build(level: Track.CompiledLevel): LevelView
-	local folder = Instance.new("Folder")
-	folder.Name = "Level"
+-- Work out what goes in each tile (nothing is built until the camera gets near).
+local function addBuilders(view: LevelView)
+	local level = view.level
 	local def = level.def
-	local view: LevelView = {
-		folder = folder,
-		backdrop = buildBackdrop(folder),
-		level = level,
-		builders = {},
-		tiles = {},
-		firstTile = nil,
-		lastTile = nil,
-		givers = {},
-		movers = {},
-		obstacles = {},
-		shards = {},
-		rotors = {},
-		banked = {},
-	}
 	local function at(x: number, b: Builder)
 		local t = tileOf(x)
+		view.endTile = math.max(view.endTile, t)
 		local list = view.builders[t]
 		if list then
 			table.insert(list, b)
@@ -515,6 +517,11 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 			buildPit(pit, tile.folder)
 		end)
 	end
+	for _, l in def.loops or {} do
+		at(l.x, function(tile)
+			buildLoop(l, tile.folder)
+		end)
+	end
 	for i, sh in def.shards or {} do
 		at(sh.x, function(tile)
 			track(tile, view.shards, i, buildShard(sh, i, tile.folder))
@@ -532,7 +539,28 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 			buildSilhouettes(level, t * TILE, (t + 1) * TILE, t, tile.folder)
 		end)
 	end
+end
 
+function LevelView.build(level: Track.CompiledLevel): LevelView
+	local folder = Instance.new("Folder")
+	folder.Name = "Level"
+	local view: LevelView = {
+		folder = folder,
+		backdrop = buildBackdrop(folder),
+		level = level,
+		builders = {},
+		tiles = {},
+		firstTile = nil,
+		lastTile = nil,
+		endTile = -math.huge,
+		givers = {},
+		movers = {},
+		obstacles = {},
+		shards = {},
+		rotors = {},
+		banked = {},
+	}
+	addBuilders(view)
 	folder.Parent = workspace
 	return view
 end
@@ -566,6 +594,22 @@ local function makeTile(view: LevelView, t: number)
 	end
 	folder.Parent = view.folder
 	view.tiles[t] = tile
+end
+
+-- The level grew (infinite mode added a page): work the tiles out again and rebuild
+-- the ones at the old end, which may have gained pieces.
+function LevelView.refresh(view: LevelView, level: Track.CompiledLevel)
+	local oldEnd = view.endTile
+	view.level = level
+	table.clear(view.builders)
+	view.endTile = -math.huge
+	addBuilders(view)
+	for t in view.tiles do
+		if t >= oldEnd - 2 then
+			dropTile(view, t)
+		end
+	end
+	view.firstTile, view.lastTile = nil, nil -- the next update builds them again
 end
 
 -- Build the tiles around the camera and drop the ones it has left behind.

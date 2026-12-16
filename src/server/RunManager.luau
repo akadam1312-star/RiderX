@@ -32,6 +32,7 @@ type Run = {
 	received: number, -- ticks of input received so far
 	startClock: number,
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
+	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
 }
 
 type PlayerData = {
@@ -112,6 +113,8 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		-- ended early on bad input still counts up to where it got.
 		local score = Infinite.score(s, run.level.def.startX)
 		local isBest = Profiles.submitInfinite(player, score)
+		-- Shards count on every infinite run (there's no finish line to reach).
+		local gained = if invalidReason then 0 else Profiles.bankInfiniteShards(player, #s.shards)
 		local p = Profiles.get(player)
 		result = {
 			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
@@ -120,11 +123,12 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			flips = s.totalFlips,
 			isBest = isBest,
 			bestScore = if p then p.bestInfinite else score,
+			shardsGained = gained,
 			xpGained = xpGained,
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)
 		Remotes.RunResult:FireClient(player, run.id, result)
-		if isBest and xpGained == 0 then
+		if (isBest or gained > 0) and xpGained == 0 then
 			ShopService.sendProfile(player)
 		end
 		return
@@ -206,7 +210,12 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 	-- Infinite mode: a fresh random course every run. The client builds the same one
 	-- from the seed.
 	local seed = if isInfinite then rng:NextInteger(1, 2147483646) else nil
-	local level = if seed then Infinite.compile(seed) else LevelRegistry.get(levelId) :: Track.CompiledLevel
+	local level, gen
+	if seed then
+		level, gen = Infinite.newCourse(seed)
+	else
+		level = LevelRegistry.get(levelId) :: Track.CompiledLevel
+	end
 
 	local runId = d.nextRunId
 	d.nextRunId += 1
@@ -220,6 +229,7 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		received = 0,
 		startClock = now,
 		ghost = if isInfinite then nil else Ghost.newRecording(),
+		gen = gen,
 	}
 	if not isInfinite then
 		ensureLoaded(player, d, levelId)
@@ -315,6 +325,14 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		local ghost = run.ghost
 		if ghost then
 			Ghost.record(ghost, s)
+		end
+		-- Infinite: near the end of the built course, add the next page, as hard as the
+		-- score so far calls for. The client is told the score so it builds the same page.
+		local gen = run.gen
+		if gen and Infinite.needsPage(gen, s.x) then
+			local score = Infinite.score(s, run.level.def.startX)
+			Infinite.extend(run.level, gen, score)
+			Remotes.InfinitePage:FireClient(player, run.id, #gen.pages, score)
 		end
 		if s.tick % NetCfg.snapshotEvery == 0 then
 			Remotes.Snapshot:FireClient(player, run.id, s)

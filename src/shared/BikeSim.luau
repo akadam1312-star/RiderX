@@ -25,6 +25,14 @@ local MIN_AIR_TICKS = 4
 
 BikeSim.INPUT_HOLD = 1
 BikeSim.INPUT_PHASE = 2
+-- Hazard ids in passedSpikes: spike i is i, obstacle j is HAZARD_OBSTACLES + j, spiked
+-- rotor j is HAZARD_ROTORS + j. Fixed offsets, so ids stay put when an infinite course
+-- grows.
+BikeSim.HAZARD_OBSTACLES = 1000000
+BikeSim.HAZARD_ROTORS = 2000000
+
+local enterLoop: (BikeState, number, CompiledLevel) -> ()
+local stepLoop: (BikeState, boolean, number, CompiledLevel) -> ()
 
 local function wrapAngle(a: number): number
 	return (a + math.pi) % TAU - math.pi
@@ -64,6 +72,8 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		phaseTime = 0,
 		maxX = x,
 		lastGroundY = y,
+		loop = nil,
+		loopAngle = 0,
 		usedGivers = {},
 		shards = {},
 		passedSpikes = {},
@@ -186,14 +196,12 @@ local function land(
 	local points = 0
 	local perfect = false
 	if flips > 0 then
-		for _ = 1, flips do
-			s.chain += 1
-			s.totalFlips += 1
-			points += S.flipPoints * s.chain
-		end
+		s.chain += flips
+		s.totalFlips += flips
+		points = S.flipPoints * flips
 		perfect = math.abs(diff) <= S.perfectTolerance
 		if perfect then
-			points += S.perfectBonus * flips
+			points += S.perfectBonus
 		end
 		s.score += points
 		s.chainTimer = 0
@@ -201,6 +209,68 @@ local function land(
 	s.jumpFlips = 0
 	s.airRotation = 0
 	emit(events, { kind = "Land", flips = flips, points = points, perfect = perfect })
+end
+
+-- Loops: riding round the inside of a circle. The bike's body centre runs on a circle
+-- a wheel radius inside the track; gravity slows it on the way up. If the track can't
+-- hold it (too slow near the top) it falls off into the air.
+local function loopCentre(l: Types.LoopDef): (number, number, number)
+	local rr = l.r - Bike.wheelRadius
+	return l.x, l.y + l.r, rr
+end
+
+function enterLoop(s: BikeState, prevX: number, level: CompiledLevel)
+	local loops = level.def.loops
+	if not loops or not s.grounded or s.speed <= 0 then
+		return
+	end
+	for _, i in Track.near(level, "loops", s.x) do
+		local l = loops[i]
+		if prevX < l.x and s.x >= l.x then
+			s.loop = i
+			s.loopAngle = 0
+			local cx, cy, rr = loopCentre(l)
+			s.x, s.y, s.angle = cx, cy - rr, 0
+			return
+		end
+	end
+end
+
+function stepLoop(s: BikeState, hold: boolean, cap: number, level: CompiledLevel)
+	local dt = Config.DT
+	local l = (level.def.loops :: { Types.LoopDef })[s.loop :: number]
+	local cx, cy, rr = loopCentre(l)
+	local a = s.loopAngle
+	local accel = (if hold then P.accel else 0) - P.gravity * math.sin(a) - P.rollDrag * s.speed
+	s.speed = limitSpeed(s.speed + accel * dt, cap)
+	-- Falls off when the track can't push back: v^2 / r + g cos(a) < 0.
+	if s.speed <= 0 or s.speed * s.speed / rr + P.gravity * math.cos(a) < 0 then
+		s.loop = nil
+		s.grounded = false
+		s.vx = s.speed * math.cos(a)
+		s.vy = s.speed * math.sin(a)
+		s.angVel = 0
+		s.airRotation = 0
+		s.airTicks = 0
+		s.jumpFlips = 0
+		return
+	end
+	a += s.speed * dt / rr
+	if a >= TAU then
+		-- Out the other side: back on the ground where the loop started.
+		s.loop = nil
+		s.loopAngle = 0
+		s.x = l.x + 0.01
+		local restY, restAngle = Track.restPose(level, s.x, 0, timeOf(s))
+		s.y = restY or (l.y + Bike.wheelRadius)
+		s.angle = restAngle
+		return
+	end
+	s.loopAngle = a
+	s.x = cx + rr * math.sin(a)
+	s.y = cy - rr * math.cos(a)
+	s.angle = a
+	s.chainTimer += dt
 end
 
 local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
@@ -358,8 +428,12 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	local phasing = s.phaseTime > 0
 	local cap = if phasing then P.phaseMaxSpeed else P.maxSpeed
 
-	if s.grounded then
+	local prevX = s.x
+	if s.loop then
+		stepLoop(s, hold, cap, level)
+	elseif s.grounded then
 		stepGround(s, hold, cap, level, events)
+		enterLoop(s, prevX, level)
 	else
 		stepAir(s, hold, level, events)
 	end
@@ -414,7 +488,7 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	local obstacles = def.obstacles
 	if obstacles then
 		local t = timeOf(s)
-		local base = #def.spikes
+		local base = BikeSim.HAZARD_OBSTACLES
 		for _, j in Track.near(level, "obstacles", s.x) do
 			local o = obstacles[j]
 			local m = o.motion
@@ -430,7 +504,7 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	local rotors = def.rotors
 	if rotors then
 		local t = timeOf(s)
-		local base = #def.spikes + #(def.obstacles or {})
+		local base = BikeSim.HAZARD_ROTORS
 		for _, j in Track.near(level, "rotors", s.x) do
 			local r = rotors[j]
 			local m = r.motion
@@ -475,6 +549,7 @@ function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 		or a.jumpFlips ~= b.jumpFlips
 		or #a.usedGivers ~= #b.usedGivers
 		or #a.shards ~= #b.shards
+		or a.loop ~= b.loop
 		or math.abs(a.x - b.x) > 0.05
 		or math.abs(a.y - b.y) > 0.05
 		or math.abs(a.angle - b.angle) > 0.01

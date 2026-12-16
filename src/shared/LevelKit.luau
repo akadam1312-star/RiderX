@@ -19,6 +19,7 @@ export type Kit = {
 	rotors: { Types.RotorDef },
 	pits: { { x0: number, x1: number, y: number } },
 	obstacles: { Types.ObstacleDef },
+	loops: { Types.LoopDef },
 }
 
 local CURVE_STEPS = 12
@@ -42,6 +43,7 @@ function LevelKit.new(x: number, y: number): Kit
 		rotors = {},
 		pits = {},
 		obstacles = {},
+		loops = {},
 	}
 end
 
@@ -213,6 +215,14 @@ function LevelKit.peak(k: Kit, rise: number, drop: number, len: number?)
 	LevelKit.landing(k, len or drop * 1.6, drop)
 end
 
+-- A loop-de-loop of radius r on flat ground: a short flat run-in, the loop, and flat
+-- ground on past it. You need speed going in (about full speed for r = 14).
+function LevelKit.loop(k: Kit, r: number)
+	LevelKit.flat(k, r + 10)
+	table.insert(k.loops, { x = k.x, y = k.y, r = r })
+	LevelKit.flat(k, r + 20)
+end
+
 type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }
 
 -- A spike pit `len` wide: no ground, and a spike floor `depth` below that ends the run.
@@ -289,6 +299,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		shards = if #k.shards > 0 then k.shards else nil,
 		rotors = if #k.rotors > 0 then k.rotors else nil,
 		pits = if #k.pits > 0 then k.pits else nil,
+		loops = if #k.loops > 0 then k.loops else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge
