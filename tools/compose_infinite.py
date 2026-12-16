@@ -1,6 +1,6 @@
 # Original infinite-mode track for PhaseFlipper, same band as the main theme (swung hi-hats,
-# electric piano, harp, bass guitar, violins, low flute). The drums play alone first, then the
-# violin comes in straight after them, before the rest of the band.
+# electric piano, harp, bass guitar, violins, low flute). Built in the reference's order: hi-hats
+# alone, then a deep kick + bass groove, then the violin with harp and electric piano.
 # Writes a MIDI score, renders it with FluidSynth + FluidR3 GM soundfont (MIT licence).
 #   python3 tools/compose_music.py out.mp3   (needs mido, fluidsynth, fluid-soundfont-gm, ffmpeg)
 import mido, subprocess, sys, os, tempfile
@@ -12,8 +12,8 @@ SF2 = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
 # name: (channel, program, volume, pan, reverb)
 CH = {
-    "violin": (0, 40, 82, 50, 90), "violin2": (1, 40, 64, 78, 90), "flute": (2, 73, 52, 88, 90),
-    "epiano": (3, 4, 92, 60, 60), "harp": (4, 46, 78, 74, 75), "bass": (5, 33, 112, 64, 25),
+    "violin": (0, 40, 112, 50, 85), "violin2": (1, 40, 84, 78, 85), "flute": (2, 73, 52, 88, 90),
+    "epiano": (3, 4, 104, 60, 60), "harp": (4, 46, 96, 74, 75), "bass": (5, 33, 104, 64, 25),
     "strings": (6, 49, 50, 64, 95), "drums": (9, None, 112, 64, 40),
 }
 events = []
@@ -108,18 +108,27 @@ def flute(bar, vel=42):  # background: low, long, soft
     note("flute", bar, 0, 3.8, a, vel)
 
 # ---- arrangement ----
-# 1-8: drums alone, building.
-for bar in range(1, 9): groove(bar, [1, 1, 1, 2, 2, 2, 3, 3][bar - 1], 1.15 + 0.03 * bar, kick=bar >= 4)
+# Same order as the reference: hi-hats alone (~10 s), then a heavy kick + bass groove joins
+# (~12 s, no melody yet), then the violin comes in together with the harp and electric piano.
+# 1-4: hi-hats and cymbals alone, building.
+for bar in range(1, 5): groove(bar, [1, 1, 1, 2][bar - 1], 1.15 + 0.04 * bar, kick=False)
+# 5-8: deep kick and bass join the drums.
+def kick_groove(bar, k=1.0):
+    for b, v in ((0, 92), (1 + SW, 60), (2, 84), (2 + SW, 58), (3 + SW, 66)): drum(bar, b, KICK, v * k)
+for bar in range(5, 9):
+    groove(bar, 3, 1.1, kick=False); kick_groove(bar, 0.9 + 0.03 * bar); bass(bar, 92)
 triplet_fill(8)
-drum(9, 0, SPLASH, 58)
-# 9-16: the violin comes in right after the drums, with only a soft bass under it.
+drum(9, 0, SPLASH, 64)
+# 9-16: the violin enters, with harp and electric piano, over the full groove.
 for bar in range(9, 17):
-    groove(bar, 3, 0.9); bass(bar, 70)
-    violins(bar, 64, second=False)
+    groove(bar, 3, 1.0, kick=False); kick_groove(bar, 0.85); bass(bar, 88)
+    epiano(bar, 58); harp(bar, 54)
+    a, b, c = guide(bar, 12, 62)  # around D5-F#5 like the reference's lead
+    note("violin", bar, 0, 1.95, b, 74); note("violin", bar, 2, 1.95, c if bar % 2 else a, 70)
 triplet_fill(16)
-# 17-24: electric piano and harp join; second violin underneath.
+# 17-24: second violin joins underneath, harp twice a bar.
 for bar in range(17, 25):
-    groove(bar, 3, 0.95); epiano(bar, 58); bass(bar, 84); harp(bar, 52); violins(bar, 68)
+    groove(bar, 3, 0.95); epiano(bar, 58); bass(bar, 86); harp(bar, 52); harp(bar, 44, 2); violins(bar, 70)
 # 25-32: fuller: strings pad, low flute in the background, harp twice a bar.
 for bar in range(25, 33):
     groove(bar, 3); epiano(bar, 60); bass(bar, 88); harp(bar, 54); harp(bar, 46, 2); strings(bar, 38)
