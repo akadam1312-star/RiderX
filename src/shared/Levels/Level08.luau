@@ -1,0 +1,46 @@
+--!strict
+-- Level 8 "Spinners": spiked bars rotating around a hub on the track. Too fast to time,
+-- so you phase through.
+
+local LevelKit = require("../LevelKit")
+
+local function spinner(k: LevelKit.Kit, offset: number, len: number, spin: number, angle: number)
+	LevelKit.obstacle(k, offset, 2, { kind = "box", hx = len, hy = 0.8, spin = spin, angle = angle })
+end
+
+local k = LevelKit.new(-40, 0)
+LevelKit.flat(k, 80)
+LevelKit.waves(k, 280, 2, 8)
+LevelKit.flat(k, 40)
+LevelKit.hint(k, 0, "Spinning bars: phase through them")
+LevelKit.giver(k, 20)
+spinner(k, 70, 8, 2.5, 0)
+LevelKit.flat(k, 130)
+LevelKit.hill(k, 120, -30)
+LevelKit.flat(k, 40)
+LevelKit.giver(k, 10)
+spinner(k, 45, 8, 3, 0)
+spinner(k, 80, 8, -3, 0.8)
+LevelKit.flat(k, 140)
+LevelKit.kicker(k, 45, 14)
+LevelKit.gap(k, 65, -10)
+LevelKit.landing(k, 60, 30)
+LevelKit.flat(k, 40)
+LevelKit.platform(k, 20, -2, 70, 0, 6, 2.5)
+LevelKit.giver(k, 10)
+spinner(k, 55, 9, 2.2, 0)
+LevelKit.gap(k, 100, -6)
+LevelKit.flat(k, 40)
+LevelKit.giver(k, 10)
+spinner(k, 40, 8, 3.5, 0)
+spinner(k, 70, 8, 3.5, 1.57)
+spinner(k, 100, 8, 3.5, 0)
+LevelKit.flat(k, 150)
+LevelKit.waves(k, 280, 2, 9)
+LevelKit.flat(k, 30)
+LevelKit.kicker(k, 45, 14)
+LevelKit.gap(k, 65, -10)
+LevelKit.landing(k, 60, 30)
+LevelKit.flat(k, 220)
+
+return LevelKit.build(k, "level08", "Level 8: Spinners", -80)

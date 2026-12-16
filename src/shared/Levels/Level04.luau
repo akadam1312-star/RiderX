@@ -1,0 +1,35 @@
+--!strict
+-- Level 4 "Lifts": gaps bridged by platforms that rise and fall. Land on the lift,
+-- ride off its end onto the next ground.
+
+local LevelKit = require("../LevelKit")
+
+local k = LevelKit.new(-40, 0)
+LevelKit.flat(k, 100)
+LevelKit.hint(k, -100, "Platforms move. Watch them and time your jump.")
+LevelKit.waves(k, 280, 2, 8)
+LevelKit.flat(k, 30)
+LevelKit.kicker(k, 40, 10)
+-- Lift 1
+LevelKit.platform(k, 40, -4, 70, 0, 6, 3)
+LevelKit.gap(k, 125, -8)
+LevelKit.landing(k, 40, 14)
+LevelKit.flat(k, 80)
+LevelKit.waves(k, 280, 2, 8)
+LevelKit.flat(k, 30)
+LevelKit.kicker(k, 40, 12)
+-- Lift 2, then lift 3 a little lower
+LevelKit.platform(k, 40, -2, 60, 0, 8, 2.6)
+LevelKit.platform(k, 115, -10, 60, 0, 8, 2.6, 0.5)
+LevelKit.gap(k, 190, -18)
+LevelKit.landing(k, 45, 14)
+LevelKit.flat(k, 60)
+LevelKit.giver(k, 10)
+LevelKit.spikes(k, 60, 3)
+LevelKit.flat(k, 120)
+LevelKit.kicker(k, 45, 14)
+LevelKit.gap(k, 65, -10)
+LevelKit.landing(k, 60, 30)
+LevelKit.flat(k, 220)
+
+return LevelKit.build(k, "level04", "Level 4: Lifts", -80)

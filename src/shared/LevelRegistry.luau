@@ -1,19 +1,44 @@
 --!strict
--- Compiled levels by id. Add new level modules here.
+-- Compiled levels by id, in play order. Add new level modules here.
 
 local Track = require("./Track")
-local Level1 = require("./Levels/Level1")
+local Types = require("./Types")
+
+local DEFS: { Types.LevelDef } = {
+	require("./Levels/Tutorial"),
+	require("./Levels/Level01"),
+	require("./Levels/Level02"),
+	require("./Levels/Level03"),
+	require("./Levels/Level04"),
+	require("./Levels/Level05"),
+	require("./Levels/Level06"),
+	require("./Levels/Level07"),
+	require("./Levels/Level08"),
+	require("./Levels/Level09"),
+	require("./Levels/Level10"),
+}
 
 local LevelRegistry = {}
 
-local compiled: { [string]: Track.CompiledLevel } = {
-	[Level1.id] = Track.compile(Level1),
-}
+local compiled: { [string]: Track.CompiledLevel } = {}
+local order: { string } = {}
+for _, def in DEFS do
+	assert(compiled[def.id] == nil, `duplicate level id {def.id}`)
+	compiled[def.id] = Track.compile(def)
+	table.insert(order, def.id)
+end
 
-LevelRegistry.DEFAULT_ID = Level1.id
+LevelRegistry.DEFAULT_ID = order[1]
+LevelRegistry.ORDER = order
 
 function LevelRegistry.get(id: string): Track.CompiledLevel?
 	return compiled[id]
+end
+
+-- The level after `id`, or nil after the last one.
+function LevelRegistry.nextId(id: string): string?
+	local i = table.find(order, id)
+	return if i then order[i + 1] else nil
 end
 
 return LevelRegistry

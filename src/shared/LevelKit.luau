@@ -1,0 +1,188 @@
+--!strict
+-- Small authoring kit for levels. A cursor walks along the ground, so a level reads
+-- top to bottom like a ride: flat, hills, kicker, gap, landing, spikes...
+-- Everything ends up as plain LevelDef data.
+
+local Types = require("./Types")
+
+export type Kit = {
+	x: number,
+	y: number,
+	piece: { Types.Vec2 },
+	pieces: { { Types.Vec2 } },
+	spikes: { Types.SpikeDef },
+	givers: { Types.Vec2 },
+	hints: { Types.HintDef },
+	movers: { Types.MoverDef },
+	obstacles: { Types.ObstacleDef },
+}
+
+local CURVE_STEPS = 12
+local TAU = 2 * math.pi
+
+local LevelKit = {}
+
+function LevelKit.new(x: number, y: number): Kit
+	local piece = { { x = x, y = y } }
+	return {
+		x = x,
+		y = y,
+		piece = piece,
+		pieces = { piece },
+		spikes = {},
+		givers = {},
+		hints = {},
+		movers = {},
+		obstacles = {},
+	}
+end
+
+local function push(k: Kit, x: number, y: number)
+	table.insert(k.piece, { x = x, y = y })
+	k.x, k.y = x, y
+end
+
+-- Straight ground, optionally rising or falling by dy.
+function LevelKit.flat(k: Kit, len: number, dy: number?)
+	push(k, k.x + len, k.y + (dy or 0))
+end
+
+-- Quadratic Bezier to (x + dx, y + dy) bending toward control (x + cx, y + cy).
+function LevelKit.curve(k: Kit, cx: number, cy: number, dx: number, dy: number)
+	local x0, y0 = k.x, k.y
+	local px, py = x0 + cx, y0 + cy
+	local x1, y1 = x0 + dx, y0 + dy
+	for i = 1, CURVE_STEPS do
+		local t = i / CURVE_STEPS
+		local u = 1 - t
+		push(k, u * u * x0 + 2 * u * t * px + t * t * x1, u * u * y0 + 2 * u * t * py + t * t * y1)
+	end
+end
+
+-- Rolling swells that start and end flat. Keep height / wavelength^2 below ~0.0004
+-- so the bike stays grounded at top speed.
+function LevelKit.waves(k: Kit, len: number, count: number, height: number)
+	local x0, y0 = k.x, k.y
+	local steps = count * 12
+	for i = 1, steps do
+		local t = i / steps
+		push(k, x0 + len * t, y0 + height * (1 - math.cos(t * count * TAU)) / 2)
+	end
+end
+
+-- Launch ramp: flat entry curving up to `rise` over `len`.
+function LevelKit.kicker(k: Kit, len: number, rise: number)
+	LevelKit.curve(k, len * 0.6, 0, len, rise)
+end
+
+-- Smooth hill up (or down with negative rise) that ends flat.
+function LevelKit.hill(k: Kit, len: number, rise: number)
+	local x0, y0 = k.x, k.y
+	local steps = 16
+	for i = 1, steps do
+		local t = i / steps
+		push(k, x0 + len * t, y0 + rise * (1 - math.cos(t * math.pi)) / 2)
+	end
+end
+
+-- End the current ground and start a new piece across a gap.
+function LevelKit.gap(k: Kit, len: number, dy: number)
+	local piece = { { x = k.x + len, y = k.y + dy } }
+	k.piece = piece
+	table.insert(k.pieces, piece)
+	k.x, k.y = k.x + len, k.y + dy
+end
+
+-- Landing ramp: starts steep and curves out flat, dropping by `drop` (positive) over `len`.
+function LevelKit.landing(k: Kit, len: number, drop: number)
+	LevelKit.curve(k, len * 0.4, -drop, len, -drop)
+end
+
+-- A row of floor spikes starting `offset` ahead of the cursor, on the ground at that x.
+-- Only use on flat ground (the row sits at the cursor's height).
+function LevelKit.spikes(k: Kit, offset: number, count: number)
+	for i = 0, count - 1 do
+		table.insert(k.spikes, { x = k.x + offset + i * 6, y = k.y, w = 6, h = 4 })
+	end
+end
+
+-- Phase block hovering just above the ground, `offset` ahead of the cursor.
+function LevelKit.giver(k: Kit, offset: number, yOffset: number?)
+	table.insert(k.givers, { x = k.x + offset, y = k.y + (yOffset or 1.5) })
+end
+
+function LevelKit.hint(k: Kit, offset: number, text: string, touchText: string?)
+	table.insert(k.hints, { x = k.x + offset, text = text, touchText = touchText })
+end
+
+-- Moving ground: a flat platform `len` long, `offset` ahead of the cursor at height dy,
+-- sliding by (mx, my) and back every `period` seconds.
+function LevelKit.platform(
+	k: Kit,
+	offset: number,
+	dy: number,
+	len: number,
+	mx: number,
+	my: number,
+	period: number,
+	phase: number?
+)
+	local x0, y0 = k.x + offset, k.y + dy
+	table.insert(k.movers, {
+		points = { { x = x0, y = y0 }, { x = x0 + len, y = y0 } },
+		motion = { dx = mx, dy = my, period = period, phase = phase },
+	})
+end
+
+-- Hazard at (offset ahead, dy above) the cursor.
+function LevelKit.obstacle(k: Kit, offset: number, dy: number, o: {
+	kind: "box" | "saw",
+	hx: number,
+	hy: number?,
+	spin: number?,
+	angle: number?,
+	motion: Types.Motion?,
+})
+	table.insert(k.obstacles, {
+		kind = o.kind,
+		x = k.x + offset,
+		y = k.y + dy,
+		hx = o.hx,
+		hy = o.hy or o.hx,
+		spin = o.spin,
+		angle = o.angle,
+		motion = o.motion,
+	})
+end
+
+function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
+	local def: Types.LevelDef = {
+		id = id,
+		name = name,
+		startX = 0,
+		pieces = k.pieces,
+		spikes = k.spikes,
+		givers = k.givers,
+		finishX = k.x + finishOffset,
+		killY = -math.huge,
+		hints = if #k.hints > 0 then k.hints else nil,
+		movers = if #k.movers > 0 then k.movers else nil,
+		obstacles = if #k.obstacles > 0 then k.obstacles else nil,
+	}
+	-- Fall-out line well below the lowest ground.
+	local lowest = math.huge
+	for _, piece in k.pieces do
+		for _, p in piece do
+			lowest = math.min(lowest, p.y)
+		end
+	end
+	for _, m in k.movers do
+		for _, p in m.points do
+			lowest = math.min(lowest, p.y - math.abs(m.motion.dy))
+		end
+	end
+	def.killY = lowest - 60
+	return def
+end
+
+return LevelKit

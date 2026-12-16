@@ -1,7 +1,7 @@
 --!strict
 -- The bike's look: a cyan neon frame and rider on two ring wheels.
--- Also owns the bike's effects: flip outline pops, white-hot wheels at 3+ flips,
--- phase shimmer and the crash break-apart. Used for both the player and the ghost.
+-- Also owns the bike's effects: subtle cyan flip outlines (the wheels keep their dim
+-- glow), phase shimmer and the crash break-apart. Used for both the player and the ghost.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -33,8 +33,6 @@ export type BikeView = {
 	wheelSpokes: { BasePart },
 	wheelSpin: number,
 	lastX: number,
-	hot: boolean,
-	hotFx: { Instance },
 	shells: { Shell },
 	debris: { Debris }?,
 	pivot: CFrame,
@@ -48,7 +46,7 @@ local H = Config.Bike.halfWheelBase
 local WHEEL_TURN = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
 local SHELL_LIFETIME = 0.45
 local SHELL_STAGGER = 0.07
-local MAX_SHELLS_PER_FLIP = 5
+local MAX_SHELLS_PER_FLIP = 3
 
 local function newPart(model: Model, name: string, size: Vector3, color: Color3, shape: Enum.PartType?): Part
 	local p = Instance.new("Part")
@@ -100,8 +98,6 @@ function BikeView.new(isGhost: boolean): BikeView
 		wheelSpokes = {},
 		wheelSpin = 0,
 		lastX = 0,
-		hot = false,
-		hotFx = {},
 		shells = {},
 		debris = nil,
 		pivot = CFrame.new(),
@@ -139,43 +135,6 @@ function BikeView.new(isGhost: boolean): BikeView
 	return view
 end
 
--- White-hot wheels: white neon, a light, and white sparks trailing off each wheel.
-local function setHot(view: BikeView, hot: boolean)
-	if view.hot == hot or view.isGhost then
-		return
-	end
-	view.hot = hot
-	for _, fx in view.hotFx do
-		fx:Destroy()
-	end
-	table.clear(view.hotFx)
-	for _, wheel in view.wheelParts do
-		wheel.Color = if hot then Theme.wheelHot else Theme.wheel
-		if hot then
-			local light = Instance.new("PointLight")
-			light.Color = Theme.wheelHot
-			light.Range = 8
-			light.Brightness = 2.5
-			light.Parent = wheel
-			table.insert(view.hotFx, light)
-			local att = Instance.new("Attachment")
-			att.Parent = wheel
-			table.insert(view.hotFx, att)
-			local fire = Instance.new("ParticleEmitter")
-			fire.Color = ColorSequence.new(Theme.wheelHot, Theme.outline)
-			fire.LightEmission = 1
-			fire.LightInfluence = 0
-			fire.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) })
-			fire.Transparency = NumberSequence.new(0, 1)
-			fire.Lifetime = NumberRange.new(0.2, 0.35)
-			fire.Rate = 80
-			fire.Speed = NumberRange.new(1, 4)
-			fire.SpreadAngle = Vector2.new(180, 180)
-			fire.Parent = att
-		end
-	end
-end
-
 local function setPhasing(view: BikeView, phasing: boolean)
 	if view.isGhost then
 		return
@@ -186,13 +145,14 @@ local function setPhasing(view: BikeView, phasing: boolean)
 	end
 end
 
--- One outline pops out per flip; the nth flip of a chain stacks n outlines (capped).
+-- A thin cyan outline pops out per flip; the nth flip of a chain stacks n outlines
+-- (capped at 3), kept small and faint like the reference.
 function BikeView.popOutline(view: BikeView, chainCount: number)
 	local count = math.min(chainCount, MAX_SHELLS_PER_FLIP)
-	local color = if chainCount >= Config.Score.glowChain then Theme.wheelHot else Theme.outline
+	local color = Theme.outline
 	local now = os.clock()
 	for i = 1, count do
-		local shell: Shell = { parts = {}, offsets = {}, sizes = {}, born = now + (i - 1) * SHELL_STAGGER, maxScale = 1.25 + 0.18 * i }
+		local shell: Shell = { parts = {}, offsets = {}, sizes = {}, born = now + (i - 1) * SHELL_STAGGER, maxScale = 1.1 + 0.08 * i }
 		for _, index in view.outlineParts do
 			local src = view.parts[index]
 			local copy = src:Clone() :: BasePart
@@ -227,7 +187,7 @@ local function updateShells(view: BikeView)
 				local o = shell.offsets[j]
 				p.Size = shell.sizes[j] * scale
 				p.CFrame = view.pivot * (o - o.Position + o.Position * scale)
-				p.Transparency = 0.15 + 0.85 * t
+				p.Transparency = 0.4 + 0.6 * t
 			end
 		end
 	end
@@ -247,7 +207,6 @@ function BikeView.explode(view: BikeView)
 		})
 	end
 	view.debris = debris
-	setHot(view, false)
 end
 
 function BikeView.reset(view: BikeView)
@@ -259,7 +218,6 @@ function BikeView.reset(view: BikeView)
 		end
 	end
 	table.clear(view.shells)
-	setHot(view, false)
 	setPhasing(view, false)
 	view.model.Parent = workspace
 end
@@ -268,8 +226,8 @@ function BikeView.setVisible(view: BikeView, visible: boolean)
 	view.model.Parent = if visible then workspace else nil
 end
 
--- Place the bike. `chain` and `phasing` drive the effects (pass 0/false for the ghost).
-function BikeView.update(view: BikeView, x: number, y: number, angle: number, chain: number, phasing: boolean, dt: number)
+-- Place the bike. `phasing` drives the shimmer (pass false for the ghost).
+function BikeView.update(view: BikeView, x: number, y: number, angle: number, phasing: boolean, dt: number)
 	local debris = view.debris
 	if debris then
 		for _, d in debris do
@@ -303,7 +261,6 @@ function BikeView.update(view: BikeView, x: number, y: number, angle: number, ch
 	end
 	workspace:BulkMoveTo(view.parts, world, Enum.BulkMoveMode.FireCFrameChanged)
 
-	setHot(view, chain >= Config.Score.glowChain)
 	setPhasing(view, phasing)
 	updateShells(view)
 end

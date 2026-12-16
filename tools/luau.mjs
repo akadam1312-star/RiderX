@@ -1,5 +1,5 @@
 // Headless tooling for the Luau sources.
-//   node luau.mjs test   - runs every tests/*.spec.luau against src/shared
+//   node luau.mjs test [filter] - runs tests/*.spec.luau (optionally only paths containing filter)
 //   node luau.mjs check  - strict type check of src/ with Roblox API definitions
 // String requires ("./Track") resolve relative to the requiring file, like Roblox.
 // Instance requires of ReplicatedStorage.Shared.X are mapped to src/shared/X for the check.
@@ -30,25 +30,75 @@ function walk(dir, pred, out = []) {
   return out;
 }
 
+// The wasm runtime caps module resolutions per run (32), which the level set outgrows,
+// so each spec is bundled into one chunk: every module becomes a function in a table and
+// require("./X") becomes a cached lookup. Error line numbers are mapped back to files.
+const REQUIRE_RE = /require\("([^"]+)"\)/g;
+
+function bundle(entry) {
+  const order = [];
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const src = readFileSync(join(root, file), "utf8");
+    for (const m of src.matchAll(REQUIRE_RE)) {
+      const r = resolveSpec(m[1], file);
+      if (!r) throw new Error(`${file}: cannot resolve require("${m[1]}")`);
+      visit(r);
+    }
+    if (file !== entry) order.push(file);
+  };
+  visit(entry);
+  const rewrite = (file) =>
+    readFileSync(join(root, file), "utf8")
+      .replace(REQUIRE_RE, (_, spec) => `__require(${JSON.stringify(resolveSpec(spec, file))})`)
+      .replace(/^export type /gm, "type ");
+  const lines = [
+    "local __modules = {}",
+    "local __loaded = {}",
+    "local function __require(name)",
+    "\tlocal m = __loaded[name]",
+    "\tif m == nil then m = __modules[name](); __loaded[name] = m end",
+    "\treturn m",
+    "end",
+  ];
+  const map = []; // [bundleStartLine, file]
+  for (const file of order) {
+    lines.push(`__modules[${JSON.stringify(file)}] = function()`);
+    map.push([lines.length + 1, file]);
+    lines.push(...rewrite(file).split("\n"));
+    lines.push("end");
+  }
+  map.push([lines.length + 1, entry]);
+  lines.push(...rewrite(entry).split("\n"));
+  const locate = (n) => {
+    let hit = map[0];
+    for (const e of map) if (e[0] <= n) hit = e;
+    return `${hit[1]}:${n - hit[0] + 1}`;
+  };
+  return { source: lines.join("\n"), locate };
+}
+
 async function test() {
   const { Lua } = await import("@luau-rs/luau");
-  const specs = walk(join(root, "tests"), (p) => p.endsWith(".spec.luau"));
+  const only = process.argv[3];
+  const specs = walk(join(root, "tests"), (p) => p.endsWith(".spec.luau")).filter(
+    (p) => !only || rel(p).includes(only),
+  );
   let failed = 0;
   for (const spec of specs) {
-    const lua = await Lua.create({
-      resolveModule: (s, ctx) => {
-        const r = resolveSpec(s, ctx.from);
-        return r ? { name: r, source: readFileSync(join(root, r), "utf8") } : null;
-      },
-    });
-    lua.addEventListener?.("print", (e) => console.log(e.text));
     const name = rel(spec);
+    const { source, locate } = bundle(name);
+    const lua = await Lua.create({});
+    lua.addEventListener?.("print", (e) => console.log(e.text));
     try {
-      await lua.executeAsync(readFileSync(spec, "utf8"), { name });
+      await lua.executeAsync(source, { name: "bundle" });
       console.log(`PASS ${name}`);
     } catch (err) {
       failed++;
-      console.log(`FAIL ${name}\n${err?.message ?? err}`);
+      const msg = String(err?.message ?? err).replace(/bundle:(\d+)/g, (_, n) => locate(Number(n)));
+      console.log(`FAIL ${name}\n${msg}`);
     }
   }
   if (failed) process.exit(1);

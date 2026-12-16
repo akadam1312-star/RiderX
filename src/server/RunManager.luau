@@ -36,6 +36,7 @@ type PlayerData = {
 	lastStart: number,
 	ghostSent: { [string]: number }, -- levelId -> best ticks last sent to the client
 	loaded: { [string]: boolean },
+	loading: { [string]: boolean },
 }
 
 local NetCfg = Config.Net
@@ -47,7 +48,7 @@ local players: { [Player]: PlayerData } = {}
 local function dataFor(player: Player): PlayerData
 	local d = players[player]
 	if not d then
-		local fresh: PlayerData = { nextRunId = 1, run = nil, lastStart = -math.huge, ghostSent = {}, loaded = {} }
+		local fresh: PlayerData = { nextRunId = 1, run = nil, lastStart = -math.huge, ghostSent = {}, loaded = {}, loading = {} }
 		players[player] = fresh
 		return fresh
 	end
@@ -108,6 +109,24 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	sendGhostIfChanged(player, d, run.levelId)
 end
 
+local function loadBest(player: Player, levelId: string)
+	BestTimes.load(player, levelId)
+	local d = players[player]
+	if d and player.Parent then
+		d.loaded[levelId] = true
+		sendGhostIfChanged(player, d, levelId)
+	end
+end
+
+-- Each level's best and ghost are loaded the first time the player starts it.
+local function ensureLoaded(player: Player, d: PlayerData, levelId: string)
+	if d.loaded[levelId] or d.loading[levelId] then
+		return
+	end
+	d.loading[levelId] = true
+	task.spawn(loadBest, player, levelId)
+end
+
 local function onRequestStart(player: Player, levelId: unknown)
 	if typeof(levelId) ~= "string" or #levelId > 64 then
 		return
@@ -136,6 +155,7 @@ local function onRequestStart(player: Player, levelId: unknown)
 		startClock = now,
 		ghost = Ghost.newRecording(),
 	}
+	ensureLoaded(player, d, levelId)
 	sendGhostIfChanged(player, d, levelId)
 	Remotes.RunStarted:FireClient(player, runId, levelId)
 end
@@ -193,22 +213,12 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 	end
 end
 
-local function loadBest(player: Player, levelId: string)
-	BestTimes.load(player, levelId)
-	local d = players[player]
-	if d and player.Parent then
-		d.loaded[levelId] = true
-		sendGhostIfChanged(player, d, levelId)
-	end
-end
-
 function RunManager.start()
 	Remotes.RequestStart.OnServerEvent:Connect(onRequestStart)
 	Remotes.Inputs.OnServerEvent:Connect(onInputs)
 
 	local function onPlayerAdded(player: Player)
-		dataFor(player)
-		task.spawn(loadBest, player, LevelRegistry.DEFAULT_ID)
+		ensureLoaded(player, dataFor(player), LevelRegistry.DEFAULT_ID)
 	end
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, p in Players:GetPlayers() do

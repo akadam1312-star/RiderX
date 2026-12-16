@@ -7,7 +7,7 @@ local LevelRegistry = require("../src/shared/LevelRegistry")
 local Prediction = require("../src/shared/Prediction")
 local Track = require("../src/shared/Track")
 
-local level = LevelRegistry.get(LevelRegistry.DEFAULT_ID) :: Track.CompiledLevel
+local level = LevelRegistry.get("tutorial") :: Track.CompiledLevel
 local HOLD = BikeSim.INPUT_HOLD
 
 local function check(cond: boolean, msg: string)

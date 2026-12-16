@@ -13,6 +13,8 @@ export type LevelView = {
 	folder: Folder,
 	givers: { BasePart },
 	backdrop: BasePart,
+	movers: { Model }, -- one per level.movers entry, pivot at the origin
+	obstacles: { Model }, -- one per def.obstacles entry, pivot at the obstacle centre
 }
 
 local LevelView = {}
@@ -36,8 +38,8 @@ local function basePart(props: { name: string, size: Vector3, cframe: CFrame, co
 	return p
 end
 
-local function buildTrack(level: Track.CompiledLevel, parent: Instance)
-	for i, seg in level.segments do
+local function buildTrack(segments: { Track.Segment }, parent: Instance)
+	for i, seg in segments do
 		local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
 		local len = math.sqrt(dx * dx + dy * dy)
 		local mid = Vector3.new((seg.x0 + seg.x1) / 2, (seg.y0 + seg.y1) / 2, 0)
@@ -210,10 +212,117 @@ local function buildSilhouettes(level: Track.CompiledLevel, parent: Instance)
 	end
 end
 
+-- Moving ground: its track pieces in a model whose pivot sits at the world origin, so
+-- PivotTo(offset) moves it by the motion offset.
+local function buildMover(mover: Track.CompiledMover, index: number, parent: Instance): Model
+	local model = Instance.new("Model")
+	model.Name = `Mover{index}`
+	buildTrack(mover.segments, model)
+	model.WorldPivot = CFrame.new()
+	model.Parent = parent
+	return model
+end
+
+-- A spike tooth: a small diamond (a cube turned 45 degrees) half buried in the surface.
+local function tooth(model: Model, cframe: CFrame, size: number)
+	local t = basePart({
+		name = "Tooth",
+		size = Vector3.new(size, size, 1.2),
+		cframe = cframe * CFrame.Angles(0, 0, math.pi / 4),
+		color = Theme.spike,
+		parent = model,
+	})
+	t.Transparency = 0.1
+end
+
+-- Spinning hazards, built around their own centre. A saw is a disc with teeth; a box
+-- (spiked cube or bar) is a dark core with an indigo rim and spikes along each side.
+local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instance): Model
+	local model = Instance.new("Model")
+	model.Name = `Hazard{index}`
+	if o.kind == "saw" then
+		local r = o.hx
+		local disc = basePart({
+			name = "Disc",
+			size = Vector3.new(1, 2 * r, 2 * r),
+			cframe = CFrame.Angles(0, math.pi / 2, 0),
+			color = Theme.spike,
+			parent = model,
+		})
+		disc.Shape = Enum.PartType.Cylinder
+		local hub = basePart({
+			name = "Hub",
+			size = Vector3.new(1.1, 2 * r - 1.2, 2 * r - 1.2),
+			cframe = CFrame.Angles(0, math.pi / 2, 0),
+			color = Theme.background,
+			parent = model,
+		})
+		hub.Shape = Enum.PartType.Cylinder
+		hub.Material = Enum.Material.SmoothPlastic
+		local teeth = math.max(8, math.floor(r * 3))
+		for i = 1, teeth do
+			local a = (i / teeth) * math.pi * 2
+			tooth(model, CFrame.new(math.cos(a) * r, math.sin(a) * r, 0) * CFrame.Angles(0, 0, a), 0.9)
+		end
+	else
+		local hx, hy = o.hx, o.hy
+		basePart({
+			name = "Rim",
+			size = Vector3.new(2 * hx, 2 * hy, 1.4),
+			cframe = CFrame.new(),
+			color = Theme.spike,
+			parent = model,
+		})
+		if hx > 0.6 and hy > 0.6 then
+			local core = basePart({
+				name = "Core",
+				size = Vector3.new(2 * hx - 0.6, 2 * hy - 0.6, 1.5),
+				cframe = CFrame.new(),
+				color = Theme.background,
+				parent = model,
+			})
+			core.Material = Enum.Material.SmoothPlastic
+		end
+		local size = math.clamp(math.min(hx, hy) * 0.7, 0.8, 1.3)
+		local function row(len: number, place: (number) -> CFrame)
+			local n = math.max(1, math.floor(len / 1.6))
+			for i = 1, n do
+				tooth(model, place(-len + (i - 0.5) * (2 * len / n)), size)
+			end
+		end
+		row(hx, function(u)
+			return CFrame.new(u, hy, 0)
+		end)
+		row(hx, function(u)
+			return CFrame.new(u, -hy, 0)
+		end)
+		if hy > 1.5 then
+			row(hy, function(u)
+				return CFrame.new(hx, u, 0)
+			end)
+			row(hy, function(u)
+				return CFrame.new(-hx, u, 0)
+			end)
+		end
+	end
+	model.WorldPivot = CFrame.new()
+	model:PivotTo(CFrame.new(o.x, o.y, 0) * CFrame.Angles(0, 0, o.angle or 0))
+	model.Parent = parent
+	return model
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"
-	buildTrack(level, folder)
+	buildTrack(level.segments, folder)
+	local movers: { Model } = {}
+	for i, m in level.movers do
+		movers[i] = buildMover(m, i, folder)
+	end
+	local obstacles: { Model } = {}
+	for i, o in level.def.obstacles or {} do
+		obstacles[i] = buildObstacle(o, i, folder)
+	end
 	for i, sp in level.def.spikes do
 		buildSpike(sp, i, folder)
 	end
@@ -225,10 +334,34 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	buildSilhouettes(level, folder)
 	local backdrop = buildBackdrop(folder)
 	folder.Parent = workspace
-	return { folder = folder, givers = givers, backdrop = backdrop }
+	return { folder = folder, givers = givers, backdrop = backdrop, movers = movers, obstacles = obstacles }
 end
 
-function LevelView.update(view: LevelView, state: Types.BikeState?, level: Track.CompiledLevel, cameraX: number, cameraY: number)
+function LevelView.destroy(view: LevelView)
+	view.folder:Destroy()
+end
+
+-- `simTime` is the run time the bike is drawn at, so moving pieces line up with the
+-- simulation exactly.
+function LevelView.update(
+	view: LevelView,
+	state: Types.BikeState?,
+	level: Track.CompiledLevel,
+	cameraX: number,
+	cameraY: number,
+	simTime: number
+)
+	for i, model in view.movers do
+		local ox, oy = Track.motionOffset(level.movers[i].def.motion, simTime)
+		model:PivotTo(CFrame.new(ox, oy, 0))
+	end
+	local obstacles = level.def.obstacles
+	if obstacles then
+		for i, model in view.obstacles do
+			local cx, cy, angle = Track.obstaclePose(obstacles[i], simTime)
+			model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
+		end
+	end
 	local t = os.clock()
 	for i, part in view.givers do
 		local used = state ~= nil and table.find(state.usedGivers, i) ~= nil
