@@ -144,7 +144,7 @@ end
 
 -- Hazard at (offset ahead, dy above) the cursor.
 function LevelKit.obstacle(k: Kit, offset: number, dy: number, o: {
-	kind: "box" | "saw",
+	kind: "box" | "saw" | "bar",
 	hx: number,
 	hy: number?,
 	spin: number?,
@@ -185,8 +185,32 @@ function LevelKit.popper(k: Kit, offset: number, count: number, period: number, 
 		y = k.y - 1,
 		hx = hx,
 		hy = hy,
-		motion = { dx = 0, dy = 2.5, period = period, phase = phase },
+		motion = { dx = 0, dy = 3.5, period = period, phase = phase },
 	})
+end
+
+-- A spiked bar `length` long spinning about a pivot `height` above flat ground,
+-- `offset` ahead. While it's near flat you can ride under it; when it swings down it
+-- blocks the way. Keep length / 2 a little less than height so the bar's tips just
+-- clear the track.
+function LevelKit.spinBar(k: Kit, offset: number, height: number, length: number, spin: number, angle: number?)
+	table.insert(k.obstacles, {
+		kind = "bar" :: "bar",
+		x = k.x + offset,
+		y = k.y + height,
+		hx = length / 2,
+		hy = 0.7,
+		spin = spin,
+		angle = angle,
+	})
+end
+
+-- Steep ramp that sends you up nearly vertically, over a crest, and down a long slope
+-- on the far side: ride up, flip, land on the way down.
+function LevelKit.peak(k: Kit, rise: number, drop: number, len: number?)
+	LevelKit.curve(k, rise * 0.9, 0, rise * 1.5, rise)
+	LevelKit.gap(k, 25, -6)
+	LevelKit.landing(k, len or drop * 1.6, drop)
 end
 
 type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }

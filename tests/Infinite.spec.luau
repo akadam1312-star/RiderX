@@ -68,3 +68,28 @@ print(string.format("  (%.1fs)", os.clock() - t0))
 if #failed > 0 then
 	error(`bot could not ride: {table.concat(failed, ", ")}`, 0)
 end
+
+-- Spinning bars really block the way: riding flat out without timing them (and
+-- without phase) has to die on some courses.
+do
+	local saved = Infinite.CHUNKS
+	local keep = {}
+	for _, c in saved do
+		if c.name == "rollers" or c.name == "spin bar" then
+			table.insert(keep, c)
+		end
+	end
+	Infinite.CHUNKS = keep
+	local dead = 0
+	for seed = 1, 6 do
+		local r = Bot.solve(Track.compile(Infinite.generate(seed, 6)), 0, 0, false)
+		if r.state.status ~= "finished" then
+			dead += 1
+		end
+	end
+	Infinite.CHUNKS = saved
+	if dead == 0 then
+		error("spinning bars never block a rider who doesn't time them", 0)
+	end
+	print(`  spinning bars need timing: ok ({dead}/6 blind runs hit one)`)
+end

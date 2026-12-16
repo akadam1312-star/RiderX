@@ -92,21 +92,21 @@ function Hud.new(isTouch: boolean): Hud
 	local levelName = label(gui, {
 		name = "LevelName",
 		size = UDim2.new(0.3, 0, 0.03, 0),
-		position = UDim2.fromScale(0.02, 0.125),
+		position = UDim2.fromScale(0.02, 0.84),
 		text = "",
 		align = Enum.TextXAlignment.Left,
 	})
 	local shards = label(gui, {
 		name = "Shards",
-		size = UDim2.new(0.3, 0, 0.032, 0),
-		position = UDim2.fromScale(0.02, 0.165),
+		size = UDim2.new(0.3, 0, 0.03, 0),
+		position = UDim2.fromScale(0.02, 0.875),
 		text = "",
 		align = Enum.TextXAlignment.Left,
 	})
 	local playerLevel = label(gui, {
 		name = "PlayerLevel",
 		size = UDim2.new(0.3, 0, 0.028, 0),
-		position = UDim2.fromScale(0.02, 0.205),
+		position = UDim2.fromScale(0.02, 0.91),
 		text = "",
 		align = Enum.TextXAlignment.Left,
 	})
@@ -114,7 +114,7 @@ function Hud.new(isTouch: boolean): Hud
 	local xpBar = Instance.new("Frame")
 	xpBar.Name = "XpBar"
 	xpBar.Size = UDim2.new(0.12, 0, 0.006, 0)
-	xpBar.Position = UDim2.fromScale(0.02, 0.238)
+	xpBar.Position = UDim2.fromScale(0.02, 0.945)
 	xpBar.BackgroundColor3 = Color3.new(1, 1, 1)
 	xpBar.BackgroundTransparency = 0.85
 	xpBar.BorderSizePixel = 0
@@ -134,10 +134,10 @@ function Hud.new(isTouch: boolean): Hud
 	})
 	local score = label(gui, {
 		name = "Score",
-		size = UDim2.new(0.3, 0, 0.06, 0),
-		position = UDim2.fromScale(0.02, 0.06),
+		size = UDim2.new(0.3, 0, 0.055, 0),
+		position = UDim2.fromScale(0.5, 0.02),
+		anchor = Vector2.new(0.5, 0),
 		text = "0",
-		align = Enum.TextXAlignment.Left,
 	})
 	local timer = label(gui, {
 		name = "Timer",
@@ -157,8 +157,8 @@ function Hud.new(isTouch: boolean): Hud
 	})
 	local flips = label(gui, {
 		name = "Flips",
-		size = UDim2.new(0.4, 0, 0.08, 0),
-		position = UDim2.fromScale(0.5, 0.05),
+		size = UDim2.new(0.4, 0, 0.07, 0),
+		position = UDim2.fromScale(0.5, 0.11),
 		anchor = Vector2.new(0.5, 0),
 		text = "",
 	})
@@ -167,7 +167,7 @@ function Hud.new(isTouch: boolean): Hud
 	local popup = label(gui, {
 		name = "Popup",
 		size = UDim2.new(0.4, 0, 0.05, 0),
-		position = UDim2.fromScale(0.5, 0.14),
+		position = UDim2.fromScale(0.5, 0.19),
 		anchor = Vector2.new(0.5, 0),
 		text = "",
 	})
@@ -340,6 +340,8 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	if not state then
 		return
 	end
+	-- The score sits top centre; in infinite it's the point of the mode, so it's bigger.
+	hud.score.Size = if infiniteBest then UDim2.new(0.4, 0, 0.09, 0) else UDim2.new(0.3, 0, 0.055, 0)
 	if infiniteBest then
 		hud.score.Text = tostring(Infinite.score(state))
 		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / 4)} m`

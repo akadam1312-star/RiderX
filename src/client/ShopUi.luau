@@ -33,6 +33,9 @@ type Card = {
 local ShopUi = {}
 
 local FONT = Enum.Font.GothamBlack
+local CARD_COLOR = Color3.fromRGB(0, 18, 22)
+local STOCK_COLOR = Color3.fromRGB(22, 12, 60) -- indigo
+local STOCK_STROKE = Color3.fromRGB(115, 80, 255)
 local cards: { Card } = {}
 local balance: TextLabel? = nil
 local restock: TextLabel? = nil
@@ -144,7 +147,7 @@ function ShopUi.build(hud: Hud.Hud)
 			card.LayoutOrder = order
 			card.Text = ""
 			card.AutoButtonColor = true
-			card.BackgroundColor3 = Color3.fromRGB(0, 18, 22)
+			card.BackgroundColor3 = CARD_COLOR
 			card.ZIndex = 6
 			card.Parent = scroll
 			local stroke = Instance.new("UIStroke")
@@ -220,6 +223,8 @@ function ShopUi.refresh(view: View)
 		-- In-stock and owned rides first; the rest wait for a restock.
 		c.button.LayoutOrder = c.order + (if owned or inStock then 0 else 1000)
 		c.button.BackgroundTransparency = if owned or inStock then 0 else 0.6
+		c.button.BackgroundColor3 = CARD_COLOR
+		c.stroke.Color = rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
 		if c.vehicle.id == view.equipped then
 			c.status.Text = "RIDING"
 			c.status.TextColor3 = Theme.giver
@@ -233,11 +238,14 @@ function ShopUi.refresh(view: View)
 			c.status.TextColor3 = Color3.fromRGB(110, 110, 120)
 			c.stroke.Thickness = 1
 		else
-			c.status.Text = `{c.vehicle.price} SHARDS`
+			-- In stock: highlighted in indigo so it stands out from the rest.
+			c.status.Text = `IN STOCK  ·  {c.vehicle.price} SHARDS`
 			c.status.TextColor3 = if view.shards >= c.vehicle.price
 				then Theme.text
-				else Color3.fromRGB(140, 140, 150)
-			c.stroke.Thickness = 1.5
+				else Color3.fromRGB(170, 160, 210)
+			c.button.BackgroundColor3 = STOCK_COLOR
+			c.stroke.Color = STOCK_STROKE
+			c.stroke.Thickness = 3
 		end
 	end
 end
