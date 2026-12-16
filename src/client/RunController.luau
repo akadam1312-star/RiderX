@@ -27,6 +27,7 @@ local BoxOpening = require("./BoxOpening")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local RaceView = require("./RaceView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
+local AchievementsUi = require("./AchievementsUi")
 local DebugUi = require("./DebugUi")
 local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
@@ -79,6 +80,9 @@ type ProfileView = {
 	boxes: number,
 	ownedFx: { string },
 	equippedFx: string,
+	achieved: { string },
+	stats: { [string]: number },
+	levelCount: number,
 	debug: boolean,
 }
 local profile: ProfileView? = nil
@@ -362,12 +366,16 @@ local function onProfile(data: unknown)
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
 		ownedFx = if typeof(d.ownedFx) == "table" then d.ownedFx else {},
 		equippedFx = if typeof(d.equippedFx) == "string" then d.equippedFx else "",
+		achieved = if typeof(d.achieved) == "table" then d.achieved else {},
+		stats = if typeof(d.stats) == "table" then d.stats else {},
+		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		debug = d.debug == true,
 	}
 	profile = view
 	Hud.setShards(hud, view.shards)
 	Hud.setXp(hud, view.xp)
 	ShopUi.refresh(view)
+	AchievementsUi.refresh(view)
 	DebugUi.setAllowed(view.debug)
 	local lv = levelView
 	if lv then
@@ -552,6 +560,12 @@ function RunController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
 	setVehicle(Vehicles.STARTER_ID)
 	ShopUi.build(hud)
+	AchievementsUi.build(hud)
+	Remotes.Achievement.OnClientEvent:Connect(function(id: unknown)
+		if typeof(id) == "string" and #id <= 32 then
+			AchievementsUi.popup(id)
+		end
+	end)
 	DebugUi.build(hud, {
 		playWin = function(kind: WinFx.Kind)
 			playWin(kind)

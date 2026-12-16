@@ -84,7 +84,7 @@ function Progression.reward(userId: number, box: number): Reward
 	end
 	local pool: { string } = {}
 	for _, v in Vehicles.LIST do
-		if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID then
+		if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID then -- never "Secret": not in RIDE_ODDS
 			table.insert(pool, v.id)
 		end
 	end

@@ -31,4 +31,5 @@ return {
 	RacePos = get(Net.Names.RacePos),
 	InfinitePage = get(Net.Names.InfinitePage),
 	BoxOpened = get(Net.Names.BoxOpened),
+	Achievement = get(Net.Names.Achievement),
 }

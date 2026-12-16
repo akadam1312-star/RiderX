@@ -9,6 +9,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
 local Remotes = require("./Remotes")
@@ -107,7 +108,7 @@ function ShopUi.build(hud: Hud.Hud)
 	text(
 		panel,
 		"Help",
-		"Shards come from finishing levels and from loot boxes.",
+		"Shards come from finishing levels and from loot boxes. Secret rides come from achievements.",
 		UDim2.fromScale(0.5, 0.025),
 		UDim2.fromScale(0.03, 0.08)
 	).TextXAlignment =
@@ -186,7 +187,9 @@ function ShopUi.build(hud: Hud.Hud)
 	end
 
 	local order = 0
-	for _, rarity in Vehicles.RARITY_ORDER do
+	local sections: { Vehicles.Rarity } = table.clone(Vehicles.RARITY_ORDER)
+	table.insert(sections, "Secret" :: Vehicles.Rarity) -- achievement rides, last
+	for _, rarity in sections do
 		for _, v in Vehicles.LIST do
 			if v.rarity ~= rarity then
 				continue
@@ -220,7 +223,11 @@ function ShopUi.build(hud: Hud.Hud)
 			table.insert(cards, { vehicle = v, order = order, button = card, status = status, stroke = stroke })
 			card.Activated:Connect(function()
 				local owned = card:GetAttribute("Owned") == true
-				Remotes.Shop:FireServer(if owned then "equip" else "buy", v.id)
+				if owned then
+					Remotes.Shop:FireServer("equip", v.id)
+				elseif v.rarity ~= "Secret" then
+					Remotes.Shop:FireServer("buy", v.id)
+				end
 			end)
 		end
 	end
@@ -289,7 +296,8 @@ function ShopUi.refresh(view: View)
 	local stock = ShopStock.stock(window)
 	for _, c in cards do
 		local owned = table.find(view.owned, c.vehicle.id) ~= nil
-		local inStock = table.find(stock, c.vehicle.id) ~= nil
+		local secret = c.vehicle.rarity == "Secret"
+		local inStock = not secret and table.find(stock, c.vehicle.id) ~= nil
 		c.button:SetAttribute("Owned", owned)
 		-- In-stock and owned rides first; the rest wait for a restock.
 		c.button.LayoutOrder = c.order + (if owned or inStock then 0 else 1000)
@@ -304,6 +312,12 @@ function ShopUi.refresh(view: View)
 			c.status.Text = "OWNED - CLICK TO RIDE"
 			c.status.TextColor3 = Theme.text
 			c.stroke.Thickness = 1.5
+		elseif secret then
+			-- Never sold: says which achievement unlocks it.
+			local a = Achievements.forReward(c.vehicle.id)
+			c.status.Text = if a then `SECRET · {string.upper(a.desc)}` else "SECRET"
+			c.status.TextColor3 = rgb(Vehicles.RARITY_COLORS.Secret)
+			c.stroke.Thickness = 1
 		elseif not inStock then
 			c.status.Text = "NOT IN STOCK"
 			c.status.TextColor3 = Color3.fromRGB(110, 110, 120)
