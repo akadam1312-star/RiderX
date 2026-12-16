@@ -26,14 +26,15 @@ Saving personal bests needs a published place with **Enable Studio Access to API
 - **Riding and flipping.** Hold to speed up on the ground. Hold in the air to backflip; let go and the spin slows. A flip counts once you're within 25 degrees of a full turn.
 - **Landing rule.** Land within 50 degrees of the slope and the flips bank into your chain. Land worse than that, or hit your head, and the run ends. A run also ends if you hit a spike without phase, or fall into a gap.
 - **Scoring and chains.** The nth flip in a chain is worth 100 × n. A perfect landing (within 12 degrees) adds a bonus. The chain resets after 3 seconds on the ground without a new flip.
-- **Flip effects.** Kept subtle, like the reference. Every completed flip pops a thin, faint cyan outline off the bike, and later flips in a chain stack a few more (up to 3). The wheels keep their dim white glow and don't change.
+- **Flip effects.** Kept subtle, like the reference. Every completed flip pops a thin, faint cyan outline off the bike, and later flips in a chain stack a few more (up to 3). At 3+ flips in a chain, white flames lick round the wheels (the wheels themselves keep their dim glow). A perfect landing sends a white outline of the bike swelling out.
 - **Phase.** The meter fills as you move forward and starts empty on every run. With a full meter, phase passes you through spikes and gives a speed boost, plus a little extra for each spike you pass. Teal phase blocks refill the meter.
 - **Personal ghost.** When you finish faster than your best, that run becomes your ghost. It rides alongside you on later runs, and your best time shows top right.
 - **Tutorial.** On-screen tips along the track teach riding, flipping, landing and phase, including that phasing gives you the speed for the big jumps (with mobile wording on touch devices).
 - **10 levels after the tutorial.** Finishing a level offers the next one; the LEVELS button jumps to any level. Each level keeps its own best time and ghost.
-  - 1 to 3 (Rolling Start, Momentum, Big Air): terrain only, with spots that need momentum and a few spike floors.
-  - 4 to 6 (Lifts, Shuttles, Pistons): moving ground. Platforms ride up and down or slide across gaps.
-  - 7 to 10 (Saws, Spinners, Spiked Cubes, Gauntlet): spinning and moving spiked hazards that block the track, so you must phase through them. Phase blocks sit just before each group.
+  - 1 to 3 (Rolling Start, Momentum, Big Air): terrain only. Spikes you jump over off a ramp, spikes that pop up and down so you time them, a phase jump (teal chevrons: phase on the run-up or you won't clear the gap), and a big drop finale for a crazy flip.
+  - 4 to 6 (Lifts, Shuttles, Pistons): moving ground. Platforms ride up and down or slide across gaps. Few phase blocks, so you have to save your phase.
+  - 7 to 10 (Saws, Spinners, Spiked Cubes, Gauntlet): spinning and moving spiked hazards that block the track, so you must phase through them. Phase blocks sit just before each group, plus one stretch of pop-up spikes with no phase block.
+- **Moving things have their own colour.** Moving ground is magenta, spinning or moving spikes are pink-red; static track stays cyan and static spikes indigo.
 - **Moving pieces are part of the simulation.** Platforms and hazards move as a function of run time, so the client and server agree on exactly where they are.
 - **Look.** Dim cyan neon track (kept dim so you can read the landing surface), indigo spikes, teal glow over black, soft bloom. The bike has a dim glow and soft white wheels; only the flip outlines and phase are bright. All HUD text is white.
 
@@ -72,7 +73,8 @@ These run without Studio, using Node and a WebAssembly build of Luau:
 cd tools
 npm install
 node luau.mjs test    # simulation tests, including a bot that must finish every level
-                      # (and must fail levels 7-10 without phasing)
+                      # (and must fail levels 7-10 without phasing, and fail a
+                      # phase jump without phasing)
 node luau.mjs check   # strict type check of src/ against the Roblox API definitions
 ```
 
@@ -82,6 +84,7 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 
 - Levels 1 to 10 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
 - Infinite mode.
+- Loop-de-loops. The simulation treats the ground as one height per x position, which a loop breaks; it needs a track model that can follow curves all the way round.
 - Duels, live ghosts and any other multiplayer.
 - Cars and cosmetics, shards, XP, milestone loot boxes.
 - Sound and music.

@@ -38,7 +38,11 @@ local function basePart(props: { name: string, size: Vector3, cframe: CFrame, co
 	return p
 end
 
-local function buildTrack(segments: { Track.Segment }, parent: Instance)
+type TrackColors = { line: Color3, halo: Color3, glow: Color3 }
+local STATIC_COLORS: TrackColors = { line = Theme.track, halo = Theme.trackHalo, glow = Theme.glow }
+local MOVER_COLORS: TrackColors = { line = Theme.mover, halo = Theme.moverHalo, glow = Theme.moverGlow }
+
+local function buildTrack(segments: { Track.Segment }, parent: Instance, colors: TrackColors)
 	for i, seg in segments do
 		local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
 		local len = math.sqrt(dx * dx + dy * dy)
@@ -48,7 +52,7 @@ local function buildTrack(segments: { Track.Segment }, parent: Instance)
 			name = `Track{i}`,
 			size = Vector3.new(len, TRACK_THICKNESS, TRACK_DEPTH),
 			cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, 0),
-			color = Theme.track,
+			color = colors.line,
 			parent = parent,
 		})
 		-- Faint halo so the line reads as neon without blurring the landing surface.
@@ -56,7 +60,7 @@ local function buildTrack(segments: { Track.Segment }, parent: Instance)
 			name = `Halo{i}`,
 			size = Vector3.new(len, 1.6, 0.2),
 			cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, -TRACK_DEPTH / 2 - 0.2),
-			color = Theme.trackHalo,
+			color = colors.halo,
 			parent = parent,
 		})
 		halo.Transparency = 0.9
@@ -65,7 +69,7 @@ local function buildTrack(segments: { Track.Segment }, parent: Instance)
 			name = `Glow{i}`,
 			size = Vector3.new(len, 10, 0.2),
 			cframe = rot * CFrame.new(0, -5.5, -TRACK_DEPTH / 2 - 0.4),
-			color = Theme.glow,
+			color = colors.glow,
 			parent = parent,
 		})
 		glow.Transparency = 0.94
@@ -76,7 +80,7 @@ local function buildTrack(segments: { Track.Segment }, parent: Instance)
 				name = "Joint",
 				size = Vector3.new(TRACK_DEPTH, TRACK_THICKNESS, TRACK_THICKNESS),
 				cframe = CFrame.new(p - Vector3.new(0, TRACK_THICKNESS / 2, 0)) * CFrame.Angles(0, math.pi / 2, 0),
-				color = Theme.track,
+				color = colors.line,
 				parent = parent,
 			})
 			joint.Shape = Enum.PartType.Cylinder
@@ -217,19 +221,19 @@ end
 local function buildMover(mover: Track.CompiledMover, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Mover{index}`
-	buildTrack(mover.segments, model)
+	buildTrack(mover.segments, model, MOVER_COLORS)
 	model.WorldPivot = CFrame.new()
 	model.Parent = parent
 	return model
 end
 
 -- A spike tooth: a small diamond (a cube turned 45 degrees) half buried in the surface.
-local function tooth(model: Model, cframe: CFrame, size: number)
+local function tooth(model: Model, cframe: CFrame, size: number, color: Color3)
 	local t = basePart({
 		name = "Tooth",
 		size = Vector3.new(size, size, 1.2),
 		cframe = cframe * CFrame.Angles(0, 0, math.pi / 4),
-		color = Theme.spike,
+		color = color,
 		parent = model,
 	})
 	t.Transparency = 0.1
@@ -240,13 +244,14 @@ end
 local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Hazard{index}`
+	local color = if o.spin or o.motion then Theme.hazardMoving else Theme.spike
 	if o.kind == "saw" then
 		local r = o.hx
 		local disc = basePart({
 			name = "Disc",
 			size = Vector3.new(1, 2 * r, 2 * r),
 			cframe = CFrame.Angles(0, math.pi / 2, 0),
-			color = Theme.spike,
+			color = color,
 			parent = model,
 		})
 		disc.Shape = Enum.PartType.Cylinder
@@ -262,7 +267,7 @@ local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instan
 		local teeth = math.max(8, math.floor(r * 3))
 		for i = 1, teeth do
 			local a = (i / teeth) * math.pi * 2
-			tooth(model, CFrame.new(math.cos(a) * r, math.sin(a) * r, 0) * CFrame.Angles(0, 0, a), 0.9)
+			tooth(model, CFrame.new(math.cos(a) * r, math.sin(a) * r, 0) * CFrame.Angles(0, 0, a), 0.9, color)
 		end
 	else
 		local hx, hy = o.hx, o.hy
@@ -270,7 +275,7 @@ local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instan
 			name = "Rim",
 			size = Vector3.new(2 * hx, 2 * hy, 1.4),
 			cframe = CFrame.new(),
-			color = Theme.spike,
+			color = color,
 			parent = model,
 		})
 		if hx > 0.6 and hy > 0.6 then
@@ -287,7 +292,7 @@ local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instan
 		local function row(len: number, place: (number) -> CFrame)
 			local n = math.max(1, math.floor(len / 1.6))
 			for i = 1, n do
-				tooth(model, place(-len + (i - 0.5) * (2 * len / n)), size)
+				tooth(model, place(-len + (i - 0.5) * (2 * len / n)), size, color)
 			end
 		end
 		row(hx, function(u)
@@ -311,10 +316,28 @@ local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instan
 	return model
 end
 
+-- Phase-jump mark: three teal chevrons on the track pointing the way.
+local function buildBoostMark(level: Track.CompiledLevel, x: number, parent: Instance)
+	for i = 0, 2 do
+		local cx = x + i * 2.2
+		local gy = (Track.heightAt(level, cx) or 0) + 1.6
+		for side = -1, 1, 2 do
+			local bar = basePart({
+				name = "PhaseJumpMark",
+				size = Vector3.new(1.3, 0.3, 0.3),
+				cframe = CFrame.new(cx, gy + side * 0.4, 0.5) * CFrame.Angles(0, 0, -side * math.rad(45)),
+				color = Theme.giver,
+				parent = parent,
+			})
+			bar.Transparency = 0.2
+		end
+	end
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"
-	buildTrack(level.segments, folder)
+	buildTrack(level.segments, folder, STATIC_COLORS)
 	local movers: { Model } = {}
 	for i, m in level.movers do
 		movers[i] = buildMover(m, i, folder)
@@ -329,6 +352,9 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	local givers: { BasePart } = {}
 	for i, g in level.def.givers do
 		givers[i] = buildGiver(g, i, folder)
+	end
+	for _, bx in level.def.boosts or {} do
+		buildBoostMark(level, bx, folder)
 	end
 	buildFinish(level, folder)
 	buildSilhouettes(level, folder)

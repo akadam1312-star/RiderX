@@ -52,6 +52,9 @@ export type LevelDef = {
 	finishX: number,
 	killY: number,
 	hints: { HintDef }?, -- tutorial tips along the track
+	-- Phase-jump marks: x positions where phasing on the run-up is how you clear the
+	-- jump ahead. Drawn as chevrons on the track.
+	boosts: { number }?,
 	movers: { MoverDef }?,
 	obstacles: { ObstacleDef }?,
 }

@@ -10,6 +10,11 @@ local Theme = {
 	outline = Color3.fromRGB(0, 230, 255), -- flip outline pops (bright on purpose)
 	wheel = Color3.fromRGB(170, 182, 182), -- soft white neon: a slight glow, below the bloom threshold
 	spike = Color3.fromRGB(75, 45, 200),
+	-- Anything that moves gets its own colour so you can tell it apart at a glance.
+	mover = Color3.fromRGB(185, 40, 150), -- moving ground, dim magenta
+	moverHalo = Color3.fromRGB(140, 30, 115),
+	moverGlow = Color3.fromRGB(70, 15, 60),
+	hazardMoving = Color3.fromRGB(240, 55, 95), -- spinning / moving spikes
 	giver = Color3.fromRGB(0, 190, 155),
 	glow = Color3.fromRGB(0, 90, 85),
 	ghost = Color3.fromRGB(180, 255, 250),

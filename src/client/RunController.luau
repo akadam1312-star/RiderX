@@ -118,6 +118,9 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "Land" then
 		if e.flips > 0 then
 			Hud.popPoints(hud, `{Hud.flipName(e.flips, e.perfect)}  +{e.points}`)
+			if e.perfect then
+				BikeView.popPerfect(bike)
+			end
 		end
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)
@@ -289,7 +292,7 @@ local function onRender(dt: number)
 		local x = prev.x + (s.x - prev.x) * alpha
 		local y = prev.y + (s.y - prev.y) * alpha
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
-		BikeView.update(bike, x, y, angle, s.phaseTime > 0, dt)
+		BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
 		CameraController.update(x, y, dt)
 
 		local g = ghostData
@@ -299,7 +302,7 @@ local function onRender(dt: number)
 		end
 		if gx then
 			BikeView.setVisible(ghostBike, true)
-			BikeView.update(ghostBike, gx, gy, ga, false, dt)
+			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
 		else
 			BikeView.setVisible(ghostBike, false)
 		end

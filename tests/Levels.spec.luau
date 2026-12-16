@@ -4,6 +4,7 @@
 local Bot = require("./helpers/Bot")
 local LevelRegistry = require("../src/shared/LevelRegistry")
 local Track = require("../src/shared/Track")
+local Types = require("../src/shared/Types")
 
 print("Levels")
 local failed = {}
@@ -33,11 +34,20 @@ if #failed > 0 then
 	error(`not finishable: {table.concat(failed, ", ")}`, 0)
 end
 
--- Levels with spinning/moving hazards are meant to need phasing: without it the bot
--- must not get through, however it times its throttle.
+local function hasSpinners(def: Types.LevelDef): boolean
+	for _, o in def.obstacles or {} do
+		if o.spin then
+			return true
+		end
+	end
+	return false
+end
+
+-- Levels with spinning hazards are meant to need phasing: without it the bot must not
+-- get through, however it times its throttle.
 for _, id in LevelRegistry.ORDER do
 	local level = LevelRegistry.get(id) :: Track.CompiledLevel
-	if level.def.obstacles then
+	if hasSpinners(level.def) then
 		local r = Bot.solve(level, 0, 40, false)
 		if r.state.status == "finished" then
 			error(`{id} can be finished without phasing`, 0)
@@ -45,3 +55,18 @@ for _, id in LevelRegistry.ORDER do
 	end
 end
 print("  hazard levels need phase: ok")
+
+-- A phase jump must really need the phase: with the marks removed the bot never phases
+-- on those run-ups, and it must not make it.
+for _, id in LevelRegistry.ORDER do
+	local def = (LevelRegistry.get(id) :: Track.CompiledLevel).def
+	if def.boosts then
+		local copy = table.clone(def)
+		copy.boosts = nil
+		local r = Bot.solve(Track.compile(copy), 3, 40)
+		if r.state.status == "finished" then
+			error(`{id}: the phase jump can be cleared without phasing`, 0)
+		end
+	end
+end
+print("  phase jumps need phase: ok")
