@@ -19,6 +19,7 @@ local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local LevelView = require("./LevelView")
+local Music = require("./Music")
 local RaceUi = require("./RaceUi")
 local RaceView = require("./RaceView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
@@ -467,6 +468,7 @@ local function onRender(dt: number)
 			LevelView.update(view, s, level, CameraController.focusX(), y, simTime)
 		end
 	end
+	Music.update(dt, if RaceUi.isRacing() then "race" elseif isInfinite() then "infinite" else "levels", s)
 	local prof = profile
 	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
@@ -479,6 +481,7 @@ function RunController.start()
 	setVehicle(Vehicles.STARTER_ID)
 	ShopUi.build(hud)
 	DebugUi.build(hud)
+	Music.start(hud)
 
 	Remotes.RunStarted.OnClientEvent:Connect(onRunStarted)
 	Remotes.Snapshot.OnClientEvent:Connect(onSnapshot)
