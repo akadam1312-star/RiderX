@@ -11,6 +11,7 @@ local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
 local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
 local ShopService = {}
 
@@ -45,12 +46,9 @@ local function openBox(player: Player)
 	local r = Profiles.openBox(player)
 	if not r then
 		notice(player, "No loot boxes to open")
-	elseif r.kind == "shards" then
-		notice(player, `Loot box: +{r.amount} shards!`)
 	else
-		local v = Vehicles.get(r.id)
-		local name = if v then `{v.name} ({v.rarity})` else r.id
-		notice(player, `Loot box: {name}!`)
+		-- The client shows the box and plays the opening; the prize is already banked.
+		Remotes.BoxOpened:FireClient(player, r)
 	end
 	ShopService.sendProfile(player)
 end
@@ -64,6 +62,17 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown)
 		return
 	end
 	if typeof(vehicleId) ~= "string" or #vehicleId > 32 then
+		return
+	end
+	if action == "buyFx" or action == "equipFx" then
+		local a = WinAnims.get(vehicleId)
+		if action == "buyFx" and a then
+			local ok, reason = Profiles.buyFx(player, vehicleId)
+			notice(player, if ok then `Unlocked {a.name}!` else reason or "Can't buy that")
+		elseif action == "equipFx" and (a or vehicleId == "") then
+			Profiles.equipFx(player, vehicleId)
+		end
+		ShopService.sendProfile(player)
 		return
 	end
 	local v = Vehicles.get(vehicleId)
@@ -94,6 +103,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 	unlockAll = function(player)
 		Profiles.debugUnlockAll(player)
 		return "All rides unlocked"
+	end,
+	unlockFx = function(player)
+		Profiles.debugUnlockAllFx(player)
+		return "All win animations unlocked"
 	end,
 	xp500 = function(player)
 		Profiles.addXp(player, 500)

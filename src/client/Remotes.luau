@@ -30,4 +30,5 @@ return {
 	RaceState = get(Net.Names.RaceState),
 	RacePos = get(Net.Names.RacePos),
 	InfinitePage = get(Net.Names.InfinitePage),
+	BoxOpened = get(Net.Names.BoxOpened),
 }

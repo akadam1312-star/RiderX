@@ -10,7 +10,6 @@ local Hud = require("./Hud")
 local Remotes = require("./Remotes")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
-local WinFx = require("./WinFx")
 
 export type Callbacks = {
 	onCountdown: (levelId: string) -> (), -- load the race level, wait for GO
@@ -33,7 +32,6 @@ local inQueue = false
 local racing = false
 local countdownToken = 0
 local goAt: number? = nil -- os.clock() of this race's GO
-local winChoice = 0 -- 0 = random, else an index into WinFx.KINDS
 
 local function button(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2, color: Color3): TextButton
 	local b = Instance.new("TextButton")
@@ -265,7 +263,7 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	status = label(panel, "", UDim2.fromScale(0.9, 0.045), UDim2.fromScale(0.05, 0.29))
 	label(panel, "DUEL SOMEONE", UDim2.fromScale(0.9, 0.05), UDim2.fromScale(0.05, 0.37))
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.fromScale(0.9, 0.4)
+	scroll.Size = UDim2.fromScale(0.9, 0.52)
 	scroll.Position = UDim2.fromScale(0.05, 0.44)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
@@ -280,22 +278,6 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	layout.Parent = scroll
 	list = scroll
 
-	-- Which win animation plays when you win.
-	local function winText(): string
-		return `WIN ANIMATION: {if winChoice == 0 then "RANDOM" else WinFx.KINDS[winChoice].label}`
-	end
-	local win = button(
-		panel,
-		"WinAnimation",
-		winText(),
-		UDim2.fromScale(0.8, 0.08),
-		UDim2.fromScale(0.1, 0.88),
-		Color3.fromRGB(12, 6, 34)
-	)
-	win.Activated:Connect(function()
-		winChoice = (winChoice + 1) % (#WinFx.KINDS + 1)
-		win.Text = winText()
-	end)
 
 	-- Duel invite box (outside the panel, so it shows while riding).
 	local invite = Instance.new("Frame")
@@ -367,11 +349,6 @@ end
 -- When this race's GO was (nil outside a race), for the race clock.
 function RaceUi.goTime(): number?
 	return if racing then goAt else nil
-end
-
--- The win animation to play (the chosen one, or a random one).
-function RaceUi.winKind(): WinFx.Kind
-	return if winChoice == 0 then WinFx.randomKind() else WinFx.KINDS[winChoice].id
 end
 
 -- Leave the queue or the race (e.g. picking a level from the menu).

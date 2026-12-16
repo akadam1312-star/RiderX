@@ -4,6 +4,7 @@
 local Progression = require("../src/shared/Progression")
 local ShopStock = require("../src/shared/ShopStock")
 local Vehicles = require("../src/shared/Vehicles")
+local WinAnims = require("../src/shared/WinAnims")
 
 print("Economy")
 
@@ -95,3 +96,21 @@ do
 	end
 	ok("different players get different boxes", same < 40)
 end
+
+-- Win animations: unique ids, look-up works, and dearer than any ride.
+local maxRide = 0
+for _, v in Vehicles.LIST do
+	maxRide = math.max(maxRide, v.price)
+end
+local seenFx: { [string]: boolean } = {}
+for _, a in WinAnims.LIST do
+	assert(not seenFx[a.id], `duplicate win animation {a.id}`)
+	seenFx[a.id] = true
+	assert(WinAnims.get(a.id) == a, `get {a.id}`)
+end
+ok("win animations are unique", #WinAnims.LIST == 4)
+for _, a in WinAnims.LIST do
+	assert(a.price > maxRide, `{a.id} should cost more than any ride`)
+end
+ok("win animations cost more than any ride", true)
+ok("unknown win animation is nil", WinAnims.get("nope") == nil and WinAnims.get("") == nil)

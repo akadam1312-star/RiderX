@@ -23,6 +23,8 @@ local LevelView = require("./LevelView")
 local Music = require("./Music")
 local RaceUi = require("./RaceUi")
 local WinFx = require("./WinFx")
+local BoxOpening = require("./BoxOpening")
+local Progression = require(ReplicatedStorage.Shared.Progression)
 local RaceView = require("./RaceView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
 local DebugUi = require("./DebugUi")
@@ -75,6 +77,8 @@ type ProfileView = {
 	bestInfinite: number,
 	xp: number,
 	boxes: number,
+	ownedFx: { string },
+	equippedFx: string,
 	debug: boolean,
 }
 local profile: ProfileView? = nil
@@ -356,6 +360,8 @@ local function onProfile(data: unknown)
 		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
 		xp = if typeof(d.xp) == "number" then d.xp else 0,
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
+		ownedFx = if typeof(d.ownedFx) == "table" then d.ownedFx else {},
+		equippedFx = if typeof(d.equippedFx) == "string" then d.equippedFx else "",
 		debug = d.debug == true,
 	}
 	profile = view
@@ -523,6 +529,13 @@ local function onRender(dt: number)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
 end
 
+-- The win animation you have equipped (the plain one if none).
+local function equippedWin(): WinFx.Kind
+	local prof = profile
+	local id = if prof then prof.equippedFx else ""
+	return if WinFx.isKind(id) then id :: WinFx.Kind else "basic"
+end
+
 -- Play a win animation where the bike is now.
 local function playWin(kind: WinFx.Kind)
 	local p = predictor
@@ -539,8 +552,20 @@ function RunController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
 	setVehicle(Vehicles.STARTER_ID)
 	ShopUi.build(hud)
-	DebugUi.build(hud, function()
-		playWin(RaceUi.winKind())
+	DebugUi.build(hud, {
+		playWin = function(kind: WinFx.Kind)
+			playWin(kind)
+		end,
+		testBox = function(reward: Progression.Reward)
+			BoxOpening.play(reward)
+		end,
+	})
+	Remotes.BoxOpened.OnClientEvent:Connect(function(reward: unknown)
+		local r = BoxOpening.parse(reward)
+		if r then
+			Hud.closePanels(hud)
+			BoxOpening.play(r)
+		end
 	end)
 	Music.start(hud)
 	Sfx.start()
@@ -570,7 +595,7 @@ function RunController.start()
 		onFinished = function(name: string, place: number)
 			local me = Players.LocalPlayer
 			if place == 1 and me and name == me.DisplayName then
-				playWin(RaceUi.winKind())
+				playWin(equippedWin())
 			end
 		end,
 	})
