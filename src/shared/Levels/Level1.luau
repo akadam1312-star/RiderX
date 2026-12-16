@@ -59,42 +59,47 @@ local function spikeRow(firstX: number, count: number, baseY: number, into: { Ty
 	end
 end
 
+-- Swell size: tall enough to see and feel, long enough that the bike stays on the
+-- ground at top speed (curvature * speed^2 must stay below gravity).
+local SWELL_HEIGHT = 8
+local SWELL_LENGTH = 140
+
 -- Rolling runway into the first kicker (time to read the first tips).
 local p1 = newPiece(-40, 0)
 Builder.line(p1, 0, 0)
-Builder.waves(p1, 160, 2, 2)
-Builder.line(p1, 180, 0)
-Builder.curve(p1, 208, 0, 225, 12)
+Builder.waves(p1, 2 * SWELL_LENGTH, 2, SWELL_HEIGHT)
+Builder.line(p1, 300, 0)
+Builder.curve(p1, 328, 0, 345, 12)
 
 -- Landing, rolling stretch, first spike floor, then the long hill.
-local p2 = newPiece(270, 20)
-Builder.curve(p2, 298, 2, 340, 0)
-Builder.waves(p2, 500, 2, 2)
-Builder.line(p2, 650, 0)
-Builder.curve(p2, 700, 0, 740, 28)
+local p2 = newPiece(390, 20)
+Builder.curve(p2, 418, 2, 460, 0)
+Builder.waves(p2, 460 + 2 * SWELL_LENGTH, 2, SWELL_HEIGHT)
+Builder.line(p2, 890, 0)
+Builder.curve(p2, 940, 0, 980, 28)
 
 -- Big drop, rolling stretch, second spike floor, small kicker.
-local p3 = newPiece(850, 20)
-Builder.curve(p3, 890, -20, 940, -20)
-Builder.waves(p3, 1100, 2, 2)
-Builder.line(p3, 1350, -20)
-Builder.curve(p3, 1380, -20, 1395, -8)
+local p3 = newPiece(1090, 20)
+Builder.curve(p3, 1130, -20, 1180, -20)
+Builder.waves(p3, 1180 + 2 * SWELL_LENGTH, 2, SWELL_HEIGHT)
+Builder.line(p3, 1710, -20)
+Builder.curve(p3, 1740, -20, 1755, -8)
 
 -- Long landing and valley into the big launch.
-local p4 = newPiece(1450, -10)
-Builder.curve(p4, 1490, -50, 1560, -52)
-Builder.line(p4, 1640, -52)
-Builder.curve(p4, 1680, -52, 1700, -32)
+local p4 = newPiece(1810, -10)
+Builder.curve(p4, 1850, -50, 1920, -52)
+Builder.line(p4, 2000, -52)
+Builder.curve(p4, 2040, -52, 2060, -32)
 
 -- Final landing, last spikes, finish.
-local p5 = newPiece(1750, -24)
-Builder.curve(p5, 1795, -72, 1850, -72)
-Builder.line(p5, 2020, -72)
+local p5 = newPiece(2110, -24)
+Builder.curve(p5, 2155, -72, 2210, -72)
+Builder.line(p5, 2380, -72)
 
 local spikes: { Types.SpikeDef } = {}
-spikeRow(580, 3, 0, spikes)
-spikeRow(1180, 6, -20, spikes)
-spikeRow(1920, 3, -72, spikes)
+spikeRow(820, 3, 0, spikes)
+spikeRow(1540, 6, -20, spikes)
+spikeRow(2280, 3, -72, spikes)
 
 local level: Types.LevelDef = {
 	id = "level1",
@@ -103,24 +108,25 @@ local level: Types.LevelDef = {
 	pieces = { p1, p2, p3, p4, p5 },
 	spikes = spikes,
 	givers = {
-		{ x = 535, y = 1.5 },
-		{ x = 1150, y = -18.5 },
-		{ x = 1890, y = -70.5 },
+		{ x = 775, y = 1.5 },
+		{ x = 1510, y = -18.5 },
+		{ x = 2250, y = -70.5 },
 	},
-	finishX = 1990,
+	finishX = 2350,
 	killY = -140,
 	hints = {
 		{ x = -100, text = "Hold LEFT CLICK to ride", touchText = "Hold the screen to ride" },
-		{ x = 80, text = "In the air, keep holding to flip. Let go to stop spinning." },
-		{ x = 230, text = "Land with both wheels lined up with the slope, or you crash" },
-		{ x = 380, text = "Grab the teal block to fill your PHASE meter" },
-		{ x = 540, text = "Press SPACE to phase through the spikes", touchText = "Tap PHASE to phase through the spikes" },
-		{ x = 620, text = "Big ramp ahead: try a double flip" },
-		{ x = 900, text = "Keep landing clean to build your flip chain. 3+ flips light up your wheels." },
-		{ x = 1060, text = "Grab the block, then phase again", touchText = "Grab the block, then tap PHASE again" },
-		{ x = 1230, text = "Phase gives a speed boost. The meter also fills as you ride." },
-		{ x = 1450, text = "Last big launch. Watch the ground and line up your landing!" },
-		{ x = 1850, text = "Phase through the last spikes to finish" },
+		{ x = 50, text = "Hold to speed up, let go to slow down. Feel the hills!" },
+		{ x = 200, text = "In the air, keep holding to flip. Let go to stop spinning." },
+		{ x = 350, text = "Land with both wheels lined up with the slope, or you crash" },
+		{ x = 620, text = "Grab the teal block to fill your PHASE meter" },
+		{ x = 780, text = "Press SPACE to phase through the spikes", touchText = "Tap PHASE to phase through the spikes" },
+		{ x = 860, text = "Big ramp ahead: try a double flip" },
+		{ x = 1140, text = "Keep landing clean to build your flip chain. 3+ flips light up your wheels." },
+		{ x = 1420, text = "Grab the block, then phase again", touchText = "Grab the block, then tap PHASE again" },
+		{ x = 1590, text = "Phase gives a speed boost. The meter also fills as you ride." },
+		{ x = 1810, text = "Last big launch. Watch the ground and line up your landing!" },
+		{ x = 2210, text = "Phase through the last spikes to finish" },
 	},
 }
 
