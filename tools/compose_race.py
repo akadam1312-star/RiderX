@@ -14,6 +14,8 @@ CH = {  # name: (channel, program, volume, pan, reverb)
     "violin2": (3, 40, 70, 80, 75), "bass": (4, 33, 104, 64, 20), "strings": (5, 49, 56, 64, 85),
     "drums": (9, None, 112, 64, 35),
     "guitar": (7, 27, 96, 40, 60), "acoustic": (8, 25, 70, 90, 50),
+    "lead": (10, 30, 92, 44, 55), "rhythm": (11, 29, 78, 84, 35), "twang": (12, 27, 100, 44, 60),
+    "strum": (13, 25, 84, 84, 45),
 }
 events = []
 def note(inst, bar, beat, beats, m, vel):
@@ -123,7 +125,7 @@ for bar in range(41, 49):
 for bar in range(49, 53): groove(bar, [3, 2, 1, 0][bar - 49], 0.9)
 
 
-# ---- lead parts (pick with the second argument: classic, riff, soar, dark, guitar) ----
+# ---- lead parts (pick with the second argument: classic, riff, soar, dark, guitar, hardrock, rootsrock) ----
 def violin_classic():
     violin_phrase(13, PHRASE_A, 0, 70)
     violin_phrase(17, PHRASE_A, 0, 82); violin_phrase(21, PHRASE_A2, 0, 84)
@@ -215,8 +217,68 @@ def violin_guitar():
     guitar_bend_phrase(41, PHRASE_A2, 0, 92); guitar_bend_phrase(45, PHRASE_A2, 12, 90)
     note("guitar", 49, 0, 6, 81, 84)
 
+# ---- rock guitars: long legato lead notes with bends and vibrato ----
+def bend(inst, bar, beat, cents_from, beats, steps=6):
+    ch = CH[inst][0]
+    for i in range(steps + 1):
+        t = int(((bar - 1) * 4 + beat + beats * i / steps) * TPB)
+        val = int(cents_from * (1 - i / steps) / 100 * 4096)
+        events.append((t, 1, mido.Message("pitchwheel", channel=ch, pitch=max(-8192, min(8191, val)))))
+def vibrato(inst, bar, beat, beats, depth=450, rate=5.5):
+    ch = CH[inst][0]
+    import math
+    n = int(beats * 60 / BPM * rate * 8)
+    for i in range(n):
+        t0 = ((bar - 1) * 4 + beat + beats * i / n)
+        amt = min(1, i / (n * 0.3))  # vibrato grows into the note
+        val = int(depth * amt * math.sin(2 * math.pi * rate * (beats * i / n) * 60 / BPM))
+        events.append((int(t0 * TPB), 1, mido.Message("pitchwheel", channel=ch, pitch=val)))
+    events.append((int(((bar - 1) * 4 + beat + beats) * TPB), 0, mido.Message("pitchwheel", channel=ch, pitch=0)))
+def legato_lead(inst, start, phrases, tr=0, vel=90, bend_in=True):
+    flat = []
+    for pi, phrase in enumerate(phrases):
+        for i, bar_notes in enumerate(phrase):
+            for b, d, m in bar_notes:
+                flat.append(((start + pi * len(phrase) + i - 1) * 4 + b, d, m + tr))
+    # drop the quickest passing notes so the line breathes, then hold each note to the next
+    flat = [n for n in flat if n[1] >= 1] or flat
+    for k, (t, d, m) in enumerate(flat):
+        nxt = flat[k + 1][0] if k + 1 < len(flat) else t + 4
+        length = max(d, nxt - t) * 0.98
+        bar, beat = int(t // 4) + 1, t % 4
+        if bend_in and length >= 2:
+            bend(inst, bar, beat, -200 if k % 3 == 0 else -100, 0.35)
+        note(inst, bar, beat, length, m, vel + (6 if length >= 2 else 0))
+        if length >= 1.5:
+            vibrato(inst, bar, beat + 0.5, length - 0.6)
+def power(bar, vel=80, chug=True):
+    root, _ = chord(bar)
+    r = root if root >= 40 else root + 12
+    shape = [r, r + 7, r + 12]
+    hits = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5] if chug else [0, 1.5, 2.5]
+    for b in hits:
+        for m in shape: note("rhythm", bar, b, 0.45 if chug else 1.0, m, vel + (12 if b in (0, 2) else 0))
+def strum(bar, vel=70):
+    root, tones = chord(bar)
+    shape = sorted([root + 12] + [t for t in tones])
+    for b, down in [(0, True), (1, False), (1.5, True), (2.5, False), (3, True), (3.5, False)]:
+        order = shape if down else shape[::-1]
+        for i, m in enumerate(order): note("strum", bar, b + i * 0.03, 0.6, m, vel - (10 if not down else 0))
+LEAD_SECTIONS = [(17, [PHRASE_A, PHRASE_A2], 0), (25, [PHRASE_A, PHRASE_A2], 12),
+                 (33, [PHRASE_B, PHRASE_B], 0), (41, [PHRASE_A2, PHRASE_A2], 0)]
+def lead_hardrock():
+    for bar in range(13, 17): power(bar, 62, chug=False)
+    for bar in range(17, 49): power(bar, 74)
+    for start, ph, tr in LEAD_SECTIONS: legato_lead("lead", start, ph, tr - 12, 92)
+    note("lead", 49, 0, 7, 69, 90); vibrato("lead", 49, 0.5, 6)
+def lead_rootsrock():
+    for bar in range(13, 49): strum(bar, 60 if bar < 17 else 70)
+    for bar in range(17, 49): power(bar, 56, chug=False)
+    for start, ph, tr in LEAD_SECTIONS: legato_lead("twang", start, ph, tr - 12, 94)
+    note("twang", 49, 0, 7, 69, 90); vibrato("twang", 49, 0.5, 6, 300)
+
 VARIANT = sys.argv[2] if len(sys.argv) > 2 else "classic"
-{"classic": violin_classic, "riff": violin_riff, "soar": violin_soar, "dark": violin_dark, "guitar": violin_guitar}[VARIANT]()
+{"classic": violin_classic, "riff": violin_riff, "soar": violin_soar, "dark": violin_dark, "guitar": violin_guitar, "hardrock": lead_hardrock, "rootsrock": lead_rootsrock}[VARIANT]()
 
 # ---------- write MIDI & render ----------
 mid = mido.MidiFile(ticks_per_beat=TPB)
