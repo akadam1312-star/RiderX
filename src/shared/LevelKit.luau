@@ -14,6 +14,7 @@ export type Kit = {
 	givers: { Types.Vec2 },
 	hints: { Types.HintDef },
 	movers: { Types.MoverDef },
+	boosts: { number },
 	obstacles: { Types.ObstacleDef },
 }
 
@@ -33,6 +34,7 @@ function LevelKit.new(x: number, y: number): Kit
 		givers = {},
 		hints = {},
 		movers = {},
+		boosts = {},
 		obstacles = {},
 	}
 end
@@ -155,6 +157,26 @@ function LevelKit.obstacle(k: Kit, offset: number, dy: number, o: {
 	})
 end
 
+-- Timed spikes: a spiked block `count` spikes wide that pops up out of flat ground and
+-- sinks back below it every `period` seconds. Fully hidden at the bottom of its travel,
+-- so you can drive over it by timing your speed instead of phasing.
+-- Phase-jump mark `offset` ahead: phase here and the boost carries you over the jump.
+function LevelKit.boost(k: Kit, offset: number)
+	table.insert(k.boosts, k.x + offset)
+end
+
+function LevelKit.popper(k: Kit, offset: number, count: number, period: number, phase: number?)
+	local hx, hy = count * 3, 2.5
+	table.insert(k.obstacles, {
+		kind = "box" :: "box",
+		x = k.x + offset + hx,
+		y = k.y - 1,
+		hx = hx,
+		hy = hy,
+		motion = { dx = 0, dy = 2.5, period = period, phase = phase },
+	})
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -168,6 +190,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		hints = if #k.hints > 0 then k.hints else nil,
 		movers = if #k.movers > 0 then k.movers else nil,
 		obstacles = if #k.obstacles > 0 then k.obstacles else nil,
+		boosts = if #k.boosts > 0 then k.boosts else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

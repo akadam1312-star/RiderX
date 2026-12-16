@@ -1,7 +1,9 @@
 --!strict
 -- The bike's look: a cyan neon frame and rider on two ring wheels.
--- Also owns the bike's effects: subtle cyan flip outlines (the wheels keep their dim
--- glow), phase shimmer and the crash break-apart. Used for both the player and the ghost.
+-- Also owns the bike's effects: subtle cyan flip outlines, a white outline burst on a
+-- perfect landing, white flames round the wheels at 3+ flips in a chain (the wheels
+-- themselves keep their dim glow), phase shimmer and the crash break-apart.
+-- Used for both the player and the ghost.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -14,6 +16,8 @@ type Shell = {
 	sizes: { Vector3 },
 	born: number,
 	maxScale: number,
+	lifetime: number,
+	startTransparency: number,
 }
 
 type Debris = {
@@ -33,6 +37,7 @@ export type BikeView = {
 	wheelSpokes: { BasePart },
 	wheelSpin: number,
 	lastX: number,
+	flames: { ParticleEmitter },
 	shells: { Shell },
 	debris: { Debris }?,
 	pivot: CFrame,
@@ -98,6 +103,7 @@ function BikeView.new(isGhost: boolean): BikeView
 		wheelSpokes = {},
 		wheelSpin = 0,
 		lastX = 0,
+		flames = {},
 		shells = {},
 		debris = nil,
 		pivot = CFrame.new(),
@@ -126,6 +132,40 @@ function BikeView.new(isGhost: boolean): BikeView
 		table.insert(view.wheelSpokes, spoke)
 	end
 
+	-- White flames round each wheel, switched on at a 3+ flip chain. Particles only: no
+	-- light and no colour change, so the wheels keep their dim glow.
+	if not isGhost then
+		for _, wheel in view.wheelParts do
+			local att = Instance.new("Attachment")
+			att.Parent = wheel
+			local fire = Instance.new("ParticleEmitter")
+			fire.Name = "WheelFlames"
+			fire.Color = ColorSequence.new(Color3.new(1, 1, 1))
+			fire.LightEmission = 0.6
+			fire.LightInfluence = 0
+			fire.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.55),
+				NumberSequenceKeypoint.new(0.4, 0.4),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			fire.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.25),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			fire.Lifetime = NumberRange.new(0.18, 0.32)
+			fire.Rate = 70
+			fire.Speed = NumberRange.new(0.5, 2)
+			fire.SpreadAngle = Vector2.new(180, 180)
+			fire.Acceleration = Vector3.new(0, 9, 0) -- flames lick upward
+			fire.Shape = Enum.ParticleEmitterShape.Sphere
+			fire.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+			fire.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+			fire.Enabled = false
+			fire.Parent = att
+			table.insert(view.flames, fire)
+		end
+	end
+
 	if isGhost then
 		for _, p in view.parts do
 			p.Transparency = 0.7
@@ -133,6 +173,14 @@ function BikeView.new(isGhost: boolean): BikeView
 	end
 	model.Parent = workspace
 	return view
+end
+
+local function setFlames(view: BikeView, on: boolean)
+	for _, fire in view.flames do
+		if fire.Enabled ~= on then
+			fire.Enabled = on
+		end
+	end
 end
 
 local function setPhasing(view: BikeView, phasing: boolean)
@@ -145,6 +193,38 @@ local function setPhasing(view: BikeView, phasing: boolean)
 	end
 end
 
+local function addShell(
+	view: BikeView,
+	color: Color3,
+	born: number,
+	maxScale: number,
+	lifetime: number,
+	startTransparency: number
+)
+	local shell: Shell = {
+		parts = {},
+		offsets = {},
+		sizes = {},
+		born = born,
+		maxScale = maxScale,
+		lifetime = lifetime,
+		startTransparency = startTransparency,
+	}
+	for _, index in view.outlineParts do
+		local src = view.parts[index]
+		local copy = src:Clone() :: BasePart
+		copy:ClearAllChildren()
+		copy.Color = color
+		copy.Material = Enum.Material.Neon
+		copy.Transparency = 1
+		copy.Parent = view.model
+		table.insert(shell.parts, copy)
+		table.insert(shell.offsets, view.cframes[index])
+		table.insert(shell.sizes, src.Size)
+	end
+	table.insert(view.shells, shell)
+end
+
 -- A thin cyan outline pops out per flip; the nth flip of a chain stacks n outlines
 -- (capped at 3), kept small and faint like the reference.
 function BikeView.popOutline(view: BikeView, chainCount: number)
@@ -152,21 +232,13 @@ function BikeView.popOutline(view: BikeView, chainCount: number)
 	local color = Theme.outline
 	local now = os.clock()
 	for i = 1, count do
-		local shell: Shell = { parts = {}, offsets = {}, sizes = {}, born = now + (i - 1) * SHELL_STAGGER, maxScale = 1.1 + 0.08 * i }
-		for _, index in view.outlineParts do
-			local src = view.parts[index]
-			local copy = src:Clone() :: BasePart
-			copy:ClearAllChildren()
-			copy.Color = color
-			copy.Material = Enum.Material.Neon
-			copy.Transparency = 1
-			copy.Parent = view.model
-			table.insert(shell.parts, copy)
-			table.insert(shell.offsets, view.cframes[index])
-			table.insert(shell.sizes, src.Size)
-		end
-		table.insert(view.shells, shell)
+		addShell(view, color, now + (i - 1) * SHELL_STAGGER, 1.1 + 0.08 * i, SHELL_LIFETIME, 0.4)
 	end
+end
+
+-- Perfect landing: one white outline of the whole bike that swells out and fades.
+function BikeView.popPerfect(view: BikeView)
+	addShell(view, Color3.new(1, 1, 1), os.clock(), 1.9, 0.55, 0.1)
 end
 
 local function updateShells(view: BikeView)
@@ -174,20 +246,21 @@ local function updateShells(view: BikeView)
 	for i = #view.shells, 1, -1 do
 		local shell = view.shells[i]
 		local age = now - shell.born
-		if age >= SHELL_LIFETIME then
+		if age >= shell.lifetime then
 			for _, p in shell.parts do
 				p:Destroy()
 			end
 			table.remove(view.shells, i)
 		elseif age >= 0 then
-			local t = age / SHELL_LIFETIME
+			local t = age / shell.lifetime
 			local ease = 1 - (1 - t) ^ 3
 			local scale = 1 + (shell.maxScale - 1) * ease
 			for j, p in shell.parts do
 				local o = shell.offsets[j]
 				p.Size = shell.sizes[j] * scale
 				p.CFrame = view.pivot * (o - o.Position + o.Position * scale)
-				p.Transparency = 0.4 + 0.6 * t
+				local t0 = shell.startTransparency
+				p.Transparency = t0 + (1 - t0) * t
 			end
 		end
 	end
@@ -207,6 +280,7 @@ function BikeView.explode(view: BikeView)
 		})
 	end
 	view.debris = debris
+	setFlames(view, false)
 end
 
 function BikeView.reset(view: BikeView)
@@ -218,6 +292,7 @@ function BikeView.reset(view: BikeView)
 		end
 	end
 	table.clear(view.shells)
+	setFlames(view, false)
 	setPhasing(view, false)
 	view.model.Parent = workspace
 end
@@ -226,8 +301,17 @@ function BikeView.setVisible(view: BikeView, visible: boolean)
 	view.model.Parent = if visible then workspace else nil
 end
 
--- Place the bike. `phasing` drives the shimmer (pass false for the ghost).
-function BikeView.update(view: BikeView, x: number, y: number, angle: number, phasing: boolean, dt: number)
+-- Place the bike. `chain` lights the wheel flames and `phasing` the shimmer (pass
+-- 0/false for the ghost).
+function BikeView.update(
+	view: BikeView,
+	x: number,
+	y: number,
+	angle: number,
+	chain: number,
+	phasing: boolean,
+	dt: number
+)
 	local debris = view.debris
 	if debris then
 		for _, d in debris do
@@ -261,6 +345,7 @@ function BikeView.update(view: BikeView, x: number, y: number, angle: number, ph
 	end
 	workspace:BulkMoveTo(view.parts, world, Enum.BulkMoveMode.FireCFrameChanged)
 
+	setFlames(view, chain >= Config.Score.flameChain)
 	setPhasing(view, phasing)
 	updateShells(view)
 end

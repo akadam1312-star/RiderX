@@ -1,6 +1,6 @@
 --!strict
 -- A test bot that plays a level through the real simulation. It throttles flat out,
--- phases when a hazard is just ahead and the meter is full, picks the most flips it
+-- phases when a hazard or a phase-jump mark is just ahead and the meter is full, picks the most flips it
 -- can land on each jump (by simulating ahead on a copy), and if it still fails, it
 -- searches for places to ease off the throttle (for timing moving pieces).
 
@@ -42,6 +42,13 @@ local function hazardAhead(level: Track.CompiledLevel, s: Types.BikeState): bool
 		local extent = math.max(o.hx, o.hy) * 1.42
 		local d = cx - extent - s.x
 		if d > -extent * 2 and d < 24 and not table.find(s.passedSpikes, #def.spikes + j) then
+			return true
+		end
+	end
+	-- Phase-jump marks: phase on the run-up.
+	for _, bx in def.boosts or {} do
+		local d = s.x - bx
+		if d > -4 and d < 12 then
 			return true
 		end
 	end
