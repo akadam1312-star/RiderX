@@ -56,9 +56,9 @@ Infinite.CHUNKS = {
 		tier = 1,
 		build = function(k)
 			LevelKit.flat(k, 30)
-			LevelKit.kicker(k, 30, 6)
+			LevelKit.kicker(k, 32, 11)
 			LevelKit.spikes(k, 14, 3)
-			LevelKit.flat(k, 70)
+			LevelKit.flat(k, 130, -5)
 		end,
 	},
 	{
