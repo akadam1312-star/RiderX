@@ -13,6 +13,7 @@ CH = {  # name: (channel, program, volume, pan, reverb)
     "piano": (0, 0, 100, 58, 55), "mbox": (1, 10, 52, 84, 70), "violin": (2, 40, 96, 44, 75),
     "violin2": (3, 40, 70, 80, 75), "bass": (4, 33, 104, 64, 20), "strings": (5, 49, 56, 64, 85),
     "drums": (9, None, 112, 64, 35),
+    "guitar": (7, 27, 96, 40, 60), "acoustic": (8, 25, 70, 90, 50),
 }
 events = []
 def note(inst, bar, beat, beats, m, vel):
@@ -103,32 +104,119 @@ drum(9, 0, SPLASH, 70)
 for bar in range(9, 17):
     piano(bar, 78); groove(bar, 1, 0.8)
     if bar >= 13: bass(bar, 76)
-violin_phrase(13, PHRASE_A, 0, 70)  # violin enters a little after the piano...
 # 17-32: drums take over; piano drops back; violin stays on top.
 drum(17, 0, CRASH, 96)
 for bar in range(17, 33):
     groove(bar, 3); piano(bar, 58, high=False); bass(bar, 90); musicbox(bar, 36)
     if bar >= 25: strings(bar, 40)
     if bar in (24, 32): fill(bar)
-violin_phrase(17, PHRASE_A, 0, 82); violin_phrase(21, PHRASE_A2, 0, 84)
-violin_phrase(25, PHRASE_A, 12, 84); violin_phrase(29, PHRASE_A2, 0, 86)
-violin_phrase(25, PHRASE_A, 0, 64, "violin2")
 # 33-40: B section, new chords, violin higher.
 drum(33, 0, CRASH, 100)
 for bar in range(33, 41):
     groove(bar, 3); piano(bar, 60); bass(bar, 92); strings(bar, 46); musicbox(bar, 38)
     if bar == 40: fill(bar)
-violin_phrase(33, PHRASE_B, 0, 88); violin_phrase(37, PHRASE_B, 0, 88)
-violin_phrase(37, PHRASE_B, -12, 66, "violin2")
 # 41-48: last A, everything.
 drum(41, 0, CRASH, 104)
 for bar in range(41, 49):
     groove(bar, 3, 1.05); piano(bar, 62); bass(bar, 94); strings(bar, 48); musicbox(bar, 40)
-violin_phrase(41, PHRASE_A2, 0, 90); violin_phrase(45, PHRASE_A2, 12, 88)
-violin_phrase(41, PHRASE_A, 0, 66, "violin2")
-note("violin", 49, 0, 7.8, 81, 80)
 # 49-52: back to drums (and the held violin) so it loops into the intro.
 for bar in range(49, 53): groove(bar, [3, 2, 1, 0][bar - 49], 0.9)
+
+
+# ---- lead parts (pick with the second argument: classic, riff, soar, dark, guitar) ----
+def violin_classic():
+    violin_phrase(13, PHRASE_A, 0, 70)
+    violin_phrase(17, PHRASE_A, 0, 82); violin_phrase(21, PHRASE_A2, 0, 84)
+    violin_phrase(25, PHRASE_A, 12, 84); violin_phrase(29, PHRASE_A2, 0, 86)
+    violin_phrase(25, PHRASE_A, 0, 64, "violin2")
+    violin_phrase(33, PHRASE_B, 0, 88); violin_phrase(37, PHRASE_B, 0, 88)
+    violin_phrase(37, PHRASE_B, -12, 66, "violin2")
+    violin_phrase(41, PHRASE_A2, 0, 90); violin_phrase(45, PHRASE_A2, 12, 88)
+    violin_phrase(41, PHRASE_A, 0, 66, "violin2")
+    note("violin", 49, 0, 7.8, 81, 80)
+
+# 1) RIFF: short, punchy, syncopated bowing that locks in with the drums (racy, energetic).
+def riff_bar(bar, vel, up=0):
+    root, tones = chord(bar)
+    t = sorted(x + 12 for x in tones)
+    hi = t[-1] + up; mid = t[1] + up; lo = t[0] + up
+    pat = [(0, lo), (0.5, mid), (1, hi), (1.75, mid), (2.5, hi), (3, mid), (3.5, hi + (2 if bar % 2 else -1))]
+    for b, m in pat: note("violin", bar, b, 0.3, m, vel + (12 if b in (0, 2.5) else 0))
+def violin_riff():
+    for bar in range(13, 17): riff_bar(bar, 60)
+    for bar in range(17, 33): riff_bar(bar, 76, 12 if bar >= 25 else 0)
+    for bar in range(25, 33): note("violin2", bar, 0, 3.9, sorted(chord(bar)[1])[1] + 12, 60)
+    for bar in range(33, 41): riff_bar(bar, 80, 12)
+    for bar in range(41, 49): riff_bar(bar, 84, 12)
+    for bar in range(41, 49): note("violin2", bar, 0, 3.9, sorted(chord(bar)[1])[-1] + 12, 62)
+    note("violin", 49, 0, 7.8, 88, 76)
+
+# 2) SOAR: high and expressive: big leaps, quick runs leading into each phrase, held peaks.
+def run_up(bar, beat, target, vel, steps=4):
+    scale = [0, 2, 3, 5, 7, 8, 11]  # A harmonic minor shape, relative to A
+    pool = sorted({45 + 12 * o + d for o in range(0, 5) for d in scale})
+    below = [m for m in pool if m < target][-steps:]
+    for i, m in enumerate(below): note("violin", bar, beat + i * 0.25, 0.24, m, vel - 10 + 3 * i)
+SOAR = [  # (bar offset, beat, length, midi) over 8 bars
+    (0, 0, 3, 88), (0, 3, 1, 86), (1, 0, 2, 83), (1, 2, 2, 91), (2, 0, 3, 89), (2, 3, 1, 88),
+    (3, 0, 4, 88), (4, 0, 2, 84), (4, 2, 2, 93), (5, 0, 3, 91), (5, 3, 1, 88),
+    (6, 0, 2, 89), (6, 2, 2, 96), (7, 0, 4, 92)]
+def soar(start, vel, tr=0):
+    for i, (bo, b, d, m) in enumerate(SOAR):
+        if b == 0 and d >= 3 and i > 0: run_up(start + bo - 1, 3, m + tr, vel)
+        note("violin", start + bo, b, d * 0.98, m + tr, vel + (8 if d >= 3 else 0))
+def violin_soar():
+    soar(13, 64, -12)
+    soar(17, 80, -12); soar(25, 86)
+    for bar in range(25, 33): note("violin2", bar, 0, 3.9, sorted(chord(bar)[1])[-1] + 12, 58)
+    soar(33, 88); soar(41, 90)
+    note("violin", 49, 0, 7.8, 93, 78)
+
+# 3) DARK: lower, warmer, harmonic-minor colour (the G-sharp and the F-to-G# leap), slides
+#    between notes, answering the piano rather than sitting on top of it.
+DARK = [
+    [(0, 1.5, 69), (1.5, 0.5, 71), (2, 1, 72), (3, 1, 68)],
+    [(0, 2, 67), (2, 1, 71), (3, 1, 74)],
+    [(0, 1.5, 72), (1.5, 0.5, 71), (2, 2, 65)],
+    [(0, 1, 68), (1, 1, 71), (2, 2, 76)],
+]
+DARK_B = [
+    [(0, 1.5, 74), (1.5, 0.5, 72), (2, 2, 77)],
+    [(0, 2, 74), (2, 1, 71), (3, 1, 67)],
+    [(0, 1.5, 72), (1.5, 0.5, 74), (2, 2, 76)],
+    [(0, 1, 80), (1, 1, 77), (2, 2, 76)],
+]
+def violin_dark():
+    violin_phrase(13, DARK, 0, 66)
+    violin_phrase(17, DARK, 0, 80); violin_phrase(21, DARK, 12, 80)
+    violin_phrase(25, DARK, 0, 84); violin_phrase(29, DARK, 12, 84)
+    violin_phrase(29, DARK, 0, 60, "violin2")
+    violin_phrase(33, DARK_B, 0, 86); violin_phrase(37, DARK_B, 12, 86)
+    violin_phrase(41, DARK, 12, 88); violin_phrase(45, DARK, 12, 88)
+    violin_phrase(41, DARK, 0, 64, "violin2"); violin_phrase(45, DARK, 0, 64, "violin2")
+    note("violin", 49, 0, 7.8, 76, 76)
+
+# 4) GUITAR: the lead goes to a clean electric guitar, with an acoustic guitar picking under it.
+def pick(bar, vel=58):
+    root, tones = chord(bar)
+    t = sorted(tones)
+    for i, m in enumerate([root + 12, t[0], t[1], t[2], t[1], t[0]] * 1 + [t[1], t[2]]):
+        note("acoustic", bar, i * 0.5, 0.9, m, vel + (8 if i % 4 == 0 else 0))
+def guitar_bend_phrase(start, phrase, tr=0, vel=84):
+    for i, bar_notes in enumerate(phrase):
+        for b, d, m in bar_notes:
+            if d >= 2: note("guitar", start + i, b, 0.25, m + tr - 2, vel - 15)  # grace note slide-in
+            note("guitar", start + i, b + (0.25 if d >= 2 else 0), d * 0.95 - (0.25 if d >= 2 else 0), m + tr, vel)
+def violin_guitar():
+    for bar in range(13, 49): pick(bar, 52 if bar < 17 else 58)
+    guitar_bend_phrase(17, PHRASE_A); guitar_bend_phrase(21, PHRASE_A2)
+    guitar_bend_phrase(25, PHRASE_A, 12); guitar_bend_phrase(29, PHRASE_A2, 0, 88)
+    guitar_bend_phrase(33, PHRASE_B, 0, 90); guitar_bend_phrase(37, PHRASE_B, 0, 90)
+    guitar_bend_phrase(41, PHRASE_A2, 0, 92); guitar_bend_phrase(45, PHRASE_A2, 12, 90)
+    note("guitar", 49, 0, 6, 81, 84)
+
+VARIANT = sys.argv[2] if len(sys.argv) > 2 else "classic"
+{"classic": violin_classic, "riff": violin_riff, "soar": violin_soar, "dark": violin_dark, "guitar": violin_guitar}[VARIANT]()
 
 # ---------- write MIDI & render ----------
 mid = mido.MidiFile(ticks_per_beat=TPB)
