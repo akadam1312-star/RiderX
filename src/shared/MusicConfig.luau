@@ -11,7 +11,7 @@ export type Mode = "levels" | "infinite" | "race"
 local MusicConfig = {}
 
 MusicConfig.tracks = {
-	levels = {},
+	levels = { 117367694094222 }, -- "PhaseFlipper theme" (original, uploaded by adam)
 	infinite = {},
 	race = {},
 } :: { [Mode]: { number } }
