@@ -346,7 +346,7 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	hud.flips.Position = UDim2.fromScale(0.5, if infiniteBest then 0.19 else 0.11)
 	if infiniteBest then
 		hud.score.Text = tostring(infiniteScore or state.score)
-		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / 4)} m`
+		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / Config.Score.studsPerMeter)} m`
 	else
 		hud.score.Text = tostring(state.score)
 		-- In a race the clock runs from GO through every crash.

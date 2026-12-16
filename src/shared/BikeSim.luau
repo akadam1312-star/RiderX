@@ -211,7 +211,7 @@ function BikeSim.bankLanding(s: BikeState, diff: number, events: { SimEvent }?)
 		points = S.flipPoints * flips
 		perfect = math.abs(diff) <= S.perfectTolerance
 		if perfect then
-			points += S.perfectBonus
+			points *= S.perfectMultiplier
 		end
 		s.score += points
 		s.chainTimer = 0

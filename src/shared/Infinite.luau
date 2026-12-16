@@ -5,6 +5,7 @@
 -- same one. Early sections are mostly the easy ones; the further you get, the more
 -- likely the hard ones are. No timer: you score flip points plus distance.
 
+local Config = require("./Config")
 local LevelKit = require("./LevelKit")
 local Track = require("./Track")
 local Types = require("./Types")
@@ -737,10 +738,18 @@ function Infinite.clearedPoints(layout: { Placed }, maxX: number): number
 	return total
 end
 
--- Points for a run: flip points plus points for every section you got past (more for
--- harder ones). `layout` is the course's section list (nil: flips only).
+-- Points for distance: one per Config.Score.distanceMeters of furthest progress.
+function Infinite.distancePoints(maxX: number): number
+	local S = Config.Score
+	return math.floor(math.max(0, maxX) / (S.distanceMeters * S.studsPerMeter))
+end
+
+-- Points for a run: flip points, plus points for every section you got past (more for
+-- harder ones), plus distance points. `layout` is the course's section list (nil: flips
+-- and distance only).
 function Infinite.score(s: Types.BikeState, layout: { Placed }?): number
-	return s.score + if layout then Infinite.clearedPoints(layout, s.maxX) else 0
+	local cleared = if layout then Infinite.clearedPoints(layout, s.maxX) else 0
+	return s.score + cleared + Infinite.distancePoints(s.maxX)
 end
 
 function Infinite.isSeed(seed: unknown): boolean

@@ -195,3 +195,18 @@ test("input codec validates", function()
 	check(not InputCodec.isValid("", 10), "empty accepted")
 	check(not InputCodec.isValid("00000000000", 10), "too long accepted")
 end)
+
+-- Scoring: a perfect landing doubles the jump's flip points; any other clean landing
+-- pays the plain flip points.
+do
+	local S = Config.Score
+	local s = BikeSim.newState(level)
+	s.jumpFlips = 2
+	BikeSim.bankLanding(s, 0)
+	assert(s.score == 2 * S.flipPoints * S.perfectMultiplier, `perfect double scored {s.score}`)
+	local t = BikeSim.newState(level)
+	t.jumpFlips = 2
+	BikeSim.bankLanding(t, S.perfectTolerance + math.rad(5))
+	assert(t.score == 2 * S.flipPoints, `plain double scored {t.score}`)
+	print("  scoring: perfect landings double flip points")
+end
