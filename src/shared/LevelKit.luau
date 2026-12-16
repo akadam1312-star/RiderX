@@ -16,6 +16,8 @@ export type Kit = {
 	movers: { Types.MoverDef },
 	boosts: { number },
 	shards: { Types.Vec2 },
+	rotors: { Types.RotorDef },
+	pits: { { x0: number, x1: number, y: number } },
 	obstacles: { Types.ObstacleDef },
 }
 
@@ -37,6 +39,8 @@ function LevelKit.new(x: number, y: number): Kit
 		movers = {},
 		boosts = {},
 		shards = {},
+		rotors = {},
+		pits = {},
 		obstacles = {},
 	}
 end
@@ -185,6 +189,65 @@ function LevelKit.popper(k: Kit, offset: number, count: number, period: number, 
 	})
 end
 
+type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }
+
+-- A spike pit `len` wide: no ground, and a spike floor `depth` below that ends the run.
+-- The ground carries on `exitDy` higher (or lower, negative) on the far side.
+function LevelKit.pit(k: Kit, len: number, depth: number, exitDy: number?)
+	table.insert(k.pits, { x0 = k.x, x1 = k.x + len, y = k.y - depth })
+	LevelKit.gap(k, len, exitDy or 0)
+end
+
+-- A rotating square (sides 4) or triangle (sides 3) you can ride, centred `offset`
+-- ahead and `dy` above the cursor. Spiked ones kill on touch unless you phase.
+function LevelKit.rotor(
+	k: Kit,
+	offset: number,
+	dy: number,
+	radius: number,
+	sides: number,
+	spin: number,
+	opts: RotorOpts?
+)
+	local o: RotorOpts = opts or {}
+	table.insert(k.rotors, {
+		x = k.x + offset,
+		y = k.y + dy,
+		radius = radius,
+		sides = sides,
+		spin = spin,
+		angle = o.angle,
+		motion = o.motion,
+		spiked = o.spiked,
+	})
+end
+
+type BridgeOpts = { sides: number?, spin: number?, spiked: { number }?, radius: number?, gap: number? }
+
+-- A bridge of rotating squares (or triangles) packed side by side over a spike pit,
+-- like a moving, bumpy floor. Squares listed in `spiked` are deadly: phase through
+-- them. Neighbours turn opposite ways. The far side is a little lower than the start.
+function LevelKit.rotorBridge(
+	k: Kit,
+	count: number,
+	opts: BridgeOpts?
+)
+	local o: BridgeOpts = opts or {}
+	local rad = o.radius or 9
+	local step = o.gap or 13
+	local spin = o.spin or 0.5
+	local spiked = o.spiked or {}
+	for i = 1, count do
+		local x = rad + 2 + (i - 1) * step
+		local dy = -rad * 0.85 - 1 - (i - 1) * 0.8
+		local turn = if i % 2 == 0 then spin else -spin
+		local isSpiked = table.find(spiked, i) ~= nil
+		-- Spiked ones are a little bigger so they stick up into the riding line.
+		LevelKit.rotor(k, x, dy, if isSpiked then rad + 2 else rad, o.sides or 4, turn, { angle = i * 0.4, spiked = isSpiked })
+	end
+	LevelKit.pit(k, rad + 2 + (count - 1) * step + rad + 4, 40, -rad * 0.3 - (count - 1) * 0.8 - 6)
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -200,6 +263,8 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		obstacles = if #k.obstacles > 0 then k.obstacles else nil,
 		boosts = if #k.boosts > 0 then k.boosts else nil,
 		shards = if #k.shards > 0 then k.shards else nil,
+		rotors = if #k.rotors > 0 then k.rotors else nil,
+		pits = if #k.pits > 0 then k.pits else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

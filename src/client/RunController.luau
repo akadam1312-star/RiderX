@@ -133,7 +133,7 @@ local function handleEvent(e: Types.SimEvent)
 		Hud.popAtWorld(hud, bike.pivot.Position, "+1")
 	elseif e.kind == "Land" then
 		if e.flips > 0 then
-			Hud.popPoints(hud, `{Hud.flipName(e.flips, e.perfect)}  +{e.points}`)
+			Hud.popLanding(hud, bike.pivot.Position, Hud.flipName(e.flips, e.perfect))
 			if e.perfect then
 				BikeView.popPerfect(bike)
 			end

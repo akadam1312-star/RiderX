@@ -97,6 +97,39 @@ local function onSegment(s: Segment, x: number): number
 	return s.y0 + (s.y1 - s.y0) * (x - s.x0) / (s.x1 - s.x0)
 end
 
+-- Corners of a rotor at time t, counter-clockwise.
+function Track.rotorCorners(r: Types.RotorDef, t: number): { Types.Vec2 }
+	local ox, oy = Track.motionOffset(r.motion, t)
+	local cx, cy = r.x + ox, r.y + oy
+	local a0 = (r.angle or 0) + r.spin * t
+	local pts: { Types.Vec2 } = {}
+	for i = 0, r.sides - 1 do
+		local a = a0 + TAU * i / r.sides
+		table.insert(pts, { x = cx + r.radius * math.cos(a), y = cy + r.radius * math.sin(a) })
+	end
+	return pts
+end
+
+-- Top edge of a rotor's outline at x: (y, slope), or nil if x misses it.
+local function rotorTop(r: Types.RotorDef, x: number, t: number): (number?, number)
+	local pts = Track.rotorCorners(r, t)
+	local bestY: number? = nil
+	local bestSlope = 0
+	for i = 1, #pts do
+		local a, b = pts[i], pts[i % #pts + 1]
+		local lo, hi = math.min(a.x, b.x), math.max(a.x, b.x)
+		if hi - lo > 1e-6 and x >= lo and x <= hi then
+			local y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+			if bestY == nil or y > bestY then
+				bestY = y
+				-- Slope of the edge read left to right.
+				bestSlope = if b.x > a.x then math.atan2(b.y - a.y, b.x - a.x) else math.atan2(a.y - b.y, a.x - b.x)
+			end
+		end
+	end
+	return bestY, bestSlope
+end
+
 -- Highest ground at x at time t, and its slope. nil over a gap.
 function Track.groundAt(level: CompiledLevel, x: number, t: number): (number?, number)
 	local bestY: number? = nil
@@ -118,6 +151,18 @@ function Track.groundAt(level: CompiledLevel, x: number, t: number): (number?, n
 						bestSlope = seg.slope
 					end
 					break
+				end
+			end
+		end
+	end
+	for _, r in level.def.rotors or {} do
+		if not r.spiked then
+			local ox = if r.motion then math.abs(r.motion.dx) else 0
+			if math.abs(x - r.x) <= r.radius + ox then
+				local y, slope = rotorTop(r, x, t)
+				if y and (bestY == nil or y > bestY) then
+					bestY = y
+					bestSlope = slope
 				end
 			end
 		end

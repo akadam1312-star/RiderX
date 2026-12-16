@@ -16,6 +16,7 @@ export type LevelView = {
 	movers: { Model }, -- one per level.movers entry, pivot at the origin
 	obstacles: { Model }, -- one per def.obstacles entry, pivot at the obstacle centre
 	shards: { BasePart },
+	rotors: { Model }, -- one per def.rotors entry, pivot at its centre
 	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
 
@@ -230,7 +231,7 @@ local function buildMover(mover: Track.CompiledMover, index: number, parent: Ins
 end
 
 -- A spike tooth: a small diamond (a cube turned 45 degrees) half buried in the surface.
-local function tooth(model: Model, cframe: CFrame, size: number, color: Color3)
+local function tooth(model: Instance, cframe: CFrame, size: number, color: Color3)
 	local t = basePart({
 		name = "Tooth",
 		size = Vector3.new(size, size, 1.2),
@@ -346,6 +347,61 @@ local function buildShard(sh: Types.Vec2, index: number, parent: Instance): Base
 	})
 end
 
+-- Rotating square/triangle outline. Rideable ones use the moving-ground colour;
+-- spiked ones the moving-hazard colour with teeth on every side.
+local function buildRotor(r: Types.RotorDef, index: number, parent: Instance): Model
+	local model = Instance.new("Model")
+	model.Name = `Rotor{index}`
+	local color = if r.spiked then Theme.hazardMoving else Theme.mover
+	local corners: { Vector2 } = {}
+	for i = 0, r.sides - 1 do
+		local a = math.pi * 2 * i / r.sides
+		table.insert(corners, Vector2.new(math.cos(a), math.sin(a)) * r.radius)
+	end
+	for i, a in corners do
+		local b = corners[i % #corners + 1]
+		local d = b - a
+		local mid = (a + b) / 2
+		local cf = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
+		basePart({
+			name = "Edge",
+			size = Vector3.new(d.Magnitude + 0.5, 0.5, TRACK_DEPTH),
+			cframe = cf,
+			color = color,
+			parent = model,
+		})
+		if r.spiked then
+			local n = math.max(2, math.floor(d.Magnitude / 1.8))
+			for j = 1, n do
+				local u = (j - 0.5) / n
+				-- Teeth sit on the outside of the edge (corners run counter-clockwise).
+				local p = a + d * u + Vector2.new(d.Y, -d.X).Unit * 0.35
+				tooth(model, CFrame.new(p.X, p.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X)), 1.0, color)
+			end
+		end
+	end
+	model.WorldPivot = CFrame.new()
+	model:PivotTo(CFrame.new(r.x, r.y, 0) * CFrame.Angles(0, 0, r.angle or 0))
+	model.Parent = parent
+	return model
+end
+
+-- Spike floor along the bottom of a pit.
+local function buildPit(pit: { x0: number, x1: number, y: number }, parent: Instance)
+	basePart({
+		name = "PitFloor",
+		size = Vector3.new(pit.x1 - pit.x0, 0.6, TRACK_DEPTH),
+		cframe = CFrame.new((pit.x0 + pit.x1) / 2, pit.y - 0.3, 0),
+		color = Theme.spike,
+		parent = parent,
+	})
+	local x = pit.x0 + 1.5
+	while x < pit.x1 - 1 do
+		tooth(parent, CFrame.new(x, pit.y + 0.2, 0), 1.7, Theme.spike)
+		x += 3
+	end
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"
@@ -368,6 +424,13 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	for _, bx in level.def.boosts or {} do
 		buildBoostMark(level, bx, folder)
 	end
+	local rotors: { Model } = {}
+	for i, r in level.def.rotors or {} do
+		rotors[i] = buildRotor(r, i, folder)
+	end
+	for _, pit in level.def.pits or {} do
+		buildPit(pit, folder)
+	end
 	local shards: { BasePart } = {}
 	for i, sh in level.def.shards or {} do
 		shards[i] = buildShard(sh, i, folder)
@@ -383,6 +446,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		movers = movers,
 		obstacles = obstacles,
 		shards = shards,
+		rotors = rotors,
 		banked = {},
 	}
 end
@@ -410,6 +474,14 @@ function LevelView.update(
 		for i, model in view.obstacles do
 			local cx, cy, angle = Track.obstaclePose(obstacles[i], simTime)
 			model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
+		end
+	end
+	local rotorDefs = level.def.rotors
+	if rotorDefs then
+		for i, model in view.rotors do
+			local r = rotorDefs[i]
+			local ox, oy = Track.motionOffset(r.motion, simTime)
+			model:PivotTo(CFrame.new(r.x + ox, r.y + oy, 0) * CFrame.Angles(0, 0, (r.angle or 0) + r.spin * simTime))
 		end
 	end
 	local t = os.clock()

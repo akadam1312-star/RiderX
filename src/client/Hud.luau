@@ -472,11 +472,11 @@ function Hud.popAtWorld(hud: Hud, position: Vector3, text: string)
 	end
 	local l = Instance.new("TextLabel")
 	l.Name = "WorldPop"
-	l.Size = UDim2.fromOffset(90, 40)
+	l.Size = UDim2.fromOffset(60, 26)
 	l.AnchorPoint = Vector2.new(0.5, 1)
 	l.Position = UDim2.fromOffset(screen.X + 30, screen.Y - 20)
 	l.BackgroundTransparency = 1
-	l.Font = FONT
+	l.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium)
 	l.Text = text
 	l.TextScaled = true
 	l.TextColor3 = Theme.text
@@ -491,12 +491,45 @@ function Hud.popAtWorld(hud: Hud, position: Vector3, text: string)
 	end)
 end
 
-local FLIP_NAMES = { "FLIP!", "DOUBLE FLIP!", "TRIPLE FLIP!" }
+local FLIP_NAMES = { "flip!", "double flip!", "triple flip!", "quad flip!" }
 
--- Name for a landing with `flips` flips, e.g. "PERFECT DOUBLE FLIP!".
+-- Name for a landing with `flips` flips, e.g. "perfect double flip!".
 function Hud.flipName(flips: number, perfect: boolean): string
-	local name = FLIP_NAMES[flips] or `{flips}x FLIP!`
-	return if perfect then `PERFECT {name}` else name
+	local name = FLIP_NAMES[flips] or `{flips}x flip!`
+	return if perfect then `perfect {name}` else name
+end
+
+local LANDING_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium, Enum.FontStyle.Italic)
+
+-- Slim, tilted landing text that pops out where you landed and drifts off as it fades.
+function Hud.popLanding(hud: Hud, position: Vector3, text: string)
+	local camera = workspace.CurrentCamera
+	local screen, onScreen = camera:WorldToViewportPoint(position)
+	if not onScreen then
+		return
+	end
+	local height = math.clamp(camera.ViewportSize.Y * 0.045, 18, 40)
+	local l = Instance.new("TextLabel")
+	l.Name = "LandingText"
+	l.AnchorPoint = Vector2.new(0, 0.5)
+	l.Size = UDim2.fromOffset(height * 10, height)
+	l.Position = UDim2.fromOffset(screen.X - height * 0.5, screen.Y + height * 0.6)
+	l.BackgroundTransparency = 1
+	l.FontFace = LANDING_FONT
+	l.Text = text
+	l.TextScaled = true
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextColor3 = Theme.text
+	l.Rotation = -28
+	l.Parent = hud.gui
+	local info = TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(l, info, {
+		Position = UDim2.fromOffset(screen.X + height * 1.5, screen.Y - height * 0.8),
+		TextTransparency = 1,
+	}):Play()
+	task.delay(1.15, function()
+		l:Destroy()
+	end)
 end
 
 function Hud.popPoints(hud: Hud, text: string)

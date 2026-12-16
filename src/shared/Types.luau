@@ -42,6 +42,19 @@ export type ObstacleDef = {
 	motion: Motion?,
 }
 
+-- A rotating outline (square or triangle) you can ride on, like a floating platform
+-- that turns. A spiked one is deadly to touch: phase through it.
+export type RotorDef = {
+	x: number,
+	y: number,
+	radius: number, -- centre to corner
+	sides: number, -- 3 or 4
+	spin: number, -- rad/s (sign = direction)
+	angle: number?, -- starting angle
+	motion: Motion?,
+	spiked: boolean?,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -60,6 +73,9 @@ export type LevelDef = {
 	shards: { Vec2 }?,
 	movers: { MoverDef }?,
 	obstacles: { ObstacleDef }?,
+	rotors: { RotorDef }?,
+	-- Spike pits: falling below y while between x0 and x1 ends the run.
+	pits: { { x0: number, x1: number, y: number } }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"
