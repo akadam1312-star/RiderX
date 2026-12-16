@@ -19,7 +19,7 @@ local ACTIONS = {
 local button: TextButton? = nil
 
 function DebugUi.build(hud: Hud.Hud)
-	local b = Hud.topButton(hud, "DebugButton", "DEBUG", 2)
+	local b = Hud.topButton(hud, "DebugButton", "DEBUG", 3)
 	b.Visible = false
 	button = b
 	local panel = Hud.panel(hud, "DebugPanel")

@@ -1,0 +1,359 @@
+--!strict
+-- Races and duels. Everyone in a race rides the same level at the same time; each
+-- player's run is an ordinary server-checked run (RunManager), and this service only
+-- groups them, counts down, shares positions so racers can see each other, and ranks
+-- the finishers. A crash restarts you at the start of the level, and the race goes on.
+--
+-- Race: join the queue; once two players are in, it waits a few seconds for more,
+-- then starts on a random level. Duel: challenge one player in the server; if they
+-- accept, the two of you race.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local Profiles = require("./Profiles")
+local Remotes = require("./Remotes")
+local RunManager = require("./RunManager")
+local ShopService = require("./ShopService")
+local Types = require(ReplicatedStorage.Shared.Types)
+
+local R = Config.Race
+
+type Race = {
+	id: number,
+	players: { Player },
+	levelId: string,
+	startAt: number, -- os.clock() of GO
+	started: boolean,
+	duel: boolean,
+	finishTicks: { [Player]: number },
+	finishOrder: { Player },
+	furthest: { [Player]: number },
+	endsAt: number,
+	lastPos: number,
+}
+
+type Invite = { from: Player, at: number }
+
+local RaceService = {}
+
+local queue: { Player } = {}
+local queueSince: number? = nil -- when the queue reached two players
+local races: { [number]: Race } = {}
+local raceOf: { [Player]: Race } = {}
+local invites: { [Player]: Invite } = {} -- invited player -> invite
+local nextRaceId = 1
+local rng = Random.new()
+local lastRequest: { [Player]: number } = {}
+
+local function send(player: Player, kind: string, data: { [string]: any })
+	Remotes.RaceState:FireClient(player, kind, data)
+end
+
+local function names(list: { Player }): { string }
+	local out = {}
+	for _, p in list do
+		table.insert(out, p.DisplayName)
+	end
+	return out
+end
+
+local function sendQueue()
+	local left = if queueSince then math.max(0, math.ceil(queueSince + R.queueWait - os.clock())) else nil
+	for _, p in queue do
+		send(p, "queue", { count = #queue, startsIn = left })
+	end
+end
+
+local function removeFromQueue(player: Player)
+	local i = table.find(queue, player)
+	if i then
+		table.remove(queue, i)
+		if #queue < 2 then
+			queueSince = nil
+		end
+		sendQueue()
+	end
+end
+
+-- Levels a race can be on: every level except the tutorial.
+local function pickLevel(): string
+	local order = LevelRegistry.ORDER
+	return order[rng:NextInteger(2, #order)]
+end
+
+local function createRace(list: { Player }, duel: boolean)
+	local race: Race = {
+		id = nextRaceId,
+		players = list,
+		levelId = pickLevel(),
+		startAt = os.clock() + R.countdown,
+		started = false,
+		duel = duel,
+		finishTicks = {},
+		finishOrder = {},
+		furthest = {},
+		endsAt = os.clock() + R.countdown + R.maxTime,
+		lastPos = 0,
+	}
+	nextRaceId += 1
+	races[race.id] = race
+	local level = LevelRegistry.get(race.levelId)
+	local levelName = if level then level.def.name else race.levelId
+	for _, p in list do
+		raceOf[p] = race
+		removeFromQueue(p)
+		invites[p] = nil
+		RunManager.cancel(p)
+		race.furthest[p] = -math.huge
+		send(p, "countdown", {
+			raceId = race.id,
+			levelId = race.levelId,
+			levelName = levelName,
+			seconds = R.countdown,
+			riders = names(list),
+			duel = duel,
+		})
+	end
+end
+
+local function standings(race: Race): { Types.RaceStanding }
+	local out: { Types.RaceStanding } = {}
+	for _, p in race.finishOrder do
+		table.insert(out, { place = 0, name = p.DisplayName, ticks = race.finishTicks[p], x = race.furthest[p] })
+	end
+	local rest: { Player } = {}
+	for _, p in race.players do
+		if race.finishTicks[p] == nil then
+			table.insert(rest, p)
+		end
+	end
+	table.sort(rest, function(a: Player, b: Player): boolean
+		return (race.furthest[a] or -math.huge) > (race.furthest[b] or -math.huge)
+	end)
+	for _, p in rest do
+		table.insert(out, { place = 0, name = p.DisplayName, ticks = nil, x = race.furthest[p] or 0 })
+	end
+	for i, st in out do
+		st.place = i
+	end
+	return out
+end
+
+local function endRace(race: Race)
+	races[race.id] = nil
+	local table_ = standings(race)
+	for i, p in race.finishOrder do
+		local bonus = if i == 1 then R.winXp elseif i == 2 then R.winXp // 2 else 0
+		if bonus > 0 and p.Parent then
+			Profiles.addXp(p, bonus)
+			ShopService.sendProfile(p)
+		end
+	end
+	for _, p in race.players do
+		if raceOf[p] == race then
+			raceOf[p] = nil
+			if p.Parent then
+				send(p, "result", { standings = table_, duel = race.duel })
+			end
+		end
+	end
+end
+
+local function leaveRace(player: Player)
+	local race = raceOf[player]
+	if not race then
+		return
+	end
+	raceOf[player] = nil
+	local i = table.find(race.players, player)
+	if i then
+		table.remove(race.players, i)
+	end
+	RunManager.cancel(player)
+	if #race.players == 0 then
+		races[race.id] = nil
+	elseif race.started and #race.players == 1 and #race.finishOrder == 0 then
+		-- Everyone else left: the last rider wins by default.
+		endRace(race)
+	end
+end
+
+local function onRunEnd(player: Player, levelId: string, s: Types.BikeState)
+	local race = raceOf[player]
+	if not race or not race.started or levelId ~= race.levelId then
+		return
+	end
+	race.furthest[player] = math.max(race.furthest[player] or -math.huge, s.maxX)
+	if s.status == "finished" and race.finishTicks[player] == nil then
+		race.finishTicks[player] = s.finishTick or s.tick
+		table.insert(race.finishOrder, player)
+		local place = #race.finishOrder
+		for _, p in race.players do
+			send(p, "finished", { name = player.DisplayName, place = place })
+		end
+		if place == 1 then
+			race.endsAt = math.min(race.endsAt, os.clock() + R.afterFirst)
+		end
+		if #race.finishOrder >= #race.players then
+			endRace(race)
+		end
+	end
+end
+
+-- Which level a player's race is on (nil until GO), and the race id.
+local function raceFor(player: Player): (string?, number?)
+	local race = raceOf[player]
+	if not race then
+		return nil, nil
+	end
+	if not race.started or race.finishTicks[player] ~= nil then
+		return nil, race.id -- in a race, but nothing to (re)start right now
+	end
+	return race.levelId, race.id
+end
+
+local function throttled(player: Player): boolean
+	local now = os.clock()
+	if now - (lastRequest[player] or -math.huge) < 0.3 then
+		return true
+	end
+	lastRequest[player] = now
+	return false
+end
+
+local function playerById(id: unknown): Player?
+	if typeof(id) ~= "number" then
+		return nil
+	end
+	return Players:GetPlayerByUserId(id)
+end
+
+local function onRace(player: Player, action: unknown, arg: unknown)
+	if throttled(player) then
+		return
+	end
+	if action == "join" then
+		if raceOf[player] or table.find(queue, player) then
+			return
+		end
+		table.insert(queue, player)
+		if #queue >= 2 and not queueSince then
+			queueSince = os.clock()
+		end
+		sendQueue()
+	elseif action == "leave" then
+		removeFromQueue(player)
+		leaveRace(player)
+		send(player, "left", {})
+	elseif action == "duel" then
+		local target = playerById(arg)
+		if not target or target == player then
+			return
+		end
+		if raceOf[target] or raceOf[player] then
+			Remotes.Notice:FireClient(player, `{target.DisplayName} is busy racing`)
+			return
+		end
+		invites[target] = { from = player, at = os.clock() }
+		send(target, "invite", { fromId = player.UserId, fromName = player.DisplayName, seconds = R.inviteTime })
+		Remotes.Notice:FireClient(player, `Duel sent to {target.DisplayName}`)
+	elseif action == "accept" or action == "decline" then
+		local invite = invites[player]
+		local from = playerById(arg)
+		if not invite or invite.from ~= from or os.clock() - invite.at > R.inviteTime then
+			return
+		end
+		invites[player] = nil
+		if action == "decline" then
+			Remotes.Notice:FireClient(invite.from, `{player.DisplayName} said no to the duel`)
+		elseif invite.from.Parent and not raceOf[invite.from] and not raceOf[player] then
+			createRace({ invite.from, player }, true)
+		end
+	end
+end
+
+local function sendPositions(race: Race)
+	local list: { Types.RiderPos } = {}
+	for _, p in race.players do
+		local s = RunManager.stateOf(p)
+		if s then
+			race.furthest[p] = math.max(race.furthest[p] or -math.huge, s.maxX)
+			local prof = Profiles.get(p)
+			table.insert(list, {
+				id = p.UserId,
+				name = p.DisplayName,
+				vehicle = if prof then prof.equipped else "phaser",
+				x = s.x,
+				y = s.y,
+				angle = s.angle,
+				phasing = s.phaseTime > 0,
+			})
+		end
+	end
+	for _, p in race.players do
+		Remotes.RacePos:FireClient(p, list)
+	end
+end
+
+local function step()
+	local now = os.clock()
+	-- Queue: start once two have waited long enough, or the race is full.
+	if #queue >= 2 and queueSince and (now - queueSince >= R.queueWait or #queue >= R.maxRacers) then
+		local list = {}
+		for i = 1, math.min(#queue, R.maxRacers) do
+			table.insert(list, queue[i])
+		end
+		createRace(list, false)
+	end
+	for _, race in races do
+		if not race.started and now >= race.startAt then
+			race.started = true
+			for _, p in race.players do
+				RunManager.startRaceRun(p, race.levelId, race.id)
+			end
+		end
+		if race.started and now - race.lastPos >= R.posEvery then
+			race.lastPos = now
+			sendPositions(race)
+		end
+		if now >= race.endsAt then
+			endRace(race)
+		end
+	end
+	for target, invite in invites do
+		if now - invite.at > R.inviteTime then
+			invites[target] = nil
+		end
+	end
+end
+
+function RaceService.start()
+	RunManager.hooks.raceFor = raceFor
+	RunManager.hooks.onRunEnd = onRunEnd
+	Remotes.Race.OnServerEvent:Connect(onRace)
+	local lastQueueSend = 0
+	RunService.Heartbeat:Connect(function()
+		step()
+		if os.clock() - lastQueueSend >= 1 and #queue > 0 then
+			lastQueueSend = os.clock()
+			sendQueue()
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		removeFromQueue(player)
+		leaveRace(player)
+		invites[player] = nil
+		lastRequest[player] = nil
+		for target, invite in invites do
+			if invite.from == player then
+				invites[target] = nil
+			end
+		end
+	end)
+end
+
+return RaceService

@@ -26,6 +26,9 @@ local Remotes = {
 	Shop = event(Net.Names.Shop),
 	Debug = event(Net.Names.Debug),
 	Notice = event(Net.Names.Notice),
+	Race = event(Net.Names.Race),
+	RaceState = event(Net.Names.RaceState),
+	RacePos = event(Net.Names.RacePos),
 }
 
 folder.Parent = ReplicatedStorage

@@ -4,6 +4,7 @@
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 
+local RaceService = require("./RaceService")
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
 
@@ -36,3 +37,4 @@ bloom.Parent = Lighting
 
 ShopService.start()
 RunManager.start()
+RaceService.start()

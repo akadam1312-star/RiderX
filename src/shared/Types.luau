@@ -144,4 +144,22 @@ export type RunResult = {
 	xpGained: number?,
 }
 
+-- Another racer, as sent to each client in a race.
+export type RiderPos = {
+	id: number, -- user id
+	name: string,
+	vehicle: string,
+	x: number,
+	y: number,
+	angle: number,
+	phasing: boolean,
+}
+
+export type RaceStanding = {
+	place: number,
+	name: string,
+	ticks: number?, -- finish time; nil if they didn't finish
+	x: number, -- furthest point reached
+}
+
 return {}

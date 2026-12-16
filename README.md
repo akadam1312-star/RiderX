@@ -36,6 +36,7 @@ Saving personal bests needs a published place with **Enable Studio Access to API
   - 4 to 6 (Lifts, Shuttles, Pistons): moving ground. Platforms ride up and down or slide across gaps. Few phase blocks, so you have to save your phase.
   - 7 to 11 (Saws, Turning Squares, Spiked Squares, Turning Cubes, Gauntlet): bridges of rotating squares and triangles over spike pits that you ride across, some squares spiked so you phase through those, plus saws. Level 10 is cubes only, no spikes. Level 11 mixes everything; each of its spiked bridges has one spiked square. Phase blocks sit just before each group, plus one stretch of pop-up spikes with no phase block. Pop-up spike blocks are short (2-3 spikes) and stay hidden for about a third of their cycle.
 - **Infinite mode.** Pick INFINITE in the LEVELS menu. Every run is a new random course (the server picks a seed, the client builds the same course from it) stitched from short sections: simplified bits of all ten levels plus harder ones only found here (spiked square pairs, fast squares, spiked triangles, double shuttles, a row of bobbing saws, a pair of spinning bars). Big climbs and descents, steep peaks you ride up, flip off and land on the way down, and indigo spinning spiked bars you time going under. Early on you mostly get the easy terrain sections; the further you ride, the more likely the moving ground and then the squares and saws. There's no timer: your score is your flip points plus 1 point per 10 studs ridden, and your high score is saved. After a phase section there's always a longer run-out, so phase speed wears off before the next jump. The score sits big in the top centre. The course is about 70,000 studs long and swings roughly 250 studs up and down; reaching the end finishes the run.
+- **Race mode and duels.** The RACE button opens the race panel. JOIN RACE puts you in the server's queue; once two players are in, it waits 10 seconds for more (up to 8), then everyone gets the same random level (never the tutorial), a 4-second countdown and GO. You see the other racers as see-through bikes with their names. A crash puts you back at the start and the race goes on. The race ends when everyone has finished, 30 seconds after the first finisher, or after 4 minutes; standings rank finishers by time, then everyone else by how far they got. The winner gets 100 bonus XP, second 50. DUEL challenges one player in the server; if they accept within 30 seconds, it's a 1v1 race. Each racer's run is still an ordinary server-checked run, so times can't be faked.
 - **Moving things have their own colour.** Moving ground is magenta, spinning or moving spikes are pink-red; static track stays cyan and static spikes indigo.
 - **Shards.** Every level holds 5 shards on the riding line (one over the jump-the-spikes gap). You pick them up while riding, but they only bank when you finish the level, and each shard banks once per player: replaying a level only offers the ones you missed. Banked shards show faint.
 - **Rides and the shop.** 17 original rides, all cosmetic (same physics, so runs stay fair):
@@ -72,9 +73,11 @@ src/server
   Profiles       shards banked, rides owned/equipped (DataStore, merge-safe)
   ShopService    profile on join, shop and debug requests (all validated here)
   BestTimes      personal best + ghost in a DataStore (UpdateAsync keeps the faster)
+  RaceService    race queue, duel invites, countdown, rider positions, standings
 src/client
   RunController  input -> prediction -> HUD/effects; rewinds on server mismatch
-  BikeView, LevelView, Hud, ShopUi, DebugUi, CameraController, InputController, Theme
+  BikeView, LevelView, Hud, ShopUi, DebugUi, RaceUi, RaceView, CameraController,
+  InputController, Theme
   (LevelView builds the level in 100-stud tiles around the camera and drops the ones
   behind it, so long courses never hold more than a screen or two of parts)
 ```
@@ -108,7 +111,7 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 
 - Levels 1 to 10 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
 - Loop-de-loops. The simulation treats the ground as one height per x position, which a loop breaks; it needs a track model that can follow curves all the way round.
-- Duels, live ghosts and any other multiplayer.
+- Races and duels are within one server; no cross-server matchmaking yet.
 - An infinite mode leaderboard (high scores are saved per player only).
 - Sound and music.
 - A start countdown. A run starts as soon as a level loads.
