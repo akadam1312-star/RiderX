@@ -1,0 +1,79 @@
+--!strict
+-- Shared type definitions. No runtime logic.
+
+export type Vec2 = { x: number, y: number }
+
+export type SpikeDef = {
+	x: number, -- centre x
+	y: number, -- base y
+	w: number,
+	h: number,
+}
+
+export type LevelDef = {
+	id: string,
+	name: string,
+	startX: number,
+	pieces: { { Vec2 } }, -- polylines of ground; pieces must not overlap in x
+	spikes: { SpikeDef },
+	givers: { Vec2 }, -- phase blocks that refill the meter
+	finishX: number,
+	killY: number,
+}
+
+export type RunStatus = "running" | "crashed" | "finished"
+
+export type BikeState = {
+	tick: number,
+	status: RunStatus,
+	crashReason: string?,
+	x: number,
+	y: number,
+	vx: number,
+	vy: number,
+	speed: number, -- signed speed along the ground while grounded
+	angle: number, -- radians, 0 = level, positive = nose up
+	angVel: number,
+	grounded: boolean,
+	airRotation: number, -- rotation accumulated since take-off
+	airTicks: number,
+	jumpFlips: number, -- flips completed in the current jump (not yet banked)
+	chain: number, -- banked flips in the current chain
+	chainTimer: number,
+	score: number,
+	totalFlips: number,
+	meter: number, -- 0..1
+	phaseTime: number, -- seconds of phase left, 0 when not phasing
+	maxX: number,
+	usedGivers: { number },
+	passedSpikes: { number },
+	finishTick: number?,
+}
+
+export type SimEvent =
+	{ kind: "Flip", count: number }
+	| { kind: "Land", flips: number, points: number, perfect: boolean }
+	| { kind: "Crash", reason: string }
+	| { kind: "PhaseStart" }
+	| { kind: "PhaseEnd" }
+	| { kind: "PhaseRefill", index: number }
+	| { kind: "SpikePass", index: number }
+	| { kind: "ChainEnd", chain: number }
+	| { kind: "Finish", ticks: number }
+
+export type GhostData = {
+	sampleEvery: number,
+	frames: { number }, -- flat x, y, angle triples, quantised to integers
+}
+
+export type RunResult = {
+	kind: "crash" | "finish" | "invalid",
+	reason: string?,
+	score: number,
+	flips: number,
+	ticks: number?,
+	bestTicks: number?,
+	isBest: boolean,
+}
+
+return {}

@@ -1,0 +1,29 @@
+--!strict
+-- Creates the remotes the client talks to. Only the server creates them.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+
+local folder = Instance.new("Folder")
+folder.Name = Net.FOLDER
+
+local function event(name: string): RemoteEvent
+	local e = Instance.new("RemoteEvent")
+	e.Name = name
+	e.Parent = folder
+	return e
+end
+
+local Remotes = {
+	RequestStart = event(Net.Names.RequestStart),
+	Inputs = event(Net.Names.Inputs),
+	RunStarted = event(Net.Names.RunStarted),
+	Snapshot = event(Net.Names.Snapshot),
+	RunResult = event(Net.Names.RunResult),
+	Ghost = event(Net.Names.Ghost),
+}
+
+folder.Parent = ReplicatedStorage
+
+return Remotes

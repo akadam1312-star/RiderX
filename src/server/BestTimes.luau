@@ -1,0 +1,140 @@
+--!strict
+-- Personal best time and ghost per player per level.
+-- The in-memory cache is updated at once; saving happens in the background with
+-- retries, and UpdateAsync keeps whichever record is faster, so concurrent
+-- servers can never overwrite a better time with a worse one.
+
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+export type Record = {
+	v: number,
+	ticks: number,
+	score: number,
+	ghost: Types.GhostData,
+}
+
+local SCHEMA_VERSION = 1
+local STORE_NAME = "PersonalBests_v1"
+local MAX_ATTEMPTS = 4
+
+local BestTimes = {}
+
+local store: DataStore? = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(STORE_NAME)
+	end)
+	if ok then
+		store = result
+	else
+		warn(`[BestTimes] DataStore unavailable, bests will not persist: {result}`)
+	end
+end
+
+local cache: { [Player]: { [string]: Record } } = {}
+local pendingSaves = 0
+
+local function key(player: Player, levelId: string): string
+	return `{levelId}_{player.UserId}`
+end
+
+local function isRecord(value: unknown): boolean
+	if typeof(value) ~= "table" then
+		return false
+	end
+	local t = value :: any
+	return typeof(t.ticks) == "number" and t.ticks > 0 and typeof(t.score) == "number" and Ghost.isValid(t.ghost)
+end
+
+local function withRetries<T>(label: string, fn: () -> T): (boolean, T?)
+	for attempt = 1, MAX_ATTEMPTS do
+		local ok, result = pcall(fn)
+		if ok then
+			return true, result
+		end
+		warn(`[BestTimes] {label} failed (attempt {attempt}): {result}`)
+		if attempt < MAX_ATTEMPTS then
+			task.wait(2 ^ attempt)
+		end
+	end
+	return false, nil
+end
+
+-- Yields. Loads the stored best into the cache and returns it.
+function BestTimes.load(player: Player, levelId: string): Record?
+	local playerCache = cache[player]
+	if not playerCache then
+		playerCache = {}
+		cache[player] = playerCache
+	end
+	local activeStore = store
+	if not activeStore then
+		return playerCache[levelId]
+	end
+	local ok, value = withRetries("load", function(): unknown
+		return activeStore:GetAsync(key(player, levelId))
+	end)
+	if ok and isRecord(value) and player.Parent ~= nil then
+		local record = value :: Record
+		local current = playerCache[levelId]
+		if not current or record.ticks < current.ticks then
+			playerCache[levelId] = record
+		end
+	end
+	return playerCache[levelId]
+end
+
+function BestTimes.get(player: Player, levelId: string): Record?
+	local playerCache = cache[player]
+	return if playerCache then playerCache[levelId] else nil
+end
+
+-- Returns true if this is a new personal best. Saves in the background.
+function BestTimes.submit(player: Player, levelId: string, ticks: number, score: number, ghost: Types.GhostData): boolean
+	local playerCache = cache[player]
+	if not playerCache then
+		playerCache = {}
+		cache[player] = playerCache
+	end
+	local current = playerCache[levelId]
+	if current and current.ticks <= ticks then
+		return false
+	end
+	local record: Record = { v = SCHEMA_VERSION, ticks = ticks, score = score, ghost = ghost }
+	playerCache[levelId] = record
+
+	local activeStore = store
+	if activeStore then
+		local k = key(player, levelId)
+		pendingSaves += 1
+		task.spawn(function()
+			withRetries("save", function()
+				return activeStore:UpdateAsync(k, function(old: unknown): Record?
+					if isRecord(old) and (old :: Record).ticks <= record.ticks then
+						return nil -- stored time is already as good; keep it
+					end
+					return record
+				end)
+			end)
+			pendingSaves -= 1
+		end)
+	end
+	return true
+end
+
+function BestTimes.forget(player: Player)
+	cache[player] = nil
+end
+
+game:BindToClose(function()
+	local deadline = os.clock() + 25
+	while pendingSaves > 0 and os.clock() < deadline do
+		task.wait(0.1)
+	end
+end)
+
+return BestTimes

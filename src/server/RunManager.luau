@@ -1,0 +1,233 @@
+--!strict
+-- Server-authoritative runs. The client sends only its per-tick inputs; the server
+-- replays them through the same BikeSim, so score, flips, crashes and finish times
+-- are decided here. Inputs can't arrive faster than real time (plus a little
+-- slack), and a run that falls too far behind real time is ended.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local BestTimes = require("./BestTimes")
+local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
+local Config = require(ReplicatedStorage.Shared.Config)
+local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
+local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local Remotes = require("./Remotes")
+local Track = require(ReplicatedStorage.Shared.Track)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+type Run = {
+	id: number,
+	levelId: string,
+	level: Track.CompiledLevel,
+	state: Types.BikeState,
+	queue: { number },
+	queueHead: number,
+	received: number, -- ticks of input received so far
+	startClock: number,
+	ghost: Types.GhostData,
+}
+
+type PlayerData = {
+	nextRunId: number,
+	run: Run?,
+	lastStart: number,
+	ghostSent: { [string]: number }, -- levelId -> best ticks last sent to the client
+	loaded: { [string]: boolean },
+}
+
+local NetCfg = Config.Net
+
+local RunManager = {}
+
+local players: { [Player]: PlayerData } = {}
+
+local function dataFor(player: Player): PlayerData
+	local d = players[player]
+	if not d then
+		local fresh: PlayerData = { nextRunId = 1, run = nil, lastStart = -math.huge, ghostSent = {}, loaded = {} }
+		players[player] = fresh
+		return fresh
+	end
+	return d
+end
+
+local function sendGhostIfChanged(player: Player, d: PlayerData, levelId: string)
+	if not d.loaded[levelId] then
+		return -- sent once loading finishes
+	end
+	local best = BestTimes.get(player, levelId)
+	local ticks = if best then best.ticks else 0
+	if d.ghostSent[levelId] == ticks then
+		return
+	end
+	d.ghostSent[levelId] = ticks
+	Remotes.Ghost:FireClient(player, levelId, if best then best.ghost else nil, if best then best.ticks else nil)
+end
+
+local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?)
+	d.run = nil
+	local s = run.state
+	local best = BestTimes.get(player, run.levelId)
+	local result: Types.RunResult
+	if invalidReason then
+		result = {
+			kind = "invalid",
+			reason = invalidReason,
+			score = s.score,
+			flips = s.totalFlips,
+			bestTicks = if best then best.ticks else nil,
+			isBest = false,
+		}
+	elseif s.status == "finished" then
+		local ticks = s.finishTick or s.tick
+		local isBest = BestTimes.submit(player, run.levelId, ticks, s.score, run.ghost)
+		local newBest = BestTimes.get(player, run.levelId)
+		result = {
+			kind = "finish",
+			score = s.score,
+			flips = s.totalFlips,
+			ticks = ticks,
+			bestTicks = if newBest then newBest.ticks else ticks,
+			isBest = isBest,
+		}
+	else
+		result = {
+			kind = "crash",
+			reason = s.crashReason,
+			score = s.score,
+			flips = s.totalFlips,
+			bestTicks = if best then best.ticks else nil,
+			isBest = false,
+		}
+	end
+	Remotes.Snapshot:FireClient(player, run.id, s)
+	Remotes.RunResult:FireClient(player, run.id, result)
+	sendGhostIfChanged(player, d, run.levelId)
+end
+
+local function onRequestStart(player: Player, levelId: unknown)
+	if typeof(levelId) ~= "string" or #levelId > 64 then
+		return
+	end
+	local level = LevelRegistry.get(levelId)
+	if not level then
+		return
+	end
+	local d = dataFor(player)
+	local now = os.clock()
+	if now - d.lastStart < NetCfg.startCooldown then
+		return
+	end
+	d.lastStart = now
+
+	local runId = d.nextRunId
+	d.nextRunId += 1
+	d.run = {
+		id = runId,
+		levelId = levelId,
+		level = level,
+		state = BikeSim.newState(level),
+		queue = {},
+		queueHead = 1,
+		received = 0,
+		startClock = now,
+		ghost = Ghost.newRecording(),
+	}
+	sendGhostIfChanged(player, d, levelId)
+	Remotes.RunStarted:FireClient(player, runId, levelId)
+end
+
+local function onInputs(player: Player, runId: unknown, firstTick: unknown, inputs: unknown)
+	if typeof(runId) ~= "number" or typeof(firstTick) ~= "number" or typeof(inputs) ~= "string" then
+		return
+	end
+	local d = players[player]
+	local run = d and d.run
+	if not run or run.id ~= runId then
+		return -- stale run; ignore
+	end
+	if firstTick ~= run.received + 1 then
+		endRun(player, d, run, "Input out of order")
+		return
+	end
+	if not InputCodec.isValid(inputs, NetCfg.maxInputsPerMessage) then
+		endRun(player, d, run, "Bad input")
+		return
+	end
+	for i = 1, #inputs do
+		table.insert(run.queue, InputCodec.at(inputs, i))
+	end
+	run.received += #inputs
+	if #run.queue - run.queueHead + 1 > NetCfg.maxQueuedTicks then
+		endRun(player, d, run, "Too much input")
+	end
+end
+
+local function advance(player: Player, d: PlayerData, run: Run, now: number)
+	local s = run.state
+	local elapsed = now - run.startClock
+	local allowed = math.floor(elapsed * Config.TICK_RATE) + NetCfg.tickSlack
+	local q = run.queue
+	while s.status == "running" and s.tick < allowed and run.queueHead <= #q do
+		local input = q[run.queueHead]
+		run.queueHead += 1
+		BikeSim.step(s, input, run.level)
+		Ghost.record(run.ghost, s)
+		if s.tick % NetCfg.snapshotEvery == 0 then
+			Remotes.Snapshot:FireClient(player, run.id, s)
+		end
+	end
+	-- Drop consumed inputs now and then so the queue doesn't grow for the whole run.
+	if run.queueHead > 512 then
+		run.queue = table.move(q, run.queueHead, #q, 1, {})
+		run.queueHead = 1
+	end
+
+	if s.status ~= "running" then
+		endRun(player, d, run, nil)
+	elseif elapsed - s.tick / Config.TICK_RATE > NetCfg.maxLagSeconds then
+		endRun(player, d, run, "Connection too slow")
+	end
+end
+
+local function loadBest(player: Player, levelId: string)
+	BestTimes.load(player, levelId)
+	local d = players[player]
+	if d and player.Parent then
+		d.loaded[levelId] = true
+		sendGhostIfChanged(player, d, levelId)
+	end
+end
+
+function RunManager.start()
+	Remotes.RequestStart.OnServerEvent:Connect(onRequestStart)
+	Remotes.Inputs.OnServerEvent:Connect(onInputs)
+
+	local function onPlayerAdded(player: Player)
+		dataFor(player)
+		task.spawn(loadBest, player, LevelRegistry.DEFAULT_ID)
+	end
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, p in Players:GetPlayers() do
+		onPlayerAdded(p)
+	end
+	Players.PlayerRemoving:Connect(function(player: Player)
+		players[player] = nil
+		BestTimes.forget(player)
+	end)
+
+	RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		for player, d in players do
+			local run = d.run
+			if run then
+				advance(player, d, run, now)
+			end
+		end
+	end)
+end
+
+return RunManager

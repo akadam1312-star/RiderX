@@ -1,0 +1,348 @@
+--!strict
+-- Deterministic fixed-step bike simulation. Pure Luau, no Roblox APIs.
+-- The client runs it for instant feedback; the server runs the same code on the
+-- same inputs and its result is the one that counts.
+--
+-- Input per tick is a number 0..3: bit 0 = holding (accelerate / spin), bit 1 = phase pressed.
+
+local Config = require("./Config")
+local Track = require("./Track")
+local Types = require("./Types")
+
+type BikeState = Types.BikeState
+type SimEvent = Types.SimEvent
+type CompiledLevel = Track.CompiledLevel
+
+local BikeSim = {}
+
+local TAU = 2 * math.pi
+local Bike = Config.Bike
+local P = Config.Physics
+local S = Config.Score
+local Ph = Config.Phase
+
+local MIN_AIR_TICKS = 4
+
+BikeSim.INPUT_HOLD = 1
+BikeSim.INPUT_PHASE = 2
+
+local function wrapAngle(a: number): number
+	return (a + math.pi) % TAU - math.pi
+end
+BikeSim.wrapAngle = wrapAngle
+
+local function emit(events: { SimEvent }?, e: SimEvent)
+	if events then
+		table.insert(events, e)
+	end
+end
+
+function BikeSim.newState(level: CompiledLevel): BikeState
+	local x = level.def.startX
+	local y, angle = Track.restPose(level, x, 0)
+	assert(y ~= nil, "level start must be on the ground")
+	return {
+		tick = 0,
+		status = "running",
+		crashReason = nil,
+		x = x,
+		y = y,
+		vx = 0,
+		vy = 0,
+		speed = 0,
+		angle = angle,
+		angVel = 0,
+		grounded = true,
+		airRotation = 0,
+		airTicks = 0,
+		jumpFlips = 0,
+		chain = 0,
+		chainTimer = 0,
+		score = 0,
+		totalFlips = 0,
+		meter = 0,
+		phaseTime = 0,
+		maxX = x,
+		usedGivers = {},
+		passedSpikes = {},
+		finishTick = nil,
+	}
+end
+
+function BikeSim.clone(s: BikeState): BikeState
+	local c = table.clone(s)
+	c.usedGivers = table.clone(s.usedGivers)
+	c.passedSpikes = table.clone(s.passedSpikes)
+	return c
+end
+
+-- Flips shown on the counter: banked chain plus flips done in the current jump.
+function BikeSim.displayChain(s: BikeState): number
+	return s.chain + s.jumpFlips
+end
+
+local function crash(s: BikeState, reason: string, events: { SimEvent }?)
+	s.status = "crashed"
+	s.crashReason = reason
+	emit(events, { kind = "Crash", reason = reason })
+end
+
+local function addSpeed(s: BikeState, amount: number)
+	if s.grounded then
+		s.speed += amount
+	else
+		local sp = math.sqrt(s.vx * s.vx + s.vy * s.vy)
+		if sp > 1e-3 then
+			s.vx += s.vx / sp * amount
+			s.vy += s.vy / sp * amount
+		else
+			s.vx += amount
+		end
+	end
+end
+
+local function limitSpeed(speed: number, cap: number): number
+	if speed > cap then
+		return math.max(cap, speed - P.overSpeedDecay * Config.DT)
+	end
+	return speed
+end
+
+local function stepGround(s: BikeState, hold: boolean, cap: number, level: CompiledLevel, events: { SimEvent }?)
+	local dt = Config.DT
+	local slope = s.angle
+	local accel = (if hold then P.accel else 0) - P.gravity * math.sin(slope) - P.rollDrag * s.speed
+	s.speed = math.max(P.minSpeed, limitSpeed(s.speed + accel * dt, cap))
+
+	local c, sn = math.cos(slope), math.sin(slope)
+	local nx = s.x + s.speed * c * dt
+	local ballisticY = s.y + s.speed * sn * dt - 0.5 * P.gravity * dt * dt
+	local restY, restAngle = Track.restPose(level, nx, slope)
+
+	if restY == nil or ballisticY > restY + P.liftoffEpsilon then
+		-- The ground falls away faster than gravity can follow: take off.
+		s.grounded = false
+		s.x = nx
+		s.y = ballisticY
+		s.vx = s.speed * c
+		s.vy = s.speed * sn - P.gravity * dt
+		s.angVel = 0
+		s.airRotation = 0
+		s.airTicks = 0
+		s.jumpFlips = 0
+		return
+	end
+
+	s.x = nx
+	s.y = restY
+	s.angle = restAngle
+
+	s.chainTimer += dt
+	if s.chain > 0 and s.chainTimer > S.chainWindow then
+		emit(events, { kind = "ChainEnd", chain = s.chain })
+		s.chain = 0
+	end
+end
+
+local function land(s: BikeState, slope: number, groundY: number, wheelY: number, events: { SimEvent }?)
+	local diff = wrapAngle(s.angle - slope)
+	if math.abs(diff) > S.landTolerance then
+		crash(s, "Bad landing", events)
+		return
+	end
+
+	s.grounded = true
+	s.speed = s.vx * math.cos(slope) + s.vy * math.sin(slope)
+	s.vx, s.vy = 0, 0
+	s.angVel = 0
+
+	s.y +=(groundY + Bike.wheelRadius) - wheelY
+	s.angle = slope
+
+	local flips = s.jumpFlips
+	local points = 0
+	local perfect = false
+	if flips > 0 then
+		for _ = 1, flips do
+			s.chain += 1
+			s.totalFlips += 1
+			points += S.flipPoints * s.chain
+		end
+		perfect = math.abs(diff) <= S.perfectTolerance
+		if perfect then
+			points += S.perfectBonus * flips
+		end
+		s.score += points
+		s.chainTimer = 0
+	end
+	s.jumpFlips = 0
+	s.airRotation = 0
+	emit(events, { kind = "Land", flips = flips, points = points, perfect = perfect })
+end
+
+local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
+	local dt = Config.DT
+	if hold then
+		s.angVel = math.min(s.angVel + P.spinAccel * dt, P.spinMax)
+	else
+		s.angVel *= math.exp(-P.spinDamping * dt)
+	end
+	s.vy -= P.gravity * dt
+	s.x += s.vx * dt
+	s.y += s.vy * dt
+	s.angle += s.angVel * dt
+	s.airRotation += s.angVel * dt
+	s.airTicks += 1
+
+	local completed = math.floor((math.abs(s.airRotation) + S.flipGrace) / TAU)
+	while s.jumpFlips < completed do
+		s.jumpFlips += 1
+		emit(events, { kind = "Flip", count = s.chain + s.jumpFlips })
+	end
+
+	local ca, sa = math.cos(s.angle), math.sin(s.angle)
+
+	-- Head hitting the ground is always a crash.
+	local headX = s.x - sa * Bike.headHeight
+	local headY = s.y + ca * Bike.headHeight
+	local headGround = Track.heightAt(level, headX)
+	if headGround and headY <= headGround and headY >= headGround - 4 then
+		crash(s, "Bad landing", events)
+		return
+	end
+
+	if s.airTicks < MIN_AIR_TICKS then
+		return -- just left a lip; the rear wheel may still graze it
+	end
+
+	local hx, hy = ca * Bike.halfWheelBase, sa * Bike.halfWheelBase
+	-- Check the lower wheel first so a slanted landing uses the wheel that touched.
+	local wheels = if hy >= 0 then { -1, 1 } else { 1, -1 }
+	for _, side in wheels do
+		local wx = s.x + hx * side
+		local wy = s.y + hy * side
+		local g = Track.heightAt(level, wx)
+		local bottom = wy - Bike.wheelRadius
+		if g and bottom <= g and bottom >= g - 4 then
+			local slope = Track.slopeAt(level, wx)
+			land(s, slope or 0, g, wy, events)
+			return
+		end
+	end
+end
+
+local function circleHitsSpike(cx: number, cy: number, r: number, sp: Types.SpikeDef): boolean
+	-- Spikes are triangles; a slightly shrunken box is close enough and forgiving.
+	local halfW = sp.w * 0.35
+	local minX, maxX = sp.x - halfW, sp.x + halfW
+	local minY, maxY = sp.y, sp.y + sp.h * 0.85
+	local nx = math.clamp(cx, minX, maxX)
+	local ny = math.clamp(cy, minY, maxY)
+	local dx, dy = cx - nx, cy - ny
+	return dx * dx + dy * dy <= r * r
+end
+
+local function touchesSpike(s: BikeState, sp: Types.SpikeDef): boolean
+	local ca, sa = math.cos(s.angle), math.sin(s.angle)
+	local hx, hy = ca * Bike.halfWheelBase, sa * Bike.halfWheelBase
+	return circleHitsSpike(s.x - hx, s.y - hy, Bike.wheelRadius, sp)
+		or circleHitsSpike(s.x + hx, s.y + hy, Bike.wheelRadius, sp)
+		or circleHitsSpike(s.x, s.y, Bike.bodyRadius, sp)
+end
+
+-- Advance one fixed tick. Mutates `s`. Appends to `events` when given.
+function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events: { SimEvent }?)
+	if s.status ~= "running" then
+		return
+	end
+	s.tick += 1
+	local hold = bit32.btest(input, BikeSim.INPUT_HOLD)
+	local phasePressed = bit32.btest(input, BikeSim.INPUT_PHASE)
+
+	if phasePressed and s.phaseTime <= 0 and s.meter >= 1 then
+		s.meter = 0
+		s.phaseTime = Ph.duration
+		addSpeed(s, Ph.boost)
+		emit(events, { kind = "PhaseStart" })
+	end
+	local phasing = s.phaseTime > 0
+	local cap = if phasing then P.phaseMaxSpeed else P.maxSpeed
+
+	if s.grounded then
+		stepGround(s, hold, cap, level, events)
+	else
+		stepAir(s, hold, level, events)
+	end
+	if s.status ~= "running" then
+		return
+	end
+
+	-- Phase meter fills with forward progress, not while phasing.
+	if s.x > s.maxX then
+		if not phasing then
+			s.meter = math.min(1, s.meter + (s.x - s.maxX) / Ph.fillDistance)
+		end
+		s.maxX = s.x
+	end
+	if phasing then
+		s.phaseTime -= Config.DT
+		if s.phaseTime <= 0 then
+			s.phaseTime = 0
+			emit(events, { kind = "PhaseEnd" })
+		end
+	end
+
+	local def = level.def
+	local r2 = Ph.giverRadius * Ph.giverRadius
+	for i, g in def.givers do
+		local dx, dy = s.x - g.x, s.y - g.y
+		if dx * dx + dy * dy <= r2 and not table.find(s.usedGivers, i) then
+			table.insert(s.usedGivers, i)
+			s.meter = 1
+			emit(events, { kind = "PhaseRefill", index = i })
+		end
+	end
+
+	for i, sp in def.spikes do
+		if math.abs(sp.x - s.x) < sp.w + 4 and touchesSpike(s, sp) then
+			if s.phaseTime > 0 then
+				if not table.find(s.passedSpikes, i) then
+					table.insert(s.passedSpikes, i)
+					addSpeed(s, Ph.spikeBoost)
+					emit(events, { kind = "SpikePass", index = i })
+				end
+			else
+				crash(s, "Spiked", events)
+				return
+			end
+		end
+	end
+
+	if s.y < def.killY then
+		crash(s, "Fell", events)
+		return
+	end
+
+	if s.x >= def.finishX then
+		s.status = "finished"
+		s.finishTick = s.tick
+		emit(events, { kind = "Finish", ticks = s.tick })
+	end
+end
+
+-- True when two states differ enough that the client should rewind to the server's.
+function BikeSim.diverged(a: BikeState, b: BikeState): boolean
+	return a.status ~= b.status
+		or a.grounded ~= b.grounded
+		or a.score ~= b.score
+		or a.chain ~= b.chain
+		or a.jumpFlips ~= b.jumpFlips
+		or #a.usedGivers ~= #b.usedGivers
+		or math.abs(a.x - b.x) > 0.05
+		or math.abs(a.y - b.y) > 0.05
+		or math.abs(a.angle - b.angle) > 0.01
+		or math.abs(a.meter - b.meter) > 0.005
+		or math.abs(a.phaseTime - b.phaseTime) > 0.02
+end
+
+return BikeSim

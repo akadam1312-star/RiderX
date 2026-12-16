@@ -1,0 +1,271 @@
+--!strict
+-- Score, flip counter, timer, phase meter, run messages and the mobile phase button.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
+local Config = require(ReplicatedStorage.Shared.Config)
+local Theme = require("./Theme")
+local Types = require(ReplicatedStorage.Shared.Types)
+
+export type Hud = {
+	gui: ScreenGui,
+	score: TextLabel,
+	timer: TextLabel,
+	best: TextLabel,
+	flips: TextLabel,
+	flipScale: UIScale,
+	meterFill: Frame,
+	meterLabel: TextLabel,
+	message: TextLabel,
+	subMessage: TextLabel,
+	popup: TextLabel,
+	phaseButton: TextButton,
+	lastChain: number,
+}
+
+local Hud = {}
+
+local FONT = Enum.Font.GothamBlack
+
+local function label(parent: Instance, props: {
+	name: string,
+	size: UDim2,
+	position: UDim2,
+	anchor: Vector2?,
+	text: string?,
+	align: Enum.TextXAlignment?,
+	color: Color3?,
+}): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Name = props.name
+	l.Size = props.size
+	l.Position = props.position
+	l.AnchorPoint = props.anchor or Vector2.zero
+	l.BackgroundTransparency = 1
+	l.Font = FONT
+	l.Text = props.text or ""
+	l.TextScaled = true
+	l.TextColor3 = props.color or Theme.text
+	l.TextXAlignment = props.align or Enum.TextXAlignment.Center
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Theme.glow
+	stroke.Thickness = 1.5
+	stroke.Parent = l
+	l.Parent = parent
+	return l
+end
+
+local function formatTime(ticks: number): string
+	return string.format("%.2f", ticks / Config.TICK_RATE)
+end
+Hud.formatTime = formatTime
+
+function Hud.new(isTouch: boolean): Hud
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "HUD"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	label(gui, {
+		name = "Title",
+		size = UDim2.new(0.3, 0, 0.035, 0),
+		position = UDim2.fromScale(0.02, 0.02),
+		text = string.upper(Config.GAME_NAME),
+		align = Enum.TextXAlignment.Left,
+		color = Theme.track,
+	})
+	local score = label(gui, {
+		name = "Score",
+		size = UDim2.new(0.3, 0, 0.06, 0),
+		position = UDim2.fromScale(0.02, 0.06),
+		text = "0",
+		align = Enum.TextXAlignment.Left,
+	})
+	local timer = label(gui, {
+		name = "Timer",
+		size = UDim2.new(0.25, 0, 0.06, 0),
+		position = UDim2.fromScale(0.98, 0.03),
+		anchor = Vector2.new(1, 0),
+		text = "0.00",
+		align = Enum.TextXAlignment.Right,
+	})
+	local best = label(gui, {
+		name = "Best",
+		size = UDim2.new(0.25, 0, 0.035, 0),
+		position = UDim2.fromScale(0.98, 0.095),
+		anchor = Vector2.new(1, 0),
+		text = "",
+		align = Enum.TextXAlignment.Right,
+		color = Theme.ghost,
+	})
+	local flips = label(gui, {
+		name = "Flips",
+		size = UDim2.new(0.4, 0, 0.08, 0),
+		position = UDim2.fromScale(0.5, 0.05),
+		anchor = Vector2.new(0.5, 0),
+		text = "",
+	})
+	local flipScale = Instance.new("UIScale")
+	flipScale.Parent = flips
+	local popup = label(gui, {
+		name = "Popup",
+		size = UDim2.new(0.4, 0, 0.05, 0),
+		position = UDim2.fromScale(0.5, 0.14),
+		anchor = Vector2.new(0.5, 0),
+		text = "",
+		color = Theme.giver,
+	})
+
+	-- Phase meter
+	local meter = Instance.new("Frame")
+	meter.Name = "PhaseMeter"
+	meter.Size = UDim2.new(0.3, 0, 0.025, 0)
+	meter.Position = UDim2.fromScale(0.5, 0.93)
+	meter.AnchorPoint = Vector2.new(0.5, 0.5)
+	meter.BackgroundColor3 = Color3.fromRGB(10, 25, 30)
+	meter.BorderSizePixel = 0
+	meter.Parent = gui
+	local meterStroke = Instance.new("UIStroke")
+	meterStroke.Color = Theme.giver
+	meterStroke.Thickness = 2
+	meterStroke.Parent = meter
+	local meterFill = Instance.new("Frame")
+	meterFill.Name = "Fill"
+	meterFill.Size = UDim2.fromScale(0, 1)
+	meterFill.BackgroundColor3 = Theme.giver
+	meterFill.BorderSizePixel = 0
+	meterFill.Parent = meter
+	local meterLabel = label(gui, {
+		name = "PhaseLabel",
+		size = UDim2.new(0.3, 0, 0.03, 0),
+		position = UDim2.fromScale(0.5, 0.895),
+		anchor = Vector2.new(0.5, 0.5),
+		text = if isTouch then "PHASE" else "PHASE  [SPACE]",
+		color = Theme.giver,
+	})
+
+	local message = label(gui, {
+		name = "Message",
+		size = UDim2.new(0.6, 0, 0.12, 0),
+		position = UDim2.fromScale(0.5, 0.4),
+		anchor = Vector2.new(0.5, 0.5),
+		text = "",
+	})
+	local subMessage = label(gui, {
+		name = "SubMessage",
+		size = UDim2.new(0.6, 0, 0.045, 0),
+		position = UDim2.fromScale(0.5, 0.49),
+		anchor = Vector2.new(0.5, 0.5),
+		text = "",
+		color = Theme.ghost,
+	})
+
+	local phaseButton = Instance.new("TextButton")
+	phaseButton.Name = "PhaseButton"
+	phaseButton.Size = UDim2.fromScale(0.16, 0.16)
+	phaseButton.Position = UDim2.fromScale(0.95, 0.9)
+	phaseButton.AnchorPoint = Vector2.new(1, 1)
+	phaseButton.BackgroundColor3 = Color3.fromRGB(0, 60, 55)
+	phaseButton.BackgroundTransparency = 0.2
+	phaseButton.Text = "PHASE"
+	phaseButton.TextColor3 = Theme.giver
+	phaseButton.Font = FONT
+	phaseButton.TextScaled = true
+	phaseButton.Visible = isTouch
+	phaseButton.Parent = gui
+	local aspect = Instance.new("UIAspectRatioConstraint")
+	aspect.Parent = phaseButton
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = phaseButton
+	local buttonStroke = Instance.new("UIStroke")
+	buttonStroke.Color = Theme.giver
+	buttonStroke.Thickness = 3
+	buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	buttonStroke.Parent = phaseButton
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0.18, 0)
+	padding.PaddingRight = UDim.new(0.18, 0)
+	padding.Parent = phaseButton
+
+	local player = Players.LocalPlayer
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	return {
+		gui = gui,
+		score = score,
+		timer = timer,
+		best = best,
+		flips = flips,
+		flipScale = flipScale,
+		meterFill = meterFill,
+		meterLabel = meterLabel,
+		message = message,
+		subMessage = subMessage,
+		popup = popup,
+		phaseButton = phaseButton,
+		lastChain = 0,
+	}
+end
+
+function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?)
+	hud.best.Text = if bestTicks then `BEST {formatTime(bestTicks)}` else ""
+	if not state then
+		return
+	end
+	hud.score.Text = tostring(state.score)
+	hud.timer.Text = formatTime(state.finishTick or state.tick)
+
+	local chain = BikeSim.displayChain(state)
+	if chain ~= hud.lastChain then
+		hud.lastChain = chain
+		if chain > 0 then
+			hud.flips.Text = if chain == 1 then "1 FLIP" else `{chain}x FLIPS`
+			hud.flips.TextColor3 = if chain >= Config.Score.glowChain then Theme.wheelHot else Theme.track
+			hud.flipScale.Scale = 1.35
+			TweenService:Create(hud.flipScale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+		else
+			hud.flips.Text = ""
+		end
+	end
+
+	local phasing = state.phaseTime > 0
+	local fill = if phasing then state.phaseTime / Config.Phase.duration else state.meter
+	hud.meterFill.Size = UDim2.fromScale(fill, 1)
+	local full = state.meter >= 1 and not phasing
+	local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8)
+	hud.meterFill.BackgroundColor3 = if phasing
+		then Theme.wheelHot
+		elseif full then Theme.giver:Lerp(Theme.wheelHot, pulse * 0.5)
+		else Theme.glow
+	hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
+end
+
+function Hud.showMessage(hud: Hud, title: string, sub: string?)
+	hud.message.Text = title
+	hud.subMessage.Text = sub or ""
+end
+
+function Hud.hideMessage(hud: Hud)
+	hud.message.Text = ""
+	hud.subMessage.Text = ""
+end
+
+function Hud.popPoints(hud: Hud, text: string)
+	local popup = hud.popup
+	popup.Text = text
+	popup.TextTransparency = 0
+	local info = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	TweenService:Create(popup, info, { TextTransparency = 1 }):Play()
+	local stroke = popup:FindFirstChildOfClass("UIStroke") :: UIStroke?
+	if stroke then
+		stroke.Transparency = 0
+		TweenService:Create(stroke, info, { Transparency = 1 }):Play()
+	end
+end
+
+return Hud
