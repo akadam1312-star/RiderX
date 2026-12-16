@@ -29,4 +29,5 @@ return {
 	Race = get(Net.Names.Race),
 	RaceState = get(Net.Names.RaceState),
 	RacePos = get(Net.Names.RacePos),
+	InfinitePage = get(Net.Names.InfinitePage),
 }

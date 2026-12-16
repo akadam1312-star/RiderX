@@ -29,6 +29,7 @@ local Remotes = {
 	Race = event(Net.Names.Race),
 	RaceState = event(Net.Names.RaceState),
 	RacePos = event(Net.Names.RacePos),
+	InfinitePage = event(Net.Names.InfinitePage),
 }
 
 folder.Parent = ReplicatedStorage

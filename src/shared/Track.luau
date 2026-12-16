@@ -21,7 +21,7 @@ export type CompiledMover = {
 	maxX: number,
 }
 
-export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits"
+export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops"
 
 export type CompiledLevel = {
 	def: Types.LevelDef,
@@ -61,7 +61,11 @@ local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Ki
 		givers = {},
 		shards = {},
 		pits = {},
+		loops = {},
 	}
+	for i, l in def.loops or {} do
+		addRange(cells.loops, l.x - pad, l.x + pad, i)
+	end
 	for i, m in movers do
 		local dx = math.abs(m.def.motion.dx)
 		addRange(cells.movers, m.minX - dx - pad, m.maxX + dx + pad, i)

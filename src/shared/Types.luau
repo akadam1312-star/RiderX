@@ -57,6 +57,15 @@ export type RotorDef = {
 	spiked: boolean?,
 }
 
+-- A loop-de-loop standing on flat ground: you ride in at its bottom (x), round the
+-- inside of the circle and out again where you came in. Too slow and you fall off the
+-- top. `y` is the ground height at x.
+export type LoopDef = {
+	x: number,
+	y: number,
+	r: number,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -81,6 +90,7 @@ export type LevelDef = {
 	rotors: { RotorDef }?,
 	-- Spike pits: falling below y while between x0 and x1 ends the run.
 	pits: { { x0: number, x1: number, y: number } }?,
+	loops: { LoopDef }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"
@@ -108,6 +118,8 @@ export type BikeState = {
 	phaseTime: number, -- seconds of phase left, 0 when not phasing
 	maxX: number,
 	lastGroundY: number, -- body height the last time the bike was on the ground
+	loop: number?, -- index of the loop being ridden round, if any
+	loopAngle: number, -- how far round it (0 at the bottom, 2*pi all the way)
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
