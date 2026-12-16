@@ -81,6 +81,11 @@ function BikeSim.displayChain(s: BikeState): number
 	return s.chain + s.jumpFlips
 end
 
+-- Run time in seconds; everything that moves in a level is a function of it.
+local function timeOf(s: BikeState): number
+	return s.tick * Config.DT
+end
+
 local function crash(s: BikeState, reason: string, events: { SimEvent }?)
 	s.status = "crashed"
 	s.crashReason = reason
@@ -117,7 +122,7 @@ local function stepGround(s: BikeState, hold: boolean, cap: number, level: Compi
 	local c, sn = math.cos(slope), math.sin(slope)
 	local nx = s.x + s.speed * c * dt
 	local ballisticY = s.y + s.speed * sn * dt - 0.5 * P.gravity * dt * dt
-	local restY, restAngle = Track.restPose(level, nx, slope)
+	local restY, restAngle = Track.restPose(level, nx, slope, timeOf(s))
 
 	if restY == nil or ballisticY > restY + P.liftoffEpsilon then
 		-- The ground falls away faster than gravity can follow: take off.
@@ -165,7 +170,7 @@ local function land(
 
 	-- Settle onto the ground the same way stepGround rests the bike, so the next
 	-- tick doesn't see a gap and hop.
-	local restY, restAngle = Track.restPose(level, s.x, slope)
+	local restY, restAngle = Track.restPose(level, s.x, slope, timeOf(s))
 	if restY then
 		s.y = restY
 		s.angle = restAngle
@@ -220,7 +225,7 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	-- Head hitting the ground is always a crash.
 	local headX = s.x - sa * Bike.headHeight
 	local headY = s.y + ca * Bike.headHeight
-	local headGround = Track.heightAt(level, headX)
+	local headGround = Track.heightAt(level, headX, timeOf(s))
 	if headGround and headY <= headGround and headY >= headGround - 4 then
 		crash(s, "Bad landing", events)
 		return
@@ -236,10 +241,10 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	for _, side in wheels do
 		local wx = s.x + hx * side
 		local wy = s.y + hy * side
-		local g = Track.heightAt(level, wx)
+		local g = Track.heightAt(level, wx, timeOf(s))
 		local bottom = wy - Bike.wheelRadius
 		if g and bottom <= g and bottom >= g - 4 then
-			local slope = Track.slopeAt(level, wx)
+			local slope = Track.slopeAt(level, wx, timeOf(s))
 			land(s, level, slope or 0, g, wy, events)
 			return
 		end
@@ -263,6 +268,45 @@ local function touchesSpike(s: BikeState, sp: Types.SpikeDef): boolean
 	return circleHitsSpike(s.x - hx, s.y - hy, Bike.wheelRadius, sp)
 		or circleHitsSpike(s.x + hx, s.y + hy, Bike.wheelRadius, sp)
 		or circleHitsSpike(s.x, s.y, Bike.bodyRadius, sp)
+end
+
+local function circleHitsObstacle(px: number, py: number, r: number, o: Types.ObstacleDef, t: number): boolean
+	local cx, cy, angle = Track.obstaclePose(o, t)
+	local dx, dy = px - cx, py - cy
+	if o.kind == "saw" then
+		local reach = r + o.hx
+		return dx * dx + dy * dy <= reach * reach
+	end
+	-- Into the box's own frame, then circle vs. rectangle.
+	local c, sn = math.cos(-angle), math.sin(-angle)
+	local lx = dx * c - dy * sn
+	local ly = dx * sn + dy * c
+	local nx = lx - math.clamp(lx, -o.hx, o.hx)
+	local ny = ly - math.clamp(ly, -o.hy, o.hy)
+	return nx * nx + ny * ny <= r * r
+end
+
+local function touchesObstacle(s: BikeState, o: Types.ObstacleDef, t: number): boolean
+	local ca, sa = math.cos(s.angle), math.sin(s.angle)
+	local hx, hy = ca * Bike.halfWheelBase, sa * Bike.halfWheelBase
+	return circleHitsObstacle(s.x - hx, s.y - hy, Bike.wheelRadius, o, t)
+		or circleHitsObstacle(s.x + hx, s.y + hy, Bike.wheelRadius, o, t)
+		or circleHitsObstacle(s.x, s.y, Bike.bodyRadius, o, t)
+end
+
+-- Passing a hazard while phasing gives a boost (once per hazard); touching one otherwise ends the run.
+-- Returns false if the run ended.
+local function hitHazard(s: BikeState, index: number, reason: string, events: { SimEvent }?): boolean
+	if s.phaseTime > 0 then
+		if not table.find(s.passedSpikes, index) then
+			table.insert(s.passedSpikes, index)
+			addSpeed(s, Ph.spikeBoost)
+			emit(events, { kind = "SpikePass", index = index })
+		end
+		return true
+	end
+	crash(s, reason, events)
+	return false
 end
 
 -- Advance one fixed tick. Mutates `s`. Appends to `events` when given.
@@ -320,15 +364,22 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 
 	for i, sp in def.spikes do
 		if math.abs(sp.x - s.x) < sp.w + 4 and touchesSpike(s, sp) then
-			if s.phaseTime > 0 then
-				if not table.find(s.passedSpikes, i) then
-					table.insert(s.passedSpikes, i)
-					addSpeed(s, Ph.spikeBoost)
-					emit(events, { kind = "SpikePass", index = i })
-				end
-			else
-				crash(s, "Spiked", events)
+			if not hitHazard(s, i, "Spiked", events) then
 				return
+			end
+		end
+	end
+	local obstacles = def.obstacles
+	if obstacles then
+		local t = timeOf(s)
+		local base = #def.spikes
+		for j, o in obstacles do
+			local m = o.motion
+			local reach = math.max(o.hx, o.hy) * 1.5 + 4 + (if m then math.abs(m.dx) else 0)
+			if math.abs(o.x - s.x) < reach and touchesObstacle(s, o, t) then
+				if not hitHazard(s, base + j, if o.kind == "saw" then "Sawed" else "Spiked", events) then
+					return
+				end
 			end
 		end
 	end

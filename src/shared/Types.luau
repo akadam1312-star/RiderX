@@ -16,6 +16,32 @@ export type HintDef = {
 	touchText: string?, -- mobile wording, if different
 }
 
+-- Sinusoidal back-and-forth: offset = (dx, dy) * sin(2*pi*(t / period + phase)).
+export type Motion = {
+	dx: number,
+	dy: number,
+	period: number, -- seconds
+	phase: number?, -- 0..1
+}
+
+-- A piece of ground that moves (lifts, shuttles). Points are where it sits at offset 0.
+export type MoverDef = {
+	points: { Vec2 },
+	motion: Motion,
+}
+
+-- Lethal hazard unless phasing. "box" is a (spiked) rectangle that can spin; "saw" is a disc.
+export type ObstacleDef = {
+	kind: "box" | "saw",
+	x: number,
+	y: number,
+	hx: number, -- half width (saw: radius)
+	hy: number, -- half height (saw: ignored)
+	spin: number?, -- rad/s
+	angle: number?, -- starting angle
+	motion: Motion?,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -26,6 +52,8 @@ export type LevelDef = {
 	finishX: number,
 	killY: number,
 	hints: { HintDef }?, -- tutorial tips along the track
+	movers: { MoverDef }?,
+	obstacles: { ObstacleDef }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"

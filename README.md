@@ -18,18 +18,24 @@ Saving personal bests needs a published place with **Enable Studio Access to API
 |---|---|---|
 | Accelerate (ground) / flip (air) | Hold left mouse (or W / Up) | Hold anywhere |
 | Phase | Space | PHASE button |
-| Retry | Click | Tap |
+| Retry / next level | Click | Tap |
+| Pick a level | LEVELS button (top right) | LEVELS button |
 
 ## What works
 
 - **Riding and flipping.** Hold to speed up on the ground. Hold in the air to backflip; let go and the spin slows. A flip counts once you're within 25 degrees of a full turn.
 - **Landing rule.** Land within 50 degrees of the slope and the flips bank into your chain. Land worse than that, or hit your head, and the run ends. A run also ends if you hit a spike without phase, or fall into a gap.
 - **Scoring and chains.** The nth flip in a chain is worth 100 × n. A perfect landing (within 12 degrees) adds a bonus. The chain resets after 3 seconds on the ground without a new flip.
-- **Flip effects.** Every completed flip pops cyan outlines off the bike. The more flips in the chain, the more outlines stack (up to 5). At 3+ flips the wheels go white-hot neon with sparks, and the bike stays cyan.
+- **Flip effects.** Kept subtle, like the reference. Every completed flip pops a thin, faint cyan outline off the bike, and later flips in a chain stack a few more (up to 3). The wheels keep their dim white glow and don't change.
 - **Phase.** The meter fills as you move forward and starts empty on every run. With a full meter, phase passes you through spikes and gives a speed boost, plus a little extra for each spike you pass. Teal phase blocks refill the meter.
 - **Personal ghost.** When you finish faster than your best, that run becomes your ghost. It rides alongside you on later runs, and your best time shows top right.
-- **Level 1 is a tutorial.** On-screen tips along the track teach riding, flipping, landing and phase (with mobile wording on touch devices). Curved kickers, a big drop, a long launch, and three spike floors that each need phase.
-- **Look.** Dim cyan neon track (kept dim so you can read the landing surface), indigo spikes, teal glow over black, soft bloom. The bike has a dim glow and soft white wheels; only effects like flip outlines and white-hot wheels are bright.
+- **Tutorial.** On-screen tips along the track teach riding, flipping, landing and phase, including that phasing gives you the speed for the big jumps (with mobile wording on touch devices).
+- **10 levels after the tutorial.** Finishing a level offers the next one; the LEVELS button jumps to any level. Each level keeps its own best time and ghost.
+  - 1 to 3 (Rolling Start, Momentum, Big Air): terrain only, with spots that need momentum and a few spike floors.
+  - 4 to 6 (Lifts, Shuttles, Pistons): moving ground. Platforms ride up and down or slide across gaps.
+  - 7 to 10 (Saws, Spinners, Spiked Cubes, Gauntlet): spinning and moving spiked hazards that block the track, so you must phase through them. Phase blocks sit just before each group.
+- **Moving pieces are part of the simulation.** Platforms and hazards move as a function of run time, so the client and server agree on exactly where they are.
+- **Look.** Dim cyan neon track (kept dim so you can read the landing surface), indigo spikes, teal glow over black, soft bloom. The bike has a dim glow and soft white wheels; only the flip outlines and phase are bright. All HUD text is white.
 
 ## How it fits together
 
@@ -39,7 +45,8 @@ src/shared   pure Luau, used by both sides
   BikeSim        deterministic fixed-step simulation (60 Hz)
   Track          ground queries over the level polylines
   Prediction     client prediction with rewind/replay
-  Levels/Level1  level data (polylines, spikes, phase blocks, finish)
+  LevelKit       cursor-style helpers for writing levels (hills, kickers, gaps, platforms, hazards)
+  Levels/        Tutorial and Level01-Level10 data
   Ghost, InputCodec, LevelRegistry, Net, Types
 src/server
   RunManager     authoritative runs: replays client inputs, scores, ends runs
@@ -64,7 +71,8 @@ These run without Studio, using Node and a WebAssembly build of Luau:
 ```
 cd tools
 npm install
-node luau.mjs test    # simulation tests, including a bot that finishes the level
+node luau.mjs test    # simulation tests, including a bot that must finish every level
+                      # (and must fail levels 7-10 without phasing)
 node luau.mjs check   # strict type check of src/ against the Roblox API definitions
 ```
 
@@ -72,12 +80,12 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 
 ## Not done yet
 
-- Not yet run inside Roblox Studio. It was built and checked headless (Rojo build, strict types, simulation tests). Test it in Studio before anything else, and tune the feel there.
-- Moving obstacles, more levels, infinite mode.
+- Levels 1 to 10 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
+- Infinite mode.
 - Duels, live ghosts and any other multiplayer.
 - Cars and cosmetics, shards, XP, milestone loot boxes.
 - Sound and music.
-- A start countdown and a level select. Today it's one level, and it starts as soon as you join.
+- A start countdown. A run starts as soon as a level loads.
 - Phase can be used anywhere when the meter is full. The design doc leaves "anywhere vs. set zones" open.
 - A bot that sends perfect inputs at real-time speed would still be accepted. Input-only authority can't stop that; leaderboards would need extra checks.
 - Trademark check on the name.

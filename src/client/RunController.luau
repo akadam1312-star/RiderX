@@ -1,7 +1,8 @@
 --!strict
 -- Runs the bike on the client for instant response, sends inputs to the server,
 -- and rewinds to the server's state whenever they disagree (the server's
--- simulation is the one that counts). Also drives the ghost, HUD and effects.
+-- simulation is the one that counts). Also drives the ghost, HUD and effects, and
+-- switches levels (level picker, and "next level" after a finish).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -28,6 +29,7 @@ local HISTORY_TICKS = 300 -- how far back the client can rewind
 local CRASH_RETRY_DELAY = 1.2
 local RESULT_TIMEOUT = 4
 local MIN_RETRY_DELAY = 0.35
+local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by then
 
 local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
@@ -47,11 +49,14 @@ local requestedAt = -math.huge
 
 local ghostData: Types.GhostData? = nil
 local bestTicks: number? = nil
+-- Bests and ghosts the server has sent, per level, so switching back shows them again.
+type Best = { ghost: Types.GhostData?, ticks: number? }
+local bests: { [string]: Best } = {}
 
 local hud: Hud.Hud
 local bike: BikeView.BikeView
 local ghostBike: BikeView.BikeView
-local levelView: LevelView.LevelView
+local levelView: LevelView.LevelView? = nil
 
 local function requestStart()
 	local now = os.clock()
@@ -61,6 +66,32 @@ local function requestStart()
 	requestedAt = now
 	awaitingStart = true
 	Remotes.RequestStart:FireServer(levelId)
+end
+
+local function loadLevel(id: string)
+	local nextLevel = LevelRegistry.get(id)
+	if not nextLevel then
+		return
+	end
+	levelId = id
+	level = nextLevel
+	if levelView then
+		LevelView.destroy(levelView)
+	end
+	levelView = LevelView.build(level)
+	local b = bests[id]
+	ghostData = if b then b.ghost else nil
+	bestTicks = if b then b.ticks else nil
+	runId = nil
+	predictor = nil
+	endedAt = nil
+	result = nil
+	BikeView.reset(bike)
+	BikeView.setVisible(ghostBike, false)
+	Hud.setLevelName(hud, level.def.name)
+	Hud.showMessage(hud, string.upper(level.def.name), "Hold to ride")
+	requestedAt = -math.huge
+	requestStart()
 end
 
 local function onRunStarted(id: unknown, startedLevel: unknown)
@@ -137,7 +168,8 @@ local function onRunResult(id: unknown, r: unknown)
 	if typeof(res.bestTicks) == "number" then
 		bestTicks = res.bestTicks
 	end
-	local retryHint = if UserInputService.TouchEnabled then "Tap to ride again" else "Click to ride again"
+	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
+	local retryHint = if LevelRegistry.nextId(levelId) then `{tap} for next level` else `{tap} to ride again`
 	if res.kind == "finish" and res.ticks then
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
 		local ghostHint = if res.isBest then `Ghost saved  ·  {retryHint}` else retryHint
@@ -151,15 +183,18 @@ local function onRunResult(id: unknown, r: unknown)
 end
 
 local function onGhost(id: unknown, data: unknown, ticks: unknown)
-	if id ~= levelId then
+	if typeof(id) ~= "string" or not LevelRegistry.get(id) then
 		return
 	end
-	if data ~= nil and Ghost.isValid(data) then
-		ghostData = data :: Types.GhostData
-	else
-		ghostData = nil
+	local entry: Best = {
+		ghost = if data ~= nil and Ghost.isValid(data) then data :: Types.GhostData else nil,
+		ticks = if typeof(ticks) == "number" then ticks else nil,
+	}
+	bests[id] = entry
+	if id == levelId then
+		ghostData = entry.ghost
+		bestTicks = entry.ticks
 	end
-	bestTicks = if typeof(ticks) == "number" then ticks else nil
 end
 
 local function flushInputs(id: number)
@@ -205,17 +240,30 @@ local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
 end
 
 local function maybeRetry()
-	local ended = endedAt
-	if awaitingStart or ended == nil then
+	local now = os.clock()
+	if awaitingStart then
+		if now - requestedAt > START_RETRY then
+			requestStart() -- the request or its answer was lost (or hit the server cooldown)
+		end
 		return
 	end
-	local now = os.clock()
+	local ended = endedAt
+	if ended == nil then
+		return
+	end
 	local res = result
 	local pressed = InputController.pressCount() ~= pressesAtEnd
 	if res then
 		local sinceResult = now - resultAt
 		local autoRetry = res.kind ~= "finish" and sinceResult > CRASH_RETRY_DELAY
-		if autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
+		if pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" then
+			local nextId = LevelRegistry.nextId(levelId)
+			if nextId then
+				loadLevel(nextId)
+			else
+				requestStart()
+			end
+		elseif autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
 			requestStart()
 		end
 	elseif now - ended > RESULT_TIMEOUT then
@@ -241,7 +289,7 @@ local function onRender(dt: number)
 		local x = prev.x + (s.x - prev.x) * alpha
 		local y = prev.y + (s.y - prev.y) * alpha
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
-		BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
+		BikeView.update(bike, x, y, angle, s.phaseTime > 0, dt)
 		CameraController.update(x, y, dt)
 
 		local g = ghostData
@@ -251,11 +299,19 @@ local function onRender(dt: number)
 		end
 		if gx then
 			BikeView.setVisible(ghostBike, true)
-			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
+			BikeView.update(ghostBike, gx, gy, ga, false, dt)
 		else
 			BikeView.setVisible(ghostBike, false)
 		end
-		LevelView.update(levelView, s, level, CameraController.focusX(), y)
+		-- Moving pieces are drawn at the same moment as the bike; after the run ends they
+		-- keep going on the wall clock.
+		local simTime = if s.status == "running"
+			then (s.tick - 1 + alpha) * Config.DT
+			else s.tick * Config.DT + (os.clock() - (endedAt or os.clock()))
+		local view = levelView
+		if view then
+			LevelView.update(view, s, level, CameraController.focusX(), y, simTime)
+		end
 	end
 	Hud.update(hud, s, bestTicks)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
@@ -265,7 +321,6 @@ function RunController.start()
 	hud = Hud.new(UserInputService.TouchEnabled)
 	InputController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
-	levelView = LevelView.build(level)
 	ghostBike = BikeView.new(true)
 	BikeView.setVisible(ghostBike, false)
 	bike = BikeView.new(false)
@@ -277,8 +332,15 @@ function RunController.start()
 
 	RunService:BindToRenderStep("PhaseFlipperRun", Enum.RenderPriority.Camera.Value + 1, onRender)
 
+	local entries: { Hud.LevelEntry } = {}
+	for _, id in LevelRegistry.ORDER do
+		local def = (LevelRegistry.get(id) :: Track.CompiledLevel).def
+		table.insert(entries, { id = id, name = def.name })
+	end
+	Hud.buildLevelSelect(hud, entries, loadLevel)
+
+	loadLevel(levelId)
 	Hud.showMessage(hud, string.upper(Config.GAME_NAME), "Hold to ride")
-	requestStart()
 end
 
 return RunController

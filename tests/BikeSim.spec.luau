@@ -9,7 +9,7 @@ local LevelRegistry = require("../src/shared/LevelRegistry")
 local Track = require("../src/shared/Track")
 local Types = require("../src/shared/Types")
 
-local level = LevelRegistry.get(LevelRegistry.DEFAULT_ID) :: Track.CompiledLevel
+local level = LevelRegistry.get("tutorial") :: Track.CompiledLevel
 local HOLD, PHASE = BikeSim.INPUT_HOLD, BikeSim.INPUT_PHASE
 local TAU = 2 * math.pi
 

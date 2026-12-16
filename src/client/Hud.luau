@@ -1,5 +1,6 @@
 --!strict
--- Score, flip counter, timer, phase meter, run messages and the mobile phase button.
+-- Score, flip counter, timer, phase meter, run messages, level name and picker, and the
+-- mobile phase button. All text is white.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,6 +25,9 @@ export type Hud = {
 	popup: TextLabel,
 	phaseButton: TextButton,
 	hint: TextLabel,
+	levelName: TextLabel,
+	levelsButton: TextButton,
+	levelPanel: Frame,
 	isTouch: boolean,
 	lastChain: number,
 }
@@ -39,7 +43,6 @@ local function label(parent: Instance, props: {
 	anchor: Vector2?,
 	text: string?,
 	align: Enum.TextXAlignment?,
-	color: Color3?,
 }): TextLabel
 	local l = Instance.new("TextLabel")
 	l.Name = props.name
@@ -50,11 +53,12 @@ local function label(parent: Instance, props: {
 	l.Font = FONT
 	l.Text = props.text or ""
 	l.TextScaled = true
-	l.TextColor3 = props.color or Theme.text
+	l.TextColor3 = Theme.text
 	l.TextXAlignment = props.align or Enum.TextXAlignment.Center
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Theme.glow
+	stroke.Color = Theme.textStroke
 	stroke.Thickness = 1.5
+	stroke.Transparency = 0.4
 	stroke.Parent = l
 	l.Parent = parent
 	return l
@@ -78,7 +82,13 @@ function Hud.new(isTouch: boolean): Hud
 		position = UDim2.fromScale(0.02, 0.02),
 		text = `{string.upper(Config.GAME_NAME)}  {Config.BUILD}`,
 		align = Enum.TextXAlignment.Left,
-		color = Theme.track,
+	})
+	local levelName = label(gui, {
+		name = "LevelName",
+		size = UDim2.new(0.3, 0, 0.03, 0),
+		position = UDim2.fromScale(0.02, 0.125),
+		text = "",
+		align = Enum.TextXAlignment.Left,
 	})
 	local score = label(gui, {
 		name = "Score",
@@ -102,7 +112,6 @@ function Hud.new(isTouch: boolean): Hud
 		anchor = Vector2.new(1, 0),
 		text = "",
 		align = Enum.TextXAlignment.Right,
-		color = Theme.ghost,
 	})
 	local flips = label(gui, {
 		name = "Flips",
@@ -119,7 +128,6 @@ function Hud.new(isTouch: boolean): Hud
 		position = UDim2.fromScale(0.5, 0.14),
 		anchor = Vector2.new(0.5, 0),
 		text = "",
-		color = Theme.giver,
 	})
 	popup.Rotation = -6
 	popup.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
@@ -149,7 +157,6 @@ function Hud.new(isTouch: boolean): Hud
 		position = UDim2.fromScale(0.5, 0.895),
 		anchor = Vector2.new(0.5, 0.5),
 		text = if isTouch then "PHASE" else "PHASE  [SPACE]",
-		color = Theme.giver,
 	})
 
 	local message = label(gui, {
@@ -165,7 +172,6 @@ function Hud.new(isTouch: boolean): Hud
 		position = UDim2.fromScale(0.5, 0.49),
 		anchor = Vector2.new(0.5, 0.5),
 		text = "",
-		color = Theme.ghost,
 	})
 
 	local hint = label(gui, {
@@ -184,7 +190,7 @@ function Hud.new(isTouch: boolean): Hud
 	phaseButton.BackgroundColor3 = Color3.fromRGB(0, 60, 55)
 	phaseButton.BackgroundTransparency = 0.2
 	phaseButton.Text = "PHASE"
-	phaseButton.TextColor3 = Theme.giver
+	phaseButton.TextColor3 = Theme.text
 	phaseButton.Font = FONT
 	phaseButton.TextScaled = true
 	phaseButton.Visible = isTouch
@@ -204,6 +210,54 @@ function Hud.new(isTouch: boolean): Hud
 	padding.PaddingRight = UDim.new(0.18, 0)
 	padding.Parent = phaseButton
 
+	-- Level picker: a LEVELS button opens a grid with one button per level.
+	local levelsButton = Instance.new("TextButton")
+	levelsButton.Name = "LevelsButton"
+	levelsButton.Size = UDim2.new(0.1, 0, 0.045, 0)
+	levelsButton.Position = UDim2.fromScale(0.98, 0.145)
+	levelsButton.AnchorPoint = Vector2.new(1, 0)
+	levelsButton.BackgroundColor3 = Color3.fromRGB(0, 30, 34)
+	levelsButton.BackgroundTransparency = 0.3
+	levelsButton.Text = "LEVELS"
+	levelsButton.TextColor3 = Theme.text
+	levelsButton.Font = FONT
+	levelsButton.TextScaled = true
+	levelsButton.Parent = gui
+	local levelsStroke = Instance.new("UIStroke")
+	levelsStroke.Color = Theme.track
+	levelsStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	levelsStroke.Parent = levelsButton
+	local levelsPad = Instance.new("UIPadding")
+	levelsPad.PaddingTop = UDim.new(0.18, 0)
+	levelsPad.PaddingBottom = UDim.new(0.18, 0)
+	levelsPad.Parent = levelsButton
+
+	local levelPanel = Instance.new("Frame")
+	levelPanel.Name = "LevelPanel"
+	levelPanel.Size = UDim2.fromScale(0.5, 0.55)
+	levelPanel.Position = UDim2.fromScale(0.5, 0.5)
+	levelPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	levelPanel.BackgroundColor3 = Color3.fromRGB(0, 8, 10)
+	levelPanel.BackgroundTransparency = 0.1
+	levelPanel.Visible = false
+	levelPanel.ZIndex = 5
+	levelPanel.Parent = gui
+	local panelStroke = Instance.new("UIStroke")
+	panelStroke.Color = Theme.track
+	panelStroke.Parent = levelPanel
+	local panelPad = Instance.new("UIPadding")
+	panelPad.PaddingTop = UDim.new(0.04, 0)
+	panelPad.PaddingBottom = UDim.new(0.04, 0)
+	panelPad.PaddingLeft = UDim.new(0.04, 0)
+	panelPad.PaddingRight = UDim.new(0.04, 0)
+	panelPad.Parent = levelPanel
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromScale(0.3, 0.2)
+	grid.CellPadding = UDim2.fromScale(0.03, 0.04)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	grid.Parent = levelPanel
+
 	local player = Players.LocalPlayer
 	gui.Parent = player:WaitForChild("PlayerGui")
 
@@ -221,6 +275,9 @@ function Hud.new(isTouch: boolean): Hud
 		popup = popup,
 		phaseButton = phaseButton,
 		hint = hint,
+		levelName = levelName,
+		levelsButton = levelsButton,
+		levelPanel = levelPanel,
 		isTouch = isTouch,
 		lastChain = 0,
 	}
@@ -239,7 +296,6 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?)
 		hud.lastChain = chain
 		if chain > 0 then
 			hud.flips.Text = if chain == 1 then "1 FLIP" else `{chain}x FLIPS`
-			hud.flips.TextColor3 = if chain >= Config.Score.glowChain then Theme.wheelHot else Theme.track
 			hud.flipScale.Scale = 1.35
 			TweenService:Create(hud.flipScale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 		else
@@ -253,8 +309,8 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?)
 	local full = state.meter >= 1 and not phasing
 	local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8)
 	hud.meterFill.BackgroundColor3 = if phasing
-		then Theme.wheelHot
-		elseif full then Theme.giver:Lerp(Theme.wheelHot, pulse * 0.5)
+		then Theme.phaseBright
+		elseif full then Theme.giver:Lerp(Theme.phaseBright, pulse * 0.5)
 		else Theme.glow
 	hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
 end
@@ -278,6 +334,49 @@ function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running:
 	if hud.hint.Text ~= text then
 		hud.hint.Text = text
 	end
+end
+
+function Hud.setLevelName(hud: Hud, name: string)
+	hud.levelName.Text = string.upper(name)
+end
+
+export type LevelEntry = { id: string, name: string }
+
+-- Fill the level picker. `onPick` gets the chosen level id; the panel closes itself.
+function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string) -> ())
+	for i, entry in entries do
+		local b = Instance.new("TextButton")
+		b.Name = entry.id
+		b.LayoutOrder = i
+		b.BackgroundColor3 = Color3.fromRGB(0, 30, 34)
+		b.Text = entry.name
+		b.TextColor3 = Theme.text
+		b.Font = FONT
+		b.TextScaled = true
+		b.ZIndex = 6
+		b.Parent = hud.levelPanel
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Theme.trackHalo
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = b
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0.06, 0)
+		pad.PaddingRight = UDim.new(0.06, 0)
+		pad.PaddingTop = UDim.new(0.15, 0)
+		pad.PaddingBottom = UDim.new(0.15, 0)
+		pad.Parent = b
+		b.Activated:Connect(function()
+			hud.levelPanel.Visible = false
+			onPick(entry.id)
+		end)
+	end
+	hud.levelsButton.Activated:Connect(function()
+		hud.levelPanel.Visible = not hud.levelPanel.Visible
+	end)
+end
+
+function Hud.levelSelectOpen(hud: Hud): boolean
+	return hud.levelPanel.Visible
 end
 
 function Hud.showMessage(hud: Hud, title: string, sub: string?)
@@ -306,7 +405,7 @@ function Hud.popAtWorld(hud: Hud, position: Vector3, text: string)
 	l.Font = FONT
 	l.Text = text
 	l.TextScaled = true
-	l.TextColor3 = Theme.finish
+	l.TextColor3 = Theme.text
 	l.Parent = hud.gui
 	local info = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(l, info, {

@@ -102,7 +102,7 @@ spikeRow(1540, 6, -20, spikes)
 spikeRow(2280, 3, -72, spikes)
 
 local level: Types.LevelDef = {
-	id = "level1",
+	id = "tutorial",
 	name = "Tutorial",
 	startX = 0,
 	pieces = { p1, p2, p3, p4, p5 },
@@ -120,11 +120,19 @@ local level: Types.LevelDef = {
 		{ x = 200, text = "In the air, keep holding to flip. Let go to stop spinning." },
 		{ x = 350, text = "Land with both wheels lined up with the slope, or you crash" },
 		{ x = 620, text = "Grab the teal block to fill your PHASE meter" },
-		{ x = 780, text = "Press SPACE to phase through the spikes", touchText = "Tap PHASE to phase through the spikes" },
-		{ x = 860, text = "Big ramp ahead: try a double flip" },
-		{ x = 1140, text = "Keep landing clean to build your flip chain. 3+ flips light up your wheels." },
-		{ x = 1420, text = "Grab the block, then phase again", touchText = "Grab the block, then tap PHASE again" },
-		{ x = 1590, text = "Phase gives a speed boost. The meter also fills as you ride." },
+		{
+			x = 780,
+			text = "Press SPACE to phase: you pass through spikes AND get a burst of speed",
+			touchText = "Tap PHASE: you pass through spikes AND get a burst of speed",
+		},
+		{ x = 860, text = "Feel that speed? Carry it up the big ramp and try a double flip" },
+		{ x = 1140, text = "Keep landing clean to build your flip chain" },
+		{
+			x = 1420,
+			text = "Grab the block and phase again. You need the speed for what comes next",
+			touchText = "Grab the block and tap PHASE again. You need the speed for what comes next",
+		},
+		{ x = 1590, text = "Phasing = speed. Phase before big jumps. The meter also fills as you ride." },
 		{ x = 1810, text = "Last big launch. Watch the ground and line up your landing!" },
 		{ x = 2210, text = "Phase through the last spikes to finish" },
 	},
