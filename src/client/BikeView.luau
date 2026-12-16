@@ -110,20 +110,10 @@ function BikeView.new(isGhost: boolean): BikeView
 	local color = if isGhost then Theme.ghost else Theme.bike
 	local v2 = Vector2.new
 
-	-- Frame
-	addBar(view, "ChainStay", v2(-H, 0), v2(0, 0.4), 0.3, color)
-	addBar(view, "SeatStay", v2(-H, 0), v2(-0.6, 1.4), 0.25, color)
-	addBar(view, "SeatTube", v2(0, 0.4), v2(-0.6, 1.4), 0.3, color)
-	addBar(view, "TopTube", v2(-0.6, 1.4), v2(1.3, 1.6), 0.3, color)
-	addBar(view, "DownTube", v2(0, 0.4), v2(1.3, 1.6), 0.35, color)
-	addBar(view, "Fork", v2(1.3, 1.6), v2(H, 0), 0.3, color)
-	addBar(view, "Bars", v2(1.3, 1.6), v2(1.05, 2.2), 0.25, color)
-	-- Rider
-	addBar(view, "Torso", v2(-0.5, 1.7), v2(0.25, 2.75), 0.55, color)
-	addBar(view, "Arm", v2(0.2, 2.55), v2(1.05, 2.15), 0.25, color)
-	addBar(view, "Leg", v2(-0.4, 1.7), v2(0.2, 0.6), 0.3, color)
-	local head = newPart(model, "Head", Vector3.new(0.9, 0.9, 0.9), color, Enum.PartType.Ball)
-	addPart(view, head, CFrame.new(0.45, 3.15, 0), true)
+	-- Minimal low-slung body: a chassis bar between the axles and a short cabin.
+	addBar(view, "Chassis", v2(-H - 0.35, 0.3), v2(H + 0.35, 0.3), 0.7, color)
+	addBar(view, "Cabin", v2(-0.9, 0.95), v2(0.7, 1.0), 0.55, color)
+	addBar(view, "Nose", v2(0.7, 1.0), v2(H, 0.55), 0.3, color)
 
 	-- Wheels: a neon ring (outer disc with a dark disc in front of it) plus a spoke so spin reads.
 	for i, axleX in { -H, H } do

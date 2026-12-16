@@ -13,6 +13,7 @@ local Theme = {
 	finish = Color3.fromRGB(255, 255, 255),
 	text = Color3.fromRGB(220, 255, 255),
 	background = Color3.fromRGB(0, 0, 0),
+	silhouette = Color3.fromRGB(0, 22, 26),
 }
 
 return Theme

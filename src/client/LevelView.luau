@@ -49,15 +49,26 @@ local function buildTrack(level: Track.CompiledLevel, parent: Instance)
 			color = Theme.track,
 			parent = parent,
 		})
-		-- Soft teal glow hanging under the line.
+		-- Wide soft halo around the line, so it reads as glowing neon.
+		for _, layer in { { 2.2, 0.8 }, { 5, 0.92 } } do
+			local halo = basePart({
+				name = `Halo{i}`,
+				size = Vector3.new(len, layer[1], 0.2),
+				cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, -TRACK_DEPTH / 2 - 0.2),
+				color = Theme.track,
+				parent = parent,
+			})
+			halo.Transparency = layer[2]
+		end
+		-- Teal glow fading down under the line.
 		local glow = basePart({
 			name = `Glow{i}`,
-			size = Vector3.new(len, 7, 0.2),
-			cframe = rot * CFrame.new(0, -3.8, -TRACK_DEPTH / 2 - 0.3),
+			size = Vector3.new(len, 10, 0.2),
+			cframe = rot * CFrame.new(0, -5.5, -TRACK_DEPTH / 2 - 0.4),
 			color = Theme.glow,
 			parent = parent,
 		})
-		glow.Transparency = 0.82
+		glow.Transparency = 0.88
 		-- Round joints so corners read as one continuous line.
 		for _, p in { Vector3.new(seg.x0, seg.y0, 0), Vector3.new(seg.x1, seg.y1, 0) } do
 			-- Cylinders run along X; turning 90 degrees about Y points them into the screen.
@@ -168,6 +179,39 @@ local function buildBackdrop(parent: Instance): BasePart
 	return p
 end
 
+-- Dark mountain silhouettes between the track and the backdrop, for depth.
+local function buildSilhouettes(level: Track.CompiledLevel, parent: Instance)
+	local segs = level.segments
+	local minX, maxX = segs[1].x0 - 200, segs[#segs].x1 + 200
+	-- Ground height near x (gaps use the closest segment), so peaks sit behind the track.
+	local function groundNear(x: number): number
+		local best, bestDist = 0, math.huge
+		for _, seg in segs do
+			local d = if x < seg.x0 then seg.x0 - x elseif x > seg.x1 then x - seg.x1 else 0
+			if d < bestDist then
+				bestDist = d
+				best = if x <= seg.x0 then seg.y0 elseif x >= seg.x1 then seg.y1 else (seg.y0 + seg.y1) / 2
+			end
+		end
+		return best
+	end
+	local rng = Random.new(7) -- fixed seed: same skyline every time
+	local x = minX
+	while x < maxX do
+		local w = rng:NextNumber(30, 70)
+		local h = rng:NextNumber(25, 60)
+		local peak = basePart({
+			name = "Silhouette",
+			size = Vector3.new(w, h, 1),
+			cframe = CFrame.new(x, groundNear(x) - 35 + h / 2, -45) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-20, 20))),
+			color = Theme.silhouette,
+			parent = parent,
+		})
+		peak.Material = Enum.Material.SmoothPlastic
+		x += w * 0.7
+	end
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"
@@ -180,6 +224,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		givers[i] = buildGiver(g, i, folder)
 	end
 	buildFinish(level, folder)
+	buildSilhouettes(level, folder)
 	local backdrop = buildBackdrop(folder)
 	folder.Parent = workspace
 	return { folder = folder, givers = givers, backdrop = backdrop }

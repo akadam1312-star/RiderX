@@ -119,6 +119,8 @@ function Hud.new(isTouch: boolean): Hud
 		text = "",
 		color = Theme.giver,
 	})
+	popup.Rotation = -6
+	popup.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 
 	-- Phase meter
 	local meter = Instance.new("Frame")
@@ -253,6 +255,42 @@ end
 function Hud.hideMessage(hud: Hud)
 	hud.message.Text = ""
 	hud.subMessage.Text = ""
+end
+
+-- Small "+1" that floats up from a point in the world (the bike) and fades.
+function Hud.popAtWorld(hud: Hud, position: Vector3, text: string)
+	local camera = workspace.CurrentCamera
+	local screen, onScreen = camera:WorldToViewportPoint(position)
+	if not onScreen then
+		return
+	end
+	local l = Instance.new("TextLabel")
+	l.Name = "WorldPop"
+	l.Size = UDim2.fromOffset(90, 40)
+	l.AnchorPoint = Vector2.new(0.5, 1)
+	l.Position = UDim2.fromOffset(screen.X + 30, screen.Y - 20)
+	l.BackgroundTransparency = 1
+	l.Font = FONT
+	l.Text = text
+	l.TextScaled = true
+	l.TextColor3 = Theme.finish
+	l.Parent = hud.gui
+	local info = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(l, info, {
+		Position = UDim2.fromOffset(screen.X + 30, screen.Y - 70),
+		TextTransparency = 1,
+	}):Play()
+	task.delay(0.75, function()
+		l:Destroy()
+	end)
+end
+
+local FLIP_NAMES = { "FLIP!", "DOUBLE FLIP!", "TRIPLE FLIP!" }
+
+-- Name for a landing with `flips` flips, e.g. "PERFECT DOUBLE FLIP!".
+function Hud.flipName(flips: number, perfect: boolean): string
+	local name = FLIP_NAMES[flips] or `{flips}x FLIP!`
+	return if perfect then `PERFECT {name}` else name
 end
 
 function Hud.popPoints(hud: Hud, text: string)

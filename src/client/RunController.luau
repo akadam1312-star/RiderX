@@ -83,9 +83,10 @@ end
 local function handleEvent(e: Types.SimEvent)
 	if e.kind == "Flip" then
 		BikeView.popOutline(bike, e.count)
+		Hud.popAtWorld(hud, bike.pivot.Position, "+1")
 	elseif e.kind == "Land" then
-		if e.points > 0 then
-			Hud.popPoints(hud, if e.perfect then `+{e.points}  PERFECT` else `+{e.points}`)
+		if e.flips > 0 then
+			Hud.popPoints(hud, `{Hud.flipName(e.flips, e.perfect)}  +{e.points}`)
 		end
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)

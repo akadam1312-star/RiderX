@@ -14,19 +14,19 @@ Config.Bike = {
 	halfWheelBase = 1.9, -- distance from body centre to each axle, studs
 	wheelRadius = 1.0,
 	bodyRadius = 0.9, -- collision circle at the body centre (rider/frame)
-	headHeight = 2.6, -- head point above body centre, in body space
+	headHeight = 1.4, -- roof point above body centre, in body space; touching ground = crash
 }
 
 Config.Physics = {
-	gravity = 110,
-	accel = 62, -- ground acceleration while holding
+	gravity = 80, -- floaty: long airtime for flips
+	accel = 55, -- ground acceleration while holding
 	rollDrag = 0.25, -- per-second linear drag on the ground
 	minSpeed = -30,
-	maxSpeed = 100,
-	phaseMaxSpeed = 140,
+	maxSpeed = 90,
+	phaseMaxSpeed = 125,
 	overSpeedDecay = 40, -- how fast speed above the cap bleeds off, studs/s^2
-	spinAccel = 70, -- rad/s^2 while holding in the air
-	spinMax = 11, -- rad/s
+	spinAccel = 60, -- rad/s^2 while holding in the air
+	spinMax = 10, -- rad/s
 	spinDamping = 7, -- per-second decay of spin when released
 	liftoffEpsilon = 0.05,
 }
