@@ -21,7 +21,7 @@ export type CompiledMover = {
 	maxX: number,
 }
 
-export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops"
+export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops" | "circles"
 
 export type CompiledLevel = {
 	def: Types.LevelDef,
@@ -62,9 +62,15 @@ local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Ki
 		shards = {},
 		pits = {},
 		loops = {},
+		circles = {},
 	}
 	for i, l in def.loops or {} do
 		addRange(cells.loops, l.x - pad, l.x + pad, i)
+	end
+	for i, c in def.circles or {} do
+		local m = c.motion
+		local dx = if m then math.abs(m.dx) else 0
+		addRange(cells.circles, c.x - c.r - dx - pad, c.x + c.r + dx + pad, i)
 	end
 	for i, m in movers do
 		local dx = math.abs(m.def.motion.dx)
@@ -267,6 +273,22 @@ function Track.restPose(level: CompiledLevel, x: number, angle: number, t: numbe
 		return yf + r - math.tan(angle) * h, angle
 	end
 	return nil, angle
+end
+
+-- Centre of a disc at time t, and how far it has turned.
+function Track.circlePose(c: Types.CircleDef, t: number): (number, number, number)
+	local ox, oy = Track.motionOffset(c.motion, t)
+	return c.x + ox, c.y + oy, c.spin * t
+end
+
+-- Velocity of a disc's centre at time t.
+function Track.circleVelocity(c: Types.CircleDef, t: number): (number, number)
+	local m = c.motion
+	if not m then
+		return 0, 0
+	end
+	local k = TAU / m.period * math.cos(TAU * (t / m.period + (m.phase or 0)))
+	return m.dx * k, m.dy * k
 end
 
 -- Centre and angle of an obstacle at time t.

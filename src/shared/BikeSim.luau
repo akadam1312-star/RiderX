@@ -20,6 +20,7 @@ local Bike = Config.Bike
 local P = Config.Physics
 local S = Config.Score
 local Ph = Config.Phase
+local Ci = Config.Circle
 
 local MIN_AIR_TICKS = 4
 
@@ -33,6 +34,8 @@ BikeSim.HAZARD_ROTORS = 2000000
 
 local enterLoop: (BikeState, number, CompiledLevel) -> ()
 local stepLoop: (BikeState, boolean, number, CompiledLevel) -> ()
+local stepCircle: (BikeState, boolean, CompiledLevel) -> ()
+local catchCircle: (BikeState, CompiledLevel, { SimEvent }?) -> boolean
 
 local function wrapAngle(a: number): number
 	return (a + math.pi) % TAU - math.pi
@@ -74,6 +77,8 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		lastGroundY = y,
 		loop = nil,
 		loopAngle = 0,
+		circle = nil,
+		circleAngle = 0,
 		usedGivers = {},
 		shards = {},
 		passedSpikes = {},
@@ -192,6 +197,11 @@ local function land(
 		s.angle = slope
 	end
 
+	BikeSim.bankLanding(s, diff, events)
+end
+
+-- Bank the flips of the jump that just ended in a landing `diff` off the surface.
+function BikeSim.bankLanding(s: BikeState, diff: number, events: { SimEvent }?)
 	local flips = s.jumpFlips
 	local points = 0
 	local perfect = false
@@ -256,13 +266,15 @@ function stepLoop(s: BikeState, hold: boolean, cap: number, level: CompiledLevel
 		return
 	end
 	a += s.speed * dt / rr
-	if a >= TAU then
-		-- Out the other side: back on the ground where the loop started.
+	local out = TAU + (l.exit or 0)
+	if a >= out then
+		-- Out the other side: back on the ground where the loop started, or onto a bow
+		-- loop's exit ramp.
 		s.loop = nil
 		s.loopAngle = 0
-		s.x = l.x + 0.01
-		local restY, restAngle = Track.restPose(level, s.x, 0, timeOf(s))
-		s.y = restY or (l.y + Bike.wheelRadius)
+		s.x = cx + rr * math.sin(out) + 0.01
+		local restY, restAngle = Track.restPose(level, s.x, out - TAU, timeOf(s))
+		s.y = restY or (cy - rr * math.cos(out))
 		s.angle = restAngle
 		return
 	end
@@ -271,6 +283,102 @@ function stepLoop(s: BikeState, hold: boolean, cap: number, level: CompiledLevel
 	s.y = cy - rr * math.cos(a)
 	s.angle = a
 	s.chainTimer += dt
+end
+
+-- Discs: the body centre rides a circle a wheel radius outside the rim. `speed` is
+-- relative to the rim; the disc's own spin carries the bike along on top of that.
+function stepCircle(s: BikeState, hold: boolean, level: CompiledLevel)
+	local dt = Config.DT
+	local c = (level.def.circles :: { Types.CircleDef })[s.circle :: number]
+	local rr = c.r + Bike.wheelRadius
+	local phi = s.circleAngle
+	-- Gravity along the rim: on the left side (phi = pi) it pulls you back down.
+	local accel = (if hold then Ci.accel else 0) + P.gravity * math.cos(phi) - P.rollDrag * s.speed
+	s.speed = math.clamp(s.speed + accel * dt, -Ci.maxSpeed, Ci.maxSpeed)
+	local vAbs = s.speed - c.spin * rr -- forward speed over the world, not the rim
+	-- Holding sticks to the rim; let go and only gravity keeps you on.
+	if not hold and vAbs * vAbs / rr > P.gravity * math.sin(phi) then
+		local cvx, cvy = Track.circleVelocity(c, timeOf(s))
+		s.circle = nil
+		s.grounded = false
+		s.vx = vAbs * math.sin(phi) + cvx
+		s.vy = -vAbs * math.cos(phi) + cvy
+		s.angVel = 0
+		s.airRotation = 0
+		s.airTicks = 0
+		s.jumpFlips = 0
+		return
+	end
+	phi -= vAbs * dt / rr
+	phi = wrapAngle(phi)
+	s.circleAngle = phi
+	local cx, cy = Track.circlePose(c, timeOf(s))
+	s.x = cx + rr * math.cos(phi)
+	s.y = cy + rr * math.sin(phi)
+	s.angle = wrapAngle(phi - math.pi / 2)
+	s.chainTimer += dt
+end
+
+-- In the air: touching a disc lands on it if the bike lines up with the rim, and
+-- crashes otherwise. Returns true if the bike touched one.
+function catchCircle(s: BikeState, level: CompiledLevel, events: { SimEvent }?): boolean
+	local circles = level.def.circles
+	if not circles then
+		return false
+	end
+	local t = timeOf(s)
+	local ca, sa = math.cos(s.angle), math.sin(s.angle)
+	for _, i in Track.near(level, "circles", s.x) do
+		local c = circles[i]
+		local cx, cy = Track.circlePose(c, t)
+		local dx, dy = s.x - cx, s.y - cy
+		local d = math.sqrt(dx * dx + dy * dy)
+		local rr = c.r + Bike.wheelRadius
+		local touching = d <= rr
+		if not touching then
+			-- A wheel or the roof dug into the rim while the body is still clear.
+			for _, p in {
+				{ s.x - ca * Bike.halfWheelBase, s.y - sa * Bike.halfWheelBase, Bike.wheelRadius * 0.6 },
+				{ s.x + ca * Bike.halfWheelBase, s.y + sa * Bike.halfWheelBase, Bike.wheelRadius * 0.6 },
+				{ s.x - sa * Bike.headHeight, s.y + ca * Bike.headHeight, 0 },
+			} do
+				local px, py = p[1] - cx, p[2] - cy
+				if px * px + py * py <= (c.r + p[3]) ^ 2 then
+					touching = true
+					break
+				end
+			end
+		end
+		if touching and d > 1e-3 then
+			local nx, ny = dx / d, dy / d
+			local cvx, cvy = Track.circleVelocity(c, t)
+			local rvx, rvy = s.vx - cvx, s.vy - cvy
+			-- Just let go of this rim (still moving away from it): not a landing.
+			if s.airTicks >= MIN_AIR_TICKS or rvx * nx + rvy * ny < 0 then
+				local phi = math.atan2(dy, dx)
+				local diff = wrapAngle(s.angle - (phi - math.pi / 2))
+				if math.abs(diff) > Ci.landTolerance then
+					crash(s, "Bad landing", events)
+					return true
+				end
+				-- The wheels bite and drive on the way the bike faces, keeping the speed it
+				-- hit the rim with (so dropping onto a disc's side still carries you up),
+				-- and the disc's spin carries you along on top of that.
+				local vAbs = math.abs(rvx * math.sin(phi) - rvy * math.cos(phi))
+				s.circle = i
+				s.circleAngle = phi
+				s.grounded = true
+				s.speed = math.min(vAbs, Ci.maxSpeed)
+				s.vx, s.vy, s.angVel = 0, 0, 0
+				s.x = cx + rr * math.cos(phi)
+				s.y = cy + rr * math.sin(phi)
+				s.angle = wrapAngle(phi - math.pi / 2)
+				BikeSim.bankLanding(s, diff, events)
+				return true
+			end
+		end
+	end
+	return false
 end
 
 local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
@@ -301,6 +409,10 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	local headGround = Track.heightAt(level, headX, timeOf(s))
 	if headGround and headY <= headGround and headY >= headGround - 4 then
 		crash(s, "Bad landing", events)
+		return
+	end
+
+	if catchCircle(s, level, events) then
 		return
 	end
 
@@ -431,6 +543,8 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	local prevX = s.x
 	if s.loop then
 		stepLoop(s, hold, cap, level)
+	elseif s.circle then
+		stepCircle(s, hold, level)
 	elseif s.grounded then
 		stepGround(s, hold, cap, level, events)
 		enterLoop(s, prevX, level)
@@ -550,6 +664,7 @@ function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 		or #a.usedGivers ~= #b.usedGivers
 		or #a.shards ~= #b.shards
 		or a.loop ~= b.loop
+		or a.circle ~= b.circle
 		or math.abs(a.x - b.x) > 0.05
 		or math.abs(a.y - b.y) > 0.05
 		or math.abs(a.angle - b.angle) > 0.01

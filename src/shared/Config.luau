@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.30"
+Config.BUILD = "v0.31"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -36,6 +36,15 @@ Config.Physics = {
 	spinMax = 10, -- rad/s
 	spinDamping = 7, -- per-second decay of spin when released
 	liftoffEpsilon = 0.05,
+}
+
+-- Riding the outside of a spinning disc. Holding keeps the wheels stuck to the rim, all
+-- the way round if you like; let go and only gravity holds you, so on the side you fly
+-- off along the rim (that's how you jump from disc to disc).
+Config.Circle = {
+	accel = 30, -- throttle on a disc (less bite than on the ground)
+	maxSpeed = 45, -- speed relative to the rim
+	landTolerance = math.rad(60), -- a bit kinder than ground landings
 }
 
 Config.Score = {
