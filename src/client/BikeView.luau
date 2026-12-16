@@ -184,7 +184,9 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		rider = RIDER,
 	}
 
+	local seeThrough = spec.seeThrough or 0
 	for i, shape in spec.shapes do
+		local firstPart = #view.parts + 1
 		local color = if isGhost then Theme.ghost else colors[shape.c]
 		local outline = if shape.outline ~= nil then shape.outline else (shape.c == "body" or shape.c == "accent")
 		-- Riders, drivers and their visors (never outlined) sit in front of the body.
@@ -247,6 +249,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		end
 		if shape.c == "glass" then
 			view.baseTransparency[#view.parts] = 0.45
+		end
+		if seeThrough > 0 then
+			for j = firstPart, #view.parts do
+				view.baseTransparency[j] = math.max(view.baseTransparency[j] or 0, seeThrough)
+			end
 		end
 	end
 

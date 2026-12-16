@@ -13,6 +13,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local AchievementService = require("./AchievementService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Profiles = require("./Profiles")
@@ -200,6 +201,10 @@ local function onRunEnd(player: Player, levelId: string, s: Types.BikeState, run
 			send(p, "finished", { name = player.DisplayName, place = place })
 		end
 		if place == 1 then
+			-- Only a real race counts as a win (a solo race can't happen: it needs two).
+			if #race.players >= 2 and AchievementService.onRaceWin(player) then
+				ShopService.sendProfile(player)
+			end
 			race.endsAt = math.min(race.endsAt, os.clock() + R.afterFirst)
 		end
 		if #race.finishOrder >= #race.players then

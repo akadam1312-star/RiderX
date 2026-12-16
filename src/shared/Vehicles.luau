@@ -7,7 +7,8 @@
 -- physics wheels sit at x = +-1.9 with radius 1, so the ground is at y = -1. A visual
 -- wheel of radius r is drawn centred at y = r - 1 so it still touches the ground.
 
-export type Rarity = "Common" | "Rare" | "Epic" | "Legendary"
+-- Secret rides can't be bought or won from loot boxes: each comes with an achievement.
+export type Rarity = "Common" | "Rare" | "Epic" | "Legendary" | "Secret"
 export type ColorKey = "body" | "accent" | "dark" | "light" | "glass" | "rider"
 export type RGB = { number }
 -- Which corner of a "tri" holds the right angle (body space: r = forward, t = up).
@@ -45,6 +46,7 @@ export type Vehicle = {
 	wheels: { Wheel },
 	shapes: { Shape },
 	solidWheels: boolean?, -- cars: a dark tyre behind the rim (bikes are see-through)
+	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
 }
 
 local Vehicles = {}
@@ -59,6 +61,7 @@ Vehicles.RARITY_COLORS = {
 	Rare = { 60, 150, 255 },
 	Epic = { 170, 80, 255 },
 	Legendary = { 255, 190, 40 },
+	Secret = { 255, 110, 220 },
 } :: { [Rarity]: RGB }
 
 -- Price per rarity. Each level holds 5 shards (the tutorial too) and each shard can
@@ -532,6 +535,179 @@ local LIST: { Vehicle } = {
 			bar(-2.6, -0.05, 2.6, -0.05, 0.08, "accent"),
 			box(2.6, 0.45, 0.3, 0.1, "accent"), -- headlight strip
 		},
+	},
+	-- Secret (unlocked by achievements; never sold or in loot boxes) -------------------
+	{
+		id = "gyro",
+		name = "Gyro",
+		rarity = "Secret",
+		price = 0,
+		body = { 30, 210, 160 },
+		accent = { 190, 255, 235 },
+		-- One big fat wheel under a wide deck that reaches out front and back.
+		wheels = { { x = 0, r = 1.45 } },
+		solidWheels = true,
+		shapes = add({
+			box(0, 2.05, 5.2, 0.32, "body"), -- deck
+			tri(2.6, 1.89, 3.2, 2.21, "bl", "body"), -- nose
+			tri(-3.2, 1.89, -2.6, 2.21, "br", "body"), -- tail
+			bar(-1.5, 1.95, 0, 0.45, 0.24, "body"), -- fork arms down to the axle
+			bar(1.5, 1.95, 0, 0.45, 0.24, "body"),
+			bar(-1.55, 2.25, 1.55, 2.25, 0.12, "accent"), -- fender over the wheel
+			tri(-2.7, 1.3, -2.0, 1.89, "tr", "accent"), -- stabiliser fins
+			tri(2.0, 1.3, 2.7, 1.89, "tl", "accent"),
+			bar(1.35, 2.2, 1.15, 3.15, 0.14, "accent"), -- bar post
+			box(2.95, 2.05, 0.18, 0.2, "light"),
+			box(-2.95, 2.05, 0.18, 0.2, "accent"),
+		}, rider(-0.35, 2.95, 1.15, 3.15, 0.35, 2.3)),
+	},
+	{
+		id = "nova",
+		name = "Nova",
+		rarity = "Secret",
+		price = 0,
+		body = { 255, 110, 30 },
+		accent = { 255, 225, 120 },
+		-- A rocket dragster: giant back wheel, tiny front wheel, glowing exhaust.
+		wheels = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 }),
+		solidWheels = true,
+		shapes = {
+			bar(-1.9, 0.3, 2.9, -0.45, 0.32, "body"), -- long low chassis
+			tri(1.6, -0.6, 3.1, -0.15, "bl", "body"), -- needle nose
+			box(-1.5, 1.95, 2.2, 0.6, "body"), -- rocket riding over the back wheel
+			tri(-0.4, 1.65, 0.4, 2.25, "bl", "body"), -- rocket cone
+			box(-2.75, 1.95, 0.3, 0.5, "light"), -- exhaust glow
+			bar(-3.05, 1.95, -3.6, 1.95, 0.3, "accent"), -- flame
+			bar(-1.0, 1.65, -0.5, 0.25, 0.14, "accent"), -- struts
+			bar(-2.0, 1.65, -1.9, 0.9, 0.14, "accent"),
+			box(0.1, 0.45, 1.0, 0.45, "dark"), -- cockpit
+			tri(0.6, 0.25, 1.4, 0.8, "bl", "glass"),
+			driver(0.1, 0.7),
+			box(2.95, -0.35, 0.2, 0.1, "light"),
+		},
+	},
+	{
+		id = "specter",
+		name = "Specter",
+		rarity = "Secret",
+		price = 0,
+		body = { 170, 240, 255 },
+		accent = { 110, 200, 255 },
+		seeThrough = 0.55,
+		-- A ghost bike: see-through, with wisps trailing off the back.
+		wheels = wheels({ x = -1.9, r = 1 }, W),
+		shapes = add({
+			bar(-1.9, 0, -0.15, 0.45, 0.24, "accent"), -- swingarm
+			bar(-0.15, 0.45, 1.05, 1.15, 0.26, "body"), -- frame
+			tri(-0.15, 0.8, 1.15, 1.4, "tl", "body"), -- tank
+			bar(-0.2, 1.1, -1.7, 1.35, 0.26, "body"), -- seat
+			bar(1.9, 0, 1.2, 1.5, 0.2, "accent"), -- fork
+			bar(1.2, 1.5, 0.95, 1.75, 0.14, "accent"),
+			bar(-1.7, 1.35, -3.0, 1.75, 0.2, "body"), -- wisps
+			bar(-1.5, 1.0, -3.3, 1.05, 0.14, "accent"),
+			bar(-1.3, 0.6, -2.8, 0.25, 0.1, "body"),
+			bar(1.55, 1.2, 2.45, 1.05, 0.13, "body"),
+		}, rider(-0.5, 1.45, 1.0, 1.75, 0.1, 0.35)),
+	},
+	{
+		id = "halo",
+		name = "Halo",
+		rarity = "Secret",
+		price = 0,
+		body = { 235, 240, 245 },
+		accent = { 255, 215, 120 },
+		-- An all-white sport bike with a golden ring floating over the rider.
+		wheels = wheels({ x = -1.9, r = 1 }, W),
+		shapes = add({
+			bar(-1.9, 0, -0.15, 0.4, 0.22, "body"), -- swingarm
+			tri(-0.3, 0.2, 1.6, 1.4, "br", "body"), -- front fairing
+			box(0.4, 0.45, 1.3, 0.6, "body"),
+			bar(-0.2, 1.1, -1.7, 1.35, 0.26, "body"), -- seat and tail
+			tri(-2.1, 0.95, -1.1, 1.4, "tr", "body"),
+			tri(-1.6, 1.4, -0.7, 2.1, "br", "accent"), -- little wing
+			bar(1.9, 0, 1.25, 1.45, 0.2, "accent"), -- fork
+			bar(1.25, 1.45, 0.95, 1.75, 0.14, "accent"),
+			tri(1.0, 1.4, 1.6, 1.9, "bl", "glass"), -- screen
+			box(1.7, 1.1, 0.2, 0.25, "light"),
+		}, add(rider(-0.5, 1.4, 1.0, 1.75, 0.1, 0.35), {
+			{ kind = "bar", x = -0.15, y = 3.05, x2 = 0.75, y2 = 3.05, t = 0.13, c = "accent", outline = false }, -- the halo
+		})),
+	},
+	{
+		id = "monarch",
+		name = "Monarch",
+		rarity = "Secret",
+		price = 0,
+		body = { 110, 40, 170 },
+		accent = { 255, 200, 60 },
+		-- A royal chariot (no horses): big spoked wheels, a curled gold-trimmed front and
+		-- a crowned rider standing at the rail.
+		wheels = wheels({ x = -1.9, r = 1.2 }, { x = 1.9, r = 1.2 }),
+		shapes = add({
+			box(0, 0.75, 4.6, 0.5, "body"), -- floor
+			tri(1.2, 1.0, 2.7, 2.3, "br", "body"), -- curled front shield
+			bar(2.7, 2.3, 2.95, 2.75, 0.2, "accent"), -- curl tip
+			box(-2.15, 1.35, 0.3, 1.2, "body"), -- back rail
+			bar(-2.15, 1.95, 1.4, 1.95, 0.1, "accent"), -- side rail
+			bar(-2.3, 0.5, 2.3, 0.5, 0.1, "accent"), -- gold trim
+			disc(0.4, 0.75, 0.5, "accent"), -- crest
+			bar(1.3, 2.05, 1.9, 2.05, 0.1, "dark"), -- reins rail
+			-- Crown on the rider's helmet.
+			{ kind = "box", x = 0.55, y = 3.52, w = 0.55, h = 0.12, c = "accent", outline = false },
+			{ kind = "bar", x = 0.32, y = 3.55, x2 = 0.32, y2 = 3.75, t = 0.08, c = "accent", outline = false },
+			{ kind = "bar", x = 0.55, y = 3.55, x2 = 0.55, y2 = 3.82, t = 0.08, c = "accent", outline = false },
+			{ kind = "bar", x = 0.78, y = 3.55, x2 = 0.78, y2 = 3.75, t = 0.08, c = "accent", outline = false },
+		}, rider(-0.15, 2.05, 1.5, 2.05, 0.25, 1.05)),
+	},
+	{
+		id = "rift",
+		name = "Rift Racer",
+		rarity = "Secret",
+		price = 0,
+		body = { 0, 220, 255 },
+		accent = { 255, 40, 200 },
+		-- An angular car that looks split, its magenta copy sliding out from the cyan.
+		wheels = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 }),
+		solidWheels = true,
+		shapes = {
+			box(-0.25, 0.45, 4.4, 0.35, "accent"), -- the glitch copy, offset
+			tri(1.85, 0.3, 2.85, 0.7, "bl", "accent"),
+			box(-0.4, 0.2, 4.4, 0.5, "body"),
+			tri(1.8, -0.05, 2.8, 0.45, "bl", "body"), -- wedge nose
+			tri(-0.1, 0.45, 1.6, 1.05, "bl", "body"), -- screen
+			tri(-2.6, 0.45, -0.1, 1.05, "br", "body"), -- fastback
+			tri(0.0, 0.5, 1.25, 0.95, "bl", "glass"),
+			driver(-0.25, 0.8),
+			bar(-1.4, 1.2, -0.2, 1.2, 0.1, "accent"), -- roof glitch slivers
+			bar(-2.9, 0.75, -2.1, 0.75, 0.12, "accent"),
+			bar(-2.7, 1.15, -2.1, 1.15, 0.12, "body"), -- split wing
+			box(2.6, 0.3, 0.25, 0.1, "light"),
+		},
+	},
+	{
+		id = "trophy",
+		name = "Trophy Kart",
+		rarity = "Secret",
+		price = 0,
+		body = { 255, 195, 40 },
+		accent = { 230, 60, 60 },
+		-- A go-kart built round a giant trophy cup.
+		wheels = wheels({ x = -1.9, r = 0.6 }, { x = 1.9, r = 0.6 }),
+		solidWheels = true,
+		shapes = add({
+			bar(-2.3, -0.3, 2.5, -0.3, 0.3, "accent"), -- low frame
+			tri(1.6, -0.45, 2.7, 0.15, "bl", "accent"), -- nose
+			box(-1.7, 0.05, 1.1, 0.35, "body"), -- trophy base
+			bar(-1.7, 0.2, -1.7, 0.75, 0.22, "body"), -- stem
+			box(-1.7, 1.45, 1.3, 1.0, "body"), -- cup
+			tri(-2.35, 0.75, -1.7, 0.95, "tr", "body"),
+			tri(-1.7, 0.75, -1.05, 0.95, "tl", "body"),
+			bar(-2.35, 1.7, -2.6, 1.3, 0.12, "body"), -- handles
+			bar(-1.05, 1.7, -0.8, 1.3, 0.12, "body"),
+			bar(-2.35, 1.95, -1.05, 1.95, 0.1, "accent"), -- rim stripe
+			bar(0.9, 0.0, 1.2, 0.75, 0.1, "dark"), -- steering column
+			bar(1.05, 0.75, 1.35, 0.65, 0.12, "dark"),
+		}, rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15)),
 	},
 }
 

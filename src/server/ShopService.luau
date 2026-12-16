@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local AchievementService = require("./AchievementService")
+local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
@@ -23,6 +25,9 @@ function ShopService.isDebugUser(player: Player): boolean
 end
 
 function ShopService.sendProfile(player: Player)
+	-- Anything that changes the profile ends up here, so it's where collection and
+	-- level achievements (and ones earned before achievements existed) unlock.
+	AchievementService.check(player)
 	local view = Profiles.view(player, ShopService.isDebugUser(player))
 	if view then
 		Remotes.Profile:FireClient(player, view)
@@ -115,6 +120,32 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 	resetShards = function(player)
 		Profiles.debugResetShards(player)
 		return "Shards can be picked up again"
+	end,
+	achieveNext = function(player)
+		local p = Profiles.get(player)
+		for _, a in Achievements.LIST do
+			if p and not table.find(p.achieved, a.id) then
+				local done = Profiles.debugAchieve(player, a.id)
+				if done then
+					Remotes.Achievement:FireClient(player, done.id)
+				end
+				return `Unlocked: {a.name}`
+			end
+		end
+		return "Every achievement is unlocked"
+	end,
+	achieveAll = function(player)
+		local n = 0
+		for _, a in Achievements.LIST do
+			if Profiles.debugAchieve(player, a.id) then
+				n += 1
+			end
+		end
+		return `Unlocked {n} achievements`
+	end,
+	resetAchievements = function(player)
+		Profiles.debugResetAchievements(player)
+		return "Achievements reset"
 	end,
 	resetAll = function(player)
 		Profiles.debugResetAll(player)
