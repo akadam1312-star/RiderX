@@ -57,7 +57,7 @@ for _, case in cases do
 			if s.status == "finished" then "" else `{s.crashReason} ({section})`,
 			s.x,
 			level.def.finishX,
-			Infinite.score(s)
+			Infinite.score(s, layout)
 		)
 	)
 	if s.status ~= "finished" then

@@ -8,7 +8,6 @@ local TweenService = game:GetService("TweenService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
-local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -329,9 +328,9 @@ function Hud.new(isTouch: boolean): Hud
 	}
 end
 
--- `infiniteBest` is set in infinite mode: no timer there, the score counts flips and
--- distance, and the corner shows the high score and how far you've ridden.
-function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infiniteBest: number?)
+-- `infiniteBest` is set in infinite mode: no timer there, the score (`infiniteScore`)
+-- counts flips and sections passed, and the corner shows the high score and distance.
+function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infiniteBest: number?, infiniteScore: number?)
 	if infiniteBest then
 		hud.best.Text = if infiniteBest > 0 then `HIGH {infiniteBest}` else ""
 	else
@@ -346,7 +345,7 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	hud.score.Position = UDim2.fromScale(0.5, if infiniteBest then 0.07 else 0.02)
 	hud.flips.Position = UDim2.fromScale(0.5, if infiniteBest then 0.19 else 0.11)
 	if infiniteBest then
-		hud.score.Text = tostring(Infinite.score(state))
+		hud.score.Text = tostring(infiniteScore or state.score)
 		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / 4)} m`
 	else
 		hud.score.Text = tostring(state.score)
