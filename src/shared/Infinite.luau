@@ -245,8 +245,8 @@ Infinite.CHUNKS = {
 		fussy = true,
 		build = function(k)
 			LevelKit.hill(k, 120, -30)
-			LevelKit.flat(k, 60)
-			LevelKit.rotorBridge(k, 6, { sides = 3, spin = 0.5, gap = 11 })
+			LevelKit.flat(k, 170)
+			LevelKit.triangleJumps(k, 4)
 			LevelKit.flat(k, 80)
 		end,
 	},

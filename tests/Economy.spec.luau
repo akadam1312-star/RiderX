@@ -24,6 +24,7 @@ for w = 1, 2000 do
 	for _, id in stock do
 		local v = Vehicles.get(id) :: Vehicles.Vehicle
 		assert(v and id ~= Vehicles.STARTER_ID, `bad stock item {id}`)
+		assert(v.rarity ~= "Secret", `secret ride {id} in the shop`)
 		if v.rarity == "Legendary" then
 			seenLegendary += 1
 		end
@@ -76,6 +77,7 @@ do
 			rides += 1
 			local v = Vehicles.get(r.id) :: Vehicles.Vehicle
 			assert(v and r.id ~= Vehicles.STARTER_ID, "bad ride reward")
+			assert(v.rarity ~= "Secret", "secret rides never come from loot boxes")
 			if v.rarity == "Legendary" then
 				legend += 1
 			end

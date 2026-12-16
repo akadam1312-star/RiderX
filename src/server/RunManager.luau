@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local AchievementService = require("./AchievementService")
 local BestTimes = require("./BestTimes")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -104,6 +105,16 @@ local function grantXp(player: Player, run: Run, invalid: boolean): number
 	return xp
 end
 
+-- Achievement bookkeeping once a run's result is out (none for an invalid run).
+local function runAchievements(player: Player, run: Run, invalidReason: string?)
+	if invalidReason then
+		return
+	end
+	if AchievementService.onRunEnd(player, run.levelId, run.state.status == "finished") then
+		ShopService.sendProfile(player)
+	end
+end
+
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?)
 	d.run = nil
 	local s = run.state
@@ -132,6 +143,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		if (isBest or gained > 0) and xpGained == 0 then
 			ShopService.sendProfile(player)
 		end
+		runAchievements(player, run, invalidReason)
 		return
 	end
 	local best = BestTimes.get(player, run.levelId)
@@ -178,6 +190,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	Remotes.Snapshot:FireClient(player, run.id, s)
 	Remotes.RunResult:FireClient(player, run.id, result)
 	sendGhostIfChanged(player, d, run.levelId)
+	runAchievements(player, run, invalidReason)
 	local onEnd = RunManager.hooks.onRunEnd
 	if onEnd and not invalidReason then
 		onEnd(player, run.levelId, s, run.startClock)
@@ -314,6 +327,9 @@ local function onInputs(player: Player, runId: unknown, firstTick: unknown, inpu
 	end
 end
 
+-- Sim events from one tick, reused every tick (only achievements read them).
+local tickEvents: { Types.SimEvent } = {}
+
 local function advance(player: Player, d: PlayerData, run: Run, now: number)
 	local s = run.state
 	local elapsed = now - run.startClock
@@ -322,7 +338,13 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 	while s.status == "running" and s.tick < allowed and run.queueHead <= #q do
 		local input = q[run.queueHead]
 		run.queueHead += 1
-		BikeSim.step(s, input, run.level)
+		BikeSim.step(s, input, run.level, tickEvents)
+		if #tickEvents > 0 then
+			if AchievementService.onEvents(player, s, tickEvents) then
+				ShopService.sendProfile(player)
+			end
+			table.clear(tickEvents)
+		end
 		local ghost = run.ghost
 		if ghost then
 			Ghost.record(ghost, s)

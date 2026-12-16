@@ -341,6 +341,30 @@ function LevelKit.rotorBridge(
 	LevelKit.pit(k, rad + 2 + (count - 1) * step + rad + 4, 40, -rad * 0.3 - (count - 1) * 0.8 - 6)
 end
 
+type JumpOpts = { radius: number?, spin: number?, gapIn: number?, gapOut: number?, drop: number?, speed: number? }
+
+-- Triangle jumps: turning triangles spaced apart over a spike pit, each a little
+-- lower than the last, so you hop from one to the next. They all turn the same way
+-- (top moving forward) and each is a step behind the one before, timed for a rider
+-- going `speed`: catch the first one right and the rest line up too, at any steady
+-- pace. Ride in on flat ground so the speed and timing are yours to pick.
+function LevelKit.triangleJumps(k: Kit, count: number, opts: JumpOpts?)
+	local o: JumpOpts = opts or {}
+	local rad = o.radius or 7
+	local spin = o.spin or -1.1
+	local gapIn = o.gapIn or 3
+	local gapOut = o.gapOut or 3
+	local drop = o.drop or 4
+	local speed = o.speed or 60
+	local step = gapIn + 2 * rad + gapOut
+	for i = 1, count do
+		local x = gapIn + rad + (i - 1) * step
+		local dy = -rad * 0.5 - 0.5 - drop * (i - 1)
+		LevelKit.rotor(k, x, dy, rad, 3, spin, { angle = -spin * x / speed })
+	end
+	LevelKit.pit(k, count * step, 40, -drop * count)
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,

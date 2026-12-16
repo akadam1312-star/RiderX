@@ -22,7 +22,8 @@ function ShopStock.secondsLeft(time: number): number
 	return ShopStock.ROTATE_SECONDS - (time % ShopStock.ROTATE_SECONDS)
 end
 
--- Ride ids on sale in a window, in Vehicles.LIST order. The starter is never sold.
+-- Ride ids on sale in a window, in Vehicles.LIST order. The starter and secret rides
+-- (achievement rewards) are never sold.
 function ShopStock.stock(window: number): { string }
 	local state = (window * 7919 + 104729) % 2147483647
 	if state <= 0 then
@@ -36,7 +37,7 @@ function ShopStock.stock(window: number): { string }
 	local commons: { string } = {}
 	for _, v in Vehicles.LIST do
 		local roll = rand() -- always draw, so one ride's result doesn't shift the others
-		if v.id ~= Vehicles.STARTER_ID then
+		if v.id ~= Vehicles.STARTER_ID and v.rarity ~= "Secret" then
 			if roll < ShopStock.CHANCE[v.rarity] then
 				table.insert(out, v.id)
 			elseif v.rarity == "Common" then

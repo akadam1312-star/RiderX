@@ -7,7 +7,7 @@ print("Vehicles")
 local counts: { [string]: number } = {}
 for _, v in Vehicles.LIST do
 	counts[v.rarity] = (counts[v.rarity] or 0) + 1
-	assert(#v.wheels >= 2, `{v.id}: needs at least two wheels`)
+	assert(#v.wheels >= (if v.rarity == "Secret" then 1 else 2), `{v.id}: needs wheels`)
 	assert(#v.shapes >= 1, `{v.id}: has no body`)
 	for _, w in v.wheels do
 		assert(w.r > 0.3 and w.r < 2.5, `{v.id}: odd wheel size {w.r}`)
@@ -22,11 +22,11 @@ for _, v in Vehicles.LIST do
 		end
 	end
 	assert(#v.body == 3 and #v.accent == 3, `{v.id}: colours are RGB triples`)
-	if v.id == Vehicles.STARTER_ID then
-		assert(v.price == 0, "the starter ride is free")
+	if v.id == Vehicles.STARTER_ID or v.rarity == "Secret" then
+		assert(v.price == 0, `{v.id}: the starter and secret rides are never bought`)
 	else
 		assert(v.price > 0, `{v.id}: needs a price`)
 	end
 end
-assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 3, "rarity counts")
+assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 3 and counts.Secret == 7, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)

@@ -11,6 +11,7 @@
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -29,6 +30,9 @@ export type Profile = {
 	opened: number, -- loot boxes opened; what each held is worked out from the box number
 	ownedFx: { string }, -- win animations bought
 	equippedFx: string, -- win animation that plays when you win ("" = plain)
+	achieved: { string }, -- achievement ids unlocked
+	stats: { [string]: number }, -- achievement counters (Achievements.STORED_STATS), only ever grow
+	cleared: { string }, -- level ids finished at least once
 }
 
 -- What the client is told.
@@ -42,6 +46,9 @@ export type ProfileView = {
 	boxes: number, -- loot boxes ready to open
 	ownedFx: { string },
 	equippedFx: string,
+	achieved: { string },
+	stats: { [string]: number }, -- every achievement stat, stored and derived
+	levelCount: number,
 	debug: boolean,
 }
 
@@ -84,6 +91,9 @@ local function newProfile(): Profile
 		opened = 0,
 		ownedFx = {},
 		equippedFx = "",
+		achieved = {},
+		stats = {},
+		cleared = {},
 	}
 end
 
@@ -147,6 +157,28 @@ local function sanitize(value: unknown): Profile
 	if typeof(t.equippedFx) == "string" and table.find(p.ownedFx, t.equippedFx) then
 		p.equippedFx = t.equippedFx
 	end
+	if typeof(t.achieved) == "table" then
+		for _, id in t.achieved do
+			if typeof(id) == "string" and Achievements.get(id) and not table.find(p.achieved, id) then
+				table.insert(p.achieved, id)
+			end
+		end
+	end
+	if typeof(t.stats) == "table" then
+		for _, name in Achievements.STORED_STATS do
+			local n = t.stats[name]
+			if typeof(n) == "number" and n == n then
+				p.stats[name] = math.clamp(math.floor(n), 0, MAX_SCORE)
+			end
+		end
+	end
+	if typeof(t.cleared) == "table" then
+		for _, id in t.cleared do
+			if typeof(id) == "string" and LevelRegistry.get(id) and not table.find(p.cleared, id) then
+				table.insert(p.cleared, id)
+			end
+		end
+	end
 	return p
 end
 
@@ -166,6 +198,12 @@ local function merge(stored: Profile, mine: Profile): Profile
 	out.opened = math.max(stored.opened, mine.opened)
 	out.equipped = mine.equipped
 	out.equippedFx = mine.equippedFx
+	for _, name in Achievements.STORED_STATS do
+		local n = math.max(stored.stats[name] or 0, mine.stats[name] or 0)
+		if n > 0 then
+			out.stats[name] = n
+		end
+	end
 	for _, src in { stored, mine } do
 		for levelId, list in src.collected do
 			local dst = out.collected[levelId] or {}
@@ -184,6 +222,16 @@ local function merge(stored: Profile, mine: Profile): Profile
 		for _, id in src.ownedFx do
 			if not table.find(out.ownedFx, id) then
 				table.insert(out.ownedFx, id)
+			end
+		end
+		for _, id in src.achieved do
+			if not table.find(out.achieved, id) then
+				table.insert(out.achieved, id)
+			end
+		end
+		for _, id in src.cleared do
+			if not table.find(out.cleared, id) then
+				table.insert(out.cleared, id)
 			end
 		end
 	end
@@ -384,6 +432,8 @@ function Profiles.buy(player: Player, vehicleId: string): (boolean, string?)
 		return false, "Profile still loading"
 	elseif not v then
 		return false, "Unknown ride"
+	elseif v.rarity == "Secret" then
+		return false, "Unlocked by an achievement"
 	elseif table.find(p.owned, vehicleId) then
 		return false, "Already owned"
 	elseif Profiles.balance(p, player.UserId) < v.price then
@@ -508,6 +558,111 @@ function Profiles.debugResetAll(player: Player)
 	Profiles.save(player)
 end
 
+-- Achievements ------------------------------------------------------------------
+
+-- Every achievement stat: the stored counters plus ones worked out from the profile.
+function Profiles.stats(p: Profile): Achievements.Stats
+	local out: Achievements.Stats = table.clone(p.stats)
+	out.cleared = #p.cleared
+	out.infinite = p.bestInfinite
+	out.level = (Progression.levelOf(p.xp))
+	out.rides = #p.owned
+	return out
+end
+
+-- Raise a stored counter to at least `value` (mode "max") or add `value` to it ("add").
+-- Doesn't save; the caller saves when the run ends or something unlocks.
+function Profiles.bumpStat(player: Player, name: Achievements.Stat, value: number, mode: "max" | "add")
+	local p = profiles[player]
+	if not p or value <= 0 or not table.find(Achievements.STORED_STATS, name) then
+		return
+	end
+	local old = p.stats[name] or 0
+	local new = if mode == "add" then old + math.floor(value) else math.max(old, math.floor(value))
+	p.stats[name] = math.min(new, MAX_SCORE)
+end
+
+-- Remember that a level was finished. Returns true the first time.
+function Profiles.markCleared(player: Player, levelId: string): boolean
+	local p = profiles[player]
+	if not p or not LevelRegistry.get(levelId) or table.find(p.cleared, levelId) then
+		return false
+	end
+	table.insert(p.cleared, levelId)
+	Profiles.save(player)
+	return true
+end
+
+-- Unlock every achievement whose goal is now met, give any secret rides that come
+-- with them, and save. Returns what was unlocked.
+function Profiles.unlockMet(player: Player): { Achievements.Achievement }
+	local p = profiles[player]
+	if not p then
+		return {}
+	end
+	local met = Achievements.newlyMet(Profiles.stats(p), p.achieved, #LevelRegistry.ORDER)
+	for _, a in met do
+		table.insert(p.achieved, a.id)
+		local ride = a.reward
+		if ride and Vehicles.get(ride) and not table.find(p.owned, ride) then
+			table.insert(p.owned, ride)
+		end
+	end
+	-- A new ride can complete a collection achievement in turn.
+	if #met > 0 then
+		for _, a in Profiles.unlockMet(player) do
+			table.insert(met, a)
+		end
+		Profiles.save(player)
+	end
+	return met
+end
+
+-- Debug: unlock one achievement straight away (its stat jumps to the goal, so progress
+-- bars agree). Returns it, or nil if unknown or already unlocked.
+function Profiles.debugAchieve(player: Player, id: string): Achievements.Achievement?
+	local p = profiles[player]
+	local a = Achievements.get(id)
+	if not p or not a or table.find(p.achieved, id) then
+		return nil
+	end
+	if table.find(Achievements.STORED_STATS, a.stat) then
+		Profiles.bumpStat(player, a.stat, Achievements.goalOf(a, #LevelRegistry.ORDER), "max")
+	end
+	table.insert(p.achieved, a.id)
+	local ride = a.reward
+	if ride and Vehicles.get(ride) and not table.find(p.owned, ride) then
+		table.insert(p.owned, ride)
+	end
+	Profiles.save(player)
+	return a
+end
+
+-- Debug: forget achievements, their counters, levels cleared and the secret rides they
+-- gave (bumps the epoch so other servers' saves don't merge them back).
+function Profiles.debugResetAchievements(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	for _, id in p.achieved do
+		local a = Achievements.get(id)
+		local ride = a and a.reward
+		local i = ride and table.find(p.owned, ride)
+		if i then
+			table.remove(p.owned, i)
+			if p.equipped == ride then
+				p.equipped = Vehicles.STARTER_ID
+			end
+		end
+	end
+	p.epoch += 1
+	p.achieved = {}
+	p.stats = {}
+	p.cleared = {}
+	Profiles.save(player)
+end
+
 function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 	local p = profiles[player]
 	if not p then
@@ -523,6 +678,9 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		boxes = Profiles.boxesReady(p),
 		ownedFx = table.clone(p.ownedFx),
 		equippedFx = p.equippedFx,
+		achieved = table.clone(p.achieved),
+		stats = Profiles.stats(p),
+		levelCount = #LevelRegistry.ORDER,
 		debug = isDebug,
 	}
 end
