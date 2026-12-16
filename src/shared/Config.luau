@@ -7,6 +7,9 @@ local Config = {}
 -- Working name, not trademark-cleared yet. Every player-facing mention reads from here.
 Config.GAME_NAME = "PhaseFlipper"
 
+-- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
+Config.BUILD = "v0.3"
+
 Config.TICK_RATE = 60
 Config.DT = 1 / Config.TICK_RATE
 
