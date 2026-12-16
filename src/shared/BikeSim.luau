@@ -144,7 +144,14 @@ local function stepGround(s: BikeState, hold: boolean, cap: number, level: Compi
 	end
 end
 
-local function land(s: BikeState, slope: number, groundY: number, wheelY: number, events: { SimEvent }?)
+local function land(
+	s: BikeState,
+	level: CompiledLevel,
+	slope: number,
+	groundY: number,
+	wheelY: number,
+	events: { SimEvent }?
+)
 	local diff = wrapAngle(s.angle - slope)
 	if math.abs(diff) > S.landTolerance then
 		crash(s, "Bad landing", events)
@@ -156,8 +163,16 @@ local function land(s: BikeState, slope: number, groundY: number, wheelY: number
 	s.vx, s.vy = 0, 0
 	s.angVel = 0
 
-	s.y +=(groundY + Bike.wheelRadius) - wheelY
-	s.angle = slope
+	-- Settle onto the ground the same way stepGround rests the bike, so the next
+	-- tick doesn't see a gap and hop.
+	local restY, restAngle = Track.restPose(level, s.x, slope)
+	if restY then
+		s.y = restY
+		s.angle = restAngle
+	else
+		s.y += groundY + Bike.wheelRadius - wheelY
+		s.angle = slope
+	end
 
 	local flips = s.jumpFlips
 	local points = 0
@@ -225,7 +240,7 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 		local bottom = wy - Bike.wheelRadius
 		if g and bottom <= g and bottom >= g - 4 then
 			local slope = Track.slopeAt(level, wx)
-			land(s, slope or 0, g, wy, events)
+			land(s, level, slope or 0, g, wy, events)
 			return
 		end
 	end

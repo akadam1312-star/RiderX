@@ -23,6 +23,8 @@ export type Hud = {
 	subMessage: TextLabel,
 	popup: TextLabel,
 	phaseButton: TextButton,
+	hint: TextLabel,
+	isTouch: boolean,
 	lastChain: number,
 }
 
@@ -119,6 +121,8 @@ function Hud.new(isTouch: boolean): Hud
 		text = "",
 		color = Theme.giver,
 	})
+	popup.Rotation = -6
+	popup.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 
 	-- Phase meter
 	local meter = Instance.new("Frame")
@@ -162,6 +166,14 @@ function Hud.new(isTouch: boolean): Hud
 		anchor = Vector2.new(0.5, 0.5),
 		text = "",
 		color = Theme.ghost,
+	})
+
+	local hint = label(gui, {
+		name = "Hint",
+		size = UDim2.new(0.7, 0, 0.04, 0),
+		position = UDim2.fromScale(0.5, 0.84),
+		anchor = Vector2.new(0.5, 0.5),
+		text = "",
 	})
 
 	local phaseButton = Instance.new("TextButton")
@@ -208,6 +220,8 @@ function Hud.new(isTouch: boolean): Hud
 		subMessage = subMessage,
 		popup = popup,
 		phaseButton = phaseButton,
+		hint = hint,
+		isTouch = isTouch,
 		lastChain = 0,
 	}
 end
@@ -245,6 +259,27 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?)
 	hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
 end
 
+local HINT_RANGE = 140 -- studs a tip stays up after its trigger point
+
+-- Tutorial tip for the bike's position, if the level has tips.
+function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running: boolean)
+	local text = ""
+	if hints and running then
+		local current: Types.HintDef? = nil
+		for _, h in hints do
+			if x >= h.x and x < h.x + HINT_RANGE then
+				current = h
+			end
+		end
+		if current then
+			text = if hud.isTouch and current.touchText then current.touchText else current.text
+		end
+	end
+	if hud.hint.Text ~= text then
+		hud.hint.Text = text
+	end
+end
+
 function Hud.showMessage(hud: Hud, title: string, sub: string?)
 	hud.message.Text = title
 	hud.subMessage.Text = sub or ""
@@ -253,6 +288,42 @@ end
 function Hud.hideMessage(hud: Hud)
 	hud.message.Text = ""
 	hud.subMessage.Text = ""
+end
+
+-- Small "+1" that floats up from a point in the world (the bike) and fades.
+function Hud.popAtWorld(hud: Hud, position: Vector3, text: string)
+	local camera = workspace.CurrentCamera
+	local screen, onScreen = camera:WorldToViewportPoint(position)
+	if not onScreen then
+		return
+	end
+	local l = Instance.new("TextLabel")
+	l.Name = "WorldPop"
+	l.Size = UDim2.fromOffset(90, 40)
+	l.AnchorPoint = Vector2.new(0.5, 1)
+	l.Position = UDim2.fromOffset(screen.X + 30, screen.Y - 20)
+	l.BackgroundTransparency = 1
+	l.Font = FONT
+	l.Text = text
+	l.TextScaled = true
+	l.TextColor3 = Theme.finish
+	l.Parent = hud.gui
+	local info = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(l, info, {
+		Position = UDim2.fromOffset(screen.X + 30, screen.Y - 70),
+		TextTransparency = 1,
+	}):Play()
+	task.delay(0.75, function()
+		l:Destroy()
+	end)
+end
+
+local FLIP_NAMES = { "FLIP!", "DOUBLE FLIP!", "TRIPLE FLIP!" }
+
+-- Name for a landing with `flips` flips, e.g. "PERFECT DOUBLE FLIP!".
+function Hud.flipName(flips: number, perfect: boolean): string
+	local name = FLIP_NAMES[flips] or `{flips}x FLIP!`
+	return if perfect then `PERFECT {name}` else name
 end
 
 function Hud.popPoints(hud: Hud, text: string)

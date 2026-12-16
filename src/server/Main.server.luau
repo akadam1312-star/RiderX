@@ -9,9 +9,10 @@ local RunManager = require("./RunManager")
 -- Players ride a client-drawn bike; no characters needed.
 Players.CharacterAutoLoads = false
 
--- Dark scene so the neon reads: black ambient, no shadows, bloom for glow.
-Lighting.Ambient = Color3.new(0, 0, 0)
-Lighting.OutdoorAmbient = Color3.new(0, 0, 0)
+-- Dark scene. A little ambient light so non-neon parts (white wheels) show their
+-- colour; a soft bloom so neon glows without washing out the track.
+Lighting.Ambient = Color3.fromRGB(140, 140, 150)
+Lighting.OutdoorAmbient = Color3.fromRGB(140, 140, 150)
 Lighting.Brightness = 0
 Lighting.ClockTime = 0
 Lighting.GlobalShadows = false
@@ -27,9 +28,9 @@ sky.StarCount = 0
 sky.CelestialBodiesShown = false
 sky.Parent = Lighting
 local bloom = Instance.new("BloomEffect")
-bloom.Intensity = 1.2
-bloom.Size = 28
-bloom.Threshold = 0.6
+bloom.Intensity = 0.45
+bloom.Size = 16
+bloom.Threshold = 0.9
 bloom.Parent = Lighting
 
 RunManager.start()

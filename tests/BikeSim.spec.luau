@@ -45,7 +45,7 @@ end
 
 -- A simple bot: full throttle, phase before spikes, and for each jump pick the
 -- most flips it can land cleanly (found by simulating ahead on a copy).
-local function runBot(maxFlipsPerJump: number): (Types.BikeState, string, { Types.SimEvent })
+local function runBot(maxFlipsPerJump: number, usePhase: boolean): (Types.BikeState, string, { Types.SimEvent })
 	local s = BikeSim.newState(level)
 	local inputs = {}
 	local events: { Types.SimEvent } = {}
@@ -75,7 +75,7 @@ local function runBot(maxFlipsPerJump: number): (Types.BikeState, string, { Type
 		end
 		wasGrounded = s.grounded
 		local input = if s.grounded then HOLD else airInput(s, jumpTarget)
-		if s.meter >= 1 and s.phaseTime <= 0 and spikeAhead(s) then
+		if usePhase and s.meter >= 1 and s.phaseTime <= 0 and spikeAhead(s) then
 			input += PHASE
 		end
 		table.insert(inputs, InputCodec.encode(input))
@@ -132,17 +132,12 @@ test("holding through a whole jump over-rotates and crashes", function()
 end)
 
 test("running into spikes without phase crashes", function()
-	local s = BikeSim.newState(level)
-	local events: { Types.SimEvent } = {}
-	-- Hold on the ground, never spin in the air, never phase.
-	while s.status == "running" and s.tick < 60 * 30 do
-		BikeSim.step(s, if s.grounded then HOLD else 0, level, events)
-	end
+	local s = runBot(0, false)
 	check(s.status == "crashed", `status {s.status}`)
 	check(s.crashReason == "Spiked", `reason {s.crashReason} at x={s.x}`)
 end)
 
-local botState, botInputs, botEvents = runBot(3)
+local botState, botInputs, botEvents = runBot(3, true)
 print(
 	`  bot: status={botState.status} reason={botState.crashReason} x={math.floor(botState.x)} `
 		.. `time={botState.tick / 60}s score={botState.score} flips={botState.totalFlips}`

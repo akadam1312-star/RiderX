@@ -110,25 +110,15 @@ function BikeView.new(isGhost: boolean): BikeView
 	local color = if isGhost then Theme.ghost else Theme.bike
 	local v2 = Vector2.new
 
-	-- Frame
-	addBar(view, "ChainStay", v2(-H, 0), v2(0, 0.4), 0.3, color)
-	addBar(view, "SeatStay", v2(-H, 0), v2(-0.6, 1.4), 0.25, color)
-	addBar(view, "SeatTube", v2(0, 0.4), v2(-0.6, 1.4), 0.3, color)
-	addBar(view, "TopTube", v2(-0.6, 1.4), v2(1.3, 1.6), 0.3, color)
-	addBar(view, "DownTube", v2(0, 0.4), v2(1.3, 1.6), 0.35, color)
-	addBar(view, "Fork", v2(1.3, 1.6), v2(H, 0), 0.3, color)
-	addBar(view, "Bars", v2(1.3, 1.6), v2(1.05, 2.2), 0.25, color)
-	-- Rider
-	addBar(view, "Torso", v2(-0.5, 1.7), v2(0.25, 2.75), 0.55, color)
-	addBar(view, "Arm", v2(0.2, 2.55), v2(1.05, 2.15), 0.25, color)
-	addBar(view, "Leg", v2(-0.4, 1.7), v2(0.2, 0.6), 0.3, color)
-	local head = newPart(model, "Head", Vector3.new(0.9, 0.9, 0.9), color, Enum.PartType.Ball)
-	addPart(view, head, CFrame.new(0.45, 3.15, 0), true)
+	-- Minimal low-slung body: a chassis bar between the axles and a short cabin.
+	addBar(view, "Chassis", v2(-H - 0.35, 0.3), v2(H + 0.35, 0.3), 0.7, color)
+	addBar(view, "Cabin", v2(-0.9, 0.95), v2(0.7, 1.0), 0.55, color)
+	addBar(view, "Nose", v2(0.7, 1.0), v2(H, 0.55), 0.3, color)
 
 	-- Wheels: a neon ring (outer disc with a dark disc in front of it) plus a spoke so spin reads.
 	for i, axleX in { -H, H } do
 		local axle = Vector3.new(axleX, 0, 0)
-		local ring = newPart(model, `Wheel{i}`, Vector3.new(0.35, 2 * R, 2 * R), Theme.wheelIdle, Enum.PartType.Cylinder)
+		local ring = newPart(model, `Wheel{i}`, Vector3.new(0.35, 2 * R, 2 * R), Theme.wheel, Enum.PartType.Cylinder)
 		addPart(view, ring, CFrame.new(axle) * WHEEL_TURN, true)
 		table.insert(view.wheelParts, ring)
 		table.insert(view.wheelAxles, axle)
@@ -160,19 +150,19 @@ local function setHot(view: BikeView, hot: boolean)
 	end
 	table.clear(view.hotFx)
 	for _, wheel in view.wheelParts do
-		wheel.Color = if hot then Theme.wheelHot else Theme.wheelIdle
+		wheel.Color = if hot then Theme.wheelHot else Theme.wheel
 		if hot then
 			local light = Instance.new("PointLight")
 			light.Color = Theme.wheelHot
-			light.Range = 9
-			light.Brightness = 3
+			light.Range = 8
+			light.Brightness = 2.5
 			light.Parent = wheel
 			table.insert(view.hotFx, light)
 			local att = Instance.new("Attachment")
 			att.Parent = wheel
 			table.insert(view.hotFx, att)
 			local fire = Instance.new("ParticleEmitter")
-			fire.Color = ColorSequence.new(Theme.wheelHot, Theme.bike)
+			fire.Color = ColorSequence.new(Theme.wheelHot, Theme.outline)
 			fire.LightEmission = 1
 			fire.LightInfluence = 0
 			fire.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) })
@@ -199,7 +189,7 @@ end
 -- One outline pops out per flip; the nth flip of a chain stacks n outlines (capped).
 function BikeView.popOutline(view: BikeView, chainCount: number)
 	local count = math.min(chainCount, MAX_SHELLS_PER_FLIP)
-	local color = if chainCount >= Config.Score.glowChain then Theme.wheelHot else Theme.bike
+	local color = if chainCount >= Config.Score.glowChain then Theme.wheelHot else Theme.outline
 	local now = os.clock()
 	for i = 1, count do
 		local shell: Shell = { parts = {}, offsets = {}, sizes = {}, born = now + (i - 1) * SHELL_STAGGER, maxScale = 1.25 + 0.18 * i }
@@ -208,6 +198,7 @@ function BikeView.popOutline(view: BikeView, chainCount: number)
 			local copy = src:Clone() :: BasePart
 			copy:ClearAllChildren()
 			copy.Color = color
+			copy.Material = Enum.Material.Neon
 			copy.Transparency = 1
 			copy.Parent = view.model
 			table.insert(shell.parts, copy)
