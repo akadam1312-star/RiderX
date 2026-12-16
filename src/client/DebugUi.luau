@@ -27,6 +27,9 @@ local ACTIONS: { Action } = {
 	{ id = "xp500", label = "+500 XP (LOOT BOXES)" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
 	{ id = "unlockFx", label = "UNLOCK ALL WIN ANIMATIONS" },
+	{ id = "achieveNext", label = "UNLOCK NEXT ACHIEVEMENT" },
+	{ id = "achieveAll", label = "UNLOCK ALL ACHIEVEMENTS" },
+	{ id = "resetAchievements", label = "RESET ACHIEVEMENTS" },
 	{ id = "resetShards", label = "RESET PICKED-UP SHARDS" },
 	{ id = "resetAll", label = "RESET MY PROFILE" },
 }
@@ -56,9 +59,9 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	b.Visible = false
 	button = b
 	local panel = Hud.panel(hud, "DebugPanel")
-	panel.Size = UDim2.fromScale(0.46, 0.5)
+	panel.Size = UDim2.fromScale(0.46, 0.62)
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromScale(0.46, 0.13)
+	grid.CellSize = UDim2.fromScale(0.46, 0.1)
 	grid.CellPadding = UDim2.fromScale(0.03, 0.03)
 	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	grid.VerticalAlignment = Enum.VerticalAlignment.Center

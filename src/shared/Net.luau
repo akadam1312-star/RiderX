@@ -20,6 +20,7 @@ Net.Names = {
 	RaceState = "RaceState", -- server -> client: (kind, data) queue / invite / countdown / result
 	RacePos = "RacePos", -- server -> client: ({ RiderPos }) other racers, 10 Hz
 	BoxOpened = "BoxOpened", -- server -> client: (reward) a loot box you opened; the client plays the opening
+	Achievement = "Achievement", -- server -> client: (achievementId) just unlocked; the client shows a popup
 	InfinitePage = "InfinitePage", -- server -> client: (runId, pageCount, score) build the next infinite page
 }
 
