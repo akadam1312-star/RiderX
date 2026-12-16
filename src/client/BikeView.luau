@@ -60,6 +60,8 @@ export type BikeView = {
 	debris: { Debris }?,
 	pivot: CFrame,
 	cframes: { CFrame }, -- reused buffer for BulkMoveTo
+	scale: number, -- drawn size (win animations grow the ride); physics never sees it
+	baseSizes: { Vector3 },
 }
 
 local BikeView = {}
@@ -98,6 +100,7 @@ local function addPart(view: BikeView, part: BasePart, offset: CFrame, outline: 
 	table.insert(view.parts, part)
 	table.insert(view.offsets, offset)
 	table.insert(view.cframes, offset)
+	table.insert(view.baseSizes, part.Size)
 	if outline then
 		table.insert(view.outlineParts, #view.parts)
 	end
@@ -151,6 +154,8 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		debris = nil,
 		pivot = CFrame.new(),
 		cframes = {},
+		scale = 1,
+		baseSizes = {},
 	}
 	local colors: { [Vehicles.ColorKey]: Color3 } = {
 		body = rgb(spec.body),
@@ -350,12 +355,12 @@ local function updateFlames(view: BikeView, pivot: CFrame)
 	local cframes = table.create(#view.flameParts) :: { CFrame }
 	local centres = table.create(#view.wheelAxles) :: { Vector3 }
 	for w, axle in view.wheelAxles do
-		centres[w] = (pivot * CFrame.new(axle)).Position
+		centres[w] = (pivot * CFrame.new(axle * view.scale)).Position
 	end
 
 	-- Burning band: thick flickering pieces round the trailing side of the rim.
 	for _, b in view.bands do
-		local r = view.wheelRadii[b.wheel]
+		local r = view.wheelRadii[b.wheel] * view.scale
 		local u = (b.index - 0.5) / FLAME_BAND
 		local a = backAngle + (u - 0.5) * math.rad(170)
 		local n = math.noise(t * 6, b.index * 0.9, b.wheel * 2.3)
@@ -372,7 +377,7 @@ local function updateFlames(view: BikeView, pivot: CFrame)
 	-- and swaying. Cores are shorter, narrower and brighter.
 	local up = Vector3.new(0, 1, 0)
 	for _, f in view.flames do
-		local r = view.wheelRadii[f.wheel]
+		local r = view.wheelRadii[f.wheel] * view.scale
 		local u = (f.index - 0.5) / FLAME_TONGUES
 		local seed = f.index * 1.7 + (if f.core then 5.3 else 0)
 		local n = math.noise(t * 7, seed, f.wheel * 3.1)
@@ -407,7 +412,7 @@ local function updateFlames(view: BikeView, pivot: CFrame)
 
 	-- Embers: little sparks that leave the rim, drift back and up, shrink and fade.
 	for _, e in view.embers do
-		local r = view.wheelRadii[e.wheel]
+		local r = view.wheelRadii[e.wheel] * view.scale
 		local life = 0.55
 		local phase = t / life + e.index / FLAME_EMBERS + e.wheel * 0.37
 		local cycle = math.floor(phase)
@@ -415,7 +420,7 @@ local function updateFlames(view: BikeView, pivot: CFrame)
 		local a = backAngle + (hash(cycle, e.index + e.wheel * 7) - 0.5) * math.rad(160)
 		local start = centres[e.wheel] + Vector3.new(math.cos(a), math.sin(a), 0) * r
 		local drift = trail * (age * r * 3.2) + Vector3.new(0, age * age * r * 1.5, 0)
-		local size = 0.22 * (1 - age) + 0.04
+		local size = (0.22 * (1 - age) + 0.04) * view.scale
 		e.part.Size = Vector3.new(size, size, size)
 		e.part.Transparency = 0.1 + 0.9 * age
 		table.insert(cframes, CFrame.new(start + drift + Vector3.new(0, 0, 0.5)) * CFrame.Angles(0, 0, age * 4 + e.index))
@@ -459,7 +464,8 @@ local function addShell(
 		copy.Transparency = 1
 		copy.Parent = view.model
 		table.insert(shell.parts, copy)
-		table.insert(shell.offsets, view.cframes[index])
+		local o = view.cframes[index]
+		table.insert(shell.offsets, o - o.Position + o.Position * view.scale)
 		table.insert(shell.sizes, src.Size)
 	end
 	table.insert(view.shells, shell)
@@ -587,7 +593,7 @@ function BikeView.update(
 	end
 	local world = table.create(#cframes) :: { CFrame }
 	for i, o in cframes do
-		world[i] = pivot * o
+		world[i] = if view.scale == 1 then pivot * o else pivot * (o - o.Position + o.Position * view.scale)
 	end
 	workspace:BulkMoveTo(view.parts, world, Enum.BulkMoveMode.FireCFrameChanged)
 
@@ -595,6 +601,19 @@ function BikeView.update(
 	updateFlames(view, pivot)
 	setPhasing(view, phasing)
 	updateShells(view)
+end
+
+-- Draw the ride `s` times its size (cosmetic only).
+function BikeView.setScale(view: BikeView, s: number)
+	view.scale = s
+	for i, p in view.parts do
+		p.Size = view.baseSizes[i] * s
+	end
+end
+
+-- The ride's model parts (win animations take them over).
+function BikeView.model(view: BikeView): Model
+	return view.model
 end
 
 -- Pose the ride once at `cframe` without the per-frame machinery (shop previews).

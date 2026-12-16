@@ -330,7 +330,7 @@ end
 
 -- `infiniteBest` is set in infinite mode: no timer there, the score (`infiniteScore`)
 -- counts flips and sections passed, and the corner shows the high score and distance.
-function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infiniteBest: number?, infiniteScore: number?)
+function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infiniteBest: number?, infiniteScore: number?, raceTicks: number?)
 	if infiniteBest then
 		hud.best.Text = if infiniteBest > 0 then `HIGH {infiniteBest}` else ""
 	else
@@ -349,7 +349,8 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / 4)} m`
 	else
 		hud.score.Text = tostring(state.score)
-		hud.timer.Text = formatTime(state.finishTick or state.tick)
+		-- In a race the clock runs from GO through every crash.
+		hud.timer.Text = formatTime(raceTicks or state.finishTick or state.tick)
 	end
 
 	local chain = BikeSim.displayChain(state)

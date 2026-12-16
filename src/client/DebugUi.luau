@@ -8,22 +8,26 @@ local Theme = require("./Theme")
 
 local DebugUi = {}
 
-local ACTIONS = {
+type Action = { id: string, label: string, localOnly: boolean? }
+
+local ACTIONS: { Action } = {
 	{ id = "shards100", label = "+100 SHARDS" },
 	{ id = "xp500", label = "+500 XP" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
 	{ id = "resetShards", label = "RESET PICKED-UP SHARDS" },
 	{ id = "resetAll", label = "RESET MY PROFILE" },
+	{ id = "winFx", label = "PLAY WIN ANIMATION", localOnly = true },
 }
 
 local button: TextButton? = nil
 
-function DebugUi.build(hud: Hud.Hud)
+-- `playWin` shows the chosen race win animation where you are (client only).
+function DebugUi.build(hud: Hud.Hud, playWin: () -> ())
 	local b = Hud.topButton(hud, "DebugButton", "DEBUG", 3)
 	b.Visible = false
 	button = b
 	local panel = Hud.panel(hud, "DebugPanel")
-	panel.Size = UDim2.fromScale(0.3, 0.55)
+	panel.Size = UDim2.fromScale(0.3, 0.62)
 	local list = Instance.new("UIListLayout")
 	list.Padding = UDim.new(0.03, 0)
 	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -34,7 +38,7 @@ function DebugUi.build(hud: Hud.Hud)
 		local a = Instance.new("TextButton")
 		a.Name = action.id
 		a.LayoutOrder = i
-		a.Size = UDim2.fromScale(0.85, 0.14)
+		a.Size = UDim2.fromScale(0.85, 0.12)
 		a.BackgroundColor3 = Color3.fromRGB(40, 10, 30)
 		a.Text = action.label
 		a.TextColor3 = Theme.text
@@ -51,7 +55,12 @@ function DebugUi.build(hud: Hud.Hud)
 		pad.PaddingBottom = UDim.new(0.2, 0)
 		pad.Parent = a
 		a.Activated:Connect(function()
-			Remotes.Debug:FireServer(action.id)
+			if action.localOnly then
+				Hud.closePanels(hud)
+				playWin()
+			else
+				Remotes.Debug:FireServer(action.id)
+			end
 		end)
 	end
 	b.Activated:Connect(function()
