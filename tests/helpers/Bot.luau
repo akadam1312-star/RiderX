@@ -45,11 +45,11 @@ local function hazardAhead(level: Track.CompiledLevel, s: Types.BikeState): bool
 		local cx = Track.obstaclePose(o, t)
 		local extent = math.max(o.hx, o.hy) * 1.42
 		local d = cx - extent - s.x
-		if d > -extent * 2 and d < Bot.lead and not table.find(s.passedSpikes, #def.spikes + j) then
+		if d > -extent * 2 and d < Bot.lead and not table.find(s.passedSpikes, BikeSim.HAZARD_OBSTACLES + j) then
 			return true
 		end
 	end
-	local base = #def.spikes + #(def.obstacles or {})
+	local base = BikeSim.HAZARD_ROTORS
 	for j, r in def.rotors or {} do
 		if r.spiked then
 			local cx = Track.motionOffset(r.motion, t) + r.x

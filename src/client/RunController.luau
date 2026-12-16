@@ -40,7 +40,7 @@ local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by
 
 local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
-local infiniteSeed: number? = nil -- seed of the infinite course currently built
+local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
 
 local runId: number? = nil
 local predictor: Prediction.Predictor? = nil
@@ -112,7 +112,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	if id == Infinite.ID then
 		-- The course is built once the server sends the seed (a new one every run).
 		levelId = id
-		infiniteSeed = nil
+		infiniteGen = nil
 		if levelView then
 			LevelView.destroy(levelView)
 			levelView = nil
@@ -160,11 +160,10 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		if not Infinite.isSeed(seed) then
 			return
 		end
-		local newSeed = seed :: number
-		if newSeed ~= infiniteSeed then
-			infiniteSeed = newSeed
-			showLevel(Infinite.compile(newSeed))
-		end
+		-- A fresh course every run; more pages arrive from the server as the bike goes.
+		local lv, gen = Infinite.newCourse(seed :: number)
+		infiniteGen = gen
+		showLevel(lv)
 	end
 	runId = id
 	predictor = Prediction.new(level, HISTORY_TICKS)
@@ -198,11 +197,7 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "PhaseRefill" then
 		Hud.popPoints(hud, "PHASE READY")
 	elseif e.kind == "Finish" then
-		if isInfinite() then
-			Hud.showMessage(hud, "YOU REACHED THE END", "")
-		else
-			Hud.showMessage(hud, Hud.formatTime(e.ticks), "FINISHED")
-		end
+		Hud.showMessage(hud, Hud.formatTime(e.ticks), "FINISHED")
 	end
 end
 
@@ -250,6 +245,10 @@ local function onRunResult(id: unknown, r: unknown)
 		local best = res.bestScore
 		local title = if res.isBest then `NEW HIGH SCORE  {res.score}` else `{res.score} pts`
 		local sub = `{res.flips} flips`
+		local gained = res.shardsGained
+		if typeof(gained) == "number" and gained > 0 then
+			sub ..= `  ·  +{gained} {if gained == 1 then "shard" else "shards"}`
+		end
 		if typeof(res.xpGained) == "number" and res.xpGained > 0 then
 			sub ..= `  ·  +{res.xpGained} XP`
 		end
@@ -276,6 +275,22 @@ local function onRunResult(id: unknown, r: unknown)
 		Hud.showMessage(hud, "RUN ENDED", res.reason)
 	end
 	pressesAtEnd = InputController.pressCount()
+end
+
+-- The server built the next infinite page at `score`; build the same one here.
+local function onInfinitePage(id: unknown, pageCount: unknown, score: unknown)
+	local gen = infiniteGen
+	if id ~= runId or not gen or not isInfinite() then
+		return
+	end
+	if typeof(pageCount) ~= "number" or typeof(score) ~= "number" or pageCount ~= #gen.pages + 1 then
+		return
+	end
+	Infinite.extend(level, gen, score)
+	local view = levelView
+	if view then
+		LevelView.refresh(view, level)
+	end
 end
 
 local function onGhost(id: unknown, data: unknown, ticks: unknown)
@@ -489,6 +504,7 @@ function RunController.start()
 	Remotes.Ghost.OnClientEvent:Connect(onGhost)
 	Remotes.Profile.OnClientEvent:Connect(onProfile)
 	Remotes.Notice.OnClientEvent:Connect(onNotice)
+	Remotes.InfinitePage.OnClientEvent:Connect(onInfinitePage)
 	Remotes.RacePos.OnClientEvent:Connect(function(list: unknown)
 		if typeof(list) == "table" then
 			RaceView.set(list :: { Types.RiderPos })

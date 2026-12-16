@@ -150,7 +150,7 @@ test("the level can be finished with flips and phase", function()
 	check(#botState.usedGivers > 0, "never picked up a phase block")
 end)
 
-test("flip events fire and chains score more per flip", function()
+test("flip events fire and each flip scores", function()
 	local flips, maxCount = 0, 0
 	for _, e in botEvents do
 		if e.kind == "Flip" then

@@ -23,6 +23,7 @@ export type Profile = {
 	equipped: string,
 	bonus: number, -- shards granted from the debug menu
 	bestInfinite: number, -- infinite mode high score
+	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
 	xp: number, -- total XP (sets the player level)
 	opened: number, -- loot boxes opened; what each held is worked out from the box number
 }
@@ -73,6 +74,7 @@ local function newProfile(): Profile
 		equipped = Vehicles.STARTER_ID,
 		bonus = 0,
 		bestInfinite = 0,
+		infiniteShards = 0,
 		xp = 0,
 		opened = 0,
 	}
@@ -99,6 +101,9 @@ local function sanitize(value: unknown): Profile
 	end
 	if typeof(t.bestInfinite) == "number" and t.bestInfinite == t.bestInfinite then
 		p.bestInfinite = math.clamp(math.floor(t.bestInfinite), 0, MAX_SCORE)
+	end
+	if typeof(t.infiniteShards) == "number" and t.infiniteShards == t.infiniteShards then
+		p.infiniteShards = math.clamp(math.floor(t.infiniteShards), 0, MAX_SCORE)
 	end
 	if typeof(t.collected) == "table" then
 		for levelId, list in t.collected do
@@ -140,6 +145,7 @@ local function merge(stored: Profile, mine: Profile): Profile
 	out.bonus = math.max(stored.bonus, mine.bonus)
 	out.bestInfinite = math.max(stored.bestInfinite, mine.bestInfinite)
 	out.xp = math.max(stored.xp, mine.xp)
+	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
 	out.opened = math.max(stored.opened, mine.opened)
 	out.equipped = mine.equipped
 	for _, src in { stored, mine } do
@@ -198,7 +204,7 @@ end
 -- A ride you bought and then also won from a box is refunded (only bought rides cost).
 function Profiles.balance(p: Profile, userId: number): number
 	local won, boxShards = boxWinnings(p, userId)
-	local total = p.bonus + boxShards
+	local total = p.bonus + boxShards + p.infiniteShards
 	for _, list in p.collected do
 		total += #list
 	end
@@ -317,6 +323,19 @@ function Profiles.bankShards(player: Player, levelId: string, indices: { number 
 	return gained
 end
 
+-- Bank shards picked up on an infinite run (every run's shards count, finished or
+-- not, since there is no finish). Returns how many were banked.
+function Profiles.bankInfiniteShards(player: Player, count: number): number
+	local p = profiles[player]
+	if not p or count <= 0 then
+		return 0
+	end
+	local n = math.min(math.floor(count), 1000)
+	p.infiniteShards = math.min(p.infiniteShards + n, MAX_SCORE)
+	Profiles.save(player)
+	return n
+end
+
 -- Record an infinite mode score. Returns true if it beat the saved high score.
 function Profiles.submitInfinite(player: Player, score: number): boolean
 	local p = profiles[player]
@@ -396,6 +415,7 @@ function Profiles.debugResetShards(player: Player)
 	spent = math.max(0, spent - boxShards)
 	p.epoch += 1
 	p.collected = {}
+	p.infiniteShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
 	Profiles.save(player)
 end

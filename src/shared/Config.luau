@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.13"
+Config.BUILD = "v0.15"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -39,8 +39,8 @@ Config.Physics = {
 }
 
 Config.Score = {
-	flipPoints = 100, -- nth flip in a chain is worth flipPoints * n
-	perfectBonus = 50,
+	flipPoints = 1, -- per flip: a single is 1 point, a double 2, a triple 3...
+	perfectBonus = 1, -- once per perfect landing
 	perfectTolerance = math.rad(12),
 	landTolerance = math.rad(50), -- landing further off the slope than this ends the run
 	flipGrace = math.rad(25), -- a flip counts this far before a full 360
