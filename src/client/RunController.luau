@@ -27,6 +27,7 @@ local RaceView = require("./RaceView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
 local DebugUi = require("./DebugUi")
 local Remotes = require("./Remotes")
+local Sfx = require("./Sfx")
 local ShopUi = require("./ShopUi")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -186,6 +187,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 end
 
 local function handleEvent(e: Types.SimEvent)
+	Sfx.onEvent(e)
 	if e.kind == "Flip" then
 		BikeView.popOutline(bike, e.count)
 		Hud.popAtWorld(hud, bike.pivot.Position, "+1")
@@ -231,6 +233,7 @@ local function onSnapshot(id: unknown, server: unknown)
 		Hud.hideMessage(hud)
 	elseif fixed.status == "crashed" and wasRunning then
 		BikeView.explode(bike)
+		Sfx.play("crash")
 		Hud.showMessage(hud, "CRASHED", fixed.crashReason)
 	end
 	if fixed.status ~= "running" and endedAt == nil then
@@ -540,6 +543,7 @@ function RunController.start()
 		playWin(RaceUi.winKind())
 	end)
 	Music.start(hud)
+	Sfx.start()
 
 	Remotes.RunStarted.OnClientEvent:Connect(onRunStarted)
 	Remotes.Snapshot.OnClientEvent:Connect(onSnapshot)
