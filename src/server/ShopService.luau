@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
+local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local ShopService = {}
@@ -40,8 +41,29 @@ local function throttled(player: Player): boolean
 	return false
 end
 
+local function openBox(player: Player)
+	local r = Profiles.openBox(player)
+	if not r then
+		notice(player, "No loot boxes to open")
+	elseif r.kind == "shards" then
+		notice(player, `Loot box: +{r.amount} shards!`)
+	else
+		local v = Vehicles.get(r.id)
+		local name = if v then `{v.name} ({v.rarity})` else r.id
+		notice(player, `Loot box: {name}!`)
+	end
+	ShopService.sendProfile(player)
+end
+
 local function onShop(player: Player, action: unknown, vehicleId: unknown)
-	if throttled(player) or typeof(vehicleId) ~= "string" or #vehicleId > 32 then
+	if throttled(player) then
+		return
+	end
+	if action == "open" then
+		openBox(player)
+		return
+	end
+	if typeof(vehicleId) ~= "string" or #vehicleId > 32 then
 		return
 	end
 	local v = Vehicles.get(vehicleId)
@@ -49,6 +71,11 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown)
 		return
 	end
 	if action == "buy" then
+		if not ShopStock.inStock(vehicleId, workspace:GetServerTimeNow()) then
+			notice(player, "Not in stock right now")
+			ShopService.sendProfile(player)
+			return
+		end
 		local ok, reason = Profiles.buy(player, vehicleId)
 		notice(player, if ok then `Unlocked {v.name}!` else reason or "Can't buy that")
 	elseif action == "equip" then
@@ -67,6 +94,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 	unlockAll = function(player)
 		Profiles.debugUnlockAll(player)
 		return "All rides unlocked"
+	end,
+	xp500 = function(player)
+		Profiles.addXp(player, 500)
+		return "+500 XP"
 	end,
 	resetShards = function(player)
 		Profiles.debugResetShards(player)

@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
+local Progression = require(ReplicatedStorage.Shared.Progression)
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -28,6 +29,8 @@ export type Hud = {
 	hint: TextLabel,
 	levelName: TextLabel,
 	shards: TextLabel,
+	playerLevel: TextLabel,
+	xpFill: Frame,
 	notice: TextLabel,
 	levelsButton: TextButton,
 	levelPanel: Frame,
@@ -100,6 +103,28 @@ function Hud.new(isTouch: boolean): Hud
 		text = "",
 		align = Enum.TextXAlignment.Left,
 	})
+	local playerLevel = label(gui, {
+		name = "PlayerLevel",
+		size = UDim2.new(0.3, 0, 0.028, 0),
+		position = UDim2.fromScale(0.02, 0.205),
+		text = "",
+		align = Enum.TextXAlignment.Left,
+	})
+	-- Thin XP bar under the player level.
+	local xpBar = Instance.new("Frame")
+	xpBar.Name = "XpBar"
+	xpBar.Size = UDim2.new(0.12, 0, 0.006, 0)
+	xpBar.Position = UDim2.fromScale(0.02, 0.238)
+	xpBar.BackgroundColor3 = Color3.new(1, 1, 1)
+	xpBar.BackgroundTransparency = 0.85
+	xpBar.BorderSizePixel = 0
+	xpBar.Parent = gui
+	local xpFill = Instance.new("Frame")
+	xpFill.Name = "Fill"
+	xpFill.Size = UDim2.fromScale(0, 1)
+	xpFill.BackgroundColor3 = Color3.new(1, 1, 1)
+	xpFill.BorderSizePixel = 0
+	xpFill.Parent = xpBar
 	local notice = label(gui, {
 		name = "Notice",
 		size = UDim2.new(0.5, 0, 0.04, 0),
@@ -294,6 +319,8 @@ function Hud.new(isTouch: boolean): Hud
 		hint = hint,
 		levelName = levelName,
 		shards = shards,
+		playerLevel = playerLevel,
+		xpFill = xpFill,
 		notice = notice,
 		levelsButton = levelsButton,
 		levelPanel = levelPanel,
@@ -370,12 +397,19 @@ function Hud.setShards(hud: Hud, count: number)
 	hud.shards.Text = `SHARDS  {count}`
 end
 
+-- Player level and progress to the next one.
+function Hud.setXp(hud: Hud, xp: number)
+	local level, into, need = Progression.levelOf(xp)
+	hud.playerLevel.Text = `LEVEL {level}   {into}/{need} XP`
+	hud.xpFill.Size = UDim2.fromScale(math.clamp(into / need, 0, 1), 1)
+end
+
 -- A short message in the middle of the screen that fades out.
 function Hud.showNotice(hud: Hud, text: string)
 	local l = hud.notice
 	l.Text = text
 	l.TextTransparency = 0
-	local info = TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local info = TweenInfo.new(2.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	TweenService:Create(l, info, { TextTransparency = 1 }):Play()
 end
 

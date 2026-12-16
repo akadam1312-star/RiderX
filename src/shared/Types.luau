@@ -139,6 +139,7 @@ export type RunResult = {
 	isBest: boolean,
 	shardsGained: number?, -- new shards banked by this finish
 	bestScore: number?, -- infinite mode high score after this run
+	xpGained: number?,
 }
 
 return {}

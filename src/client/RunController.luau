@@ -65,6 +65,8 @@ type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	xp: number,
+	boxes: number,
 	debug: boolean,
 }
 local profile: ProfileView? = nil
@@ -230,6 +232,9 @@ local function onRunResult(id: unknown, r: unknown)
 		local best = res.bestScore
 		local title = if res.isBest then `NEW HIGH SCORE  {res.score}` else `{res.score} pts`
 		local sub = `{res.flips} flips`
+		if typeof(res.xpGained) == "number" and res.xpGained > 0 then
+			sub ..= `  ·  +{res.xpGained} XP`
+		end
 		if not res.isBest and typeof(best) == "number" and best > 0 then
 			sub ..= `  ·  high score {best}`
 		end
@@ -245,7 +250,8 @@ local function onRunResult(id: unknown, r: unknown)
 		if typeof(gained) == "number" and gained > 0 then
 			ghostHint = `+{gained} {if gained == 1 then "shard" else "shards"}  ·  {ghostHint}`
 		end
-		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips  ·  {ghostHint}`)
+		local xp = if typeof(res.xpGained) == "number" and res.xpGained > 0 then `  ·  +{res.xpGained} XP` else ""
+		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips{xp}  ·  {ghostHint}`)
 	elseif res.kind == "crash" then
 		Hud.showMessage(hud, "CRASHED", res.reason)
 	else
@@ -303,10 +309,13 @@ local function onProfile(data: unknown)
 		equipped = d.equipped,
 		collected = if typeof(d.collected) == "table" then d.collected else {},
 		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
+		xp = if typeof(d.xp) == "number" then d.xp else 0,
+		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
 		debug = d.debug == true,
 	}
 	profile = view
 	Hud.setShards(hud, view.shards)
+	Hud.setXp(hud, view.xp)
 	ShopUi.refresh(view)
 	DebugUi.setAllowed(view.debug)
 	local lv = levelView
