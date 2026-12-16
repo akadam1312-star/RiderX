@@ -75,14 +75,14 @@ do
 	local saved = Infinite.CHUNKS
 	local keep = {}
 	for _, c in saved do
-		if c.name == "rollers" or c.name == "spin bar" then
+		if c.name == "hop" or c.name == "spin bar" then
 			table.insert(keep, c)
 		end
 	end
 	Infinite.CHUNKS = keep
 	local dead = 0
-	for seed = 1, 6 do
-		local r = Bot.solve(Track.compile(Infinite.generate(seed, 6)), 0, 0, false)
+	for seed = 1, 12 do
+		local r = Bot.solve(Track.compile(Infinite.generate(seed, 8)), 0, 0, false)
 		if r.state.status ~= "finished" then
 			dead += 1
 		end
@@ -91,5 +91,5 @@ do
 	if dead == 0 then
 		error("spinning bars never block a rider who doesn't time them", 0)
 	end
-	print(`  spinning bars need timing: ok ({dead}/6 blind runs hit one)`)
+	print(`  spinning bars need timing: ok ({dead}/12 blind runs hit one)`)
 end

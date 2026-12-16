@@ -27,6 +27,8 @@ type Debris = {
 	spin: Vector3,
 }
 
+type Flame = { wheel: number, index: number, left: WedgePart, right: WedgePart }
+
 export type BikeView = {
 	model: Model,
 	home: Instance,
@@ -42,7 +44,9 @@ export type BikeView = {
 	wheelSpokes: { BasePart },
 	wheelSpin: number,
 	lastX: number,
-	flames: { ParticleEmitter },
+	flames: { Flame },
+	flameParts: { BasePart },
+	flamesLit: boolean,
 	shells: { Shell },
 	debris: { Debris }?,
 	pivot: CFrame,
@@ -56,6 +60,8 @@ local WHEEL_TURN = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
 local SHELL_LIFETIME = 0.45
 local SHELL_STAGGER = 0.07
 local MAX_SHELLS_PER_FLIP = 3
+local FLAME_TONGUES = 6
+local HALF_PI = math.pi / 2
 
 local function newPart(model: Model, name: string, size: Vector3, color: Color3, shape: Enum.PartType?): Part
 	local p = Instance.new("Part")
@@ -114,6 +120,8 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		wheelRadii = {},
 		lastX = 0,
 		flames = {},
+		flameParts = {},
+		flamesLit = false,
 		shells = {},
 		debris = nil,
 		pivot = CFrame.new(),
@@ -176,37 +184,31 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		table.insert(view.wheelSpokes, spoke)
 	end
 
-	-- White flames round each wheel, switched on at a 3+ flip chain. Particles only: no
-	-- light and no colour change, so the wheels keep their dim glow.
+	-- White fire on each wheel, lit at a 3+ flip chain: flame tongues round the back
+	-- of the rim that keep changing shape, like the wheel itself is burning. Each tongue
+	-- is two wedges back to back (a triangle in side view). Hidden until lit.
 	if not isGhost then
-		for _, wheel in view.wheelParts do
-			local att = Instance.new("Attachment")
-			att.Parent = wheel
-			local fire = Instance.new("ParticleEmitter")
-			fire.Name = "WheelFlames"
-			fire.Color = ColorSequence.new(Color3.new(1, 1, 1))
-			fire.LightEmission = 0.6
-			fire.LightInfluence = 0
-			fire.Size = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.55),
-				NumberSequenceKeypoint.new(0.4, 0.4),
-				NumberSequenceKeypoint.new(1, 0),
-			})
-			fire.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.25),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-			fire.Lifetime = NumberRange.new(0.18, 0.32)
-			fire.Rate = 70
-			fire.Speed = NumberRange.new(0.5, 2)
-			fire.SpreadAngle = Vector2.new(180, 180)
-			fire.Acceleration = Vector3.new(0, 9, 0) -- flames lick upward
-			fire.Shape = Enum.ParticleEmitterShape.Sphere
-			fire.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
-			fire.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
-			fire.Enabled = false
-			fire.Parent = att
-			table.insert(view.flames, fire)
+		for w = 1, #view.wheelParts do
+			for t = 1, FLAME_TONGUES do
+				local pair = {}
+				for side = 1, 2 do
+					local wedge = Instance.new("WedgePart")
+					wedge.Name = `Flame{w}_{t}_{side}`
+					wedge.Anchored = true
+					wedge.CanCollide = false
+					wedge.CanQuery = false
+					wedge.CanTouch = false
+					wedge.CastShadow = false
+					wedge.Material = Enum.Material.Neon
+					wedge.Color = Color3.new(1, 1, 1)
+					wedge.Transparency = 1
+					wedge.Size = Vector3.new(0.3, 0.5, 0.15)
+					wedge.Parent = model
+					table.insert(pair, wedge)
+					table.insert(view.flameParts, wedge)
+				end
+				table.insert(view.flames, { wheel = w, index = t, left = pair[1], right = pair[2] })
+			end
 		end
 	end
 
@@ -223,11 +225,48 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 end
 
 local function setFlames(view: BikeView, on: boolean)
-	for _, fire in view.flames do
-		if fire.Enabled ~= on then
-			fire.Enabled = on
+	if view.flamesLit == on then
+		return
+	end
+	view.flamesLit = on
+	if not on then
+		for _, p in view.flameParts do
+			p.Transparency = 1
 		end
 	end
+end
+
+-- Move the flame tongues: they sit round the back half of each wheel (opposite the way
+-- you ride, leaning up), and each one keeps stretching, shrinking and swaying.
+local function updateFlames(view: BikeView, pivot: CFrame)
+	if not view.flamesLit then
+		return
+	end
+	local t = os.clock()
+	local cframes: { CFrame } = {}
+	for _, f in view.flames do
+		local r = view.wheelRadii[f.wheel]
+		local centre = (pivot * CFrame.new(view.wheelAxles[f.wheel])).Position
+		-- Spread from straight up-back round to down-back, in world space.
+		local u = (f.index - 0.5) / FLAME_TONGUES
+		local n = math.noise(t * 7, f.index * 1.7, f.wheel * 3.1)
+		local a = math.rad(70 + 170 * u) + n * 0.35
+		local dir = Vector3.new(math.cos(a), math.sin(a), 0)
+		-- Tongues near the top of the arc are the longest, like flames rising.
+		local rise = 0.6 + 0.6 * math.max(0, math.sin(a))
+		local len = r * rise * (0.55 + 0.45 * (math.noise(t * 11, f.index, f.wheel) + 0.5))
+		local halfW = r * 0.22
+		local base = CFrame.new(centre + dir * (r * 0.8 + len / 2)) * CFrame.Angles(0, 0, a - HALF_PI)
+		local size = Vector3.new(0.3, math.max(0.1, len), halfW)
+		f.left.Size = size
+		f.right.Size = size
+		local fade = 0.15 + 0.3 * math.abs(n)
+		f.left.Transparency = fade
+		f.right.Transparency = fade
+		table.insert(cframes, base * CFrame.new(-halfW / 2, 0, 0.25) * CFrame.Angles(0, HALF_PI, 0))
+		table.insert(cframes, base * CFrame.new(halfW / 2, 0, 0.25) * CFrame.Angles(0, -HALF_PI, 0))
+	end
+	workspace:BulkMoveTo(view.flameParts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 end
 
 local function setPhasing(view: BikeView, phasing: boolean)
@@ -394,6 +433,7 @@ function BikeView.update(
 	workspace:BulkMoveTo(view.parts, world, Enum.BulkMoveMode.FireCFrameChanged)
 
 	setFlames(view, chain >= Config.Score.flameChain)
+	updateFlames(view, pivot)
 	setPhasing(view, phasing)
 	updateShells(view)
 end

@@ -341,7 +341,10 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 		return
 	end
 	-- The score sits top centre; in infinite it's the point of the mode, so it's bigger.
-	hud.score.Size = if infiniteBest then UDim2.new(0.4, 0, 0.09, 0) else UDim2.new(0.3, 0, 0.055, 0)
+	-- Infinite: bigger and a little lower, with the flip counter under it.
+	hud.score.Size = if infiniteBest then UDim2.new(0.5, 0, 0.11, 0) else UDim2.new(0.3, 0, 0.055, 0)
+	hud.score.Position = UDim2.fromScale(0.5, if infiniteBest then 0.07 else 0.02)
+	hud.flips.Position = UDim2.fromScale(0.5, if infiniteBest then 0.19 else 0.11)
 	if infiniteBest then
 		hud.score.Text = tostring(Infinite.score(state))
 		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / 4)} m`

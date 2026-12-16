@@ -15,6 +15,9 @@ export type Chunk = {
 	name: string,
 	tier: number, -- 1 easy (levels 1-3) .. 3 hard (levels 7-10), 4 infinite-only
 	drops: boolean?, -- ends far lower than it starts; skipped when the course is already low
+	-- Needs normal speed going in (moving platforms, bridges, peaks): never placed right
+	-- after a phase section, where you can still be going at phase speed.
+	fussy: boolean?,
 	build: (Kit) -> (),
 }
 
@@ -26,7 +29,7 @@ Infinite.SECTIONS = 120
 -- Falling this far below the last ground you touched ends the run (there is no fixed
 -- floor, because the course wanders up and down).
 Infinite.FALL_DEPTH = 200
-Infinite.DISTANCE_PER_POINT = 10
+Infinite.DISTANCE_PER_POINT = 50
 
 local function saw(k: Kit, offset: number, bob: number, period: number, phase: number, r: number?)
 	LevelKit.obstacle(k, offset, 3, {
@@ -40,21 +43,13 @@ end
 Infinite.CHUNKS = {
 	-- Tier 1: terrain and momentum (levels 1-3).
 	{
-		name = "rollers",
-		tier = 1,
-		build = function(k)
-			LevelKit.waves(k, 280, 2, 8)
-			LevelKit.flat(k, 40)
-		end,
-	},
-	{
 		name = "hop",
 		tier = 1,
 		build = function(k)
 			LevelKit.kicker(k, 40, 10)
 			LevelKit.gap(k, 60, -10)
 			LevelKit.landing(k, 60, 30)
-			LevelKit.flat(k, 60)
+			LevelKit.flat(k, 40)
 		end,
 	},
 	{
@@ -64,7 +59,7 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 30)
 			LevelKit.kicker(k, 30, 6)
 			LevelKit.spikes(k, 14, 3)
-			LevelKit.flat(k, 110)
+			LevelKit.flat(k, 70)
 		end,
 	},
 	{
@@ -74,17 +69,7 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 40)
 			LevelKit.giver(k, 10)
 			LevelKit.spikes(k, 50, 3)
-			LevelKit.flat(k, 220)
-		end,
-	},
-	{
-		name = "dip",
-		tier = 1,
-		build = function(k)
-			LevelKit.hill(k, 120, -30)
-			LevelKit.flat(k, 40)
-			LevelKit.hill(k, 70, 20)
-			LevelKit.flat(k, 40)
+			LevelKit.flat(k, 130)
 		end,
 	},
 	{
@@ -95,44 +80,63 @@ Infinite.CHUNKS = {
 			LevelKit.kicker(k, 50, 18)
 			LevelKit.gap(k, 70, -5)
 			LevelKit.landing(k, 70, 45)
-			LevelKit.flat(k, 70)
-		end,
-	},
-	{
-		name = "climb",
-		tier = 1,
-		build = function(k)
-			LevelKit.hill(k, 200, 50)
 			LevelKit.flat(k, 50)
 		end,
 	},
 	{
-		name = "descent",
+		name = "double hop",
 		tier = 1,
-		drops = true,
+		fussy = true,
 		build = function(k)
-			LevelKit.hill(k, 160, -50)
-			LevelKit.waves(k, 200, 2, 6)
+			for _ = 1, 2 do
+				LevelKit.kicker(k, 35, 8)
+				LevelKit.gap(k, 45, -8)
+				LevelKit.landing(k, 45, 20)
+				LevelKit.flat(k, 35)
+			end
+		end,
+	},
+	{
+		name = "drop kick",
+		tier = 1,
+		build = function(k)
+			LevelKit.hill(k, 100, -40)
 			LevelKit.flat(k, 30)
+			LevelKit.kicker(k, 40, 12)
+			LevelKit.gap(k, 60, -10)
+			LevelKit.landing(k, 60, 30)
+			LevelKit.flat(k, 40)
 		end,
 	},
 	-- Tier 2: timing and moving ground (levels 2-6).
 	{
-		name = "steep peak",
+		name = "peak chain",
 		tier = 2,
+		fussy = true,
 		build = function(k)
-			LevelKit.flat(k, 60)
+			LevelKit.flat(k, 40)
 			LevelKit.peak(k, 30, 60)
-			LevelKit.flat(k, 70)
+			LevelKit.flat(k, 45)
+			LevelKit.peak(k, 30, 60)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "steep peak",
+		tier = 1,
+		build = function(k)
+			LevelKit.flat(k, 40)
+			LevelKit.peak(k, 30, 60)
+			LevelKit.flat(k, 50)
 		end,
 	},
 	{
 		name = "spin bar",
 		tier = 2,
 		build = function(k)
-			LevelKit.flat(k, 60)
-			LevelKit.spinBar(k, 50, 10, 16, 1.0)
-			LevelKit.flat(k, 150)
+			LevelKit.flat(k, 50)
+			LevelKit.spinBar(k, 50, 9, 17, 1.1)
+			LevelKit.flat(k, 110)
 		end,
 	},
 	{
@@ -143,30 +147,32 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 40)
 			LevelKit.giver(k, 0)
 			LevelKit.popper(k, 50, 2, 2.2)
-			LevelKit.flat(k, 220)
+			LevelKit.flat(k, 130)
 		end,
 	},
 	{
 		name = "lift",
 		tier = 2,
+		fussy = true,
 		build = function(k)
 			LevelKit.kicker(k, 40, 10)
 			LevelKit.platform(k, 40, -4, 70, 0, 6, 3)
 			LevelKit.gap(k, 125, -8)
 			LevelKit.landing(k, 40, 14)
-			LevelKit.flat(k, 80)
+			LevelKit.flat(k, 50)
 		end,
 	},
 	{
 		name = "shuttle",
 		tier = 2,
+		fussy = true,
 		build = function(k)
 			LevelKit.kicker(k, 40, 10)
 			LevelKit.platform(k, 60, -4, 80, 20, 0, 4)
 			LevelKit.gap(k, 175, -16)
 			LevelKit.flat(k, 20)
 			LevelKit.landing(k, 40, 8)
-			LevelKit.flat(k, 80)
+			LevelKit.flat(k, 50)
 		end,
 	},
 	{
@@ -180,7 +186,7 @@ Infinite.CHUNKS = {
 			LevelKit.kicker(k, 45, 14)
 			LevelKit.gap(k, 140, -20)
 			LevelKit.landing(k, 70, 40)
-			LevelKit.flat(k, 200)
+			LevelKit.flat(k, 120)
 		end,
 	},
 	{
@@ -191,7 +197,7 @@ Infinite.CHUNKS = {
 			LevelKit.giver(k, 10)
 			saw(k, 45, 4, 1.6, 0)
 			saw(k, 75, 4, 1.6, 0.5)
-			LevelKit.flat(k, 240)
+			LevelKit.flat(k, 130)
 		end,
 	},
 	{
@@ -202,13 +208,14 @@ Infinite.CHUNKS = {
 			LevelKit.kicker(k, 55, 22)
 			LevelKit.gap(k, 85, -15)
 			LevelKit.landing(k, 80, 50)
-			LevelKit.flat(k, 70)
+			LevelKit.flat(k, 50)
 		end,
 	},
 	-- Tier 3: pistons and turning squares (levels 6-10).
 	{
 		name = "pistons",
 		tier = 3,
+		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 40)
 			for i = 0, 3 do
@@ -217,27 +224,29 @@ Infinite.CHUNKS = {
 			LevelKit.gap(k, 215, -18)
 			LevelKit.flat(k, 30)
 			LevelKit.hill(k, 60, 8)
-			LevelKit.flat(k, 60)
+			LevelKit.flat(k, 40)
 		end,
 	},
 	{
 		name = "squares",
 		tier = 3,
+		fussy = true,
 		build = function(k)
 			LevelKit.hill(k, 120, -30)
 			LevelKit.flat(k, 60)
 			LevelKit.rotorBridge(k, 5, { spin = 0.5 })
-			LevelKit.flat(k, 120)
+			LevelKit.flat(k, 80)
 		end,
 	},
 	{
 		name = "triangles",
 		tier = 3,
+		fussy = true,
 		build = function(k)
 			LevelKit.hill(k, 120, -30)
 			LevelKit.flat(k, 60)
 			LevelKit.rotorBridge(k, 6, { sides = 3, spin = 0.5, gap = 11 })
-			LevelKit.flat(k, 120)
+			LevelKit.flat(k, 80)
 		end,
 	},
 	{
@@ -247,7 +256,7 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
 			LevelKit.rotorBridge(k, 6, { spiked = { 3 } })
-			LevelKit.flat(k, 220)
+			LevelKit.flat(k, 130)
 		end,
 	},
 	{
@@ -259,7 +268,7 @@ Infinite.CHUNKS = {
 			LevelKit.kicker(k, 50, 20)
 			LevelKit.gap(k, 90, -80)
 			LevelKit.landing(k, 130, 70)
-			LevelKit.flat(k, 120)
+			LevelKit.flat(k, 70)
 		end,
 	},
 	{
@@ -269,7 +278,7 @@ Infinite.CHUNKS = {
 		build = function(k)
 			LevelKit.flat(k, 80)
 			LevelKit.peak(k, 34, 100, 120)
-			LevelKit.flat(k, 70)
+			LevelKit.flat(k, 50)
 		end,
 	},
 	-- Tier 4: harder sections that only show up in infinite.
@@ -278,9 +287,9 @@ Infinite.CHUNKS = {
 		tier = 4,
 		build = function(k)
 			LevelKit.flat(k, 60)
-			LevelKit.spinBar(k, 40, 10, 16, 1.3)
-			LevelKit.spinBar(k, 170, 10, 16, -1.3, 1)
-			LevelKit.flat(k, 300)
+			LevelKit.spinBar(k, 40, 9, 17, 1.3)
+			LevelKit.spinBar(k, 170, 9, 17, -1.3, 1)
+			LevelKit.flat(k, 240)
 		end,
 	},
 	{
@@ -290,17 +299,18 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
 			LevelKit.rotorBridge(k, 7, { spiked = { 3, 4 }, spin = 0.5 })
-			LevelKit.flat(k, 220)
+			LevelKit.flat(k, 130)
 		end,
 	},
 	{
 		name = "fast squares",
 		tier = 4,
+		fussy = true,
 		build = function(k)
 			LevelKit.hill(k, 120, -30)
 			LevelKit.flat(k, 60)
 			LevelKit.rotorBridge(k, 7, { spin = 0.8 })
-			LevelKit.flat(k, 150)
+			LevelKit.flat(k, 100)
 		end,
 	},
 	{
@@ -310,12 +320,13 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
 			LevelKit.rotorBridge(k, 6, { sides = 3, spin = 0.6, gap = 12, spiked = { 2, 5 } })
-			LevelKit.flat(k, 220)
+			LevelKit.flat(k, 130)
 		end,
 	},
 	{
 		name = "double shuttle",
 		tier = 4,
+		fussy = true,
 		build = function(k)
 			LevelKit.hill(k, 120, -30)
 			LevelKit.flat(k, 30)
@@ -325,7 +336,7 @@ Infinite.CHUNKS = {
 			LevelKit.gap(k, 250, -28)
 			LevelKit.flat(k, 20)
 			LevelKit.landing(k, 40, 8)
-			LevelKit.flat(k, 80)
+			LevelKit.flat(k, 50)
 		end,
 	},
 	{
@@ -337,7 +348,7 @@ Infinite.CHUNKS = {
 			saw(k, 40, 5, 1.2, 0, 4)
 			saw(k, 65, 5, 1.2, 0.33, 4)
 			saw(k, 90, 5, 1.2, 0.66, 4)
-			LevelKit.flat(k, 250)
+			LevelKit.flat(k, 140)
 		end,
 	},
 } :: { Chunk }
@@ -374,12 +385,12 @@ function Infinite.generate(seed: number, sections: number?, skip: number?): (Typ
 	local rand = rng(seed)
 	local k = LevelKit.new(-40, 0)
 	LevelKit.flat(k, 100)
-	LevelKit.hint(k, 0, "INFINITE: ride as far as you can. Flips and distance score points")
-	LevelKit.waves(k, 240, 2, 6)
+	LevelKit.hint(k, 0, "INFINITE: flips score the points. Chain them!")
 	LevelKit.flat(k, 40)
 	local last: Chunk? = nil
 	local layout: { Placed } = {}
-	local runOut = 40
+	local runOut = 30
+	local afterPhase = false
 	for i = 1, count do
 		-- Between sections: a run-up (longer after a phase section, so phase speed has
 		-- worn off before the next jump), and a slope back toward height 0 so the course
@@ -394,7 +405,7 @@ function Infinite.generate(seed: number, sections: number?, skip: number?): (Typ
 		local pool: { Chunk } = {}
 		local weights: { number } = {}
 		for _, c in Infinite.CHUNKS do
-			if c ~= last and not (c.drops and k.y < -90) and not (c.name == "climb" and k.y > 90) then
+			if c ~= last and not (c.drops and k.y < -90) and not (c.fussy and afterPhase) then
 				local w = weight(c, d)
 				table.insert(pool, c)
 				table.insert(weights, w)
@@ -414,7 +425,8 @@ function Infinite.generate(seed: number, sections: number?, skip: number?): (Typ
 		local giversBefore = #k.givers
 		chosen.build(k)
 		last = chosen
-		runOut = if #k.givers > giversBefore then 160 else 40
+		afterPhase = #k.givers > giversBefore
+		runOut = if afterPhase then 120 else 30
 	end
 	LevelKit.flat(k, 260)
 	local def = LevelKit.build(k, Infinite.ID, Infinite.NAME, -80)
@@ -428,7 +440,8 @@ function Infinite.compile(seed: number, sections: number?): Track.CompiledLevel
 	return Track.compile(def)
 end
 
--- Points for a run: flip points plus one per DISTANCE_PER_POINT studs travelled.
+-- Points for a run: flip points (the main thing) plus a trickle for distance, one per
+-- DISTANCE_PER_POINT studs.
 function Infinite.score(s: Types.BikeState, startX: number?): number
 	local dist = math.max(0, s.maxX - (startX or -40))
 	return s.score + math.floor(dist / Infinite.DISTANCE_PER_POINT)
