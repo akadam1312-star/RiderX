@@ -29,7 +29,6 @@ Infinite.PAGE_SECTIONS = 4 -- sections added at a time as you ride
 -- Falling this far below the last ground you touched ends the run (there is no fixed
 -- floor, because the course wanders up and down).
 Infinite.FALL_DEPTH = 200
-Infinite.DISTANCE_PER_POINT = 400
 
 local function saw(k: Kit, offset: number, bob: number, period: number, phase: number, r: number?)
 	LevelKit.obstacle(k, offset, 3, {
@@ -433,7 +432,7 @@ local function weight(chunk: Chunk, d: number): number
 	return math.exp(-off * off / 0.7)
 end
 
-export type Placed = { x: number, name: string }
+export type Placed = { x: number, name: string, points: number }
 
 -- Builds an infinite course a page at a time. The same seed and the same sequence of
 -- addPage scores always give the same course, so the server (which decides the score)
@@ -453,6 +452,11 @@ export type Generator = {
 local function shardCount(rand: () -> number, d: number): number
 	local n = (d - 1) * 1.3 + rand() * 0.8 - 0.3
 	return math.clamp(math.floor(n), 0, 4)
+end
+
+-- Getting past a section is worth 2 (easy) up to 5 (the hardest).
+function Infinite.sectionPoints(chunk: Chunk): number
+	return chunk.tier + 1
 end
 
 local function addSection(gen: Generator, d: number)
@@ -491,7 +495,7 @@ local function addSection(gen: Generator, d: number)
 			break
 		end
 	end
-	table.insert(gen.layout, { x = k.x, name = chosen.name })
+	table.insert(gen.layout, { x = k.x, name = chosen.name, points = Infinite.sectionPoints(chosen) })
 	local giversBefore = #k.givers
 	chosen.build(k)
 	gen.last = chosen
@@ -581,11 +585,23 @@ function Infinite.generate(seed: number, sections: number?, skip: number?): (Typ
 	return gen.def, gen.layout
 end
 
--- Points for a run: flip points (the main thing) plus a trickle for distance, one per
--- DISTANCE_PER_POINT studs.
-function Infinite.score(s: Types.BikeState, startX: number?): number
-	local dist = math.max(0, s.maxX - (startX or -40))
-	return s.score + math.floor(dist / Infinite.DISTANCE_PER_POINT)
+-- Points for getting past `layout`'s sections with the bike's furthest x at `maxX`: a
+-- section counts once the bike reaches the start of the next one.
+function Infinite.clearedPoints(layout: { Placed }, maxX: number): number
+	local total = 0
+	for i = 1, #layout - 1 do
+		if layout[i + 1].x > maxX then
+			break
+		end
+		total += layout[i].points
+	end
+	return total
+end
+
+-- Points for a run: flip points plus points for every section you got past (more for
+-- harder ones). `layout` is the course's section list (nil: flips only).
+function Infinite.score(s: Types.BikeState, layout: { Placed }?): number
+	return s.score + if layout then Infinite.clearedPoints(layout, s.maxX) else 0
 end
 
 function Infinite.isSeed(seed: unknown): boolean

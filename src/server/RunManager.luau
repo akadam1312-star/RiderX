@@ -111,7 +111,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	if run.levelId == Infinite.ID then
 		-- No timer in infinite: the score is flip points plus distance, and a run that
 		-- ended early on bad input still counts up to where it got.
-		local score = Infinite.score(s, run.level.def.startX)
+		local score = Infinite.score(s, if run.gen then run.gen.layout else nil)
 		local isBest = Profiles.submitInfinite(player, score)
 		-- Shards count on every infinite run (there's no finish line to reach).
 		local gained = if invalidReason then 0 else Profiles.bankInfiniteShards(player, #s.shards)
@@ -330,7 +330,7 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		-- score so far calls for. The client is told the score so it builds the same page.
 		local gen = run.gen
 		if gen and Infinite.needsPage(gen, s.x) then
-			local score = Infinite.score(s, run.level.def.startX)
+			local score = Infinite.score(s, if run.gen then run.gen.layout else nil)
 			Infinite.extend(run.level, gen, score)
 			Remotes.InfinitePage:FireClient(player, run.id, #gen.pages, score)
 		end
