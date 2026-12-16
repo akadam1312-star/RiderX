@@ -16,6 +16,9 @@ Net.Names = {
 	Shop = "Shop", -- client -> server: ("buy" | "equip", vehicleId)
 	Debug = "Debug", -- client -> server: (action) - only works for debug users
 	Notice = "Notice", -- server -> client: (text) short message for the HUD
+	Race = "Race", -- client -> server: ("join" | "leave" | "duel" | "accept" | "decline", userId?)
+	RaceState = "RaceState", -- server -> client: (kind, data) queue / invite / countdown / result
+	RacePos = "RacePos", -- server -> client: ({ RiderPos }) other racers, 10 Hz
 }
 
 return Net

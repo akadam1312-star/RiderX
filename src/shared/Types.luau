@@ -30,9 +30,11 @@ export type MoverDef = {
 	motion: Motion,
 }
 
--- Lethal hazard unless phasing. "box" is a (spiked) rectangle that can spin; "saw" is a disc.
+-- Lethal hazard unless phasing. "box" is a (spiked) rectangle that can spin; "saw" is a
+-- disc; "bar" is a long spiked bar spinning on a pivot above the track (time it and ride
+-- under it while it's flat). Bars collide like boxes.
 export type ObstacleDef = {
-	kind: "box" | "saw",
+	kind: "box" | "saw" | "bar",
 	x: number,
 	y: number,
 	hx: number, -- half width (saw: radius)
@@ -140,6 +142,24 @@ export type RunResult = {
 	shardsGained: number?, -- new shards banked by this finish
 	bestScore: number?, -- infinite mode high score after this run
 	xpGained: number?,
+}
+
+-- Another racer, as sent to each client in a race.
+export type RiderPos = {
+	id: number, -- user id
+	name: string,
+	vehicle: string,
+	x: number,
+	y: number,
+	angle: number,
+	phasing: boolean,
+}
+
+export type RaceStanding = {
+	place: number,
+	name: string,
+	ticks: number?, -- finish time; nil if they didn't finish
+	x: number, -- furthest point reached
 }
 
 return {}

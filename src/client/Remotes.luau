@@ -26,4 +26,7 @@ return {
 	Shop = get(Net.Names.Shop),
 	Debug = get(Net.Names.Debug),
 	Notice = get(Net.Names.Notice),
+	Race = get(Net.Names.Race),
+	RaceState = get(Net.Names.RaceState),
+	RacePos = get(Net.Names.RacePos),
 }

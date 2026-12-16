@@ -1,57 +1,36 @@
 --!strict
--- Level 10 "Gauntlet": a bit of everything. Saws to phase through, a sliding
--- platform, spiked square bridges, pop-up spikes to time and a triangle bridge.
--- Every phase section ends on safe ground.
+-- Level 10 "Turning Cubes": bridges of rotating squares with no spikes at all. Just
+-- ride across their tops as they turn, getting faster and longer as you go.
 
 local LevelKit = require("../LevelKit")
-
-local function saw(k: LevelKit.Kit, offset: number, bob: number, period: number, phase: number)
-	LevelKit.obstacle(k, offset, 3, {
-		kind = "saw",
-		hx = 3.5,
-		spin = 6,
-		motion = { dx = 0, dy = bob, period = period, phase = phase },
-	})
-end
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 80)
 LevelKit.shard(k, -40)
 LevelKit.waves(k, 280, 2, 8)
-LevelKit.flat(k, 40)
-LevelKit.shard(k, -20)
-LevelKit.hint(k, 0, "Last one. Everything you've learned")
-LevelKit.giver(k, 20)
-saw(k, 55, 3, 1.5, 0)
-saw(k, 85, 3, 1.5, 0.5)
-LevelKit.flat(k, 170)
+LevelKit.flat(k, 60)
+LevelKit.shard(k, -30)
+LevelKit.hint(k, -60, "No spikes here: just ride the turning cubes")
+LevelKit.rotorBridge(k, 4, { spin = 0.4 })
+LevelKit.flat(k, 120)
 LevelKit.shard(k, -60)
 LevelKit.hill(k, 120, -30)
-LevelKit.flat(k, 30)
-LevelKit.kicker(k, 40, 10)
-LevelKit.platform(k, 60, -4, 80, 20, 0, 4)
-LevelKit.gap(k, 175, -16)
-LevelKit.flat(k, 100)
-LevelKit.giver(k, -25)
-LevelKit.rotorBridge(k, 7, { spiked = { 3, 4 }, spin = 0.6 })
-LevelKit.flat(k, 150)
-LevelKit.shard(k, -75)
-LevelKit.waves(k, 280, 2, 8)
-LevelKit.flat(k, 30)
-LevelKit.hint(k, 0, "No phase block here: time the popping spikes")
-LevelKit.popper(k, 20, 3, 1.6)
+LevelKit.flat(k, 60)
+LevelKit.rotorBridge(k, 6, { spin = 0.5 })
 LevelKit.flat(k, 120)
-LevelKit.shard(k, -40)
+LevelKit.shard(k, -60)
+LevelKit.waves(k, 280, 2, 8)
+LevelKit.flat(k, 60)
+LevelKit.rotorBridge(k, 5, { spin = 0.6, radius = 10, gap = 14 })
+LevelKit.flat(k, 120)
 LevelKit.hill(k, 120, -30)
 LevelKit.flat(k, 60)
-LevelKit.rotorBridge(k, 6, { sides = 3, spin = 0.6, gap = 12 })
-LevelKit.flat(k, 100)
-LevelKit.giver(k, -25)
-LevelKit.rotorBridge(k, 7, { spiked = { 2, 5 }, spin = 0.7 })
-LevelKit.flat(k, 160)
+LevelKit.rotorBridge(k, 8, { spin = 0.5 })
+LevelKit.flat(k, 140)
+LevelKit.shard(k, -70)
 LevelKit.kicker(k, 45, 14)
 LevelKit.gap(k, 65, -10)
 LevelKit.landing(k, 60, 30)
 LevelKit.flat(k, 220)
 
-return LevelKit.build(k, "level10", "Level 10: Gauntlet", -80)
+return LevelKit.build(k, "level10", "Level 10: Turning Cubes", -80)

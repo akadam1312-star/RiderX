@@ -98,7 +98,43 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 70)
 		end,
 	},
+	{
+		name = "climb",
+		tier = 1,
+		build = function(k)
+			LevelKit.hill(k, 200, 50)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "descent",
+		tier = 1,
+		drops = true,
+		build = function(k)
+			LevelKit.hill(k, 160, -50)
+			LevelKit.waves(k, 200, 2, 6)
+			LevelKit.flat(k, 30)
+		end,
+	},
 	-- Tier 2: timing and moving ground (levels 2-6).
+	{
+		name = "steep peak",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.peak(k, 30, 60)
+			LevelKit.flat(k, 70)
+		end,
+	},
+	{
+		name = "spin bar",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.spinBar(k, 50, 10, 16, 1.0)
+			LevelKit.flat(k, 150)
+		end,
+	},
 	{
 		name = "popper",
 		tier = 2,
@@ -106,7 +142,7 @@ Infinite.CHUNKS = {
 			-- Time it, or grab the block and phase if you got the timing wrong.
 			LevelKit.flat(k, 40)
 			LevelKit.giver(k, 0)
-			LevelKit.popper(k, 50, 3, 2.0)
+			LevelKit.popper(k, 50, 2, 2.2)
 			LevelKit.flat(k, 220)
 		end,
 	},
@@ -226,7 +262,27 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 120)
 		end,
 	},
+	{
+		name = "big peak",
+		tier = 3,
+		drops = true,
+		build = function(k)
+			LevelKit.flat(k, 80)
+			LevelKit.peak(k, 34, 100, 120)
+			LevelKit.flat(k, 70)
+		end,
+	},
 	-- Tier 4: harder sections that only show up in infinite.
+	{
+		name = "bar pair",
+		tier = 4,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.spinBar(k, 40, 10, 16, 1.3)
+			LevelKit.spinBar(k, 170, 10, 16, -1.3, 1)
+			LevelKit.flat(k, 300)
+		end,
+	},
 	{
 		name = "spiked pair",
 		tier = 4,
@@ -328,9 +384,9 @@ function Infinite.generate(seed: number, sections: number?, skip: number?): (Typ
 		-- Between sections: a run-up (longer after a phase section, so phase speed has
 		-- worn off before the next jump), and a slope back toward height 0 so the course
 		-- doesn't wander off forever.
-		if math.abs(k.y) > 20 then
+		if math.abs(k.y) > 70 then
 			LevelKit.flat(k, 30)
-			LevelKit.hill(k, 120, math.clamp(-k.y, -45, 35))
+			LevelKit.hill(k, 140, math.clamp(-k.y * 0.7, -50, 40))
 		end
 		LevelKit.flat(k, runOut)
 		local d = Infinite.difficulty(i - 1 + (skip or 0))
@@ -338,7 +394,7 @@ function Infinite.generate(seed: number, sections: number?, skip: number?): (Typ
 		local pool: { Chunk } = {}
 		local weights: { number } = {}
 		for _, c in Infinite.CHUNKS do
-			if c ~= last and not (c.drops and k.y < -40) then
+			if c ~= last and not (c.drops and k.y < -90) and not (c.name == "climb" and k.y > 90) then
 				local w = weight(c, d)
 				table.insert(pool, c)
 				table.insert(weights, w)

@@ -48,6 +48,14 @@ local NetCfg = Config.Net
 local RunManager = {}
 
 local players: { [Player]: PlayerData } = {}
+
+-- Set by the race service: which level a player's race is on (nil levelId while the
+-- race hasn't started), and a callback when any run ends.
+type Hooks = {
+	raceFor: ((Player) -> (string?, number?))?,
+	onRunEnd: ((Player, string, Types.BikeState) -> ())?,
+}
+RunManager.hooks = {} :: Hooks
 local rng = Random.new()
 
 local function dataFor(player: Player): PlayerData
@@ -165,6 +173,10 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	Remotes.Snapshot:FireClient(player, run.id, s)
 	Remotes.RunResult:FireClient(player, run.id, result)
 	sendGhostIfChanged(player, d, run.levelId)
+	local onEnd = RunManager.hooks.onRunEnd
+	if onEnd and not invalidReason then
+		onEnd(player, run.levelId, s)
+	end
 end
 
 local function loadBest(player: Player, levelId: string)
@@ -185,19 +197,11 @@ local function ensureLoaded(player: Player, d: PlayerData, levelId: string)
 	task.spawn(loadBest, player, levelId)
 end
 
-local function onRequestStart(player: Player, levelId: unknown)
-	if typeof(levelId) ~= "string" or #levelId > 64 then
-		return
-	end
+-- Start a run for `player` on `levelId` (infinite gets a fresh seed). `raceId` tags
+-- runs that are part of a race, so the client knows to show it as one.
+local function startRun(player: Player, d: PlayerData, levelId: string, raceId: number?)
 	local isInfinite = levelId == Infinite.ID
-	if not isInfinite and not LevelRegistry.get(levelId) then
-		return
-	end
-	local d = dataFor(player)
 	local now = os.clock()
-	if now - d.lastStart < NetCfg.startCooldown then
-		return
-	end
 	d.lastStart = now
 	-- Infinite mode: a fresh random course every run. The client builds the same one
 	-- from the seed.
@@ -221,7 +225,56 @@ local function onRequestStart(player: Player, levelId: unknown)
 		ensureLoaded(player, d, levelId)
 		sendGhostIfChanged(player, d, levelId)
 	end
-	Remotes.RunStarted:FireClient(player, runId, levelId, seed)
+	Remotes.RunStarted:FireClient(player, runId, levelId, seed, raceId)
+end
+
+local function onRequestStart(player: Player, levelId: unknown)
+	if typeof(levelId) ~= "string" or #levelId > 64 then
+		return
+	end
+	local d = dataFor(player)
+	if os.clock() - d.lastStart < NetCfg.startCooldown then
+		return
+	end
+	-- In a race you can only (re)start the race's level, and only once it has begun.
+	local hooks = RunManager.hooks
+	local raceLevel, raceId = nil, nil
+	if hooks.raceFor then
+		raceLevel, raceId = hooks.raceFor(player)
+	end
+	if raceId then
+		if raceLevel then
+			startRun(player, d, raceLevel, raceId)
+		end
+		return
+	end
+	if levelId ~= Infinite.ID and not LevelRegistry.get(levelId) then
+		return
+	end
+	startRun(player, d, levelId, nil)
+end
+
+-- Start a race run (called by the race service when the countdown ends).
+function RunManager.startRaceRun(player: Player, levelId: string, raceId: number)
+	local d = players[player]
+	if d and player.Parent then
+		startRun(player, d, levelId, raceId)
+	end
+end
+
+-- The player's current run state, if they have a run going.
+function RunManager.stateOf(player: Player): Types.BikeState?
+	local d = players[player]
+	local run = d and d.run
+	return if run then run.state else nil
+end
+
+-- Stop the player's run without a result (leaving a race).
+function RunManager.cancel(player: Player)
+	local d = players[player]
+	if d then
+		d.run = nil
+	end
 end
 
 local function onInputs(player: Player, runId: unknown, firstTick: unknown, inputs: unknown)

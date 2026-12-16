@@ -19,6 +19,8 @@ local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local LevelView = require("./LevelView")
+local RaceUi = require("./RaceUi")
+local RaceView = require("./RaceView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
 local DebugUi = require("./DebugUi")
 local Remotes = require("./Remotes")
@@ -101,7 +103,11 @@ local function showLevel(lv: Track.CompiledLevel)
 	view.banked = if prof then prof.collected[levelId] or {} else {}
 end
 
-local function loadLevel(id: string)
+local stayOnLevel = false -- after a race, a click rides the same level again
+
+-- `waitForServer`: a race level; the server starts the run itself at GO.
+local function loadLevel(id: string, waitForServer: boolean?)
+	stayOnLevel = false
 	if id == Infinite.ID then
 		-- The course is built once the server sends the seed (a new one every run).
 		levelId = id
@@ -129,14 +135,25 @@ local function loadLevel(id: string)
 	BikeView.setVisible(ghostBike, false)
 	local name = if isInfinite() then Infinite.NAME else level.def.name
 	Hud.setLevelName(hud, name)
-	Hud.showMessage(hud, string.upper(name), "Hold to ride")
 	requestedAt = -math.huge
+	if waitForServer then
+		awaitingStart = false
+		return
+	end
+	Hud.showMessage(hud, string.upper(name), "Hold to ride")
 	requestStart()
 end
 
-local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown)
-	if typeof(id) ~= "number" or startedLevel ~= levelId then
+local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, raceId: unknown)
+	if typeof(id) ~= "number" or typeof(startedLevel) ~= "string" then
 		return
+	end
+	if startedLevel ~= levelId then
+		-- The server can start a race run on another level; otherwise it's stale.
+		if typeof(raceId) ~= "number" or not LevelRegistry.get(startedLevel) then
+			return
+		end
+		loadLevel(startedLevel, true)
 	end
 	if isInfinite() then
 		if not Infinite.isSeed(seed) then
@@ -390,7 +407,9 @@ local function maybeRetry()
 	if res then
 		local sinceResult = now - resultAt
 		local autoRetry = res.kind ~= "finish" and sinceResult > CRASH_RETRY_DELAY
-		if pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" then
+		if res.kind == "finish" and RaceUi.isRacing() then
+			return -- wait for the race to end
+		elseif pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel then
 			local nextId = LevelRegistry.nextId(levelId)
 			if nextId then
 				loadLevel(nextId)
@@ -425,6 +444,7 @@ local function onRender(dt: number)
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
 		BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
 		CameraController.update(x, y, dt)
+		RaceView.render(dt)
 
 		local g = ghostData
 		local gx, gy, ga = nil, 0, 0
@@ -466,6 +486,21 @@ function RunController.start()
 	Remotes.Ghost.OnClientEvent:Connect(onGhost)
 	Remotes.Profile.OnClientEvent:Connect(onProfile)
 	Remotes.Notice.OnClientEvent:Connect(onNotice)
+	Remotes.RacePos.OnClientEvent:Connect(function(list: unknown)
+		if typeof(list) == "table" then
+			RaceView.set(list :: { Types.RiderPos })
+		end
+	end)
+	RaceUi.build(hud, {
+		onCountdown = function(raceLevel: string)
+			RaceView.clear()
+			loadLevel(raceLevel, true)
+		end,
+		onEnded = function()
+			RaceView.clear()
+			stayOnLevel = true
+		end,
+	})
 
 	RunService:BindToRenderStep("PhaseFlipperRun", Enum.RenderPriority.Camera.Value + 1, onRender)
 
@@ -475,7 +510,10 @@ function RunController.start()
 		table.insert(entries, { id = id, name = def.name })
 	end
 	table.insert(entries, { id = Infinite.ID, name = "INFINITE" })
-	Hud.buildLevelSelect(hud, entries, loadLevel)
+	Hud.buildLevelSelect(hud, entries, function(id: string)
+		RaceUi.leave()
+		loadLevel(id)
+	end)
 
 	loadLevel(levelId)
 	Hud.showMessage(hud, string.upper(Config.GAME_NAME), "Hold to ride")

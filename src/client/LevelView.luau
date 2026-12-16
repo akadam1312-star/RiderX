@@ -264,7 +264,18 @@ end
 local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Hazard{index}`
-	local color = if o.spin or o.motion then Theme.hazardMoving else Theme.spike
+	local color = if o.kind == "bar" then Theme.spinBar elseif o.spin or o.motion then Theme.hazardMoving else Theme.spike
+	if o.kind == "bar" then
+		-- Pivot hub the bar turns on.
+		local hub = basePart({
+			name = "Pivot",
+			size = Vector3.new(1.6, 1.8, 1.8),
+			cframe = CFrame.Angles(0, math.pi / 2, 0),
+			color = color,
+			parent = model,
+		})
+		hub.Shape = Enum.PartType.Cylinder
+	end
 	if o.kind == "saw" then
 		local r = o.hx
 		local disc = basePart({

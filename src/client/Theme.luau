@@ -15,6 +15,7 @@ local Theme = {
 	moverHalo = Color3.fromRGB(140, 30, 115),
 	moverGlow = Color3.fromRGB(70, 15, 60),
 	hazardMoving = Color3.fromRGB(240, 55, 95), -- spinning / moving spikes
+	spinBar = Color3.fromRGB(105, 70, 255), -- spinning spiked bars you time going under (indigo)
 	giver = Color3.fromRGB(0, 190, 155),
 	shard = Color3.fromRGB(190, 240, 255), -- collectible shards: pale ice white
 	glow = Color3.fromRGB(0, 90, 85),
