@@ -3,7 +3,7 @@
 #   python3 tools/compose_music.py out.mp3   (needs mido, fluidsynth, fluid-soundfont-gm, ffmpeg)
 import mido, subprocess, sys, os, tempfile
 
-BPM = 120
+BPM = 90
 TPB = 480  # ticks per beat
 NBARS = 40
 SF2 = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
@@ -12,12 +12,14 @@ SF2 = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 # drums with no low drums, a fingered bass guitar underneath, flute as a quiet background colour.
 CH = {
     "violin": (0, 40, 92, 54, 85), "violin2": (1, 40, 62, 74, 85), "flute": (2, 73, 58, 84, 90),
-    "piano": (3, 0, 80, 70, 70), "strings": (4, 49, 62, 44, 95), "bass": (5, 33, 100, 64, 25),
+    "piano": (3, 0, 80, 70, 70), "strings": (4, 49, 62, 44, 95), "bass": (5, 33, 118, 64, 25),
     "pizz": (6, 45, 55, 40, 60), "drums": (9, None, 85, 64, 45),
 }
 events = []  # (tick, order, msg)
+KEY_SHIFT = -5  # score is written in D minor; played in A minor like the reference
 def note(inst, bar, beat, beats, m, vel):
     ch = CH[inst][0]
+    if inst != "drums": m += KEY_SHIFT
     t0 = int(((bar - 1) * 4 + beat) * TPB)
     t1 = t0 + max(1, int(beats * TPB))
     v = max(1, min(127, int(vel)))
