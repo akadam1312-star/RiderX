@@ -16,6 +16,7 @@ local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Profiles = require("./Profiles")
+local Progression = require(ReplicatedStorage.Shared.Progression)
 local Remotes = require("./Remotes")
 local ShopService = require("./ShopService")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -72,9 +73,31 @@ local function sendGhostIfChanged(player: Player, d: PlayerData, levelId: string
 	Remotes.Ghost:FireClient(player, levelId, if best then best.ghost else nil, if best then best.ticks else nil)
 end
 
+-- XP for a finished or crashed run (none for an invalid one). Tells the player about a
+-- level up and sends the updated profile.
+local function grantXp(player: Player, run: Run, invalid: boolean): number
+	local s = run.state
+	if invalid then
+		return 0
+	end
+	local isInfinite = run.levelId == Infinite.ID
+	local xp = Progression.runXp(s.totalFlips, s.status == "finished", s.maxX - run.level.def.startX, isInfinite)
+	if xp <= 0 then
+		return 0
+	end
+	local before, after = Profiles.addXp(player, xp)
+	if after > before then
+		local box = Progression.boxesEarned(after) > Progression.boxesEarned(before)
+		Remotes.Notice:FireClient(player, if box then `LEVEL {after}!  Loot box ready in the shop` else `LEVEL {after}!`)
+	end
+	ShopService.sendProfile(player)
+	return xp
+end
+
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?)
 	d.run = nil
 	local s = run.state
+	local xpGained = grantXp(player, run, invalidReason ~= nil)
 	local result: Types.RunResult
 	if run.levelId == Infinite.ID then
 		-- No timer in infinite: the score is flip points plus distance, and a run that
@@ -89,10 +112,11 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			flips = s.totalFlips,
 			isBest = isBest,
 			bestScore = if p then p.bestInfinite else score,
+			xpGained = xpGained,
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)
 		Remotes.RunResult:FireClient(player, run.id, result)
-		if isBest then
+		if isBest and xpGained == 0 then
 			ShopService.sendProfile(player)
 		end
 		return
@@ -106,6 +130,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			flips = s.totalFlips,
 			bestTicks = if best then best.ticks else nil,
 			isBest = false,
+			xpGained = xpGained,
 		}
 	elseif s.status == "finished" then
 		local ticks = s.finishTick or s.tick
@@ -121,8 +146,9 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			bestTicks = if newBest then newBest.ticks else ticks,
 			isBest = isBest,
 			shardsGained = gained,
+			xpGained = xpGained,
 		}
-		if gained > 0 then
+		if gained > 0 and xpGained == 0 then
 			ShopService.sendProfile(player)
 		end
 	else
@@ -133,6 +159,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			flips = s.totalFlips,
 			bestTicks = if best then best.ticks else nil,
 			isBest = false,
+			xpGained = xpGained,
 		}
 	end
 	Remotes.Snapshot:FireClient(player, run.id, s)

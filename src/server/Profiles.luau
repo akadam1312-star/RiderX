@@ -12,6 +12,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local Progression = require(ReplicatedStorage.Shared.Progression)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 export type Profile = {
@@ -22,6 +23,8 @@ export type Profile = {
 	equipped: string,
 	bonus: number, -- shards granted from the debug menu
 	bestInfinite: number, -- infinite mode high score
+	xp: number, -- total XP (sets the player level)
+	opened: number, -- loot boxes opened; what each held is worked out from the box number
 }
 
 -- What the client is told.
@@ -31,6 +34,8 @@ export type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	xp: number,
+	boxes: number, -- loot boxes ready to open
 	debug: boolean,
 }
 
@@ -68,6 +73,8 @@ local function newProfile(): Profile
 		equipped = Vehicles.STARTER_ID,
 		bonus = 0,
 		bestInfinite = 0,
+		xp = 0,
+		opened = 0,
 	}
 end
 
@@ -83,6 +90,12 @@ local function sanitize(value: unknown): Profile
 	end
 	if typeof(t.bonus) == "number" then
 		p.bonus = math.clamp(math.floor(t.bonus), 0, MAX_BONUS)
+	end
+	if typeof(t.xp) == "number" and t.xp == t.xp then
+		p.xp = math.clamp(math.floor(t.xp), 0, MAX_SCORE)
+	end
+	if typeof(t.opened) == "number" and t.opened == t.opened then
+		p.opened = math.clamp(math.floor(t.opened), 0, 10000)
 	end
 	if typeof(t.bestInfinite) == "number" and t.bestInfinite == t.bestInfinite then
 		p.bestInfinite = math.clamp(math.floor(t.bestInfinite), 0, MAX_SCORE)
@@ -126,6 +139,8 @@ local function merge(stored: Profile, mine: Profile): Profile
 	out.epoch = mine.epoch
 	out.bonus = math.max(stored.bonus, mine.bonus)
 	out.bestInfinite = math.max(stored.bestInfinite, mine.bestInfinite)
+	out.xp = math.max(stored.xp, mine.xp)
+	out.opened = math.max(stored.opened, mine.opened)
 	out.equipped = mine.equipped
 	for _, src in { stored, mine } do
 		for levelId, list in src.collected do
@@ -164,18 +179,69 @@ local function key(player: Player): string
 	return `profile_{player.UserId}`
 end
 
-function Profiles.balance(p: Profile): number
-	local total = p.bonus
+-- Rides won from loot boxes (free) and shards won from them, worked out from how many
+-- boxes have been opened.
+local function boxWinnings(p: Profile, userId: number): ({ string }, number)
+	local rides: { string } = {}
+	local shards = 0
+	for i = 1, p.opened do
+		local r = Progression.reward(userId, i)
+		if r.kind == "shards" then
+			shards += r.amount
+		elseif not table.find(rides, r.id) then
+			table.insert(rides, r.id)
+		end
+	end
+	return rides, shards
+end
+
+-- A ride you bought and then also won from a box is refunded (only bought rides cost).
+function Profiles.balance(p: Profile, userId: number): number
+	local won, boxShards = boxWinnings(p, userId)
+	local total = p.bonus + boxShards
 	for _, list in p.collected do
 		total += #list
 	end
 	for _, id in p.owned do
 		local v = Vehicles.get(id)
-		if v then
+		if v and not table.find(won, id) then
 			total -= v.price
 		end
 	end
 	return total
+end
+
+function Profiles.boxesReady(p: Profile): number
+	local level = Progression.levelOf(p.xp)
+	return math.max(0, Progression.boxesEarned(level) - p.opened)
+end
+
+-- Add XP from a run. Returns (old level, new level).
+function Profiles.addXp(player: Player, amount: number): (number, number)
+	local p = profiles[player]
+	if not p then
+		return 1, 1
+	end
+	local before = Progression.levelOf(p.xp)
+	p.xp = math.min(p.xp + math.max(0, math.floor(amount)), MAX_SCORE)
+	local after = Progression.levelOf(p.xp)
+	Profiles.save(player)
+	return before, after
+end
+
+-- Open one loot box. Returns the reward, or nil if none are ready.
+function Profiles.openBox(player: Player): Progression.Reward?
+	local p = profiles[player]
+	if not p or Profiles.boxesReady(p) <= 0 then
+		return nil
+	end
+	p.opened += 1
+	local r = Progression.reward(player.UserId, p.opened)
+	if r.kind == "ride" and not table.find(p.owned, r.id) then
+		table.insert(p.owned, r.id)
+	end
+	Profiles.save(player)
+	return r
 end
 
 -- Yields. Loads (or creates) the player's profile.
@@ -272,7 +338,7 @@ function Profiles.buy(player: Player, vehicleId: string): (boolean, string?)
 		return false, "Unknown ride"
 	elseif table.find(p.owned, vehicleId) then
 		return false, "Already owned"
-	elseif Profiles.balance(p) < v.price then
+	elseif Profiles.balance(p, player.UserId) < v.price then
 		return false, "Not enough shards"
 	end
 	table.insert(p.owned, vehicleId)
@@ -321,11 +387,13 @@ function Profiles.debugResetShards(player: Player)
 	if not p then
 		return
 	end
+	local won, boxShards = boxWinnings(p, player.UserId)
 	local spent = 0
 	for _, id in p.owned do
 		local v = Vehicles.get(id)
-		spent += if v then v.price else 0
+		spent += if v and not table.find(won, id) then v.price else 0
 	end
+	spent = math.max(0, spent - boxShards)
 	p.epoch += 1
 	p.collected = {}
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
@@ -349,11 +417,13 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		return nil
 	end
 	return {
-		shards = Profiles.balance(p),
+		shards = Profiles.balance(p, player.UserId),
 		owned = table.clone(p.owned),
 		equipped = p.equipped,
 		collected = p.collected,
 		bestInfinite = p.bestInfinite,
+		xp = p.xp,
+		boxes = Profiles.boxesReady(p),
 		debug = isDebug,
 	}
 end

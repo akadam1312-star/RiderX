@@ -43,8 +43,10 @@ Saving personal bests needs a published place with **Enable Studio Access to API
   - Rare: Starline Coupe (car with a star emblem), Long Hauler (stretched chopper), Grand Stretch (limo), Workhorse (pickup truck).
   - Epic: Crusher (monster truck), Long Haul (cargo truck), Little Loco (mini train).
   - Legendary: Vortex GT, Aurora V12, Shadow Interceptor. These are original supercars on purpose: real brand names, logos and characters can get a game taken down.
-  - Prices (shards): common 2, rare 4, epic 7, legendary 12, set in `shared/Vehicles.luau`.
-- **Debug menu.** A DEBUG button for the user ids in `Config.DEBUG_USER_IDS` (and anyone in Studio): +100 shards, unlock all rides, reset picked-up shards, reset profile. The server checks the id on every action.
+  - Prices (shards): common 2, rare 5, epic 10, legendary 25, set in `shared/Vehicles.luau`.
+  - **Rotating stock.** The shop restocks every 10 minutes, the same for everyone on every server (worked out from the time alone). Each restock rolls every ride: commons are in 70% of the time, rares 35%, epics 15%, legendaries 5%, and there are always at least 3 rides. Owned rides can always be ridden. A countdown shows when the next restock comes.
+- **Player levels and loot boxes.** Runs give XP: 5 per flip, plus 50 for finishing a level, or 1 per 50 studs in infinite (max 600 per run). Level n needs 100 + 25 × (n − 1) XP to go up. Every 5 levels earns a loot box, opened from the shop: 70% shards (3 to 8), 30% a ride (common 60%, rare 28%, epic 10%, legendary 2%). A box ride you already bought refunds its price. What each box holds is decided by your user id and the box number, so the profile only stores XP and boxes opened, and saves from two servers can't hand out different prizes.
+- **Debug menu.** A DEBUG button for the user ids in `Config.DEBUG_USER_IDS` (and anyone in Studio): +100 shards, +500 XP, unlock all rides, reset picked-up shards, reset profile. The server checks the id on every action.
 - **Profiles are safe to save from two servers at once.** The shard balance isn't stored; it's worked out from banked shards minus prices of owned rides, and saves merge by union, so nothing is lost or duplicated.
 - **Moving pieces are part of the simulation.** Platforms and hazards move as a function of run time, so the client and server agree on exactly where they are.
 - **Look.** Dim cyan neon track (kept dim so you can read the landing surface), indigo spikes, teal glow over black, soft bloom. The bike has a dim glow and soft white wheels; only the flip outlines and phase are bright. All HUD text is white.
@@ -62,6 +64,8 @@ src/shared   pure Luau, used by both sides
   Levels/        Tutorial and Level01-Level10 data
   Infinite       infinite mode: section list, difficulty weighting, seeded course builder, score
   Vehicles       every ride: rarity, price and look (plain data)
+  ShopStock      which rides are on sale in each 10-minute restock
+  Progression    XP per run, level curve, loot box rewards
   Ghost, InputCodec, LevelRegistry, Net, Types
 src/server
   RunManager     authoritative runs: replays client inputs, scores, ends runs, banks shards
@@ -105,8 +109,6 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 - Levels 1 to 10 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
 - Loop-de-loops. The simulation treats the ground as one height per x position, which a loop breaks; it needs a track model that can follow curves all the way round.
 - Duels, live ghosts and any other multiplayer.
-- XP and milestone loot boxes.
-- Shop stock that rotates every 10 minutes. Legendary prices to be raised.
 - An infinite mode leaderboard (high scores are saved per player only).
 - Sound and music.
 - A start countdown. A run starts as soon as a level loads.

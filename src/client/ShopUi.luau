@@ -1,13 +1,17 @@
 --!strict
 -- The shop: a SHOP button opens a grid of every ride, grouped by rarity, each with a
--- live 3D preview. Click a ride to buy it (with shards) or to ride it if you own it.
--- The server decides; this only asks and shows the profile it sends back.
+-- live 3D preview. The stock rotates every 10 minutes (same for everyone): rides in
+-- stock come first and can be bought with shards; owned rides can always be ridden.
+-- Loot boxes from player levels are opened here too. The server decides; this only
+-- asks and shows the profile it sends back.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
 local Remotes = require("./Remotes")
+local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Theme = require("./Theme")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
@@ -15,10 +19,12 @@ export type View = {
 	shards: number,
 	owned: { string },
 	equipped: string,
+	boxes: number,
 }
 
 type Card = {
 	vehicle: Vehicles.Vehicle,
+	order: number,
 	button: TextButton,
 	status: TextLabel,
 	stroke: UIStroke,
@@ -29,6 +35,10 @@ local ShopUi = {}
 local FONT = Enum.Font.GothamBlack
 local cards: { Card } = {}
 local balance: TextLabel? = nil
+local restock: TextLabel? = nil
+local boxButton: TextButton? = nil
+local lastView: View? = nil
+local shownWindow = -1
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
@@ -76,19 +86,39 @@ function ShopUi.build(hud: Hud.Hud)
 	balance = text(panel, "Balance", "", UDim2.fromScale(0.5, 0.06), UDim2.fromScale(0.03, 0.02), Theme.text)
 	local b = balance :: TextLabel
 	b.TextXAlignment = Enum.TextXAlignment.Left
+	restock = text(panel, "Restock", "", UDim2.fromScale(0.3, 0.045), UDim2.fromScale(0.35, 0.03))
 	text(
 		panel,
 		"Help",
-		"Shards come from finishing levels. Each one only counts once.",
-		UDim2.fromScale(0.6, 0.035),
-		UDim2.fromScale(0.37, 0.035)
+		"Shards come from finishing levels and from loot boxes.",
+		UDim2.fromScale(0.5, 0.025),
+		UDim2.fromScale(0.03, 0.08)
 	).TextXAlignment =
-		Enum.TextXAlignment.Right
+		Enum.TextXAlignment.Left
+	local open = Instance.new("TextButton")
+	open.Name = "OpenBox"
+	open.Size = UDim2.fromScale(0.28, 0.06)
+	open.Position = UDim2.fromScale(0.69, 0.025)
+	open.BackgroundColor3 = Color3.fromRGB(40, 30, 0)
+	open.TextColor3 = Theme.text
+	open.Font = FONT
+	open.TextScaled = true
+	open.Text = ""
+	open.ZIndex = 7
+	open.Parent = panel
+	local openStroke = Instance.new("UIStroke")
+	openStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	openStroke.Color = rgb(Vehicles.RARITY_COLORS.Legendary)
+	openStroke.Parent = open
+	open.Activated:Connect(function()
+		Remotes.Shop:FireServer("open")
+	end)
+	boxButton = open
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "Rides"
-	scroll.Size = UDim2.fromScale(0.96, 0.86)
-	scroll.Position = UDim2.fromScale(0.02, 0.11)
+	scroll.Size = UDim2.fromScale(0.96, 0.84)
+	scroll.Position = UDim2.fromScale(0.02, 0.13)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 6
@@ -134,7 +164,7 @@ function ShopUi.build(hud: Hud.Hud)
 			).TextXAlignment =
 				Enum.TextXAlignment.Left
 			local status = text(card, "Status", "", UDim2.fromScale(0.92, 0.12), UDim2.fromScale(0.04, 0.86))
-			table.insert(cards, { vehicle = v, button = card, status = status, stroke = stroke })
+			table.insert(cards, { vehicle = v, order = order, button = card, status = status, stroke = stroke })
 			card.Activated:Connect(function()
 				local owned = card:GetAttribute("Owned") == true
 				Remotes.Shop:FireServer(if owned then "equip" else "buy", v.id)
@@ -143,19 +173,53 @@ function ShopUi.build(hud: Hud.Hud)
 	end
 
 	button.Activated:Connect(function()
-		local open = not panel.Visible
+		local show = not panel.Visible
 		Hud.closePanels(hud)
-		panel.Visible = open
+		panel.Visible = show
+	end)
+
+	-- Countdown to the next restock, and a redraw when it happens.
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < 0.25 then
+			return
+		end
+		acc = 0
+		local now = workspace:GetServerTimeNow()
+		local left = math.ceil(ShopStock.secondsLeft(now))
+		local r = restock
+		if r then
+			r.Text = string.format("NEW STOCK IN %d:%02d", left // 60, left % 60)
+		end
+		local view = lastView
+		if view and ShopStock.window(now) ~= shownWindow then
+			ShopUi.refresh(view)
+		end
 	end)
 end
 
 function ShopUi.refresh(view: View)
+	lastView = view
 	if balance then
 		balance.Text = `SHARDS  {view.shards}`
 	end
+	local open = boxButton
+	if open then
+		open.Text = if view.boxes > 0 then `OPEN LOOT BOX ({view.boxes})` else "NO LOOT BOXES"
+		open.AutoButtonColor = view.boxes > 0
+		open.TextTransparency = if view.boxes > 0 then 0 else 0.5
+	end
+	local window = ShopStock.window(workspace:GetServerTimeNow())
+	shownWindow = window
+	local stock = ShopStock.stock(window)
 	for _, c in cards do
 		local owned = table.find(view.owned, c.vehicle.id) ~= nil
+		local inStock = table.find(stock, c.vehicle.id) ~= nil
 		c.button:SetAttribute("Owned", owned)
+		-- In-stock and owned rides first; the rest wait for a restock.
+		c.button.LayoutOrder = c.order + (if owned or inStock then 0 else 1000)
+		c.button.BackgroundTransparency = if owned or inStock then 0 else 0.6
 		if c.vehicle.id == view.equipped then
 			c.status.Text = "RIDING"
 			c.status.TextColor3 = Theme.giver
@@ -164,6 +228,10 @@ function ShopUi.refresh(view: View)
 			c.status.Text = "OWNED - CLICK TO RIDE"
 			c.status.TextColor3 = Theme.text
 			c.stroke.Thickness = 1.5
+		elseif not inStock then
+			c.status.Text = "NOT IN STOCK"
+			c.status.TextColor3 = Color3.fromRGB(110, 110, 120)
+			c.stroke.Thickness = 1
 		else
 			c.status.Text = `{c.vehicle.price} SHARDS`
 			c.status.TextColor3 = if view.shards >= c.vehicle.price

@@ -54,10 +54,10 @@ Vehicles.RARITY_COLORS = {
 	Legendary = { 255, 190, 40 },
 } :: { [Rarity]: RGB }
 
--- Price per rarity. Each level holds 5 shards (the tutorial too), and each shard can
--- only be banked once, so prices are set against the 55 shards in the game today
--- (enough for a good handful of rides, not all of them yet).
-local PRICE: { [Rarity]: number } = { Common = 2, Rare = 4, Epic = 7, Legendary = 12 }
+-- Price per rarity. Each level holds 5 shards (the tutorial too) and each shard can
+-- only be banked once; loot boxes from player levels add more. Legendaries are meant
+-- to be a long-term goal.
+local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 25 }
 
 local function bar(x: number, y: number, x2: number, y2: number, t: number, c: ColorKey): Shape
 	return { kind = "bar", x = x, y = y, x2 = x2, y2 = y2, t = t, c = c }

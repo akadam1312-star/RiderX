@@ -10,6 +10,7 @@ local DebugUi = {}
 
 local ACTIONS = {
 	{ id = "shards100", label = "+100 SHARDS" },
+	{ id = "xp500", label = "+500 XP" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
 	{ id = "resetShards", label = "RESET PICKED-UP SHARDS" },
 	{ id = "resetAll", label = "RESET MY PROFILE" },
@@ -22,7 +23,7 @@ function DebugUi.build(hud: Hud.Hud)
 	b.Visible = false
 	button = b
 	local panel = Hud.panel(hud, "DebugPanel")
-	panel.Size = UDim2.fromScale(0.3, 0.45)
+	panel.Size = UDim2.fromScale(0.3, 0.55)
 	local list = Instance.new("UIListLayout")
 	list.Padding = UDim.new(0.03, 0)
 	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -33,7 +34,7 @@ function DebugUi.build(hud: Hud.Hud)
 		local a = Instance.new("TextButton")
 		a.Name = action.id
 		a.LayoutOrder = i
-		a.Size = UDim2.fromScale(0.85, 0.17)
+		a.Size = UDim2.fromScale(0.85, 0.14)
 		a.BackgroundColor3 = Color3.fromRGB(40, 10, 30)
 		a.Text = action.label
 		a.TextColor3 = Theme.text
