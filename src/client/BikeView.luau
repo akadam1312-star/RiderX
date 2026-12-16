@@ -9,12 +9,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
+local Outline = require(ReplicatedStorage.Shared.Outline)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+
+-- One straight stroke of the ride's outline, in body space.
+type Edge = { cf: CFrame, len: number }
 
 type Shell = {
 	parts: { BasePart },
-	offsets: { CFrame },
-	sizes: { Vector3 },
+	edges: { Edge },
 	born: number,
 	maxScale: number,
 	lifetime: number,
@@ -42,7 +45,8 @@ export type BikeView = {
 	wheelRadii: { number },
 	parts: { BasePart },
 	offsets: { CFrame }, -- body-space CFrame for each part (wheels re-computed per frame)
-	outlineParts: { number }, -- indices of parts copied into outline shells
+	outlineParts: { number }, -- indices of the parts that make up the outline
+	outlineEdges: { Edge }?, -- the ride's silhouette as thin strokes, made on first pop
 	wheelParts: { BasePart },
 	wheelAxles: { Vector3 },
 	wheelSpokes: { BasePart },
@@ -71,6 +75,8 @@ local WHEEL_TURN = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
 local SHELL_LIFETIME = 0.45
 local SHELL_STAGGER = 0.07
 local MAX_SHELLS_PER_FLIP = 3
+local OUTLINE_WIDTH = 0.07 -- flip outline stroke: slim, clean lines
+local OUTLINE_Z = 0.8 -- in front of the ride
 local FLAME_TONGUES = 6
 local FLAME_BAND = 9 -- pieces in the burning band round the rim
 local FLAME_EMBERS = 5
@@ -136,6 +142,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		offsets = {},
 		baseTransparency = {},
 		outlineParts = {},
+		outlineEdges = nil,
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
@@ -438,6 +445,31 @@ local function setPhasing(view: BikeView, phasing: boolean)
 	end
 end
 
+-- The ride's silhouette as strokes, worked out once per ride and shared.
+local edgeCache: { [string]: { Edge } } = {}
+local function outlineEdges(view: BikeView): { Edge }
+	local have = view.outlineEdges
+	if have then
+		return have
+	end
+	local edges = edgeCache[view.vehicleId]
+	if not edges then
+		local spec = Vehicles.get(view.vehicleId) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
+		local list: { Edge } = {}
+		for _, sg in Outline.of(spec, R) do
+			local dx, dy = sg.bx - sg.ax, sg.by - sg.ay
+			table.insert(list, {
+				cf = CFrame.new((sg.ax + sg.bx) / 2, (sg.ay + sg.by) / 2, OUTLINE_Z) * CFrame.Angles(0, 0, math.atan2(dy, dx)),
+				len = math.sqrt(dx * dx + dy * dy),
+			})
+		end
+		edgeCache[view.vehicleId] = list
+		edges = list
+	end
+	view.outlineEdges = edges
+	return edges
+end
+
 local function addShell(
 	view: BikeView,
 	color: Color3,
@@ -448,25 +480,26 @@ local function addShell(
 )
 	local shell: Shell = {
 		parts = {},
-		offsets = {},
-		sizes = {},
+		edges = outlineEdges(view),
 		born = born,
 		maxScale = maxScale,
 		lifetime = lifetime,
 		startTransparency = startTransparency,
 	}
-	for _, index in view.outlineParts do
-		local src = view.parts[index]
-		local copy = src:Clone() :: BasePart
-		copy:ClearAllChildren()
-		copy.Color = color
-		copy.Material = Enum.Material.Neon
-		copy.Transparency = 1
-		copy.Parent = view.model
-		table.insert(shell.parts, copy)
-		local o = view.cframes[index]
-		table.insert(shell.offsets, o - o.Position + o.Position * view.scale)
-		table.insert(shell.sizes, src.Size)
+	for _ in shell.edges do
+		local p = Instance.new("Part")
+		p.Name = "Outline"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Color = color
+		p.Transparency = 1
+		p.Size = Vector3.new(0.1, OUTLINE_WIDTH, 0.05)
+		p.Parent = view.model
+		table.insert(shell.parts, p)
 	end
 	table.insert(view.shells, shell)
 end
@@ -478,7 +511,7 @@ function BikeView.popOutline(view: BikeView, chainCount: number)
 	local color = Theme.outline
 	local now = os.clock()
 	for i = 1, count do
-		addShell(view, color, now + (i - 1) * SHELL_STAGGER, 1.1 + 0.08 * i, SHELL_LIFETIME, 0.4)
+		addShell(view, color, now + (i - 1) * SHELL_STAGGER, 1.1 + 0.08 * i, SHELL_LIFETIME, 0.25)
 	end
 end
 
@@ -500,13 +533,17 @@ local function updateShells(view: BikeView)
 		elseif age >= 0 then
 			local t = age / shell.lifetime
 			local ease = 1 - (1 - t) ^ 3
-			local scale = 1 + (shell.maxScale - 1) * ease
+			local scale = (1 + (shell.maxScale - 1) * ease) * view.scale
+			-- Strokes stay thin however far the outline has grown.
+			local width = OUTLINE_WIDTH * math.sqrt(view.scale)
+			local t0 = shell.startTransparency
+			local transparency = t0 + (1 - t0) * t
 			for j, p in shell.parts do
-				local o = shell.offsets[j]
-				p.Size = shell.sizes[j] * scale
+				local e = shell.edges[j]
+				local o = e.cf
+				p.Size = Vector3.new(e.len * scale + width, width, 0.05)
 				p.CFrame = view.pivot * (o - o.Position + o.Position * scale)
-				local t0 = shell.startTransparency
-				p.Transparency = t0 + (1 - t0) * t
+				p.Transparency = transparency
 			end
 		end
 	end
