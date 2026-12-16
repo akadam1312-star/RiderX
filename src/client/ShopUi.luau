@@ -2,7 +2,8 @@
 -- The shop: a SHOP button opens a grid of every ride, grouped by rarity, each with a
 -- live 3D preview. The stock rotates every 10 minutes (same for everyone): rides in
 -- stock come first and can be bought with shards; owned rides can always be ridden.
--- Loot boxes from player levels are opened here too. The server decides; this only
+-- Win animations (expensive, played when you win a race) sit at the top. Loot boxes
+-- from player levels are opened here too. The server decides; this only
 -- asks and shows the profile it sends back.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,12 +15,22 @@ local Remotes = require("./Remotes")
 local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Theme = require("./Theme")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
 export type View = {
 	shards: number,
 	owned: { string },
 	equipped: string,
 	boxes: number,
+	ownedFx: { string },
+	equippedFx: string,
+}
+
+type FxCard = {
+	anim: WinAnims.WinAnim,
+	button: TextButton,
+	status: TextLabel,
+	stroke: UIStroke,
 }
 
 type Card = {
@@ -37,6 +48,9 @@ local CARD_COLOR = Color3.fromRGB(0, 18, 22)
 local STOCK_COLOR = Color3.fromRGB(22, 12, 60) -- indigo
 local STOCK_STROKE = Color3.fromRGB(115, 80, 255)
 local cards: { Card } = {}
+local fxCards: { FxCard } = {}
+local FX_COLOR = Color3.fromRGB(30, 20, 4)
+local FX_STROKE = Color3.fromRGB(255, 190, 40)
 local balance: TextLabel? = nil
 local restock: TextLabel? = nil
 local boxButton: TextButton? = nil
@@ -135,6 +149,42 @@ function ShopUi.build(hud: Hud.Hud)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = scroll
 
+	-- Win animations first: one card each, gold trimmed.
+	for i, a in WinAnims.LIST do
+		local card = Instance.new("TextButton")
+		card.Name = "Win_" .. a.id
+		card.LayoutOrder = -100 + i
+		card.Text = ""
+		card.AutoButtonColor = true
+		card.BackgroundColor3 = FX_COLOR
+		card.ZIndex = 6
+		card.Parent = scroll
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Color = FX_STROKE
+		stroke.Thickness = 1.5
+		stroke.Parent = card
+		text(card, "Kind", "WIN ANIMATION", UDim2.fromScale(0.6, 0.1), UDim2.fromScale(0.2, 0.08), FX_STROKE)
+		text(card, "Name", string.upper(a.name), UDim2.fromScale(0.92, 0.2), UDim2.fromScale(0.04, 0.24))
+		local blurb = text(card, "Blurb", a.blurb, UDim2.fromScale(0.92, 0.22), UDim2.fromScale(0.04, 0.5))
+		blurb.TextColor3 = Color3.fromRGB(200, 200, 210)
+		blurb.TextWrapped = true
+		blurb.Font = Enum.Font.GothamBold
+		local status = text(card, "Status", "", UDim2.fromScale(0.92, 0.12), UDim2.fromScale(0.04, 0.82))
+		table.insert(fxCards, { anim = a, button = card, status = status, stroke = stroke })
+		card.Activated:Connect(function()
+			local owned = card:GetAttribute("Owned") == true
+			local equipped = card:GetAttribute("Equipped") == true
+			if equipped then
+				Remotes.Shop:FireServer("equipFx", "") -- click again to go back to the plain win
+			elseif owned then
+				Remotes.Shop:FireServer("equipFx", a.id)
+			else
+				Remotes.Shop:FireServer("buyFx", a.id)
+			end
+		end)
+	end
+
 	local order = 0
 	for _, rarity in Vehicles.RARITY_ORDER do
 		for _, v in Vehicles.LIST do
@@ -212,6 +262,27 @@ function ShopUi.refresh(view: View)
 		open.Text = if view.boxes > 0 then `OPEN LOOT BOX ({view.boxes})` else "NO LOOT BOXES"
 		open.AutoButtonColor = view.boxes > 0
 		open.TextTransparency = if view.boxes > 0 then 0 else 0.5
+	end
+	for _, c in fxCards do
+		local owned = table.find(view.ownedFx, c.anim.id) ~= nil
+		local equipped = view.equippedFx == c.anim.id
+		c.button:SetAttribute("Owned", owned)
+		c.button:SetAttribute("Equipped", equipped)
+		if equipped then
+			c.status.Text = "EQUIPPED - CLICK TO REMOVE"
+			c.status.TextColor3 = Theme.giver
+			c.stroke.Thickness = 3
+		elseif owned then
+			c.status.Text = "OWNED - CLICK TO EQUIP"
+			c.status.TextColor3 = Theme.text
+			c.stroke.Thickness = 1.5
+		else
+			c.status.Text = `{c.anim.price} SHARDS`
+			c.status.TextColor3 = if view.shards >= c.anim.price
+				then Theme.text
+				else Color3.fromRGB(150, 140, 120)
+			c.stroke.Thickness = 1.5
+		end
 	end
 	local window = ShopStock.window(workspace:GetServerTimeNow())
 	shownWindow = window

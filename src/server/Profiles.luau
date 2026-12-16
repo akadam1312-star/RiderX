@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
 export type Profile = {
 	v: number,
@@ -26,6 +27,8 @@ export type Profile = {
 	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
 	xp: number, -- total XP (sets the player level)
 	opened: number, -- loot boxes opened; what each held is worked out from the box number
+	ownedFx: { string }, -- win animations bought
+	equippedFx: string, -- win animation that plays when you win ("" = plain)
 }
 
 -- What the client is told.
@@ -37,6 +40,8 @@ export type ProfileView = {
 	bestInfinite: number,
 	xp: number,
 	boxes: number, -- loot boxes ready to open
+	ownedFx: { string },
+	equippedFx: string,
 	debug: boolean,
 }
 
@@ -77,6 +82,8 @@ local function newProfile(): Profile
 		infiniteShards = 0,
 		xp = 0,
 		opened = 0,
+		ownedFx = {},
+		equippedFx = "",
 	}
 end
 
@@ -130,6 +137,16 @@ local function sanitize(value: unknown): Profile
 	if typeof(t.equipped) == "string" and table.find(p.owned, t.equipped) then
 		p.equipped = t.equipped
 	end
+	if typeof(t.ownedFx) == "table" then
+		for _, id in t.ownedFx do
+			if typeof(id) == "string" and WinAnims.get(id) and not table.find(p.ownedFx, id) then
+				table.insert(p.ownedFx, id)
+			end
+		end
+	end
+	if typeof(t.equippedFx) == "string" and table.find(p.ownedFx, t.equippedFx) then
+		p.equippedFx = t.equippedFx
+	end
 	return p
 end
 
@@ -148,6 +165,7 @@ local function merge(stored: Profile, mine: Profile): Profile
 	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
 	out.opened = math.max(stored.opened, mine.opened)
 	out.equipped = mine.equipped
+	out.equippedFx = mine.equippedFx
 	for _, src in { stored, mine } do
 		for levelId, list in src.collected do
 			local dst = out.collected[levelId] or {}
@@ -161,6 +179,11 @@ local function merge(stored: Profile, mine: Profile): Profile
 		for _, id in src.owned do
 			if not table.find(out.owned, id) then
 				table.insert(out.owned, id)
+			end
+		end
+		for _, id in src.ownedFx do
+			if not table.find(out.ownedFx, id) then
+				table.insert(out.ownedFx, id)
 			end
 		end
 	end
@@ -212,6 +235,12 @@ function Profiles.balance(p: Profile, userId: number): number
 		local v = Vehicles.get(id)
 		if v and not table.find(won, id) then
 			total -= v.price
+		end
+	end
+	for _, id in p.ownedFx do
+		local a = WinAnims.get(id)
+		if a then
+			total -= a.price
 		end
 	end
 	return total
@@ -366,6 +395,50 @@ function Profiles.buy(player: Player, vehicleId: string): (boolean, string?)
 	return true, nil
 end
 
+-- Buy a win animation (and equip it). Returns (ok, reason).
+function Profiles.buyFx(player: Player, id: string): (boolean, string?)
+	local p = profiles[player]
+	local a = WinAnims.get(id)
+	if not p then
+		return false, "Profile still loading"
+	elseif not a then
+		return false, "Unknown win animation"
+	elseif table.find(p.ownedFx, id) then
+		return false, "Already owned"
+	elseif Profiles.balance(p, player.UserId) < a.price then
+		return false, "Not enough shards"
+	end
+	table.insert(p.ownedFx, id)
+	p.equippedFx = id
+	Profiles.save(player)
+	return true, nil
+end
+
+-- Equip an owned win animation, or "" for the plain one.
+function Profiles.equipFx(player: Player, id: string): boolean
+	local p = profiles[player]
+	if not p or (id ~= "" and not table.find(p.ownedFx, id)) then
+		return false
+	end
+	p.equippedFx = id
+	Profiles.save(player)
+	return true
+end
+
+function Profiles.debugUnlockAllFx(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	for _, a in WinAnims.LIST do
+		if not table.find(p.ownedFx, a.id) then
+			p.bonus = math.min(p.bonus + a.price, MAX_BONUS)
+			table.insert(p.ownedFx, a.id)
+		end
+	end
+	Profiles.save(player)
+end
+
 function Profiles.equip(player: Player, vehicleId: string): boolean
 	local p = profiles[player]
 	if not p or not table.find(p.owned, vehicleId) then
@@ -412,6 +485,10 @@ function Profiles.debugResetShards(player: Player)
 		local v = Vehicles.get(id)
 		spent += if v and not table.find(won, id) then v.price else 0
 	end
+	for _, id in p.ownedFx do
+		local a = WinAnims.get(id)
+		spent += if a then a.price else 0
+	end
 	spent = math.max(0, spent - boxShards)
 	p.epoch += 1
 	p.collected = {}
@@ -444,6 +521,8 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		bestInfinite = p.bestInfinite,
 		xp = p.xp,
 		boxes = Profiles.boxesReady(p),
+		ownedFx = table.clone(p.ownedFx),
+		equippedFx = p.equippedFx,
 		debug = isDebug,
 	}
 end
