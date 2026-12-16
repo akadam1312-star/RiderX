@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
+local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
@@ -66,6 +67,11 @@ export type BikeView = {
 	cframes: { CFrame }, -- reused buffer for BulkMoveTo
 	scale: number, -- drawn size (win animations grow the ride); physics never sees it
 	baseSizes: { Vector3 },
+	headParts: { [number]: Vector2 }, -- part index -> neck point it wobbles about
+	head: HeadWobble.State,
+	lastY: number,
+	lastAngle: number,
+	moved: boolean,
 }
 
 local BikeView = {}
@@ -163,6 +169,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		cframes = {},
 		scale = 1,
 		baseSizes = {},
+		headParts = {},
+		head = HeadWobble.new(),
+		lastY = 0,
+		lastAngle = 0,
+		moved = false,
 	}
 	local colors: { [Vehicles.ColorKey]: Color3 } = {
 		body = rgb(spec.body),
@@ -232,6 +243,10 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			part.Material = Enum.Material.SmoothPlastic
 		end
 		addPart(view, part, offset, outline)
+		local neck = shape.neck
+		if neck then
+			view.headParts[#view.parts] = Vector2.new(neck[1], neck[2])
+		end
 		if shape.c == "glass" then
 			view.baseTransparency[#view.parts] = 0.45
 		end
@@ -576,6 +591,8 @@ end
 function BikeView.reset(view: BikeView)
 	view.debris = nil
 	view.wheelSpin = 0
+	view.moved = false
+	HeadWobble.reset(view.head)
 	for _, shell in view.shells do
 		for _, p in shell.parts do
 			p:Destroy()
@@ -589,6 +606,28 @@ end
 
 function BikeView.setVisible(view: BikeView, visible: boolean)
 	view.model.Parent = if visible then view.home else nil
+end
+
+local function wrapAngle(a: number): number
+	return (a + math.pi) % TAU - math.pi
+end
+
+-- Feed the ride's motion into the head spring. Big jumps (respawn, a new run) reset
+-- it instead of flinging the head.
+local function updateHead(view: BikeView, dx: number, y: number, angle: number, dt: number)
+	local dy = y - view.lastY
+	local da = wrapAngle(angle - view.lastAngle)
+	view.lastY = y
+	view.lastAngle = angle
+	if dt <= 0 then
+		return
+	end
+	if not view.moved or math.abs(dx) > 50 or math.abs(dy) > 50 then
+		view.moved = true
+		HeadWobble.reset(view.head)
+		return
+	end
+	HeadWobble.step(view.head, dx / dt, dy / dt, da / dt, angle, dt)
 end
 
 -- Place the bike. `chain` lights the wheel flames and `phasing` the shimmer (pass
@@ -619,6 +658,9 @@ function BikeView.update(
 	if dt > 0 and math.abs(dx) < 50 then
 		view.speedX += (dx / dt - view.speedX) * math.min(1, dt * 6)
 	end
+	updateHead(view, dx, y, angle, dt)
+	local head = view.head
+	local headShift = CFrame.new(head.ox, head.oy, 0)
 	local pivot = CFrame.new(x, y, 0) * CFrame.Angles(0, 0, angle)
 	view.pivot = pivot
 
@@ -632,6 +674,13 @@ function BikeView.update(
 			local w = view.spokeWheel[spokeIndex]
 			local turn = view.wheelSpin * R / view.wheelRadii[w]
 			o = CFrame.new(view.wheelAxles[w]) * CFrame.Angles(0, 0, view.spokeAngle[spokeIndex] - turn)
+		else
+			local neck = view.headParts[i]
+			if neck then
+				-- Swing the head about its neck, then let it lag off the neck.
+				local n = CFrame.new(neck.X, neck.Y, 0)
+				o = headShift * n * CFrame.Angles(0, 0, head.tilt) * n:Inverse() * o
+			end
 		end
 		cframes[i] = o
 	end

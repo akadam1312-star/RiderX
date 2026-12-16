@@ -31,6 +31,7 @@ export type Shape = {
 	corner: Corner?,
 	c: ColorKey,
 	outline: boolean?, -- copied into flip outlines (default true for body/accent)
+	neck: { number }?, -- part of a rider's or driver's head: {x, y} it wobbles about
 }
 
 export type Wheel = { x: number, r: number }
@@ -107,9 +108,12 @@ local function rider(hipX: number, hipY: number, handX: number, handY: number, f
 		disc(shX + 0.2, shY + 0.4, 0.66, "accent"), -- helmet
 		box(shX + 0.4, shY + 0.4, 0.2, 0.22, "glass"), -- visor
 	}
+	local neck = { shX + 0.05, shY + 0.1 }
 	for _, sh in list do
 		sh.outline = false
 	end
+	list[6].neck = neck
+	list[7].neck = neck
 	return list
 end
 
@@ -117,6 +121,7 @@ end
 local function driver(x: number, y: number): Shape
 	local head = disc(x, y, 0.5, "dark")
 	head.outline = false
+	head.neck = { x, y - 0.25 }
 	return head
 end
 
