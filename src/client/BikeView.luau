@@ -27,7 +27,11 @@ type Debris = {
 	spin: Vector3,
 }
 
-type Flame = { wheel: number, index: number, left: WedgePart, right: WedgePart }
+-- Wheel fire, per wheel: a burning band hugging the back of the rim, flame tongues
+-- streaming back off it (an outer soft layer and a bright core), and embers.
+type Flame = { wheel: number, index: number, left: WedgePart, right: WedgePart, core: boolean, tip: boolean }
+type Band = { wheel: number, index: number, part: BasePart }
+type Ember = { wheel: number, index: number, part: BasePart }
 
 export type BikeView = {
 	model: Model,
@@ -42,9 +46,14 @@ export type BikeView = {
 	wheelParts: { BasePart },
 	wheelAxles: { Vector3 },
 	wheelSpokes: { BasePart },
+	spokeWheel: { number }, -- wheel index of each spoke
+	spokeAngle: { number }, -- resting angle of each spoke
+	speedX: number, -- smoothed horizontal speed, for which way flames stream
 	wheelSpin: number,
 	lastX: number,
 	flames: { Flame },
+	bands: { Band },
+	embers: { Ember },
 	flameParts: { BasePart },
 	flamesLit: boolean,
 	shells: { Shell },
@@ -61,6 +70,10 @@ local SHELL_LIFETIME = 0.45
 local SHELL_STAGGER = 0.07
 local MAX_SHELLS_PER_FLIP = 3
 local FLAME_TONGUES = 6
+local FLAME_BAND = 9 -- pieces in the burning band round the rim
+local FLAME_EMBERS = 5
+local RIM_SEGMENTS = 18
+local TAU = 2 * math.pi
 local HALF_PI = math.pi / 2
 
 local function newPart(model: Model, name: string, size: Vector3, color: Color3, shape: Enum.PartType?): Part
@@ -90,9 +103,16 @@ local function addPart(view: BikeView, part: BasePart, offset: CFrame, outline: 
 	end
 end
 
+-- Depth (into the screen) of each layer: wheels in front of everything so wheel
+-- arches sit behind them, riders and drivers in front of the body.
+local BODY_DEPTH = 1.1
+local RIDER_DEPTH = 1.25
+local WHEEL_DEPTH = 1.4
+
 local DARK = Color3.fromRGB(18, 18, 22)
 local LIGHT = Color3.fromRGB(225, 235, 235)
 local GLASS = Color3.fromRGB(40, 90, 110)
+local RIDER = Color3.fromRGB(150, 160, 165) -- dim: the rider shouldn't outshine the track
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
@@ -116,10 +136,15 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
+		spokeWheel = {},
+		spokeAngle = {},
+		speedX = 0,
 		wheelSpin = 0,
 		wheelRadii = {},
 		lastX = 0,
 		flames = {},
+		bands = {},
+		embers = {},
 		flameParts = {},
 		flamesLit = false,
 		shells = {},
@@ -133,26 +158,60 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		dark = DARK,
 		light = LIGHT,
 		glass = GLASS,
+		rider = RIDER,
 	}
 
 	for i, shape in spec.shapes do
 		local color = if isGhost then Theme.ghost else colors[shape.c]
 		local outline = if shape.outline ~= nil then shape.outline else (shape.c == "body" or shape.c == "accent")
-		local part: Part
+		-- Riders, drivers and their visors (never outlined) sit in front of the body.
+		local front = shape.outline == false
+		local depth = if front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0) else BODY_DEPTH
+		local part: BasePart
 		local offset: CFrame
 		if shape.kind == "bar" then
 			local a = Vector2.new(shape.x, shape.y)
-			local d = Vector2.new(shape.x2 or shape.x, shape.y2 or shape.y) - a
+			local b = Vector2.new(shape.x2 or shape.x, shape.y2 or shape.y)
+			local d = b - a
 			local t = shape.t or 0.2
-			part = newPart(model, `Bar{i}`, Vector3.new(math.max(d.Magnitude, t), t, t), color)
+			local zt = if front then depth else t
+			part = newPart(model, `Bar{i}`, Vector3.new(math.max(d.Magnitude, 0.01), t, zt), color)
 			local mid = a + d / 2
 			offset = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
+			-- Round ends, so frames and limbs join smoothly.
+			for _, e in { a, b } do
+				local cap = newPart(model, `Cap{i}`, Vector3.new(zt, t, t), color, Enum.PartType.Cylinder)
+				if shape.c == "dark" and not isGhost then
+					cap.Material = Enum.Material.SmoothPlastic
+				end
+				addPart(view, cap, CFrame.new(e.X, e.Y, 0) * WHEEL_TURN, outline)
+			end
 		elseif shape.kind == "box" then
-			part = newPart(model, `Box{i}`, Vector3.new(shape.w or 1, shape.h or 1, 1.1), color)
+			part = newPart(model, `Box{i}`, Vector3.new(shape.w or 1, shape.h or 1, depth), color)
 			offset = CFrame.new(shape.x, shape.y, 0) * CFrame.Angles(0, 0, shape.rot or 0)
+		elseif shape.kind == "tri" then
+			-- A WedgePart's right angle is at its back bottom (+Z, -Y). Turning it a
+			-- quarter about Y lays that corner at body +X or -X; a half turn about Z then
+			-- moves it to the top.
+			local wedge = Instance.new("WedgePart")
+			wedge.Name = `Tri{i}`
+			wedge.Anchored = true
+			wedge.CanCollide = false
+			wedge.CanQuery = false
+			wedge.CanTouch = false
+			wedge.CastShadow = false
+			wedge.Material = Enum.Material.Neon
+			wedge.Color = color
+			wedge.Size = Vector3.new(depth, math.abs(shape.h or 1), math.abs(shape.w or 1))
+			wedge.Parent = model
+			part = wedge
+			local corner = shape.corner or "bl"
+			local turn = if corner == "br" or corner == "tl" then CFrame.Angles(0, HALF_PI, 0) else CFrame.Angles(0, -HALF_PI, 0)
+			local flip = if corner == "tl" or corner == "tr" then CFrame.Angles(0, 0, math.pi) else CFrame.identity
+			offset = CFrame.new(shape.x, shape.y, 0) * flip * turn
 		else
 			local dia = shape.w or 1
-			part = newPart(model, `Disc{i}`, Vector3.new(1.15, dia, dia), color, Enum.PartType.Cylinder)
+			part = newPart(model, `Disc{i}`, Vector3.new(depth + 0.05, dia, dia), color, Enum.PartType.Cylinder)
 			offset = CFrame.new(shape.x, shape.y, 0) * WHEEL_TURN
 		end
 		if shape.c == "dark" and not isGhost then
@@ -164,50 +223,85 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		end
 	end
 
-	-- Wheels: a soft white ring (outer disc with a dark disc in front of it) plus a spoke
-	-- so spin reads. A wheel of radius r sits at y = r - R so it still meets the ground.
+	-- Wheels: a soft white rim made of short segments (so you see through to the frame
+	-- on bikes), spokes that turn so spin reads, and on cars a dark tyre behind the rim.
+	-- A wheel of radius r sits at y = r - R so it still meets the ground.
 	local spokeColor = if isGhost then Theme.ghost else colors.body
+	local solid = spec.solidWheels == true
 	for i, w in spec.wheels do
 		local r = w.r
 		local axle = Vector3.new(w.x, r - R, 0)
-		local ring = newPart(model, `Wheel{i}`, Vector3.new(0.35, 2 * r, 2 * r), Theme.wheel, Enum.PartType.Cylinder)
-		addPart(view, ring, CFrame.new(axle) * WHEEL_TURN, true)
-		table.insert(view.wheelParts, ring)
 		table.insert(view.wheelAxles, axle)
 		table.insert(view.wheelRadii, r)
-		local inner = math.max(0.3, 2 * r - 0.45 * math.min(1, r))
-		local hub = newPart(model, `Hub{i}`, Vector3.new(0.45, inner, inner), Theme.background, Enum.PartType.Cylinder)
-		hub.Material = Enum.Material.SmoothPlastic
-		addPart(view, hub, CFrame.new(axle) * WHEEL_TURN, false)
-		local spoke = newPart(model, `Spoke{i}`, Vector3.new(0.15, math.max(0.2, 2 * r - 0.5), 0.5), spokeColor)
-		addPart(view, spoke, CFrame.new(axle), false)
-		table.insert(view.wheelSpokes, spoke)
+		local rimT = math.clamp(0.2 * r, 0.16, 0.32)
+		local rimR = r - rimT / 2
+		local segLen = TAU * rimR / RIM_SEGMENTS + 0.04
+		for k = 1, RIM_SEGMENTS do
+			local a = (k - 0.5) / RIM_SEGMENTS * TAU
+			local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, WHEEL_DEPTH), Theme.wheel)
+			local o = CFrame.new(axle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
+			addPart(view, seg, o, true)
+			if k == 1 then
+				table.insert(view.wheelParts, seg)
+			end
+		end
+		if solid then
+			local tyre = newPart(model, `Tyre{i}`, Vector3.new(WHEEL_DEPTH - 0.05, 2 * r - 0.1, 2 * r - 0.1), Theme.background, Enum.PartType.Cylinder)
+			tyre.Material = Enum.Material.SmoothPlastic
+			addPart(view, tyre, CFrame.new(axle) * WHEEL_TURN, false)
+			local cap = newPart(model, `Hubcap{i}`, Vector3.new(WHEEL_DEPTH + 0.05, r * 0.7, r * 0.7), spokeColor, Enum.PartType.Cylinder)
+			cap.Transparency = 0.5
+			addPart(view, cap, CFrame.new(axle) * WHEEL_TURN, false)
+			view.baseTransparency[#view.parts] = 0.5
+		end
+		local spokes = if solid then 1 else 3
+		local spokeLen = if solid then r * 0.7 else 2 * (r - rimT)
+		for k = 1, spokes do
+			local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, WHEEL_DEPTH + 0.1), spokeColor)
+			addPart(view, spoke, CFrame.new(axle), false)
+			table.insert(view.wheelSpokes, spoke)
+			table.insert(view.spokeWheel, i)
+			table.insert(view.spokeAngle, (k - 1) / spokes * math.pi)
+		end
 	end
 
-	-- White fire on each wheel, lit at a 3+ flip chain: flame tongues round the back
-	-- of the rim that keep changing shape, like the wheel itself is burning. Each tongue
-	-- is two wedges back to back (a triangle in side view). Hidden until lit.
+	-- White fire on each wheel, lit at a 3+ flip chain (hidden until then).
 	if not isGhost then
-		for w = 1, #view.wheelParts do
+		local function firePart(name: string, wedge: boolean): BasePart
+			local p: BasePart = if wedge then Instance.new("WedgePart") else Instance.new("Part")
+			p.Name = name
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Material = Enum.Material.Neon
+			p.Color = Color3.new(1, 1, 1)
+			p.Transparency = 1
+			p.Size = Vector3.new(0.3, 0.3, 0.3)
+			p.Parent = model
+			table.insert(view.flameParts, p)
+			return p
+		end
+		for w = 1, #view.wheelAxles do
+			for k = 1, FLAME_BAND do
+				table.insert(view.bands, { wheel = w, index = k, part = firePart(`Band{w}_{k}`, false) })
+			end
+			-- Each tongue is two wedges back to back (a triangle in side view); every
+			-- other one is a short bright core inside a softer outer flame.
+			-- A tongue is a wide base with a narrower tip on top that bends further up,
+			-- so it curls like a flame.
 			for t = 1, FLAME_TONGUES do
-				local pair = {}
-				for side = 1, 2 do
-					local wedge = Instance.new("WedgePart")
-					wedge.Name = `Flame{w}_{t}_{side}`
-					wedge.Anchored = true
-					wedge.CanCollide = false
-					wedge.CanQuery = false
-					wedge.CanTouch = false
-					wedge.CastShadow = false
-					wedge.Material = Enum.Material.Neon
-					wedge.Color = Color3.new(1, 1, 1)
-					wedge.Transparency = 1
-					wedge.Size = Vector3.new(0.3, 0.5, 0.15)
-					wedge.Parent = model
-					table.insert(pair, wedge)
-					table.insert(view.flameParts, wedge)
+				for _, core in { false, true } do
+					for _, tip in { false, true } do
+						local left = firePart(`Flame{w}_{t}`, true) :: WedgePart
+						local right = firePart(`Flame{w}_{t}`, true) :: WedgePart
+						table.insert(view.flames, { wheel = w, index = t, left = left, right = right, core = core, tip = tip })
+					end
 				end
-				table.insert(view.flames, { wheel = w, index = t, left = pair[1], right = pair[2] })
+			end
+			for k = 1, FLAME_EMBERS do
+				table.insert(view.embers, { wheel = w, index = k, part = firePart(`Ember{w}_{k}`, false) })
 			end
 		end
 	end
@@ -236,35 +330,95 @@ local function setFlames(view: BikeView, on: boolean)
 	end
 end
 
--- Move the flame tongues: they sit round the back half of each wheel (opposite the way
--- you ride, leaning up), and each one keeps stretching, shrinking and swaying.
+local function hash(a: number, b: number): number
+	local v = math.sin(a * 12.9898 + b * 78.233) * 43758.5453
+	return v - math.floor(v)
+end
+
+-- Animate the fire. Everything is laid out in world space (flames rise and stream
+-- back the way you came, whatever the bike's angle) and keeps changing shape.
 local function updateFlames(view: BikeView, pivot: CFrame)
 	if not view.flamesLit then
 		return
 	end
 	local t = os.clock()
-	local cframes: { CFrame } = {}
+	-- Which way is "behind": opposite the way you're going, leaning up. Standing still
+	-- the flames just rise.
+	local back = -math.clamp(view.speedX / 40, -1, 1)
+	local trail = Vector3.new(back * 0.85, 0.75, 0).Unit
+	local backAngle = math.atan2(trail.Y, trail.X)
+	local cframes = table.create(#view.flameParts) :: { CFrame }
+	local centres = table.create(#view.wheelAxles) :: { Vector3 }
+	for w, axle in view.wheelAxles do
+		centres[w] = (pivot * CFrame.new(axle)).Position
+	end
+
+	-- Burning band: thick flickering pieces round the trailing side of the rim.
+	for _, b in view.bands do
+		local r = view.wheelRadii[b.wheel]
+		local u = (b.index - 0.5) / FLAME_BAND
+		local a = backAngle + (u - 0.5) * math.rad(170)
+		local n = math.noise(t * 6, b.index * 0.9, b.wheel * 2.3)
+		local thick = r * (0.22 + 0.16 * (n + 0.5)) * (1 - math.abs(u - 0.5) * 0.9)
+		local rr = r + thick / 2 - 0.05
+		local len = TAU * rr / FLAME_BAND * 1.25
+		b.part.Size = Vector3.new(len, math.max(0.05, thick), 0.25)
+		b.part.Transparency = 0.15 + 0.35 * math.abs(u - 0.5) * 2 + 0.15 * n
+		local dir = Vector3.new(math.cos(a), math.sin(a), 0)
+		table.insert(cframes, CFrame.new(centres[b.wheel] + dir * rr + Vector3.new(0, 0, 0.3)) * CFrame.Angles(0, 0, a + HALF_PI))
+	end
+
+	-- Tongues: leave the rim on the trailing side, bend back and up, keep stretching
+	-- and swaying. Cores are shorter, narrower and brighter.
+	local up = Vector3.new(0, 1, 0)
 	for _, f in view.flames do
 		local r = view.wheelRadii[f.wheel]
-		local centre = (pivot * CFrame.new(view.wheelAxles[f.wheel])).Position
-		-- Spread from straight up-back round to down-back, in world space.
 		local u = (f.index - 0.5) / FLAME_TONGUES
-		local n = math.noise(t * 7, f.index * 1.7, f.wheel * 3.1)
-		local a = math.rad(70 + 170 * u) + n * 0.35
-		local dir = Vector3.new(math.cos(a), math.sin(a), 0)
-		-- Tongues near the top of the arc are the longest, like flames rising.
-		local rise = 0.6 + 0.6 * math.max(0, math.sin(a))
-		local len = r * rise * (0.55 + 0.45 * (math.noise(t * 11, f.index, f.wheel) + 0.5))
-		local halfW = r * 0.22
-		local base = CFrame.new(centre + dir * (r * 0.8 + len / 2)) * CFrame.Angles(0, 0, a - HALF_PI)
-		local size = Vector3.new(0.3, math.max(0.1, len), halfW)
+		local seed = f.index * 1.7 + (if f.core then 5.3 else 0)
+		local n = math.noise(t * 7, seed, f.wheel * 3.1)
+		local a = backAngle + (u - 0.5) * math.rad(130) + n * 0.3
+		local radial = Vector3.new(math.cos(a), math.sin(a), 0)
+		local root = centres[f.wheel] + radial * (r * 0.9)
+		local dir1 = (radial * 0.55 + trail * 0.6).Unit
+		local middle = 1 - math.abs(u - 0.5) * 1.4
+		local flick = 0.55 + 0.45 * (math.noise(t * 11, seed, f.wheel) + 0.5)
+		local len = r * (0.8 + 1.0 * middle) * flick * (if f.core then 0.55 else 1)
+		local halfW = r * (if f.core then 0.15 else 0.28) * (0.8 + 0.4 * middle)
+		local dir = dir1
+		if f.tip then
+			-- The tip starts partway up the base and leans further up and back.
+			root += dir1 * (len * 0.45)
+			dir = (dir1 * 0.4 + up * 0.4 + trail * 0.5).Unit
+			halfW *= 0.55
+		end
+		local segLen = len * 0.6
+		local da = math.atan2(dir.Y, dir.X)
+		local base = CFrame.new(root + dir * (segLen / 2) + Vector3.new(0, 0, if f.core then 0.45 else 0.35))
+			* CFrame.Angles(0, 0, da - HALF_PI)
+		local size = Vector3.new(0.2, math.max(0.1, segLen), halfW)
 		f.left.Size = size
 		f.right.Size = size
-		local fade = 0.15 + 0.3 * math.abs(n)
+		local fade = (if f.core then 0.05 else 0.35) + 0.25 * math.abs(n)
 		f.left.Transparency = fade
 		f.right.Transparency = fade
-		table.insert(cframes, base * CFrame.new(-halfW / 2, 0, 0.25) * CFrame.Angles(0, HALF_PI, 0))
-		table.insert(cframes, base * CFrame.new(halfW / 2, 0, 0.25) * CFrame.Angles(0, -HALF_PI, 0))
+		table.insert(cframes, base * CFrame.new(-halfW / 2, 0, 0) * CFrame.Angles(0, HALF_PI, 0))
+		table.insert(cframes, base * CFrame.new(halfW / 2, 0, 0) * CFrame.Angles(0, -HALF_PI, 0))
+	end
+
+	-- Embers: little sparks that leave the rim, drift back and up, shrink and fade.
+	for _, e in view.embers do
+		local r = view.wheelRadii[e.wheel]
+		local life = 0.55
+		local phase = t / life + e.index / FLAME_EMBERS + e.wheel * 0.37
+		local cycle = math.floor(phase)
+		local age = phase - cycle
+		local a = backAngle + (hash(cycle, e.index + e.wheel * 7) - 0.5) * math.rad(160)
+		local start = centres[e.wheel] + Vector3.new(math.cos(a), math.sin(a), 0) * r
+		local drift = trail * (age * r * 3.2) + Vector3.new(0, age * age * r * 1.5, 0)
+		local size = 0.22 * (1 - age) + 0.04
+		e.part.Size = Vector3.new(size, size, size)
+		e.part.Transparency = 0.1 + 0.9 * age
+		table.insert(cframes, CFrame.new(start + drift + Vector3.new(0, 0, 0.5)) * CFrame.Angles(0, 0, age * 4 + e.index))
 	end
 	workspace:BulkMoveTo(view.flameParts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 end
@@ -409,8 +563,12 @@ function BikeView.update(
 		return
 	end
 
-	view.wheelSpin += (x - view.lastX) / R
+	local dx = x - view.lastX
+	view.wheelSpin += dx / R
 	view.lastX = x
+	if dt > 0 and math.abs(dx) < 50 then
+		view.speedX += (dx / dt - view.speedX) * math.min(1, dt * 6)
+	end
 	local pivot = CFrame.new(x, y, 0) * CFrame.Angles(0, 0, angle)
 	view.pivot = pivot
 
@@ -418,11 +576,12 @@ function BikeView.update(
 	local cframes = view.cframes
 	for i, part in view.parts do
 		local o = view.offsets[i]
-		local wheelIndex = table.find(view.wheelSpokes, part)
-		if wheelIndex then
+		local spokeIndex = table.find(view.wheelSpokes, part)
+		if spokeIndex then
 			-- Smaller wheels turn faster for the same distance.
-			local turn = view.wheelSpin * R / view.wheelRadii[wheelIndex]
-			o = CFrame.new(view.wheelAxles[wheelIndex]) * CFrame.Angles(0, 0, -turn)
+			local w = view.spokeWheel[spokeIndex]
+			local turn = view.wheelSpin * R / view.wheelRadii[w]
+			o = CFrame.new(view.wheelAxles[w]) * CFrame.Angles(0, 0, view.spokeAngle[spokeIndex] - turn)
 		end
 		cframes[i] = o
 	end

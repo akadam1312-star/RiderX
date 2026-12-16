@@ -41,6 +41,7 @@ local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by
 local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
+local clearedShown = 0 -- section points already popped this run
 
 local runId: number? = nil
 local predictor: Prediction.Predictor? = nil
@@ -163,6 +164,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		-- A fresh course every run; more pages arrive from the server as the bike goes.
 		local lv, gen = Infinite.newCourse(seed :: number)
 		infiniteGen = gen
+		clearedShown = 0
 		showLevel(lv)
 	end
 	runId = id
@@ -485,7 +487,18 @@ local function onRender(dt: number)
 	end
 	Music.update(dt, if RaceUi.isRacing() then "race" elseif isInfinite() then "infinite" else "levels", s)
 	local prof = profile
-	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil)
+	local gen = infiniteGen
+	local infScore: number? = nil
+	if isInfinite() and gen and s then
+		-- Pop the points for each section you get past.
+		local cleared = Infinite.clearedPoints(gen.layout, s.maxX)
+		if cleared > clearedShown then
+			Hud.popPoints(hud, `+{cleared - clearedShown}  CLEARED`)
+			clearedShown = cleared
+		end
+		infScore = s.score + cleared
+	end
+	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil, infScore)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
 end
 
