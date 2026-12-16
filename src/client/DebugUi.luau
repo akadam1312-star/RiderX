@@ -1,46 +1,77 @@
 --!strict
 -- Debug menu. The button only shows when the server says this player is a debug
 -- user (adam's account, or anyone in Studio); the server checks every action again.
+-- A few buttons are client-only previews (win animations, loot box openings) that
+-- change nothing on the server.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hud = require("./Hud")
+local Progression = require(ReplicatedStorage.Shared.Progression)
 local Remotes = require("./Remotes")
 local Theme = require("./Theme")
+local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
+local WinFx = require("./WinFx")
+
+export type Callbacks = {
+	playWin: (WinFx.Kind) -> (),
+	testBox: (Progression.Reward) -> (),
+}
 
 local DebugUi = {}
 
-type Action = { id: string, label: string, localOnly: boolean? }
+type Action = { id: string, label: string }
 
 local ACTIONS: { Action } = {
 	{ id = "shards100", label = "+100 SHARDS" },
-	{ id = "xp500", label = "+500 XP" },
+	{ id = "xp500", label = "+500 XP (LOOT BOXES)" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
+	{ id = "unlockFx", label = "UNLOCK ALL WIN ANIMATIONS" },
 	{ id = "resetShards", label = "RESET PICKED-UP SHARDS" },
 	{ id = "resetAll", label = "RESET MY PROFILE" },
-	{ id = "winFx", label = "PLAY WIN ANIMATION", localOnly = true },
+}
+
+-- Win animations to try, in order, and loot box prizes to preview (one per rarity).
+local WIN_ORDER: { WinFx.Kind } = { "basic" }
+for _, a in WinAnims.LIST do
+	table.insert(WIN_ORDER, a.id :: WinFx.Kind)
+end
+local BOX_PREVIEWS: { { label: string, reward: Progression.Reward } } = {
+	{ label = "SHARDS", reward = { kind = "shards", amount = 6 } },
+	{ label = "COMMON", reward = { kind = "ride", id = "bicycle" } },
+	{ label = "RARE", reward = { kind = "ride", id = "limo" } },
+	{ label = "EPIC", reward = { kind = "ride", id = "monster" } },
+	{ label = "LEGENDARY", reward = { kind = "ride", id = "vortex" } },
 }
 
 local button: TextButton? = nil
 
--- `playWin` shows the chosen race win animation where you are (client only).
-function DebugUi.build(hud: Hud.Hud, playWin: () -> ())
+local function winLabel(kind: WinFx.Kind): string
+	local a = WinAnims.get(kind)
+	return `TRY WIN: {if a then string.upper(a.name) else "PLAIN"}`
+end
+
+function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	local b = Hud.topButton(hud, "DebugButton", "DEBUG", 3)
 	b.Visible = false
 	button = b
 	local panel = Hud.panel(hud, "DebugPanel")
-	panel.Size = UDim2.fromScale(0.3, 0.62)
-	local list = Instance.new("UIListLayout")
-	list.Padding = UDim.new(0.03, 0)
-	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	list.VerticalAlignment = Enum.VerticalAlignment.Center
-	list.SortOrder = Enum.SortOrder.LayoutOrder
-	list.Parent = panel
-	for i, action in ACTIONS do
+	panel.Size = UDim2.fromScale(0.46, 0.5)
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromScale(0.46, 0.13)
+	grid.CellPadding = UDim2.fromScale(0.03, 0.03)
+	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	grid.VerticalAlignment = Enum.VerticalAlignment.Center
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = panel
+
+	local order = 0
+	local function add(label: string, onClick: (TextButton) -> ()): TextButton
+		order += 1
 		local a = Instance.new("TextButton")
-		a.Name = action.id
-		a.LayoutOrder = i
-		a.Size = UDim2.fromScale(0.85, 0.12)
+		a.LayoutOrder = order
 		a.BackgroundColor3 = Color3.fromRGB(40, 10, 30)
-		a.Text = action.label
+		a.Text = label
 		a.TextColor3 = Theme.text
 		a.Font = Enum.Font.GothamBlack
 		a.TextScaled = true
@@ -53,16 +84,36 @@ function DebugUi.build(hud: Hud.Hud, playWin: () -> ())
 		local pad = Instance.new("UIPadding")
 		pad.PaddingTop = UDim.new(0.2, 0)
 		pad.PaddingBottom = UDim.new(0.2, 0)
+		pad.PaddingLeft = UDim.new(0.04, 0)
+		pad.PaddingRight = UDim.new(0.04, 0)
 		pad.Parent = a
 		a.Activated:Connect(function()
-			if action.localOnly then
-				Hud.closePanels(hud)
-				playWin()
-			else
-				Remotes.Debug:FireServer(action.id)
-			end
+			onClick(a)
+		end)
+		return a
+	end
+
+	for _, action in ACTIONS do
+		add(action.label, function()
+			Remotes.Debug:FireServer(action.id)
 		end)
 	end
+	-- Client-only previews. Each click plays one, then the label moves to the next.
+	local winIndex = 1
+	add(winLabel(WIN_ORDER[1]), function(self)
+		Hud.closePanels(hud)
+		cb.playWin(WIN_ORDER[winIndex])
+		winIndex = winIndex % #WIN_ORDER + 1
+		self.Text = winLabel(WIN_ORDER[winIndex])
+	end)
+	local boxIndex = 1
+	add(`TEST LOOT BOX: {BOX_PREVIEWS[1].label}`, function(self)
+		Hud.closePanels(hud)
+		cb.testBox(BOX_PREVIEWS[boxIndex].reward)
+		boxIndex = boxIndex % #BOX_PREVIEWS + 1
+		self.Text = `TEST LOOT BOX: {BOX_PREVIEWS[boxIndex].label}`
+	end)
+
 	b.Activated:Connect(function()
 		local open = not panel.Visible
 		Hud.closePanels(hud)

@@ -21,7 +21,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "basic"
 
 export type Context = {
 	bike: BikeView.BikeView,
@@ -33,12 +33,6 @@ export type Context = {
 
 local WinFx = {}
 
-WinFx.KINDS = {
-	{ id = "monster" :: Kind, label = "MONSTER TRUCK" },
-	{ id = "reassemble" :: Kind, label = "REASSEMBLE" },
-	{ id = "squish" :: Kind, label = "SQUISH" },
-	{ id = "breakthrough" :: Kind, label = "BREAKTHROUGH" },
-}
 
 local R = Config.Bike.wheelRadius
 local BAR_HEIGHT = 30
@@ -575,12 +569,31 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 end
 
 ---------------------------------------------------------------------------------------
+-- Plain (no win animation equipped): a white outline swells off you and YOU WON lands.
+
+local function basic(fx: Player_, ctx: Context): Step
+	local popped = 0
+	return function(t, dt)
+		BikeView.update(fx.bike, ctx.x, ctx.y, ctx.angle, 0, false, dt)
+		if popped < 2 and t > popped * 0.35 then
+			popped += 1
+			BikeView.popPerfect(fx.bike)
+		end
+		if t > 0.15 and not fx.wonAt then
+			showWon(fx)
+		end
+		fx.focus = Vector3.new(ctx.x + 8, ctx.y + 4, 0)
+	end
+end
+
+---------------------------------------------------------------------------------------
 
 local BUILDERS: { [Kind]: (Player_, Context) -> Step } = {
 	monster = monster,
 	reassemble = reassemble,
 	squish = squish,
 	breakthrough = breakthrough,
+	basic = basic,
 }
 
 function WinFx.isPlaying(): boolean
@@ -606,9 +619,8 @@ function WinFx.stop()
 	BikeView.setVisible(fx.bike, true)
 end
 
--- A random kind.
-function WinFx.randomKind(): Kind
-	return WinFx.KINDS[rng:NextInteger(1, #WinFx.KINDS)].id
+function WinFx.isKind(id: string): boolean
+	return BUILDERS[id :: Kind] ~= nil
 end
 
 function WinFx.play(kind: Kind, ctx: Context)
