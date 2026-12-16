@@ -9,14 +9,26 @@ local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 
+-- A tile is a strip of the level built while the camera is near it, so long courses
+-- (infinite mode) never have more than a screen or two of parts at once.
+type Tile = { folder: Folder, forget: { () -> () } }
+type Builder = (Tile) -> ()
+
 export type LevelView = {
 	folder: Folder,
-	givers: { BasePart },
 	backdrop: BasePart,
-	movers: { Model }, -- one per level.movers entry, pivot at the origin
-	obstacles: { Model }, -- one per def.obstacles entry, pivot at the obstacle centre
-	shards: { BasePart },
-	rotors: { Model }, -- one per def.rotors entry, pivot at its centre
+	level: Track.CompiledLevel,
+	builders: { [number]: { Builder } }, -- tile index -> what to build there
+	tiles: { [number]: Tile }, -- tiles currently built
+	firstTile: number?, -- range of tiles currently built
+	lastTile: number?,
+	-- Built pieces that move or animate, by index in the level's lists. Entries are
+	-- missing while their tile isn't built.
+	givers: { [number]: BasePart },
+	movers: { [number]: Model },
+	obstacles: { [number]: Model },
+	shards: { [number]: BasePart },
+	rotors: { [number]: Model },
 	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
 
@@ -45,8 +57,8 @@ type TrackColors = { line: Color3, halo: Color3, glow: Color3 }
 local STATIC_COLORS: TrackColors = { line = Theme.track, halo = Theme.trackHalo, glow = Theme.glow }
 local MOVER_COLORS: TrackColors = { line = Theme.mover, halo = Theme.moverHalo, glow = Theme.moverGlow }
 
-local function buildTrack(segments: { Track.Segment }, parent: Instance, colors: TrackColors)
-	for i, seg in segments do
+local function buildSegment(seg: Track.Segment, i: number, parent: Instance, colors: TrackColors)
+	do
 		local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
 		local len = math.sqrt(dx * dx + dy * dy)
 		local mid = Vector3.new((seg.x0 + seg.x1) / 2, (seg.y0 + seg.y1) / 2, 0)
@@ -88,6 +100,12 @@ local function buildTrack(segments: { Track.Segment }, parent: Instance, colors:
 			})
 			joint.Shape = Enum.PartType.Cylinder
 		end
+	end
+end
+
+local function buildTrack(segments: { Track.Segment }, parent: Instance, colors: TrackColors)
+	for i, seg in segments do
+		buildSegment(seg, i, parent, colors)
 	end
 end
 
@@ -186,31 +204,30 @@ local function buildBackdrop(parent: Instance): BasePart
 	return p
 end
 
--- Dark mountain silhouettes between the track and the backdrop, for depth.
-local function buildSilhouettes(level: Track.CompiledLevel, parent: Instance)
-	local segs = level.segments
-	local minX, maxX = segs[1].x0 - 200, segs[#segs].x1 + 200
-	-- Ground height near x (gaps use the closest segment), so peaks sit behind the track.
-	local function groundNear(x: number): number
-		local best, bestDist = 0, math.huge
-		for _, seg in segs do
-			local d = if x < seg.x0 then seg.x0 - x elseif x > seg.x1 then x - seg.x1 else 0
-			if d < bestDist then
-				bestDist = d
-				best = if x <= seg.x0 then seg.y0 elseif x >= seg.x1 then seg.y1 else (seg.y0 + seg.y1) / 2
-			end
+-- Ground height near x (over a gap, the closest ground within reach), so background
+-- peaks sit behind the track.
+local function groundNear(level: Track.CompiledLevel, x: number): number
+	for d = 0, 200, 20 do
+		local y = Track.heightAt(level, x - d) or Track.heightAt(level, x + d)
+		if y then
+			return y
 		end
-		return best
 	end
-	local rng = Random.new(7) -- fixed seed: same skyline every time
-	local x = minX
-	while x < maxX do
+	return 0
+end
+
+-- Dark mountain silhouettes between the track and the backdrop, for depth. Each tile
+-- gets its own fixed-seed skyline, so it looks the same every time it's rebuilt.
+local function buildSilhouettes(level: Track.CompiledLevel, x0: number, x1: number, seed: number, parent: Instance)
+	local rng = Random.new(seed)
+	local x = x0 + rng:NextNumber(0, 20)
+	while x < x1 do
 		local w = rng:NextNumber(30, 70)
 		local h = rng:NextNumber(25, 60)
 		local peak = basePart({
 			name = "Silhouette",
 			size = Vector3.new(w, h, 1),
-			cframe = CFrame.new(x, groundNear(x) - 35 + h / 2, -45) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-20, 20))),
+			cframe = CFrame.new(x, groundNear(level, x) - 35 + h / 2, -45) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-20, 20))),
 			color = Theme.silhouette,
 			parent = parent,
 		})
@@ -402,57 +419,159 @@ local function buildPit(pit: { x0: number, x1: number, y: number }, parent: Inst
 	end
 end
 
+local TILE = 100
+local BEHIND = 250 -- studs of level kept built behind the camera
+local AHEAD = 320 -- and ahead of it
+
+local function tileOf(x: number): number
+	return math.floor(x / TILE)
+end
+
+-- Remember that `map[index]` was built in `tile`, so it is forgotten when the tile goes.
+local function track<T>(tile: Tile, map: { [number]: T }, index: number, inst: T)
+	map[index] = inst
+	table.insert(tile.forget, function()
+		map[index] = nil
+	end)
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"
-	buildTrack(level.segments, folder, STATIC_COLORS)
-	local movers: { Model } = {}
-	for i, m in level.movers do
-		movers[i] = buildMover(m, i, folder)
-	end
-	local obstacles: { Model } = {}
-	for i, o in level.def.obstacles or {} do
-		obstacles[i] = buildObstacle(o, i, folder)
-	end
-	for i, sp in level.def.spikes do
-		buildSpike(sp, i, folder)
-	end
-	local givers: { BasePart } = {}
-	for i, g in level.def.givers do
-		givers[i] = buildGiver(g, i, folder)
-	end
-	for _, bx in level.def.boosts or {} do
-		buildBoostMark(level, bx, folder)
-	end
-	local rotors: { Model } = {}
-	for i, r in level.def.rotors or {} do
-		rotors[i] = buildRotor(r, i, folder)
-	end
-	for _, pit in level.def.pits or {} do
-		buildPit(pit, folder)
-	end
-	local shards: { BasePart } = {}
-	for i, sh in level.def.shards or {} do
-		shards[i] = buildShard(sh, i, folder)
-	end
-	buildFinish(level, folder)
-	buildSilhouettes(level, folder)
-	local backdrop = buildBackdrop(folder)
-	folder.Parent = workspace
-	return {
+	local def = level.def
+	local view: LevelView = {
 		folder = folder,
-		givers = givers,
-		backdrop = backdrop,
-		movers = movers,
-		obstacles = obstacles,
-		shards = shards,
-		rotors = rotors,
+		backdrop = buildBackdrop(folder),
+		level = level,
+		builders = {},
+		tiles = {},
+		firstTile = nil,
+		lastTile = nil,
+		givers = {},
+		movers = {},
+		obstacles = {},
+		shards = {},
+		rotors = {},
 		banked = {},
 	}
+	local function at(x: number, b: Builder)
+		local t = tileOf(x)
+		local list = view.builders[t]
+		if list then
+			table.insert(list, b)
+		else
+			view.builders[t] = { b }
+		end
+	end
+
+	for i, seg in level.segments do
+		at((seg.x0 + seg.x1) / 2, function(tile)
+			buildSegment(seg, i, tile.folder, STATIC_COLORS)
+		end)
+	end
+	for i, m in level.movers do
+		at((m.minX + m.maxX) / 2, function(tile)
+			track(tile, view.movers, i, buildMover(m, i, tile.folder))
+		end)
+	end
+	for i, o in def.obstacles or {} do
+		at(o.x, function(tile)
+			track(tile, view.obstacles, i, buildObstacle(o, i, tile.folder))
+		end)
+	end
+	for i, sp in def.spikes do
+		at(sp.x, function(tile)
+			buildSpike(sp, i, tile.folder)
+		end)
+	end
+	for i, g in def.givers do
+		at(g.x, function(tile)
+			track(tile, view.givers, i, buildGiver(g, i, tile.folder))
+		end)
+	end
+	for _, bx in def.boosts or {} do
+		at(bx, function(tile)
+			buildBoostMark(level, bx, tile.folder)
+		end)
+	end
+	for i, r in def.rotors or {} do
+		at(r.x, function(tile)
+			track(tile, view.rotors, i, buildRotor(r, i, tile.folder))
+		end)
+	end
+	for _, pit in def.pits or {} do
+		at((pit.x0 + pit.x1) / 2, function(tile)
+			buildPit(pit, tile.folder)
+		end)
+	end
+	for i, sh in def.shards or {} do
+		at(sh.x, function(tile)
+			track(tile, view.shards, i, buildShard(sh, i, tile.folder))
+		end)
+	end
+	if def.finishX < math.huge then
+		at(def.finishX, function(tile)
+			buildFinish(level, tile.folder)
+		end)
+	end
+	-- Background peaks along the whole course, a tile at a time.
+	local segs = level.segments
+	for t = tileOf(segs[1].x0 - 200), tileOf(segs[#segs].x1 + 200) do
+		at(t * TILE, function(tile)
+			buildSilhouettes(level, t * TILE, (t + 1) * TILE, t, tile.folder)
+		end)
+	end
+
+	folder.Parent = workspace
+	return view
 end
 
 function LevelView.destroy(view: LevelView)
 	view.folder:Destroy()
+end
+
+local function dropTile(view: LevelView, t: number)
+	local tile = view.tiles[t]
+	if not tile then
+		return
+	end
+	view.tiles[t] = nil
+	for _, forget in tile.forget do
+		forget()
+	end
+	tile.folder:Destroy()
+end
+
+local function makeTile(view: LevelView, t: number)
+	local builders = view.builders[t]
+	if view.tiles[t] or not builders then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = `Tile{t}`
+	local tile: Tile = { folder = folder, forget = {} }
+	for _, b in builders do
+		b(tile)
+	end
+	folder.Parent = view.folder
+	view.tiles[t] = tile
+end
+
+-- Build the tiles around the camera and drop the ones it has left behind.
+local function stream(view: LevelView, cameraX: number)
+	local first, last = tileOf(cameraX - BEHIND), tileOf(cameraX + AHEAD)
+	if first == view.firstTile and last == view.lastTile then
+		return
+	end
+	for t in view.tiles do
+		if t < first or t > last then
+			dropTile(view, t)
+		end
+	end
+	for t = first, last do
+		makeTile(view, t)
+	end
+	view.firstTile, view.lastTile = first, last
 end
 
 -- `simTime` is the run time the bike is drawn at, so moving pieces line up with the
@@ -465,6 +584,7 @@ function LevelView.update(
 	cameraY: number,
 	simTime: number
 )
+	stream(view, cameraX)
 	for i, model in view.movers do
 		local ox, oy = Track.motionOffset(level.movers[i].def.motion, simTime)
 		model:PivotTo(CFrame.new(ox, oy, 0))

@@ -63,6 +63,7 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		meter = 0,
 		phaseTime = 0,
 		maxX = x,
+		lastGroundY = y,
 		usedGivers = {},
 		shards = {},
 		passedSpikes = {},
@@ -383,7 +384,8 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 
 	local def = level.def
 	local r2 = Ph.giverRadius * Ph.giverRadius
-	for i, g in def.givers do
+	for _, i in Track.near(level, "givers", s.x) do
+		local g = def.givers[i]
 		local dx, dy = s.x - g.x, s.y - g.y
 		if dx * dx + dy * dy <= r2 and not table.find(s.usedGivers, i) then
 			table.insert(s.usedGivers, i)
@@ -391,7 +393,9 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 			emit(events, { kind = "PhaseRefill", index = i })
 		end
 	end
-	for i, sh in def.shards or {} do
+	local shardDefs = def.shards
+	for _, i in if shardDefs then Track.near(level, "shards", s.x) else {} do
+		local sh = (shardDefs :: { Types.Vec2 })[i]
 		local dx, dy = s.x - sh.x, s.y - sh.y
 		if dx * dx + dy * dy <= Config.Shards.pickupRadius ^ 2 and not table.find(s.shards, i) then
 			table.insert(s.shards, i)
@@ -399,7 +403,8 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 		end
 	end
 
-	for i, sp in def.spikes do
+	for _, i in Track.near(level, "spikes", s.x) do
+		local sp = def.spikes[i]
 		if math.abs(sp.x - s.x) < sp.w + 4 and touchesSpike(s, sp) then
 			if not hitHazard(s, i, "Spiked", events) then
 				return
@@ -410,7 +415,8 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	if obstacles then
 		local t = timeOf(s)
 		local base = #def.spikes
-		for j, o in obstacles do
+		for _, j in Track.near(level, "obstacles", s.x) do
+			local o = obstacles[j]
 			local m = o.motion
 			local reach = math.max(o.hx, o.hy) * 1.5 + 4 + (if m then math.abs(m.dx) else 0)
 			if math.abs(o.x - s.x) < reach and touchesObstacle(s, o, t) then
@@ -425,7 +431,8 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	if rotors then
 		local t = timeOf(s)
 		local base = #def.spikes + #(def.obstacles or {})
-		for j, r in rotors do
+		for _, j in Track.near(level, "rotors", s.x) do
+			local r = rotors[j]
 			local m = r.motion
 			if r.spiked and math.abs(r.x - s.x) < r.radius + 4 + (if m then math.abs(m.dx) else 0) then
 				if touchesRotor(s, r, t) and not hitHazard(s, base + j, "Spiked", events) then
@@ -435,14 +442,19 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 		end
 	end
 
-	for _, pit in def.pits or {} do
+	local pits = def.pits
+	for _, pi in if pits then Track.near(level, "pits", s.x) else {} do
+		local pit = (pits :: { { x0: number, x1: number, y: number } })[pi]
 		if s.x > pit.x0 and s.x < pit.x1 and s.y < pit.y then
 			crash(s, "Spiked", events)
 			return
 		end
 	end
 
-	if s.y < def.killY then
+	if s.grounded then
+		s.lastGroundY = s.y
+	end
+	if s.y < def.killY or (def.fallDepth ~= nil and s.y < s.lastGroundY - def.fallDepth) then
 		crash(s, "Fell", events)
 		return
 	end

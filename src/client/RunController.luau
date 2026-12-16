@@ -14,6 +14,7 @@ local CameraController = require("./CameraController")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Hud = require("./Hud")
+local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
@@ -36,6 +37,7 @@ local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by
 
 local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
+local infiniteSeed: number? = nil -- seed of the infinite course currently built
 
 local runId: number? = nil
 local predictor: Prediction.Predictor? = nil
@@ -62,6 +64,7 @@ type ProfileView = {
 	owned: { string },
 	equipped: string,
 	collected: { [string]: { number } },
+	bestInfinite: number,
 	debug: boolean,
 }
 local profile: ProfileView? = nil
@@ -81,20 +84,38 @@ local function requestStart()
 	Remotes.RequestStart:FireServer(levelId)
 end
 
-local function loadLevel(id: string)
-	local nextLevel = LevelRegistry.get(id)
-	if not nextLevel then
-		return
-	end
-	levelId = id
-	level = nextLevel
+local function isInfinite(): boolean
+	return levelId == Infinite.ID
+end
+
+local function showLevel(lv: Track.CompiledLevel)
+	level = lv
 	if levelView then
 		LevelView.destroy(levelView)
 	end
-	local view = LevelView.build(level)
+	local view = LevelView.build(lv)
 	levelView = view
 	local prof = profile
-	view.banked = if prof then prof.collected[id] or {} else {}
+	view.banked = if prof then prof.collected[levelId] or {} else {}
+end
+
+local function loadLevel(id: string)
+	if id == Infinite.ID then
+		-- The course is built once the server sends the seed (a new one every run).
+		levelId = id
+		infiniteSeed = nil
+		if levelView then
+			LevelView.destroy(levelView)
+			levelView = nil
+		end
+	else
+		local nextLevel = LevelRegistry.get(id)
+		if not nextLevel then
+			return
+		end
+		levelId = id
+		showLevel(nextLevel)
+	end
 	local b = bests[id]
 	ghostData = if b then b.ghost else nil
 	bestTicks = if b then b.ticks else nil
@@ -104,15 +125,26 @@ local function loadLevel(id: string)
 	result = nil
 	BikeView.reset(bike)
 	BikeView.setVisible(ghostBike, false)
-	Hud.setLevelName(hud, level.def.name)
-	Hud.showMessage(hud, string.upper(level.def.name), "Hold to ride")
+	local name = if isInfinite() then Infinite.NAME else level.def.name
+	Hud.setLevelName(hud, name)
+	Hud.showMessage(hud, string.upper(name), "Hold to ride")
 	requestedAt = -math.huge
 	requestStart()
 end
 
-local function onRunStarted(id: unknown, startedLevel: unknown)
+local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown)
 	if typeof(id) ~= "number" or startedLevel ~= levelId then
 		return
+	end
+	if isInfinite() then
+		if not Infinite.isSeed(seed) then
+			return
+		end
+		local newSeed = seed :: number
+		if newSeed ~= infiniteSeed then
+			infiniteSeed = newSeed
+			showLevel(Infinite.compile(newSeed))
+		end
 	end
 	runId = id
 	predictor = Prediction.new(level, HISTORY_TICKS)
@@ -146,7 +178,11 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "PhaseRefill" then
 		Hud.popPoints(hud, "PHASE READY")
 	elseif e.kind == "Finish" then
-		Hud.showMessage(hud, Hud.formatTime(e.ticks), "FINISHED")
+		if isInfinite() then
+			Hud.showMessage(hud, "YOU REACHED THE END", "")
+		else
+			Hud.showMessage(hud, Hud.formatTime(e.ticks), "FINISHED")
+		end
 	end
 end
 
@@ -190,6 +226,17 @@ local function onRunResult(id: unknown, r: unknown)
 		bestTicks = res.bestTicks
 	end
 	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
+	if isInfinite() then
+		local best = res.bestScore
+		local title = if res.isBest then `NEW HIGH SCORE  {res.score}` else `{res.score} pts`
+		local sub = `{res.flips} flips`
+		if not res.isBest and typeof(best) == "number" and best > 0 then
+			sub ..= `  ·  high score {best}`
+		end
+		Hud.showMessage(hud, title, `{sub}  ·  {tap} to ride again`)
+		pressesAtEnd = InputController.pressCount()
+		return
+	end
 	local retryHint = if LevelRegistry.nextId(levelId) then `{tap} for next level` else `{tap} to ride again`
 	if res.kind == "finish" and res.ticks then
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
@@ -255,6 +302,7 @@ local function onProfile(data: unknown)
 		owned = d.owned,
 		equipped = d.equipped,
 		collected = if typeof(d.collected) == "table" then d.collected else {},
+		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
 		debug = d.debug == true,
 	}
 	profile = view
@@ -390,7 +438,8 @@ local function onRender(dt: number)
 			LevelView.update(view, s, level, CameraController.focusX(), y, simTime)
 		end
 	end
-	Hud.update(hud, s, bestTicks)
+	local prof = profile
+	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
 end
 
@@ -416,6 +465,7 @@ function RunController.start()
 		local def = (LevelRegistry.get(id) :: Track.CompiledLevel).def
 		table.insert(entries, { id = id, name = def.name })
 	end
+	table.insert(entries, { id = Infinite.ID, name = "INFINITE" })
 	Hud.buildLevelSelect(hud, entries, loadLevel)
 
 	loadLevel(levelId)

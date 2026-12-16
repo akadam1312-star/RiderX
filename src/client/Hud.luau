@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -301,13 +302,24 @@ function Hud.new(isTouch: boolean): Hud
 	}
 end
 
-function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?)
-	hud.best.Text = if bestTicks then `BEST {formatTime(bestTicks)}` else ""
+-- `infiniteBest` is set in infinite mode: no timer there, the score counts flips and
+-- distance, and the corner shows the high score and how far you've ridden.
+function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infiniteBest: number?)
+	if infiniteBest then
+		hud.best.Text = if infiniteBest > 0 then `HIGH {infiniteBest}` else ""
+	else
+		hud.best.Text = if bestTicks then `BEST {formatTime(bestTicks)}` else ""
+	end
 	if not state then
 		return
 	end
-	hud.score.Text = tostring(state.score)
-	hud.timer.Text = formatTime(state.finishTick or state.tick)
+	if infiniteBest then
+		hud.score.Text = tostring(Infinite.score(state))
+		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / 4)} m`
+	else
+		hud.score.Text = tostring(state.score)
+		hud.timer.Text = formatTime(state.finishTick or state.tick)
+	end
 
 	local chain = BikeSim.displayChain(state)
 	if chain ~= hud.lastChain then
