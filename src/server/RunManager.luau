@@ -54,7 +54,8 @@ local players: { [Player]: PlayerData } = {}
 -- race hasn't started), and a callback when any run ends.
 type Hooks = {
 	raceFor: ((Player) -> (string?, number?))?,
-	onRunEnd: ((Player, string, Types.BikeState) -> ())?,
+	-- (player, levelId, final state, os.clock() when the run started)
+	onRunEnd: ((Player, string, Types.BikeState, number) -> ())?,
 }
 RunManager.hooks = {} :: Hooks
 local rng = Random.new()
@@ -179,7 +180,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	sendGhostIfChanged(player, d, run.levelId)
 	local onEnd = RunManager.hooks.onRunEnd
 	if onEnd and not invalidReason then
-		onEnd(player, run.levelId, s)
+		onEnd(player, run.levelId, s, run.startClock)
 	end
 end
 

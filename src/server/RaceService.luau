@@ -2,7 +2,8 @@
 -- Races and duels. Everyone in a race rides the same level at the same time; each
 -- player's run is an ordinary server-checked run (RunManager), and this service only
 -- groups them, counts down, shares positions so racers can see each other, and ranks
--- the finishers. A crash restarts you at the start of the level, and the race goes on.
+-- the finishers. A crash restarts you at the start of the level, and the race goes on;
+-- your race time keeps running from GO through every crash until you finish.
 --
 -- Race: join the queue; once two players are in, it waits a few seconds for more,
 -- then starts on a random level. Duel: challenge one player in the server; if they
@@ -182,14 +183,17 @@ local function leaveRace(player: Player)
 	end
 end
 
-local function onRunEnd(player: Player, levelId: string, s: Types.BikeState)
+local function onRunEnd(player: Player, levelId: string, s: Types.BikeState, runStart: number)
 	local race = raceOf[player]
 	if not race or not race.started or levelId ~= race.levelId then
 		return
 	end
 	race.furthest[player] = math.max(race.furthest[player] or -math.huge, s.maxX)
 	if s.status == "finished" and race.finishTicks[player] == nil then
-		race.finishTicks[player] = s.finishTick or s.tick
+		-- Race time runs from GO, not from your latest restart: the time already gone
+		-- when this run started (crashes and restarts included) plus this run's ticks.
+		local before = math.max(0, math.floor((runStart - race.startAt) * Config.TICK_RATE + 0.5))
+		race.finishTicks[player] = before + (s.finishTick or s.tick)
 		table.insert(race.finishOrder, player)
 		local place = #race.finishOrder
 		for _, p in race.players do

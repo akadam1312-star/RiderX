@@ -4,6 +4,7 @@
 -- simulation is the one that counts). Also drives the ghost, HUD and effects, and
 -- switches levels (level picker, and "next level" after a finish).
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -21,6 +22,7 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local LevelView = require("./LevelView")
 local Music = require("./Music")
 local RaceUi = require("./RaceUi")
+local WinFx = require("./WinFx")
 local RaceView = require("./RaceView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
 local DebugUi = require("./DebugUi")
@@ -43,6 +45,7 @@ local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
 local clearedShown = 0 -- section points already popped this run
+local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
 local runId: number? = nil
 local predictor: Prediction.Predictor? = nil
@@ -111,6 +114,7 @@ local stayOnLevel = false -- after a race, a click rides the same level again
 -- `waitForServer`: a race level; the server starts the run itself at GO.
 local function loadLevel(id: string, waitForServer: boolean?)
 	stayOnLevel = false
+	WinFx.stop()
 	if id == Infinite.ID then
 		-- The course is built once the server sends the seed (a new one every run).
 		levelId = id
@@ -151,6 +155,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 	if typeof(id) ~= "number" or typeof(startedLevel) ~= "string" then
 		return
 	end
+	WinFx.stop()
 	if startedLevel ~= levelId then
 		-- The server can start a race run on another level; otherwise it's stale.
 		if typeof(raceId) ~= "number" or not LevelRegistry.get(startedLevel) then
@@ -201,7 +206,9 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "PhaseRefill" then
 		Hud.popPoints(hud, "PHASE READY")
 	elseif e.kind == "Finish" then
-		Hud.showMessage(hud, Hud.formatTime(e.ticks), "FINISHED")
+		local go = RaceUi.goTime()
+		local ticks = if go then math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE)) else e.ticks
+		Hud.showMessage(hud, Hud.formatTime(ticks), "FINISHED")
 	end
 end
 
@@ -463,8 +470,10 @@ local function onRender(dt: number)
 		local x = prev.x + (s.x - prev.x) * alpha
 		local y = prev.y + (s.y - prev.y) * alpha
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
-		BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
-		CameraController.update(x, y, dt)
+		if not WinFx.isPlaying() then -- a win animation has the bike and camera
+			BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
+			CameraController.update(x, y, dt)
+		end
 		RaceView.render(dt)
 
 		local g = ghostData
@@ -501,8 +510,27 @@ local function onRender(dt: number)
 		end
 		infScore = s.score + cleared
 	end
-	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil, infScore)
+	-- Race clock: from GO, through crashes, frozen when you finish.
+	local raceTicks: number? = nil
+	local go = RaceUi.goTime()
+	if go and s then
+		if raceFinishTicks == nil and s.status == "finished" then
+			raceFinishTicks = math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE))
+		end
+		raceTicks = raceFinishTicks or math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE))
+	end
+	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil, infScore, raceTicks)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
+end
+
+-- Play a win animation where the bike is now.
+local function playWin(kind: WinFx.Kind)
+	local p = predictor
+	local s = if p then p.state else nil
+	if not s then
+		return
+	end
+	WinFx.play(kind, { bike = bike, level = level, x = s.x, y = s.y, angle = s.angle })
 end
 
 function RunController.start()
@@ -511,7 +539,9 @@ function RunController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
 	setVehicle(Vehicles.STARTER_ID)
 	ShopUi.build(hud)
-	DebugUi.build(hud)
+	DebugUi.build(hud, function()
+		playWin(RaceUi.winKind())
+	end)
 	Music.start(hud)
 	Sfx.start()
 
@@ -530,11 +560,18 @@ function RunController.start()
 	RaceUi.build(hud, {
 		onCountdown = function(raceLevel: string)
 			RaceView.clear()
+			raceFinishTicks = nil
 			loadLevel(raceLevel, true)
 		end,
 		onEnded = function()
 			RaceView.clear()
 			stayOnLevel = true
+		end,
+		onFinished = function(name: string, place: number)
+			local me = Players.LocalPlayer
+			if place == 1 and me and name == me.DisplayName then
+				playWin(RaceUi.winKind())
+			end
 		end,
 	})
 
