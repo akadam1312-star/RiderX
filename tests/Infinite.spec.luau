@@ -93,3 +93,13 @@ do
 	end
 	print(`  spinning bars need timing: ok ({dead}/12 blind runs hit one)`)
 end
+
+-- Distance points: one per Config.Score.distanceMeters, on top of flips and sections.
+do
+	local S = require("../src/shared/Config").Score
+	local step = S.distanceMeters * S.studsPerMeter
+	assert(Infinite.distancePoints(-50) == 0, "negative distance scored")
+	assert(Infinite.distancePoints(step - 1) == 0, "scored before the first mark")
+	assert(Infinite.distancePoints(step * 3 + 1) == 3, "wrong distance points")
+	print("  distance points ok")
+end

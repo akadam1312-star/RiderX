@@ -48,6 +48,7 @@ local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
 local clearedShown = 0 -- section points already popped this run
+local distShown = 0 -- distance points already popped this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
 local runId: number? = nil
@@ -179,6 +180,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		local lv, gen = Infinite.newCourse(seed :: number)
 		infiniteGen = gen
 		clearedShown = 0
+		distShown = 0
 		showLevel(lv)
 	end
 	runId = id
@@ -522,7 +524,12 @@ local function onRender(dt: number)
 			Hud.popPoints(hud, `+{cleared - clearedShown}  CLEARED`)
 			clearedShown = cleared
 		end
-		infScore = s.score + cleared
+		local dist = Infinite.distancePoints(s.maxX)
+		if dist > distShown then
+			Hud.popPoints(hud, `+{dist - distShown}  {dist * Config.Score.distanceMeters} m`)
+			distShown = dist
+		end
+		infScore = s.score + cleared + dist
 	end
 	-- Race clock: from GO, through crashes, frozen when you finish.
 	local raceTicks: number? = nil

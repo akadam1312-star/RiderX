@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.31"
+Config.BUILD = "v0.32"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -49,8 +49,12 @@ Config.Circle = {
 
 Config.Score = {
 	flipPoints = 1, -- per flip: a single is 1 point, a double 2, a triple 3...
-	perfectBonus = 1, -- once per perfect landing
+	perfectMultiplier = 2, -- a perfect landing doubles that jump's flip points
 	perfectTolerance = math.rad(12),
+	-- Infinite only: a point per this many metres of furthest progress. Kept slow on
+	-- purpose (sections cleared already pay for distance): flips stay the main score.
+	distanceMeters = 100,
+	studsPerMeter = 4, -- HUD distance readout and distance points
 	landTolerance = math.rad(50), -- landing further off the slope than this ends the run
 	flipGrace = math.rad(25), -- a flip counts this far before a full 360
 	flameChain = 3, -- white flames around the wheels at this chain size
