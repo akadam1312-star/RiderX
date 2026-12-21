@@ -66,6 +66,7 @@ src/shared   pure Luau, used by both sides
   Levels/        Tutorial and Level01-Level10 data
   Infinite       infinite mode: section list, difficulty weighting, seeded course builder, score
   Vehicles       every ride: rarity, price and look (plain data)
+  ShardPacks     shard packs sold for Robux (sizes, developer product ids)
   ShopStock      which rides are on sale in each 10-minute restock
   Progression    XP per run, level curve, loot box rewards
   Ghost, InputCodec, LevelRegistry, Net, Types
@@ -73,12 +74,14 @@ src/server
   RunManager     authoritative runs: replays client inputs, scores, ends runs, banks shards
   Profiles       shards banked, rides owned/equipped (DataStore, merge-safe)
   WinAnims       win animations for sale (ids, names, prices)
+  Purchases      shard packs bought with Robux: ProcessReceipt and the purchase DataStore
+  Receipts       the rules for handing out a purchase exactly once (pure, tested)
   ShopService    profile on join, shop and debug requests (all validated here)
   BestTimes      personal best + ghost in a DataStore (UpdateAsync keeps the faster)
   RaceService    race queue, duel invites, countdown, rider positions, standings
 src/client
   RunController  input -> prediction -> HUD/effects; rewinds on server mismatch
-  BikeView, LevelView, Hud, ShopUi, BoxOpening, DebugUi, RaceUi, RaceView, CameraController,
+  BikeView, LevelView, Hud, ShopUi, ShardsUi, BoxOpening, DebugUi, RaceUi, RaceView, CameraController,
   InputController, Theme
   (LevelView builds the level in 100-stud tiles around the camera and drops the ones
   behind it, so long courses never hold more than a screen or two of parts)
@@ -91,6 +94,16 @@ src/client
 - A run that falls more than 5 seconds behind real time is ended, which blocks slow-motion play.
 
 The client predicts locally so controls feel instant. Ten times a second the server sends its state. If the client's state for that tick differs, the client snaps to the server's state and replays its own inputs from there.
+
+## Selling shards for Robux
+
+Shard packs are listed in `src/shared/ShardPacks.luau`. Each needs a developer product:
+
+1. Publish the game, then open it on the [Creator Hub](https://create.roblox.com/dashboard/creations) and go to **Monetization > Developer Products**.
+2. Create one product per pack and set its price there. That is the price players pay.
+3. Copy each product's id into `productId` in `ShardPacks.luau`. Packs with id 0 show as COMING SOON.
+
+Purchases are saved in their own DataStore (`Purchases_v1`), one entry per purchase id, and Roblox is only told a purchase went through after that save worked. A repeated receipt never pays twice. To test in Studio, turn on **Game Settings > Security > Enable Studio Access to API Services**; purchases made in Studio are free.
 
 ## Tests and checks
 
