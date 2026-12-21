@@ -1,0 +1,101 @@
+--!strict
+-- Shop hover previews of the win animations: every pose is sane, each loop starts and
+-- ends on the same frame (no jump when it repeats), the poster frame shows the ride
+-- whole, and each preview actually does its thing.
+
+local WinAnims = require("../src/shared/WinAnims")
+local WinPreview = require("../src/shared/WinPreview")
+
+print("WinPreview")
+
+local FIELDS = {
+	"x",
+	"y",
+	"angle",
+	"sx",
+	"sy",
+	"burst",
+	"tint",
+	"barX",
+	"barTilt",
+	"barBreak",
+	"barFade",
+	"flash",
+	"fire",
+	"won",
+	"hide",
+}
+local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide" }
+
+local function get(p: WinPreview.Pose, k: string): number
+	return (p :: any)[k] :: number
+end
+
+-- Every shop win animation has a preview.
+for _, a in WinAnims.LIST do
+	assert(WinPreview.isKind(a.id), `{a.id} has a preview`)
+end
+
+local PERIOD = WinPreview.PERIOD
+local STEPS = 340
+for _, a in WinAnims.LIST do
+	local kind = a.id
+	local maxBurst, maxFlash, maxWon, minSy, maxSx, maxTilt, maxBreak, maxFire, maxSwing =
+		0, 0, 0, math.huge, 0, 0, 0, 0, 0
+	local prev: WinPreview.Pose? = nil
+	for i = 0, STEPS do
+		local t = PERIOD * i / STEPS
+		local p = WinPreview.pose(kind, t)
+		for _, k in FIELDS do
+			local v = get(p, k)
+			assert(v == v and v > -math.huge and v < math.huge, `{kind} {k} finite at {t}`)
+		end
+		for _, k in UNIT do
+			local v = get(p, k)
+			assert(v >= -1e-6 and v <= 1 + 1e-6, `{kind} {k} in 0..1 at {t} ({v})`)
+		end
+		assert(p.sx > 0.1 and p.sy > 0.1, `{kind} ride keeps a size at {t}`)
+		assert(p.y >= p.sy * WinPreview.WHEEL - 1e-6, `{kind} ride stays above the ground at {t}`)
+		-- Smooth while the ride is visible: no teleports between 10 ms frames.
+		if prev and p.hide < 0.99 and prev.hide < 0.99 then
+			assert(math.abs(p.x - prev.x) < 1.5, `{kind} ride jumps at {t}`)
+			assert(math.abs(p.y - prev.y) < 1.5, `{kind} ride jumps up at {t}`)
+		end
+		prev = p
+		maxBurst = math.max(maxBurst, p.burst)
+		maxFlash = math.max(maxFlash, p.flash)
+		maxWon = math.max(maxWon, p.won)
+		minSy = math.min(minSy, p.sy)
+		maxSx = math.max(maxSx, p.sx)
+		maxTilt = math.max(maxTilt, p.barTilt)
+		maxBreak = math.max(maxBreak, p.barBreak)
+		maxFire = math.max(maxFire, p.fire)
+		maxSwing = math.max(maxSwing, math.abs(p.angle))
+	end
+	assert(maxWon > 0.99, `{kind} shows YOU WON`)
+	assert(maxFlash > 0.3, `{kind} has an impact flash`)
+
+	-- Loops cleanly: the last frame is the first frame.
+	local first, last = WinPreview.pose(kind, 0), WinPreview.pose(kind, PERIOD - 1e-4)
+	for _, k in FIELDS do
+		assert(math.abs(get(first, k) - get(last, k)) < 0.02, `{kind} loops cleanly on {k}`)
+	end
+	-- Poster frame: the ride whole, at normal size, bar standing, no effects.
+	local poster = WinPreview.pose(kind, WinPreview.POSTER_T)
+	assert(poster.burst == 0 and poster.sx == 1 and poster.sy == 1 and poster.hide == 0, `{kind} poster is plain`)
+	assert(poster.barTilt == 0 and poster.barFade == 0 and poster.won == 0, `{kind} poster bar stands`)
+
+	if kind == "squish" then
+		assert(minSy < 0.4 and maxTilt > 1.2, "squish: the bar falls and flattens the ride")
+	elseif kind == "breakthrough" then
+		assert(maxBreak > 0.9 and maxFire > 0.9, "breakthrough: the bar breaks and the ride burns")
+	elseif kind == "reassemble" then
+		assert(maxBurst > 0.95 and maxSwing > 0.2, "reassemble: blows apart, then swings")
+	elseif kind == "monster" then
+		assert(maxSx > 1.9, "monster: the ride grows huge")
+	end
+end
+
+-- Unknown kinds fall back to the plain frame instead of erroring.
+assert(WinPreview.pose("nope", 1).sx == 1, "unknown kind is plain")
+print("  ok")
