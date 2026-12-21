@@ -143,7 +143,6 @@ local function label(parent: Instance, value: string, size: UDim2, pos: UDim2, c
 	l.Font = FONT
 	l.TextScaled = true
 	l.TextColor3 = color
-	l.TextStrokeTransparency = 0.4
 	l.Text = value
 	l.ZIndex = 5
 	l.Parent = parent
