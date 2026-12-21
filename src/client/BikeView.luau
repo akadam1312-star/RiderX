@@ -25,6 +25,9 @@ type Shell = {
 	startTransparency: number,
 }
 
+-- A faint outline left behind while phasing; a few are reused round-robin.
+type Echo = { parts: { BasePart }, born: number, anchor: CFrame }
+
 type Debris = {
 	part: BasePart,
 	velocity: Vector3,
@@ -62,6 +65,9 @@ export type BikeView = {
 	flameParts: { BasePart },
 	flamesLit: boolean,
 	shells: { Shell },
+	echoes: { Echo }, -- phase afterimages (made on first phase)
+	nextEcho: number,
+	echoAt: number, -- when the last afterimage was dropped
 	debris: { Debris }?,
 	pivot: CFrame,
 	cframes: { CFrame }, -- reused buffer for BulkMoveTo
@@ -81,6 +87,10 @@ local WHEEL_TURN = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
 local SHELL_LIFETIME = 0.45
 local SHELL_STAGGER = 0.07
 local MAX_SHELLS_PER_FLIP = 3
+local ECHO_COUNT = 4 -- phase afterimages alive at once
+local ECHO_EVERY = 0.06 -- seconds between afterimages
+local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
+local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
 local OUTLINE_WIDTH = 0.07 -- flip outline stroke: slim, clean lines
 local OUTLINE_Z = 0.8 -- in front of the ride
 local FLAME_TONGUES = 6
@@ -164,6 +174,9 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		flameParts = {},
 		flamesLit = false,
 		shells = {},
+		echoes = {},
+		nextEcho = 1,
+		echoAt = 0,
 		debris = nil,
 		pivot = CFrame.new(),
 		cframes = {},
@@ -571,6 +584,71 @@ local function updateShells(view: BikeView)
 	end
 end
 
+local function hideEchoes(view: BikeView)
+	for _, echo in view.echoes do
+		echo.born = -math.huge
+		for _, p in echo.parts do
+			p.Transparency = 1
+		end
+	end
+end
+
+-- Phase afterimages: while phasing, drop a faint copy of the outline where the ride
+-- is every few frames and let it fade in place, so you see the path you blur along.
+local function updateEchoes(view: BikeView, phasing: boolean)
+	local now = os.clock()
+	if phasing and now - view.echoAt >= ECHO_EVERY then
+		view.echoAt = now
+		if #view.echoes == 0 then
+			for _ = 1, ECHO_COUNT do
+				local echo: Echo = { parts = {}, born = -math.huge, anchor = CFrame.identity }
+				for _ in outlineEdges(view) do
+					local p = Instance.new("Part")
+					p.Name = "Echo"
+					p.Anchored = true
+					p.CanCollide = false
+					p.CanQuery = false
+					p.CanTouch = false
+					p.CastShadow = false
+					p.Material = Enum.Material.Neon
+					p.Color = Theme.outline
+					p.Transparency = 1
+					p.Parent = view.model
+					table.insert(echo.parts, p)
+				end
+				table.insert(view.echoes, echo)
+			end
+		end
+		local echo = view.echoes[view.nextEcho]
+		view.nextEcho = view.nextEcho % #view.echoes + 1
+		echo.born = now
+		echo.anchor = view.pivot
+		local width = OUTLINE_WIDTH * math.sqrt(view.scale)
+		for j, p in echo.parts do
+			local e = (view.outlineEdges :: { Edge })[j]
+			local o = e.cf
+			-- Sit just behind the ride so the real one always reads on top.
+			local at = o.Position * view.scale - Vector3.new(0, 0, 2 * OUTLINE_Z)
+			p.Size = Vector3.new(e.len * view.scale + width, width, 0.05)
+			p.CFrame = echo.anchor * (o - o.Position + at)
+		end
+	end
+	for _, echo in view.echoes do
+		local age = now - echo.born
+		if age < ECHO_LIFETIME then
+			local t = age / ECHO_LIFETIME
+			local transparency = ECHO_TRANSPARENCY + (1 - ECHO_TRANSPARENCY) * t
+			for _, p in echo.parts do
+				p.Transparency = transparency
+			end
+		elseif echo.parts[1] and echo.parts[1].Transparency < 1 then
+			for _, p in echo.parts do
+				p.Transparency = 1
+			end
+		end
+	end
+end
+
 function BikeView.explode(view: BikeView)
 	if view.debris then
 		return
@@ -586,6 +664,7 @@ function BikeView.explode(view: BikeView)
 	end
 	view.debris = debris
 	setFlames(view, false)
+	hideEchoes(view)
 end
 
 function BikeView.reset(view: BikeView)
@@ -599,6 +678,7 @@ function BikeView.reset(view: BikeView)
 		end
 	end
 	table.clear(view.shells)
+	hideEchoes(view)
 	setFlames(view, false)
 	setPhasing(view, false)
 	view.model.Parent = view.home
@@ -693,6 +773,9 @@ function BikeView.update(
 	setFlames(view, chain >= Config.Score.flameChain)
 	updateFlames(view, pivot)
 	setPhasing(view, phasing)
+	if not view.isGhost then
+		updateEchoes(view, phasing)
+	end
 	updateShells(view)
 end
 

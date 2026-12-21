@@ -1,7 +1,7 @@
 --!strict
 -- Palette: cyan track, indigo spikes, teal glow over black.
 -- Kept deliberately dim so the landing surface and the flip effects stay readable;
--- only the flip outlines and phase are allowed to be bright. HUD text is plain white.
+-- only the flip outlines and phase are allowed to be bright. HUD text is white with a bright outline.
 
 local Theme = {
 	track = Color3.fromRGB(0, 150, 170), -- neon, dim
@@ -22,7 +22,7 @@ local Theme = {
 	ghost = Color3.fromRGB(180, 255, 250),
 	finish = Color3.fromRGB(220, 230, 230),
 	text = Color3.fromRGB(255, 255, 255),
-	textStroke = Color3.fromRGB(0, 0, 0),
+	textStroke = Color3.fromRGB(0, 230, 255), -- bright outline round all text
 	phaseBright = Color3.fromRGB(200, 255, 245), -- meter while phasing
 	background = Color3.fromRGB(0, 0, 0),
 	silhouette = Color3.fromRGB(0, 22, 26),
