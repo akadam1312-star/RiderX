@@ -3,7 +3,7 @@
 -- equipped. Saved in a DataStore.
 --
 -- The shard balance is never stored as a number. It is worked out from what the
--- player has collected minus the price of what they own (plus any debug bonus). Saves
+-- player has collected or bought (see Purchases) minus the price of what they own (plus any debug bonus). Saves
 -- merge by union, so two servers writing at once can never lose a shard or a ride,
 -- and nothing can be duplicated. A debug reset bumps `epoch`, which wins over older
 -- data instead of merging with it.
@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
+local Purchases = require("./Purchases")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
@@ -275,7 +276,7 @@ end
 -- A ride you bought and then also won from a box is refunded (only bought rides cost).
 function Profiles.balance(p: Profile, userId: number): number
 	local won, boxShards = boxWinnings(p, userId)
-	local total = p.bonus + boxShards + p.infiniteShards
+	local total = p.bonus + boxShards + p.infiniteShards + Purchases.total(userId)
 	for _, list in p.collected do
 		total += #list
 	end
@@ -539,7 +540,7 @@ function Profiles.debugResetShards(player: Player)
 		local a = WinAnims.get(id)
 		spent += if a then a.price else 0
 	end
-	spent = math.max(0, spent - boxShards)
+	spent = math.max(0, spent - boxShards - Purchases.total(player.UserId))
 	p.epoch += 1
 	p.collected = {}
 	p.infiniteShards = 0
@@ -669,7 +670,8 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		return nil
 	end
 	return {
-		shards = Profiles.balance(p, player.UserId),
+		-- Can dip below zero for a moment if the profile loads before the purchases do.
+		shards = math.max(0, Profiles.balance(p, player.UserId)),
 		owned = table.clone(p.owned),
 		equipped = p.equipped,
 		collected = p.collected,

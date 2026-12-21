@@ -1,5 +1,5 @@
 --!strict
--- Profiles on join/leave, the shop (buy and equip rides) and the debug menu.
+-- Profiles on join/leave, the shop (buy and equip rides, shard packs) and the debug menu.
 -- Every request is checked here; the client only asks.
 
 local Players = game:GetService("Players")
@@ -10,6 +10,7 @@ local AchievementService = require("./AchievementService")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Profiles = require("./Profiles")
+local Purchases = require("./Purchases")
 local Remotes = require("./Remotes")
 local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -67,6 +68,13 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown)
 		return
 	end
 	if typeof(vehicleId) ~= "string" or #vehicleId > 32 then
+		return
+	end
+	if action == "buyShards" then
+		local problem = Purchases.prompt(player, vehicleId)
+		if problem then
+			notice(player, problem)
+		end
 		return
 	end
 	if action == "buyFx" or action == "equipFx" then
@@ -170,7 +178,17 @@ end
 function ShopService.start()
 	Remotes.Shop.OnServerEvent:Connect(onShop)
 	Remotes.Debug.OnServerEvent:Connect(onDebug)
+	Purchases.start(function(player: Player, shards: number)
+		notice(player, `+{shards} shards! Thank you!`)
+		ShopService.sendProfile(player)
+	end)
 	local function onPlayerAdded(player: Player)
+		task.spawn(function()
+			Purchases.load(player)
+			if player.Parent then
+				ShopService.sendProfile(player) -- does nothing until the profile is in too
+			end
+		end)
 		Profiles.load(player)
 		if player.Parent then
 			ShopService.sendProfile(player)
@@ -183,6 +201,7 @@ function ShopService.start()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastRequest[player] = nil
 		Profiles.release(player)
+		Purchases.forget(player)
 	end)
 end
 
