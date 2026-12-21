@@ -12,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
+local Fx = require("./Fx")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Hud = require("./Hud")
@@ -220,7 +221,23 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 	awaitingStart = false
 	BikeView.reset(bike)
 	CameraController.snap()
+	Fx.clear()
 	Hud.hideMessage(hud)
+end
+
+-- Where the bike is drawn and how fast it's going, for effects.
+local function bikePose(): (number, number, number, number)
+	local pos = bike.pivot.Position
+	local p = predictor
+	local vx = if p then p.state.vx else 0
+	local _, _, angle = bike.pivot:ToOrientation()
+	return pos.X, pos.Y, angle, vx
+end
+
+local function crashFx()
+	local x, y, _, vx = bikePose()
+	Fx.crash(x, y, vx)
+	CameraController.shake(0.55)
 end
 
 local function handleEvent(e: Types.SimEvent)
@@ -234,13 +251,26 @@ local function handleEvent(e: Types.SimEvent)
 			if e.perfect then
 				BikeView.popPerfect(bike)
 			end
+			local x, y, angle, vx = bikePose()
+			Fx.landing(x, y, angle, vx, e.perfect)
+			-- Bigger jumps land harder; a perfect one gets a little extra thump.
+			CameraController.shake(math.min(0.12 + 0.06 * e.flips, 0.32) + (if e.perfect then 0.06 else 0))
 		end
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)
+		crashFx()
 		Hud.showMessage(hud, "CRASHED", e.reason)
+	elseif e.kind == "PhaseStart" then
+		local x, y, _, vx = bikePose()
+		Fx.phaseStart(x, y, vx)
+		CameraController.shake(0.15)
 	elseif e.kind == "ShardPickup" then
+		local x, y = bikePose()
+		Fx.pickup(x, y, "ice")
 		Hud.popAtWorld(hud, bike.pivot.Position, "SHARD")
 	elseif e.kind == "PhaseRefill" then
+		local x, y = bikePose()
+		Fx.pickup(x, y, "teal")
 		Hud.popPoints(hud, "PHASE READY")
 	elseif e.kind == "Finish" then
 		local go = RaceUi.goTime()
@@ -270,6 +300,7 @@ local function onSnapshot(id: unknown, server: unknown)
 		Hud.hideMessage(hud)
 	elseif fixed.status == "crashed" and wasRunning then
 		BikeView.explode(bike)
+		crashFx()
 		Sfx.play("crash")
 		Hud.showMessage(hud, "CRASHED", fixed.crashReason)
 	end
@@ -525,8 +556,9 @@ local function onRender(dt: number)
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
 		if not WinFx.isPlaying() then -- a win animation has the bike and camera
 			BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
-			CameraController.update(x, y, dt)
+			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy))
 		end
+		Fx.update(dt, x, y, s.vx, s.vy, s.status == "running", CameraController.focusX(), y)
 		RaceView.render(dt)
 
 		local g = ghostData
@@ -628,6 +660,7 @@ function RunController.start()
 	end)
 	Music.start(hud)
 	Sfx.start()
+	Fx.start()
 
 	Remotes.RunStarted.OnClientEvent:Connect(onRunStarted)
 	Remotes.Snapshot.OnClientEvent:Connect(onSnapshot)
