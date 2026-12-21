@@ -34,6 +34,12 @@ bloom.Intensity = 0.45
 bloom.Size = 16
 bloom.Threshold = 0.9
 bloom.Parent = Lighting
+-- A touch more contrast and colour so the neon reads crisper against the black; kept
+-- small so dim surfaces stay dim.
+local grade = Instance.new("ColorCorrectionEffect")
+grade.Contrast = 0.06
+grade.Saturation = 0.08
+grade.Parent = Lighting
 
 ShopService.start()
 RunManager.start()
