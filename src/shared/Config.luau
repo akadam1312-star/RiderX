@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.40"
+Config.BUILD = "v0.41"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -21,6 +21,7 @@ Config.Bike = {
 	halfWheelBase = 1.9, -- distance from body centre to each axle, studs
 	wheelRadius = 1.0,
 	bodyRadius = 0.9, -- collision circle at the body centre (rider/frame)
+	bellyClearance = 0.3, -- the underside, between the wheels, stays this far off the ground
 	headHeight = 1.4, -- roof point above body centre, in body space; touching ground = crash
 }
 
@@ -36,6 +37,7 @@ Config.Physics = {
 	spinMax = 10, -- rad/s
 	spinDamping = 7, -- per-second decay of spin when released
 	liftoffEpsilon = 0.05,
+	ledgeCatch = 2, -- a wheel this far below a ledge still gets up onto it; any lower hits its side
 }
 
 -- Riding the outside of a spinning disc. Holding keeps the wheels stuck to the rim, all
