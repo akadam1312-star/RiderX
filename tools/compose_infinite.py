@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import mido
 import numpy as np
 
-SF2 = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+SF2 = "/usr/share/sounds/sf3/MuseScore_General.sf3"
 BPM, TPB, BARS, RATE = 114, 480, 64, 44100
 LUFS = -14.0
 random.seed(7)
