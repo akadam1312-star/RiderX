@@ -162,6 +162,16 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 					break
 				end
 			end
+			-- Off a steep ramp onto a down slope, only part of a turn may line up.
+			for target = 1.2, TAU - 1.2, 0.2 do
+				if found then
+					break
+				end
+				if airProbe(level, BikeSim.clone(s), target) then
+					jumpTarget = target
+					found = true
+				end
+			end
 		end
 		wasGrounded = s.grounded
 		if s.circle ~= onCircle then
