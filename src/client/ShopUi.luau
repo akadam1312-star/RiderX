@@ -13,6 +13,7 @@ local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
 local Remotes = require("./Remotes")
+local ShardsUi = require("./ShardsUi")
 local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Theme = require("./Theme")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -101,10 +102,10 @@ function ShopUi.build(hud: Hud.Hud)
 	local button = Hud.topButton(hud, "ShopButton", "SHOP", 1)
 	local panel = Hud.panel(hud, "ShopPanel")
 
-	balance = text(panel, "Balance", "", UDim2.fromScale(0.5, 0.06), UDim2.fromScale(0.03, 0.02), Theme.text)
+	balance = text(panel, "Balance", "", UDim2.fromScale(0.21, 0.06), UDim2.fromScale(0.03, 0.02), Theme.text)
 	local b = balance :: TextLabel
 	b.TextXAlignment = Enum.TextXAlignment.Left
-	restock = text(panel, "Restock", "", UDim2.fromScale(0.3, 0.045), UDim2.fromScale(0.35, 0.03))
+	restock = text(panel, "Restock", "", UDim2.fromScale(0.22, 0.045), UDim2.fromScale(0.45, 0.03))
 	text(
 		panel,
 		"Help",
@@ -113,6 +114,24 @@ function ShopUi.build(hud: Hud.Hud)
 		UDim2.fromScale(0.03, 0.08)
 	).TextXAlignment =
 		Enum.TextXAlignment.Left
+	local get = Instance.new("TextButton")
+	get.Name = "GetShards"
+	get.Size = UDim2.fromScale(0.17, 0.05)
+	get.Position = UDim2.fromScale(0.26, 0.025)
+	get.BackgroundColor3 = Color3.fromRGB(0, 30, 34)
+	get.TextColor3 = Theme.text
+	get.Font = FONT
+	get.TextScaled = true
+	get.Text = "GET SHARDS"
+	get.ZIndex = 7
+	get.Parent = panel
+	local getStroke = Instance.new("UIStroke")
+	getStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	getStroke.Color = Theme.track
+	getStroke.Parent = get
+	get.Activated:Connect(function()
+		ShardsUi.open(hud)
+	end)
 	local open = Instance.new("TextButton")
 	open.Name = "OpenBox"
 	open.Size = UDim2.fromScale(0.28, 0.06)

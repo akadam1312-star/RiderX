@@ -124,9 +124,18 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	end)
 end
 
+local isAllowed = false
+
+function DebugUi.isAllowed(): boolean
+	return isAllowed
+end
+
 function DebugUi.setAllowed(allowed: boolean)
+	isAllowed = allowed
+	local menuOpen = button and button.Parent and button.Parent:FindFirstChild("MainMenu")
 	if button then
-		button.Visible = allowed
+		-- Stays hidden under the main menu; closing the menu shows it.
+		button.Visible = allowed and not (menuOpen and (menuOpen :: Frame).Visible)
 	end
 end
 
