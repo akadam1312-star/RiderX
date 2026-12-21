@@ -20,6 +20,7 @@ local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local LevelView = require("./LevelView")
+local MenuUi = require("./MenuUi")
 local Music = require("./Music")
 local RaceUi = require("./RaceUi")
 local WinFx = require("./WinFx")
@@ -50,6 +51,9 @@ local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page 
 local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
+
+local lastLevelId = levelId -- what PLAY on the main menu rides (never infinite)
+local menuState: Types.BikeState? = nil -- the parked bike behind the main menu
 
 local runId: number? = nil
 local predictor: Prediction.Predictor? = nil
@@ -138,6 +142,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 			return
 		end
 		levelId = id
+		lastLevelId = id
 		showLevel(nextLevel)
 	end
 	local b = bests[id]
@@ -160,7 +165,28 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	requestStart()
 end
 
+-- Drop whatever is going on and show the main menu over the start of the last level.
+local function openMenu()
+	RaceUi.leave()
+	loadLevel(lastLevelId, true)
+	Hud.hideMessage(hud)
+	CameraController.snap()
+	menuState = BikeSim.newState(level)
+	MenuUi.open(level.def.name)
+end
+
+-- Leave the menu and ride `id`.
+local function playFromMenu(id: string)
+	MenuUi.close()
+	RaceUi.leave()
+	loadLevel(id)
+end
+
 local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, raceId: unknown)
+	-- A start that was still on its way when the menu opened.
+	if MenuUi.isOpen() then
+		return
+	end
 	if typeof(id) ~= "number" or typeof(startedLevel) ~= "string" then
 		return
 	end
@@ -478,6 +504,16 @@ local function onRender(dt: number)
 	end
 	maybeRetry()
 
+	local parked = menuState
+	if MenuUi.isOpen() and parked then
+		BikeView.update(bike, parked.x, parked.y, parked.angle, 0, false, dt)
+		CameraController.update(parked.x, parked.y, dt)
+		local view = levelView
+		if view then
+			LevelView.update(view, parked, level, CameraController.focusX(), parked.y, os.clock())
+		end
+	end
+
 	local s = if p then p.state else nil
 	if p and s then
 		-- Interpolate between the last two ticks for smooth motion at any frame rate.
@@ -607,6 +643,7 @@ function RunController.start()
 		onCountdown = function(raceLevel: string)
 			RaceView.clear()
 			raceFinishTicks = nil
+			MenuUi.close()
 			loadLevel(raceLevel, true)
 		end,
 		onEnded = function()
@@ -629,13 +666,18 @@ function RunController.start()
 		table.insert(entries, { id = id, name = def.name })
 	end
 	table.insert(entries, { id = Infinite.ID, name = "INFINITE" })
-	Hud.buildLevelSelect(hud, entries, function(id: string)
-		RaceUi.leave()
-		loadLevel(id)
-	end)
+	Hud.buildLevelSelect(hud, entries, playFromMenu)
+	MenuUi.build(hud, {
+		play = function()
+			playFromMenu(lastLevelId)
+		end,
+		infinite = function()
+			playFromMenu(Infinite.ID)
+		end,
+		menu = openMenu,
+	})
 
-	loadLevel(levelId)
-	Hud.showMessage(hud, string.upper(Config.GAME_NAME), "Hold to ride")
+	openMenu()
 end
 
 return RunController
