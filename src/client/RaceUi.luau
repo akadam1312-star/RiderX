@@ -330,7 +330,10 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		local open = not panel.Visible
 		Hud.closePanels(hud)
 		panel.Visible = open
-		if open then
+	end)
+	-- Also opened from the main menu, so fill the list whenever it shows.
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if panel.Visible then
 			refreshPlayers()
 		end
 	end)
