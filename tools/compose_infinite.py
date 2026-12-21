@@ -31,6 +31,7 @@ PARTS = {
     "brass": (61, -22, -0.40, 50),
     "violin": (40, -21, 0.35, 60),
     "synth": (81, -29, 0.50, 50),
+    "roots_strum": (25, -22, 0.55, 30),
     "drums": (None, -17, 0.0, 18),
 }
 notes = {name: [] for name in PARTS}  # (beat, length, pitch, velocity)
@@ -170,7 +171,30 @@ def drum(bar, beat, which, vel):
     note("drums", bar, beat, 0.2, which, vel)
 
 
+def samba(bar, vel=84):
+    """Surdo-style bass on 1 and the off-beats, shaker-like hats on every 16th."""
+    for b in (0, 1.5, 2.5, 3.5):
+        drum(bar, b, KICK, vel + 6 if b == 0 else vel)
+    for i in range(16):
+        drum(bar, i / 4, HAT, 58 if i % 4 else 76)
+    for b in (0.5, 2, 3):
+        drum(bar, b, SNARE, 66)  # rim-style accents
+
+
+def strum(bar, vel=80):
+    """Roots rock: a steel-string strum on the chord, down-up eighths."""
+    root, tones = chord(bar)
+    low = root + 12
+    shape = [low, low + 7, low + 12, low + 16]
+    for i in range(8):
+        for p in (shape if i % 2 == 0 else shape[::-1]):
+            note("roots_strum", bar, i / 2, 0.4, p, vel - (6 if i % 2 else 0))
+
+
 def beat(bar, style):
+    if style == "samba":
+        samba(bar)
+        return
     if style == "hats":
         for i in range(8):
             drum(bar, i / 2, HAT, 62 if i % 2 == 0 else 45)
@@ -219,6 +243,7 @@ for b in range(9, 17):
     piano(b, "chords", 70)
     bass(b, "groove")
     beat(b, "groove")
+    strum(b, 74)
 fill(16)
 
 # 17-32: sax sings the verse; second time adds violin answers and synth
@@ -238,7 +263,7 @@ for b in range(17, 33):
 roll(32, 1, 112)
 
 
-def big_chorus(start, bars=8):
+def big_chorus(start, bars=8, groove="full"):
     drum(start, 0, CRASH, 112)
     tune("guitar_lead", start, HOOK[:bars], vel=106)
     harmony("brass", start, HOOK[:bars], vel=94)
@@ -246,11 +271,12 @@ def big_chorus(start, bars=8):
         piano(b, "chords", 78)
         bass(b, "drive", 98)
         guitars(b, "ring", 90)
-        beat(b, "full")
+        strum(b, 76)
+        beat(b, groove)
 
 
 # 33-40: full chorus, brass harmonises with the guitar
-big_chorus(33)
+big_chorus(33, 8, "samba")
 fill(40)
 
 # 41-48: breakdown, two violin lines and piano, drums build back up
@@ -271,7 +297,7 @@ tune("sax", 49, HOOK, shift=-12, vel=98)
 for b in range(49, 57):
     synth(b, 72)
 fill(56)
-big_chorus(57, 4)
+big_chorus(57, 4, "samba")
 for b in range(57, 61):
     synth(b, 72)
     for i, p in enumerate([chord(b)[1][k % 3] + 12 for k in (0, 1, 2, 1)]):
