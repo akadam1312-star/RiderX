@@ -22,6 +22,15 @@ LOOP = round(BARS * 4 * BEAT * SR)
 TOTAL = LOOP + 4 * SR  # the last seconds are folded back onto the start, so it loops
 LOW_D = 38
 
+
+def configure(bpm, bars):
+    """Lets another track (compose_infinite_breakcore.py) reuse these instruments."""
+    global BPM, BARS, BEAT, LOOP, TOTAL
+    BPM, BARS, BEAT = bpm, bars, 60 / bpm
+    LOOP = round(BARS * 4 * BEAT * SR)
+    TOTAL = LOOP + 4 * SR
+
+
 # ====================================================================== score: riffs
 # One token per 16th: "0m" palm-muted note, "12" open note, "3P" power chord,
 # "-" keep ringing, "." silence. Numbers are semitones above the low D string.
@@ -462,18 +471,10 @@ for s, tok in enumerate(SONG[84].split()):
         hit(84, s, KICK, 120); hit(84, s, CRASH if s % 4 else CRASH2, 108); hit(84, s, SNARE, 115)
 
 
-def kit(only):
-    rng = np.random.default_rng(3)
-    ev = []
-    for beat, which, vel in hits:
-        if which in only:
-            at = max(0, int((beat + rng.normal(0, 0.004)) * 960))
-            v = int(np.clip(vel + rng.normal(0, 4), 1, 127))
-            ev += [(at, 1, mido.Message("note_on", channel=9, note=which, velocity=v)),
-                   (at + 200, 0, mido.Message("note_off", channel=9, note=which))]
-    ev.sort(key=lambda e: e[:2])
+def play_midi(ev, program, channel=0):
+    """Renders (tick, order, message) events, 960 ticks a beat, with the soundfont."""
     tr = mido.MidiTrack([mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(BPM)),
-                         mido.Message("program_change", channel=9, program=16)])  # power kit
+                         mido.Message("program_change", channel=channel, program=program)])
     last = 0
     for at, _, m in ev:
         tr.append(m.copy(time=at - last)); last = at
@@ -486,6 +487,19 @@ def kit(only):
             x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768.0
     x = np.pad(x, ((0, max(0, TOTAL - len(x))), (0, 0)))[:TOTAL]
     return x / np.abs(x).max()
+
+
+def kit(only):
+    rng = np.random.default_rng(3)
+    ev = []
+    for beat, which, vel in hits:
+        if which in only:
+            at = max(0, int((beat + rng.normal(0, 0.004)) * 960))
+            v = int(np.clip(vel + rng.normal(0, 4), 1, 127))
+            ev += [(at, 1, mido.Message("note_on", channel=9, note=which, velocity=v)),
+                   (at + 200, 0, mido.Message("note_off", channel=9, note=which))]
+    ev.sort(key=lambda e: e[:2])
+    return play_midi(ev, 16, channel=9)  # power kit
 
 
 def layer(which, make):
@@ -572,12 +586,16 @@ def main():
     stems = {"rhythm": at_level(pan(done["rhythm_left"], -0.85) + pan(done["rhythm_right"], 0.85), -18),
              "lead": done["lead_stem"], "harmony": done["harmony_stem"], "clean": done["clean_stem"],
              "bass": done["bass_stem"], "drums": done["drum_stem"]}
+    master(stems, *sys.argv[1:3])
+
+
+def master(stems, out, dump=None):
     mix = sum(stems.values())
     mix = squash(np.concatenate([mix, mix]), 0.3, 2, 0.003, 0.0001)[LOOP:]  # second lap, so the loop point matches
     mix = eq(np.concatenate([mix, mix]), ("high", 32))[LOOP:]
-    if len(sys.argv) > 2:
-        os.makedirs(sys.argv[2], exist_ok=True)
-        np.savez(os.path.join(sys.argv[2], "stems.npz"), mix=mix.astype("f4"),
+    if dump:
+        os.makedirs(dump, exist_ok=True)
+        np.savez(os.path.join(dump, "stems.npz"), mix=mix.astype("f4"),
                  **{k: v.astype("f4") for k, v in stems.items()})
     with tempfile.TemporaryDirectory() as d:
         wav = d + "/mix.wav"
@@ -589,8 +607,8 @@ def main():
         gain = LUFS - float(re.findall(r"I:\s+(-?[\d.]+) LUFS", log)[-1])
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-af",
                         f"volume={gain}dB,alimiter=limit=0.84:level=false:latency=true:attack=3:release=60",
-                        "-ar", str(SR), "-c:a", "libmp3lame", "-b:a", "192k", sys.argv[1]], check=True)
-    print(f"wrote {sys.argv[1]}: {LOOP / SR:.1f}s, gain {gain:+.1f} dB")
+                        "-ar", str(SR), "-c:a", "libmp3lame", "-b:a", "192k", out], check=True)
+    print(f"wrote {out}: {LOOP / SR:.1f}s, gain {gain:+.1f} dB")
 
 
 if __name__ == "__main__":
