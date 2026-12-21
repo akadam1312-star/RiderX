@@ -541,6 +541,8 @@ local function onRender(dt: number)
 		raceTicks = raceFinishTicks or math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE))
 	end
 	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil, infScore, raceTicks)
+	local bikePos: Vector3? = if s and not WinFx.isPlaying() then bike.pivot.Position else nil
+	Hud.followBike(hud, s, bikePos, dt)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
 end
 

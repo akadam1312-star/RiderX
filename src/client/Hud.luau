@@ -1,5 +1,5 @@
 --!strict
--- Score, flip counter, timer, phase meter, run messages, level name and picker, and the
+-- Score, flip counter (it rides beside the bike), timer, phase meter, run messages, level name and picker, and the
 -- mobile phase button. All text is white.
 
 local Players = game:GetService("Players")
@@ -19,6 +19,10 @@ export type Hud = {
 	best: TextLabel,
 	flips: TextLabel,
 	flipScale: UIScale,
+	flipStroke: UIStroke,
+	flipStrokeAlpha: number, -- the stroke's resting transparency
+	flipOffset: Vector2, -- smoothed screen position of the counter
+	flipFades: { Tween },
 	meterFill: Frame,
 	meterLabel: TextLabel,
 	message: TextLabel,
@@ -156,11 +160,13 @@ function Hud.new(isTouch: boolean): Hud
 	})
 	local flips = label(gui, {
 		name = "Flips",
-		size = UDim2.new(0.4, 0, 0.07, 0),
-		position = UDim2.fromScale(0.5, 0.11),
-		anchor = Vector2.new(0.5, 0),
+		size = UDim2.fromOffset(240, 40), -- followBike sizes it to the screen
+		position = UDim2.fromScale(0.5, 0.5),
+		anchor = Vector2.new(0.5, 0.5),
 		text = "",
 	})
+	flips.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
+	local flipStroke = flips:FindFirstChildOfClass("UIStroke") :: UIStroke
 	local flipScale = Instance.new("UIScale")
 	flipScale.Parent = flips
 	local popup = label(gui, {
@@ -309,6 +315,10 @@ function Hud.new(isTouch: boolean): Hud
 		best = best,
 		flips = flips,
 		flipScale = flipScale,
+		flipStroke = flipStroke,
+		flipStrokeAlpha = flipStroke.Transparency,
+		flipOffset = Vector2.zero,
+		flipFades = {},
 		meterFill = meterFill,
 		meterLabel = meterLabel,
 		message = message,
@@ -340,10 +350,9 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 		return
 	end
 	-- The score sits top centre; in infinite it's the point of the mode, so it's bigger.
-	-- Infinite: bigger and a little lower, with the flip counter under it.
+	-- Infinite: bigger and a little lower.
 	hud.score.Size = if infiniteBest then UDim2.new(0.5, 0, 0.11, 0) else UDim2.new(0.3, 0, 0.055, 0)
 	hud.score.Position = UDim2.fromScale(0.5, if infiniteBest then 0.07 else 0.02)
-	hud.flips.Position = UDim2.fromScale(0.5, if infiniteBest then 0.19 else 0.11)
 	if infiniteBest then
 		hud.score.Text = tostring(infiniteScore or state.score)
 		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / Config.Score.studsPerMeter)} m`
@@ -351,18 +360,6 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 		hud.score.Text = tostring(state.score)
 		-- In a race the clock runs from GO through every crash.
 		hud.timer.Text = formatTime(raceTicks or state.finishTick or state.tick)
-	end
-
-	local chain = BikeSim.displayChain(state)
-	if chain ~= hud.lastChain then
-		hud.lastChain = chain
-		if chain > 0 then
-			hud.flips.Text = if chain == 1 then "1 FLIP" else `{chain}x FLIPS`
-			hud.flipScale.Scale = 1.35
-			TweenService:Create(hud.flipScale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-		else
-			hud.flips.Text = ""
-		end
 	end
 
 	local phasing = state.phaseTime > 0
@@ -375,6 +372,71 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 		elseif full then Theme.giver:Lerp(Theme.phaseBright, pulse * 0.5)
 		else Theme.glow
 	hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
+end
+
+local FLIP_FADE = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local function cancelFlipFade(hud: Hud)
+	for _, tween in hud.flipFades do
+		tween:Cancel()
+	end
+	table.clear(hud.flipFades)
+end
+
+-- The flip counter floats just above and behind the bike. It punches in on every new
+-- flip, grows with the chain, and fades where it was once the chain or the run ends.
+-- `position` is the bike in the world, or nil while something else owns the bike.
+function Hud.followBike(hud: Hud, state: Types.BikeState?, position: Vector3?, dt: number)
+	local l = hud.flips
+	local chain = if state and position and state.status == "running" then BikeSim.displayChain(state) else 0
+	if chain ~= hud.lastChain then
+		local appearing = hud.lastChain == 0
+		hud.lastChain = chain
+		cancelFlipFade(hud)
+		if chain > 0 then
+			l.Text = if chain == 1 then "1 FLIP" else `{chain}x FLIPS`
+			l.TextTransparency = 0
+			hud.flipStroke.Transparency = hud.flipStrokeAlpha
+			local rest = 1 + 0.1 * math.min(chain - 1, 4)
+			hud.flipScale.Scale = rest * 1.7
+			l.Rotation = if chain % 2 == 0 then 6 else -22
+			local pop = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			TweenService:Create(hud.flipScale, pop, { Scale = rest }):Play()
+			TweenService:Create(l, pop, { Rotation = -8 }):Play()
+			if appearing then
+				hud.flipOffset = Vector2.zero -- start in place, don't slide in from the last one
+			end
+		else
+			local fades = {
+				TweenService:Create(l, FLIP_FADE, { TextTransparency = 1 }),
+				TweenService:Create(hud.flipStroke, FLIP_FADE, { Transparency = 1 }),
+				TweenService:Create(hud.flipScale, FLIP_FADE, { Scale = 0.6 }),
+			}
+			hud.flipFades = fades
+			for _, tween in fades do
+				tween:Play()
+			end
+		end
+	end
+	if chain == 0 or not position then
+		return
+	end
+
+	local camera = workspace.CurrentCamera
+	local screen = camera:WorldToViewportPoint(position)
+	local view = camera.ViewportSize
+	local height = math.clamp(view.Y * 0.055, 22, 52)
+	l.Size = UDim2.fromOffset(height * 6, height)
+	local target = Vector2.new(screen.X - height * 1.8, screen.Y - height * 2)
+	-- Trail the bike a little so it feels loose rather than glued on.
+	local current = if hud.flipOffset == Vector2.zero then target else hud.flipOffset
+	current = current:Lerp(target, 1 - math.exp(-14 * dt))
+	hud.flipOffset = current
+	local bob = math.sin(os.clock() * 7) * height * 0.08
+	l.Position = UDim2.fromOffset(
+		math.clamp(current.X, height * 2, math.max(height * 2, view.X - height * 2)),
+		math.clamp(current.Y + bob, height, math.max(height, view.Y - height))
+	)
 end
 
 local HINT_RANGE = 140 -- studs a tip stays up after its trigger point
