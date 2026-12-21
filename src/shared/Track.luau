@@ -256,23 +256,75 @@ function Track.slopeAt(level: CompiledLevel, x: number, t: number?): number?
 	return if y then slope else nil
 end
 
+-- Points checked under the bike between its wheels, and how sharply the ground may
+-- change from one to the next before it counts as a cliff (the side of a platform or a
+-- turning square) and not a slope.
+local UNDER_STEPS = 8
+local CLIFF = 1.8
+
 -- Where the bike's body centre rests on the ground at x.
 -- With both wheels over ground the bike sits on the chord between them. With one
 -- wheel over a gap (rolling off a lip) it keeps `angle` and rides on the other wheel.
+-- Moving platforms and turning squares have edges and corners: a wheel hanging past the
+-- side of a bar, over something lower, counts as over a gap, and a corner poking up
+-- between the wheels lifts the bike. Otherwise the bike would sink into the bar.
 -- Returns nil when neither wheel has ground under it.
 function Track.restPose(level: CompiledLevel, x: number, angle: number, t: number?): (number?, number)
 	local h = Config.Bike.halfWheelBase
 	local r = Config.Bike.wheelRadius
 	local yr = Track.heightAt(level, x - h, t)
 	local yf = Track.heightAt(level, x + h, t)
-	if yr and yf then
-		return (yr + yf) / 2 + r, math.atan2(yf - yr, 2 * h)
-	elseif yr then
-		return yr + r + math.tan(angle) * h, angle
-	elseif yf then
-		return yf + r - math.tan(angle) * h, angle
+	if not yr and not yf then
+		return nil, angle
 	end
-	return nil, angle
+	if yr and yf and #Track.near(level, "movers", x) == 0 and #Track.near(level, "rotors", x) == 0 then
+		return (yr + yf) / 2 + r, math.atan2(yf - yr, 2 * h) -- plain ground has no edges to check
+	end
+
+	local step = 2 * h / UNDER_STEPS
+	local under: { number? } = {}
+	for i = 1, UNDER_STEPS - 1 do
+		under[i] = Track.heightAt(level, x - h + i * step, t)
+	end
+	if yr and yf then
+		-- A cliff between the wheels: ride on the higher side only.
+		local last: number = yr
+		for i = 1, UNDER_STEPS do
+			local g: number? = if i < UNDER_STEPS then under[i] else yf
+			if g then
+				if math.abs(g - last) > CLIFF then
+					if yr >= yf then
+						yf = nil
+					else
+						yr = nil
+					end
+					break
+				end
+				last = g
+			end
+		end
+	end
+
+	local y = 0
+	local rest = angle
+	if yr and yf then
+		y = (yr + yf) / 2 + r
+		rest = math.atan2(yf - yr, 2 * h)
+	elseif yr then
+		y = yr + r + math.tan(angle) * h
+	elseif yf then
+		y = yf + r - math.tan(angle) * h
+	end
+	-- Lift the bike until its underside clears whatever is between the wheels.
+	local slope = math.tan(rest)
+	local lift = 0
+	for i = 1, UNDER_STEPS - 1 do
+		local g = under[i]
+		if g then
+			lift = math.max(lift, g + Config.Bike.bellyClearance - (y + slope * (i * step - h)))
+		end
+	end
+	return y + lift, rest
 end
 
 -- Centre of a disc at time t, and how far it has turned.

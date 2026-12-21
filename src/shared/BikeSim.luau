@@ -23,6 +23,7 @@ local Ph = Config.Phase
 local Ci = Config.Circle
 
 local MIN_AIR_TICKS = 4
+local LIP_GRAZE = 0.3
 
 BikeSim.INPUT_HOLD = 1
 BikeSim.INPUT_PHASE = 2
@@ -156,6 +157,11 @@ local function stepGround(s: BikeState, hold: boolean, cap: number, level: Compi
 		return
 	end
 
+	if restY > ballisticY + P.ledgeCatch then
+		crash(s, "Hit the edge", events) -- drove into the side of something
+		return
+	end
+
 	s.x = nx
 	s.y = restY
 	s.angle = restAngle
@@ -181,6 +187,14 @@ local function land(
 		return
 	end
 
+	-- One wheel down but the other against the side of something taller.
+	local restY, restAngle = Track.restPose(level, s.x, slope, timeOf(s))
+	local settledY = s.y + groundY + Bike.wheelRadius - wheelY
+	if restY and restY > settledY + P.ledgeCatch then
+		crash(s, "Hit the edge", events)
+		return
+	end
+
 	s.grounded = true
 	s.speed = s.vx * math.cos(slope) + s.vy * math.sin(slope)
 	s.vx, s.vy = 0, 0
@@ -188,12 +202,11 @@ local function land(
 
 	-- Settle onto the ground the same way stepGround rests the bike, so the next
 	-- tick doesn't see a gap and hop.
-	local restY, restAngle = Track.restPose(level, s.x, slope, timeOf(s))
 	if restY then
 		s.y = restY
 		s.angle = restAngle
 	else
-		s.y += groundY + Bike.wheelRadius - wheelY
+		s.y = settledY
 		s.angle = slope
 	end
 
@@ -383,6 +396,7 @@ end
 
 local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
 	local dt = Config.DT
+	local fromX, fromY, fromAngle = s.x, s.y, s.angle
 	if hold then
 		s.angVel = math.min(s.angVel + P.spinAccel * dt, P.spinMax)
 	else
@@ -416,9 +430,8 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 		return
 	end
 
-	if s.airTicks < MIN_AIR_TICKS then
-		return -- just left a lip; the rear wheel may still graze it
-	end
+	-- Just left a lip: the rear wheel may still graze it, but not sink into it.
+	local graze = if s.airTicks < MIN_AIR_TICKS then LIP_GRAZE else 0
 
 	local hx, hy = ca * Bike.halfWheelBase, sa * Bike.halfWheelBase
 	-- Check the lower wheel first so a slanted landing uses the wheel that touched.
@@ -427,10 +440,35 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 		local wx = s.x + hx * side
 		local wy = s.y + hy * side
 		local g = Track.heightAt(level, wx, timeOf(s))
-		local bottom = wy - Bike.wheelRadius
-		if g and bottom <= g and bottom >= g - 4 then
+		local depth = if g then g - (wy - Bike.wheelRadius) else -1
+		if g and depth >= graze and depth <= 4 then
+			if depth > P.ledgeCatch then
+				-- Deep under the surface: fine if it came down through the top this tick
+				-- (a fast fall), otherwise it ran into the side or underneath of it.
+				local px = fromX + math.cos(fromAngle) * Bike.halfWheelBase * side
+				local py = fromY + math.sin(fromAngle) * Bike.halfWheelBase * side
+				local was = Track.heightAt(level, px, timeOf(s) - dt)
+				if was == nil or py - Bike.wheelRadius < was - P.ledgeCatch then
+					crash(s, "Hit the edge", events)
+					return
+				end
+			end
 			local slope = Track.slopeAt(level, wx, timeOf(s))
 			land(s, level, slope or 0, g, wy, events)
+			return
+		end
+	end
+
+	-- Both wheels clear, but the edge or corner of something came up between them.
+	for _, u in { 0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75 } do
+		local bx, by = s.x + hx * u, s.y + hy * u
+		local g = Track.heightAt(level, bx, timeOf(s))
+		if g and by <= g - graze and by >= g - 4 then
+			if by < g - P.ledgeCatch then
+				crash(s, "Hit the edge", events)
+			else
+				land(s, level, Track.slopeAt(level, bx, timeOf(s)) or 0, g, by, events)
+			end
 			return
 		end
 	end
@@ -507,6 +545,29 @@ local function touchesRotor(s: BikeState, r: Types.RotorDef, t: number): boolean
 		or circleHitsRotor(s.x, s.y, Bike.bodyRadius, r, t)
 end
 
+-- In the air: a turning square is solid all the way through, not just along its top. True
+-- if a wheel dug well into one, or the frame is inside it.
+local function insideRotor(s: BikeState, level: CompiledLevel): boolean
+	local rotors = level.def.rotors
+	if not rotors then
+		return false
+	end
+	local t = timeOf(s)
+	local hx, hy = math.cos(s.angle) * Bike.halfWheelBase, math.sin(s.angle) * Bike.halfWheelBase
+	for _, i in Track.near(level, "rotors", s.x) do
+		local r = rotors[i]
+		if not r.spiked then
+			for u = -1, 1, 0.5 do
+				local rad = if math.abs(u) == 1 then Bike.wheelRadius * 0.5 else 0
+				if circleHitsRotor(s.x + hx * u, s.y + hy * u, rad, r, t) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Passing a hazard while phasing gives a boost (once per hazard); touching one otherwise ends the run.
 -- Returns false if the run ended.
 local function hitHazard(s: BikeState, index: number, reason: string, events: { SimEvent }?): boolean
@@ -550,6 +611,9 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 		enterLoop(s, prevX, level)
 	else
 		stepAir(s, hold, level, events)
+		if s.status == "running" and not s.grounded and insideRotor(s, level) then
+			crash(s, "Hit the edge", events)
+		end
 	end
 	if s.status ~= "running" then
 		return
