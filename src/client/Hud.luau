@@ -60,11 +60,6 @@ local function label(parent: Instance, props: {
 	l.TextScaled = true
 	l.TextColor3 = Theme.text
 	l.TextXAlignment = props.align or Enum.TextXAlignment.Center
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Theme.textStroke
-	stroke.Thickness = 1.5
-	stroke.Transparency = 0.4
-	stroke.Parent = l
 	l.Parent = parent
 	return l
 end
@@ -596,11 +591,6 @@ function Hud.popPoints(hud: Hud, text: string)
 	popup.TextTransparency = 0
 	local info = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	TweenService:Create(popup, info, { TextTransparency = 1 }):Play()
-	local stroke = popup:FindFirstChildOfClass("UIStroke") :: UIStroke?
-	if stroke then
-		stroke.Transparency = 0
-		TweenService:Create(stroke, info, { Transparency = 1 }):Play()
-	end
 end
 
 return Hud
