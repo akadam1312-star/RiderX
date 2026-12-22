@@ -515,13 +515,21 @@ function ShopUi.build(hud: Hud.Hud)
 	scrollPad.PaddingBottom = UDim.new(0, 8)
 	scrollPad.Parent = scroll
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromScale(0.235, 0)
+	-- Four cards a row; each card's height comes from its width (set in pixels below).
+	grid.CellSize = UDim2.new(0.235, 0, 0, 180)
 	grid.CellPadding = UDim2.new(0.0185, 0, 0, 10)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = scroll
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 0.82
-	aspect.Parent = grid
+	-- A UIAspectRatioConstraint on the grid fits each card inside CellSize, so a cell
+	-- height of 0 shrank every card to nothing. Work the height out from the width instead.
+	local function sizeCells()
+		local width = scroll.AbsoluteSize.X - scroll.ScrollBarThickness
+		if width > 0 then
+			grid.CellSize = UDim2.new(0.235, 0, 0, math.floor(width * 0.235 / 0.82))
+		end
+	end
+	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeCells)
+	sizeCells()
 
 	local order = 0
 	local sections: { Vehicles.Rarity } = table.clone(Vehicles.RARITY_ORDER)
