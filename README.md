@@ -63,7 +63,8 @@ src/shared   pure Luau, used by both sides
                  courses only check what's near the bike
   Prediction     client prediction with rewind/replay
   LevelKit       cursor-style helpers for writing levels (hills, kickers, gaps, platforms, hazards)
-  Levels/        Tutorial and Level01-Level10 data
+  Curve          curved track geometry: lines and arcs that can go past vertical and upside down
+  Levels/        Tutorial and Level01-Level14 data
   Infinite       infinite mode: section list, difficulty weighting, seeded course builder, score
   Vehicles       every ride: rarity, price and look (plain data)
   ShardPacks     shard packs sold for Robux (sizes, developer product ids)
@@ -125,7 +126,6 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 ## Not done yet
 
 - Levels 1 to 10 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
-- Loop-de-loops are only in infinite mode so far. The bike rides a loop on its own path (the rest of the track is still one height per x), so loops sit on flat ground.
 - Races and duels are within one server; no cross-server matchmaking yet.
 - An infinite mode leaderboard (high scores are saved per player only).
 - Sound and music.

@@ -56,10 +56,12 @@ local function hasSpinners(def: Types.LevelDef): boolean
 end
 
 -- Levels with spinning hazards are meant to need phasing: without it the bot must not
--- get through, however it times its throttle.
+-- get through, however it times its throttle. Level 14's saw is different on purpose: it
+-- fills the middle of a bowl, and riding the curl round it is the way through.
+local RIDE_AROUND = { level14 = true }
 for _, id in LevelRegistry.ORDER do
 	local level = LevelRegistry.get(id) :: Track.CompiledLevel
-	if hasSpinners(level.def) then
+	if hasSpinners(level.def) and not RIDE_AROUND[id] then
 		local r = Bot.solve(level, 0, 40, false)
 		if r.state.status == "finished" then
 			error(`{id} can be finished without phasing`, 0)

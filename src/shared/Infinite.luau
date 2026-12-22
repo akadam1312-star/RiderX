@@ -540,6 +540,81 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 50)
 		end,
 	},
+	-- Curved terrain (v0.45): bowls, curls and overhangs.
+	{
+		name = "bowl",
+		tier = 1,
+		build = function(k)
+			LevelKit.flat(k, 40)
+			LevelKit.bowl(k, 20, 45, 45)
+			LevelKit.gap(k, 45, -8)
+			LevelKit.landing(k, 60, 25)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "undercut",
+		tier = 2,
+		drops = true,
+		build = function(k)
+			LevelKit.flat(k, 50)
+			LevelKit.undercut(k, 17, 115)
+			LevelKit.flat(k, 90)
+		end,
+	},
+	{
+		name = "overhang",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 90)
+			LevelKit.overhang(k, 17, 115)
+			LevelKit.flat(k, 40)
+			LevelKit.landing(k, 90, 45)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "curl",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 110)
+			LevelKit.curl(k)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "dishes",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 70)
+			LevelKit.dishes(k, 3)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "saw curl",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 110)
+			LevelKit.curl(k, true)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "overhang drop",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 90)
+			LevelKit.overhang(k, 19, 135)
+			LevelKit.flat(k, 30)
+			LevelKit.undercut(k, 19, 135)
+			LevelKit.flat(k, 90)
+		end,
+	},
 } :: { Chunk }
 
 -- Tiny deterministic RNG (same numbers on client and server, no Roblox Random needed).
@@ -668,6 +743,7 @@ function Infinite.newGenerator(seed: number): Generator
 		pits = k.pits,
 		loops = k.loops,
 		circles = k.circles,
+		curves = k.curves,
 	}
 	return {
 		rand = rng(seed),
@@ -709,6 +785,7 @@ function Infinite.extend(level: Track.CompiledLevel, gen: Generator, score: numb
 	local fresh = Track.compile(gen.def)
 	level.segments = fresh.segments
 	level.movers = fresh.movers
+	level.curves = fresh.curves
 	level.cells = fresh.cells
 end
 

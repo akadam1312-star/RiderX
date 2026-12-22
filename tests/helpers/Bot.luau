@@ -92,6 +92,23 @@ local function airProbe(level: Track.CompiledLevel, probe: Types.BikeState, targ
 	return probe.status == "running"
 end
 
+-- Landed on a curve: true if holding carries the bike along to a clean exit (a poor
+-- angle or a landing right by the end can still go wrong), and it isn't stuck on it.
+local function staysOnCurve(level: Track.CompiledLevel, probe: Types.BikeState): boolean
+	for _ = 1, 180 do
+		if probe.curve == nil or probe.status ~= "running" then
+			break
+		end
+		BikeSim.step(probe, HOLD, level)
+	end
+	if probe.curve ~= nil or probe.status ~= "running" then
+		return false
+	end
+	-- And comes down somewhere it can ride on from.
+	return probe.grounded or airProbe(level, BikeSim.clone(probe), 0) or airProbe(level, BikeSim.clone(probe), -0.8)
+		or airProbe(level, BikeSim.clone(probe), 0.8) or airProbe(level, probe, TAU)
+end
+
 -- On a disc: hold to stick and drive round, let go to fly off. Picks how many ticks to
 -- hold before letting go so the jump lands on the next disc or back on the ground.
 local function planRelease(level: Track.CompiledLevel, s: Types.BikeState): number
@@ -152,7 +169,11 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 						end
 						BikeSim.step(probe, pin, level)
 					end
-					if probe.status == "running" and probe.totalFlips == s.totalFlips + k then
+					local good = probe.status == "running" and probe.totalFlips == s.totalFlips + k
+					if good and probe.curve then
+						good = staysOnCurve(level, probe)
+					end
+					if good then
 						jumpTarget = target
 						found = true
 						break

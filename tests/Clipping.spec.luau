@@ -76,7 +76,7 @@ local function rideAll(name: string, level: Track.CompiledLevel, runs: number)
 			BikeSim.step(s, input, level)
 			-- The tick it leaves the ground isn't checked for contact until the next one.
 			local justLeft = not s.grounded and s.airTicks == 0
-			if s.status == "running" and not s.loop and not s.circle and not justLeft then
+			if s.status == "running" and not s.loop and not s.circle and not s.curve and not justLeft then
 				local d = depthInside(level, s)
 				local limit = if s.grounded then RESTING else GRAZE
 				assert(d <= limit, string.format("%s: %.2f inside the ground at x=%.1f tick %d", name, d, s.x, s.tick))

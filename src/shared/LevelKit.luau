@@ -3,6 +3,7 @@
 -- top to bottom like a ride: flat, hills, kicker, gap, landing, spikes...
 -- Everything ends up as plain LevelDef data.
 
+local Curve = require("./Curve")
 local Types = require("./Types")
 
 export type Kit = {
@@ -21,6 +22,7 @@ export type Kit = {
 	obstacles: { Types.ObstacleDef },
 	loops: { Types.LoopDef },
 	circles: { Types.CircleDef },
+	curves: { Types.CurveDef },
 }
 
 local CURVE_STEPS = 12
@@ -46,6 +48,7 @@ function LevelKit.new(x: number, y: number): Kit
 		obstacles = {},
 		loops = {},
 		circles = {},
+		curves = {},
 	}
 end
 
@@ -282,6 +285,90 @@ function LevelKit.discRun(k: Kit, count: number, opts: DiscOpts?)
 	LevelKit.landing(k, 60, 20)
 end
 
+-- One bit of a curve: a bend of radius `r` turning `degrees` (positive = up and back
+-- over yourself, negative = nose down), or a straight line `line` long.
+export type Bend = { r: number?, degrees: number?, line: number? }
+
+local function curveDef(x: number, y: number, headingDegrees: number, bends: { Bend }): Types.CurveDef
+	local parts: { Types.CurvePart } = {}
+	for _, b in bends do
+		if b.line then
+			table.insert(parts, { len = b.line, turn = 0 })
+		else
+			local turn = math.rad(b.degrees :: number)
+			table.insert(parts, { len = math.abs(turn) * (b.r :: number), turn = turn })
+		end
+	end
+	return { x = x, y = y, heading = math.rad(headingDegrees), parts = parts }
+end
+
+-- Curved track carrying on from flat ground at the cursor. The ground (and the cursor)
+-- goes on from its far end, so end level to ride straight off it, or steep to launch.
+function LevelKit.bends(k: Kit, bends: { Bend })
+	local def = curveDef(k.x, k.y, 0, bends)
+	table.insert(k.curves, def)
+	local c = Curve.compile(def)
+	local x, y = Curve.at(c, c.length)
+	LevelKit.gap(k, x - k.x, y - k.y)
+end
+
+-- Curved track hanging in the air, starting (dx, dy) from the cursor and heading
+-- `heading` degrees. The cursor doesn't move.
+function LevelKit.floating(k: Kit, dx: number, dy: number, heading: number, bends: { Bend })
+	table.insert(k.curves, curveDef(k.x + dx, k.y + dy, heading, bends))
+end
+
+-- A half-pipe bowl: over the edge, down one wall, up the other and off a lip `up`
+-- degrees steep. Follow it with a gap or a landing.
+function LevelKit.bowl(k: Kit, r: number, down: number, up: number)
+	LevelKit.bends(k, { { r = r * 1.6, degrees = -down }, { r = r, degrees = down + up } })
+end
+
+-- An overhang: the track leans back past vertical, then bends over the top onto a ledge
+-- high above. Hold all the way: letting go drops you off the lean.
+function LevelKit.overhang(k: Kit, r: number, lean: number)
+	LevelKit.bends(k, { { r = r, degrees = lean }, { r = r * 1.4, degrees = -lean } })
+end
+
+-- An undercut: the ledge folds down and back under itself, then swings out forwards at
+-- the bottom. Hold to follow it under, or let go at the edge and take the big drop.
+function LevelKit.undercut(k: Kit, r: number, lean: number)
+	LevelKit.bends(k, { { r = r * 1.4, degrees = -lean }, { r = r, degrees = lean } })
+end
+
+-- A row of floating dishes over a pit, to hop between: wide shallow bowls, each a bit
+-- lower than the last, that throw you up at the next. Sized so a steady run at any speed
+-- can get across.
+function LevelKit.dishes(k: Kit, count: number)
+	local r, side, gap, drop = 42, 30, 6, 9
+	local step = 2 * r * math.sin(math.rad(side)) + gap
+	LevelKit.kicker(k, 34, 3)
+	for i = 0, count - 1 do
+		LevelKit.floating(k, gap + i * step, -8 - i * drop, -side, { { r = r, degrees = 2 * side } })
+	end
+	LevelKit.pit(k, gap + count * step - 6, 50 + count * drop, -14 - count * drop)
+	LevelKit.landing(k, 60, 25)
+end
+
+-- A curl over a bowl: a steep ramp throws you across the bowl onto the inside of a big
+-- open curl, which carries you up, over and back, and drops you into the bowl to ride
+-- out underneath. `saw` puts a saw in the middle of the bowl for anyone who cuts across.
+function LevelKit.curl(k: Kit, saw: boolean?)
+	LevelKit.bends(k, { { r = 30, degrees = 45 } })
+	-- Placed so any speed from about 55 up, with any sensible lean, gets caught.
+	LevelKit.floating(k, 34, 13, 20, { { r = 18, degrees = 250 } })
+	-- The bowl's left wall starts right under the end of the curl.
+	local x, y = 4, -20
+	if saw then
+		LevelKit.obstacle(k, x + 20, y, { kind = "saw", hx = 7, spin = 5 })
+	end
+	local def = curveDef(k.x + x, k.y + y, -90, { { r = 20, degrees = 90 }, { r = 24, degrees = 50 }, { r = 24, degrees = -50 } })
+	table.insert(k.curves, def)
+	local c = Curve.compile(def)
+	local ex, ey = Curve.at(c, c.length)
+	LevelKit.gap(k, ex - k.x, ey - k.y)
+end
+
 type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }
 
 -- A spike pit `len` wide: no ground, and a spike floor `depth` below that ends the run.
@@ -384,6 +471,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		pits = if #k.pits > 0 then k.pits else nil,
 		loops = if #k.loops > 0 then k.loops else nil,
 		circles = if #k.circles > 0 then k.circles else nil,
+		curves = if #k.curves > 0 then k.curves else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge
@@ -396,6 +484,9 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		for _, p in m.points do
 			lowest = math.min(lowest, p.y - math.abs(m.motion.dy))
 		end
+	end
+	for _, c in k.curves do
+		lowest = math.min(lowest, Curve.compile(c).minY)
 	end
 	def.killY = lowest - 60
 	return def

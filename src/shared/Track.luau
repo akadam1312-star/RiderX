@@ -4,6 +4,7 @@
 -- server see exactly the same world at the same tick.
 
 local Config = require("./Config")
+local Curve = require("./Curve")
 local Types = require("./Types")
 
 export type Segment = {
@@ -21,12 +22,13 @@ export type CompiledMover = {
 	maxX: number,
 }
 
-export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops" | "circles"
+export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops" | "circles" | "curves"
 
 export type CompiledLevel = {
 	def: Types.LevelDef,
 	segments: { Segment }, -- static ground, sorted by x0, non-overlapping
 	movers: { CompiledMover },
+	curves: { Curve.CompiledCurve },
 	-- Spatial index: for each kind, cell -> indices of the things that can reach into
 	-- that cell. Long courses (infinite mode) only look at what's nearby.
 	cells: { [Kind]: { [number]: { number } } },
@@ -51,7 +53,11 @@ end
 
 -- Build the spatial index. Ranges are padded by the bike's reach so a lookup at the
 -- bike's x finds everything it could touch.
-local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Kind]: { [number]: { number } } }
+local function buildCells(
+	def: Types.LevelDef,
+	movers: { CompiledMover },
+	curves: { Curve.CompiledCurve }
+): { [Kind]: { [number]: { number } } }
 	local pad = 8
 	local cells: { [Kind]: { [number]: { number } } } = {
 		movers = {},
@@ -63,7 +69,11 @@ local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Ki
 		pits = {},
 		loops = {},
 		circles = {},
+		curves = {},
 	}
+	for i, c in curves do
+		addRange(cells.curves, c.minX - pad, c.maxX + pad, i)
+	end
 	for i, l in def.loops or {} do
 		addRange(cells.loops, l.x - pad, l.x + pad, i)
 	end
@@ -135,7 +145,17 @@ function Track.compile(def: Types.LevelDef): CompiledLevel
 		segmentsOf(m.points, def.id, segs)
 		table.insert(movers, { def = m, segments = segs, minX = m.points[1].x, maxX = m.points[#m.points].x })
 	end
-	return { def = def, segments = segments, movers = movers, cells = buildCells(def, movers) }
+	local curves: { Curve.CompiledCurve } = {}
+	for _, c in def.curves or {} do
+		table.insert(curves, Curve.compile(c))
+	end
+	return {
+		def = def,
+		segments = segments,
+		movers = movers,
+		curves = curves,
+		cells = buildCells(def, movers, curves),
+	}
 end
 
 function Track.motionOffset(m: Types.Motion?, t: number): (number, number)
