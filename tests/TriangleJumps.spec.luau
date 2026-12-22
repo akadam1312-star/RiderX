@@ -82,7 +82,7 @@ local function groups(def: Types.LevelDef): { { Types.RotorDef } }
 	for _, r in def.rotors or {} do
 		if r.sides ~= 3 then
 			cur = nil
-		elseif cur and last and r.x - last.x < 40 then
+		elseif cur and last and r.x - last.x < 50 then
 			table.insert(cur, r)
 		else
 			cur = { r }
@@ -110,8 +110,8 @@ local function checkLevel(name: string, def: Types.LevelDef)
 		-- 2a: open gap between every pair, whatever way they're turned.
 		for i = 2, #g do
 			local gap = (g[i].x - g[i - 1].x) - g[i].radius - g[i - 1].radius
-			if gap < 6 then
-				error(`{name}: triangles at x={g[i - 1].x} and x={g[i].x} are packed ({gap} studs apart), not jumps`, 0)
+			if gap < 9.9 then
+				error(`{name}: triangles at x={g[i - 1].x} and x={g[i].x} are too close ({gap} studs apart)`, 0)
 			end
 		end
 		-- 3: flat run-out before the first one.

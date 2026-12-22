@@ -41,7 +41,7 @@ LevelKit.landing(k, 50, 10)
 LevelKit.flat(k, 280)
 LevelKit.shard(k, -150)
 LevelKit.hint(k, -180, "Ease off here, then hop triangle to triangle")
-LevelKit.triangleJumps(k, 4)
+LevelKit.triangleJumps(k, 4, { turn = 0.43 })
 LevelKit.flat(k, 130)
 -- Two sets of spikes on opposite beats.
 LevelKit.popper(k, 0, 2, 2.4)

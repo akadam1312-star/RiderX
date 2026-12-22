@@ -40,7 +40,11 @@ do
 			and ShardPacks.covering(1e6) == ShardPacks.LIST[#ShardPacks.LIST]
 	)
 	local legendary = (Vehicles.get("vortex") :: Vehicles.Vehicle).price
-	ok("the second pack buys a fresh legendary", ShardPacks.LIST[2].shards >= legendary)
+	for _, p in ShardPacks.LIST do
+		local tagged = p.tag == "A LEGENDARY'S WORTH"
+		assert(tagged == (p == ShardPacks.covering(legendary)), `wrong legendary ribbon on {p.id}`)
+	end
+	ok("the legendary ribbon is on the smallest pack that buys a fresh one", ShardPacks.covering(legendary).shards >= legendary)
 end
 
 -- A pretend DataStore.

@@ -19,7 +19,7 @@ LevelKit.shard(k, -50)
 -- Triangles with real gravity, to remind you what it feels like.
 LevelKit.flat(k, 220)
 LevelKit.hint(k, -160, "Ease off here, then hop triangle to triangle")
-LevelKit.triangleJumps(k, 4)
+LevelKit.triangleJumps(k, 4, { turn = 1.47 })
 LevelKit.flat(k, 110)
 LevelKit.shard(k, -40)
 -- A long float down onto crumbling track.

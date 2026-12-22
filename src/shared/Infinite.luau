@@ -247,8 +247,8 @@ Infinite.CHUNKS = {
 		fussy = true,
 		build = function(k)
 			LevelKit.hill(k, 120, -30)
-			LevelKit.flat(k, 60)
-			LevelKit.rotorBridge(k, 5, { spin = 0.5 })
+			LevelKit.flat(k, 170)
+			LevelKit.cubeJumps(k, 3)
 			LevelKit.flat(k, 80)
 		end,
 	},
@@ -266,11 +266,11 @@ Infinite.CHUNKS = {
 	{
 		name = "spiked square",
 		tier = 3,
-		fussy = true, -- a bridge: needs normal speed going in
+		fussy = true, -- needs normal speed going in
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
-			LevelKit.rotorBridge(k, 6, { spiked = { 3 } })
+			LevelKit.cubeJumps(k, 4, { spiked = { 3 } })
 			LevelKit.flat(k, 130)
 		end,
 	},
@@ -333,11 +333,11 @@ Infinite.CHUNKS = {
 	{
 		name = "spiked pair",
 		tier = 4,
-		fussy = true, -- a bridge: needs normal speed going in
+		fussy = true, -- needs normal speed going in
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
-			LevelKit.rotorBridge(k, 7, { spiked = { 3, 4 }, spin = 0.5 })
+			LevelKit.cubeJumps(k, 5, { spiked = { 3, 4 } })
 			LevelKit.flat(k, 130)
 		end,
 	},
@@ -347,19 +347,19 @@ Infinite.CHUNKS = {
 		fussy = true,
 		build = function(k)
 			LevelKit.hill(k, 120, -30)
-			LevelKit.flat(k, 60)
-			LevelKit.rotorBridge(k, 7, { spin = 0.8 })
+			LevelKit.flat(k, 170)
+			LevelKit.cubeJumps(k, 5, { spin = -0.9 })
 			LevelKit.flat(k, 100)
 		end,
 	},
 	{
 		name = "spiked triangles",
 		tier = 4,
-		fussy = true, -- a bridge: needs normal speed going in
+		fussy = true, -- needs normal speed going in
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.giver(k, -25)
-			LevelKit.rotorBridge(k, 6, { sides = 3, spin = 0.6, gap = 12, spiked = { 2, 5 } })
+			LevelKit.triangleJumps(k, 4, { spiked = { 2 } })
 			LevelKit.flat(k, 130)
 		end,
 	},

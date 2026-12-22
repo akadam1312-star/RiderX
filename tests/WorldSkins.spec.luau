@@ -73,6 +73,7 @@ local PLASTIC = 0.6 -- pieces that don't glow are lit by the dim ambient light
 
 local worst, worstBlind, worstBack = math.huge, math.huge, math.huge
 local least = math.huge
+local worstRoad = math.huge
 local most = 0
 local problems: { string } = {}
 local function want(name: string, have: number, need: number)
@@ -123,14 +124,17 @@ for _, skin in HudSkins.LIST do
 	end
 	-- Below the bloom threshold, so the line you land on stays sharp.
 	want(`{skin.name} track not too bright`, 0.36 - luminance(p.track), 0)
+	for _, c in { p.crest, p.moverCrest, p.crumbleCrest } do
+		assert(math.max(c[1], c[2], c[3]) <= 245, `{skin.name}: crest too bright`)
+	end
 
 	-- Everything big behind the action: the sky and the scenery.
-	local backs: { V3 } = { p.skyTop, p.skyMid, p.skyLow }
+	local backs: { V3 } = { p.skyTop, p.skyMid, p.skyLow, p.haze }
 	local function look(list: { Scenery.Piece }, limit: number)
 		most = math.max(most, #list)
 		assert(#list <= limit, `{skin.name}: {#list} pieces`)
 		for _, q in list do
-			assert(q.z <= Scenery.FRONT and q.z > -59.4, `{skin.name}: scenery at z {q.z}`)
+			assert(q.z <= Scenery.FRONT and q.z > Scenery.BACKDROP + 0.6, `{skin.name}: scenery at z {q.z}`)
 			assert(q.w > 0 and q.h > 0, `{skin.name}: empty piece`)
 			if q.opacity > 0.5 and math.min(q.w, q.h) > 6 then
 				local k = if q.neon then q.opacity else PLASTIC
@@ -156,6 +160,13 @@ for _, skin in HudSkins.LIST do
 		local c = contrast(white, back)
 		least = math.min(least, c)
 		want(`{skin.name} white text on {math.round(back[1])},{math.round(back[2])},{math.round(back[3])}`, c, 4.5)
+		-- The road is the clearest thing on screen: its bright top line against anything
+		-- behind it, and against the dark bed under it.
+		for _, line in { p.crest, p.moverCrest, p.crumbleCrest } do
+			local road = math.min(contrast(line, back), contrast(line, p.bed))
+			worstRoad = math.min(worstRoad, road)
+			want(`{skin.name} road on {math.round(back[1])},{math.round(back[2])},{math.round(back[3])}`, road, 3)
+		end
 		for _, k in kinds do
 			local d = apart(k.color, back, "normal")
 			worstBack = math.min(worstBack, d)
@@ -168,7 +179,7 @@ end
 if #problems > 0 then
 	error(table.concat(problems, "\n"), 0)
 end
-print(string.format("  (closest %.0f, colour-blind %.0f, against scenery %.0f, white text %.1f:1, %d pieces)", worst, worstBlind, worstBack, least, most))
+print(string.format("  (closest %.0f, colour-blind %.0f, against scenery %.0f, white text %.1f:1, road %.1f:1, %d pieces)", worst, worstBlind, worstBack, least, worstRoad, most))
 ok("every skin has its own world, and nothing in it can be mistaken for something else", true)
 ok("track, hazards and white text stand out from the background", true)
 ok("scenery stays behind the track, within budget, and rebuilds the same", true)

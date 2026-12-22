@@ -364,6 +364,9 @@ end
 -- turning square) and not a slope.
 local UNDER_STEPS = 8
 local CLIFF = 1.8
+-- A corner that bends down more than this between the wheels (the edge of a turning cube,
+-- the end of a ramp) isn't followed round: the bike keeps the direction it was going.
+local BREAK = math.rad(15)
 
 -- Where the bike's body centre rests on the ground at x.
 -- With both wheels over ground the bike sits on the chord between them. With one
@@ -371,14 +374,24 @@ local CLIFF = 1.8
 -- Moving platforms and turning squares have edges and corners: a wheel hanging past the
 -- side of a bar, over something lower, counts as over a gap, and a corner poking up
 -- between the wheels lifts the bike. Otherwise the bike would sink into the bar.
+-- Over a sharp corner the bike stays on the face it's lined up with and the other wheel
+-- hangs in the air, so it carries straight on and flies off instead of tipping over the
+-- corner and sticking to the next face.
 -- Returns nil when neither wheel has ground under it.
 function Track.restPose(level: CompiledLevel, x: number, angle: number, t: number?, crumbled: { number }?): (number?, number)
 	local h = Config.Bike.halfWheelBase
 	local r = Config.Bike.wheelRadius
-	local yr = Track.heightAt(level, x - h, t, crumbled)
-	local yf = Track.heightAt(level, x + h, t, crumbled)
+	local yr, slopeR = Track.groundAt(level, x - h, t or 0, crumbled)
+	local yf, slopeF = Track.groundAt(level, x + h, t or 0, crumbled)
 	if not yr and not yf then
 		return nil, angle
+	end
+	if yr and yf and slopeR - slopeF > BREAK then
+		if math.abs(angle - slopeR) <= math.abs(angle - slopeF) then
+			yf = nil
+		else
+			yr = nil
+		end
 	end
 	if
 		yr

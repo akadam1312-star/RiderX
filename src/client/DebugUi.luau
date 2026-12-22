@@ -48,6 +48,7 @@ local BOX_PREVIEWS: { { label: string, reward: Progression.Reward } } = {
 	{ label = "RARE", reward = { kind = "ride", id = "limo" } },
 	{ label = "EPIC", reward = { kind = "ride", id = "monster" } },
 	{ label = "LEGENDARY", reward = { kind = "ride", id = "vortex" } },
+	{ label = "MYTHIC", reward = { kind = "ride", id = "dreadwake" } },
 }
 
 local button: TextButton? = nil
