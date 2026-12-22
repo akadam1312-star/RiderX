@@ -89,6 +89,19 @@ do
 	print(string.format("      %d%% rides, %.1f%% legendary", rides / 30, legend / 30))
 	ok("boxes mostly give shards, sometimes rides", rides > 600 and rides < 1200)
 	ok("legendary rides from boxes are rare", legend > 0 and legend < 60)
+	-- The frozen v0.78 pool: these answers must never change, or old boxes are re-rolled.
+	local sum = 0
+	for box = 1, 200 do
+		local r = Progression.oldReward(123456, box)
+		if r.kind == "shards" then
+			sum = (sum * 31 + r.amount) % 1000003
+		else
+			for i = 1, #r.id do
+				sum = (sum * 31 + string.byte(r.id, i)) % 1000003
+			end
+		end
+	end
+	ok(`old box prizes are frozen ({sum})`, sum == 225700)
 	local same = 0
 	for box = 1, 50 do
 		local a, b = Progression.reward(1, box), Progression.reward(2, box)

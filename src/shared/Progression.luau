@@ -2,14 +2,17 @@
 -- Player levels and loot boxes. Pure rules shared by server and client.
 --
 -- XP comes from runs (flips, finishing, distance in infinite). Every BOX_EVERY levels
--- earns a loot box. What box number n holds is decided by the player's id and n alone,
--- so a profile only needs to store its XP and how many boxes it has opened; the
--- rewards can always be worked out again, and two servers can never hand out different
--- prizes for the same box.
+-- earns a loot box. What box number n holds is decided by the player's id and n, so two
+-- servers never hand out different prizes for the same box. The prize is saved when the
+-- box is opened (ProfileData.openBox).
 
 local Vehicles = require("./Vehicles")
 
-export type Reward = { kind: "shards", amount: number } | { kind: "ride", id: string }
+export type Reward = { kind: "shards", amount: number } | {
+	kind: "ride",
+	id: string,
+	duplicate: number?, -- already owned: the shards it paid instead
+}
 
 local Progression = {}
 
@@ -55,7 +58,12 @@ Progression.RIDE_ODDS = { Common = 60, Rare = 28, Epic = 10, Legendary = 2 } :: 
 Progression.SHARDS_MIN = 3
 Progression.SHARDS_MAX = 8
 
-function Progression.reward(userId: number, box: number): Reward
+-- What a box ride you already own pays instead (so a box is never empty).
+Progression.DUPLICATE = { Common = 4, Rare = 6, Epic = 12, Legendary = 25 } :: { [Vehicles.Rarity]: number }
+
+type Pool = { rarity: Vehicles.Rarity, odds: number, ids: { string } }
+
+local function roll(userId: number, box: number, pools: { Pool }): Reward
 	local state = (math.abs(math.floor(userId)) * 31 + box * 9973 + 12345) % 2147483647
 	if state <= 0 then
 		state += 2147483646
@@ -70,25 +78,52 @@ function Progression.reward(userId: number, box: number): Reward
 		return { kind = "shards", amount = Progression.SHARDS_MIN + math.floor(rand() * span) % span }
 	end
 	local total = 0
-	for _, w in Progression.RIDE_ODDS do
-		total += w
+	for _, p in pools do
+		total += p.odds
 	end
 	local r = rand() * total
-	local rarity: Vehicles.Rarity = "Common"
-	for _, name in Vehicles.RARITY_ORDER do
-		r -= Progression.RIDE_ODDS[name]
+	local pool = pools[1].ids
+	for _, p in pools do
+		r -= p.odds
 		if r < 0 then
-			rarity = name
+			pool = p.ids
 			break
 		end
 	end
-	local pool: { string } = {}
-	for _, v in Vehicles.LIST do
-		if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID then -- never "Secret": not in RIDE_ODDS
-			table.insert(pool, v.id)
+	return { kind = "ride", id = pool[1 + math.floor(rand() * #pool) % #pool] }
+end
+
+-- What box number `box` holds with today's rides and odds. Only call this to open a box:
+-- adding a ride or changing the odds changes the answer for old boxes too, so what a
+-- box gave is saved in the profile when it's opened.
+function Progression.reward(userId: number, box: number): Reward
+	local pools: { Pool } = {}
+	for _, rarity in Vehicles.RARITY_ORDER do
+		local odds = Progression.RIDE_ODDS[rarity]
+		local ids: { string } = {}
+		for _, v in Vehicles.LIST do
+			if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID then -- never "Secret": not in RARITY_ORDER
+				table.insert(ids, v.id)
+			end
+		end
+		if odds and #ids > 0 then
+			table.insert(pools, { rarity = rarity, odds = odds, ids = ids })
 		end
 	end
-	return { kind = "ride", id = pool[1 + math.floor(rand() * #pool) % #pool] }
+	return roll(userId, box, pools)
+end
+
+-- The rides and odds up to v0.78, when profiles only saved how many boxes were opened.
+-- Frozen: it's how ProfileData works out what those boxes gave.
+local OLD_POOLS: { Pool } = {
+	{ rarity = "Common", odds = 60, ids = { "bicycle", "motorbike", "ebike", "trike", "tractor", "hatchback" } },
+	{ rarity = "Rare", odds = 28, ids = { "emblem", "stretchbike", "limo", "pickup" } },
+	{ rarity = "Epic", odds = 10, ids = { "monster", "cargo", "train" } },
+	{ rarity = "Legendary", odds = 2, ids = { "vortex", "aurora", "shadow" } },
+}
+
+function Progression.oldReward(userId: number, box: number): Reward
+	return roll(userId, box, OLD_POOLS)
 end
 
 return Progression

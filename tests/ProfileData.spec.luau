@@ -5,6 +5,7 @@
 local Achievements = require("../src/shared/Achievements")
 local LevelRegistry = require("../src/shared/LevelRegistry")
 local ProfileData = require("../src/shared/ProfileData")
+local Progression = require("../src/shared/Progression")
 local Settings = require("../src/shared/Settings")
 local Vehicles = require("../src/shared/Vehicles")
 local WinAnims = require("../src/shared/WinAnims")
@@ -180,4 +181,68 @@ do
 	ok("403", ProfileData.isAccessDenied("502: API Services rejected request with error. HTTP 403 (Forbidden)"))
 	ok("unpublished", ProfileData.isAccessDenied("You must publish this place to the web to access DataStore."))
 	ok("throttle is not", not ProfileData.isAccessDenied("Request was throttled. Try sending fewer requests."))
+end
+
+-- Shards: prices paid and box winnings are saved, so price and odds changes can't touch them.
+do
+	local USER = 123456
+	local p = ProfileData.new()
+	p.infiniteShards = 50
+	table.insert(p.owned, otherRide)
+	p.paid[ProfileData.paidKey("ride", otherRide)] = 7
+	ok("balance takes off what was paid, not today's price", ProfileData.balance(p, 0) == 43)
+	ok("bought shards count", ProfileData.balance(p, 10) == 53)
+	local back = ProfileData.read(ProfileData.toStored(p, nil), USER)
+	ok("paid prices survive storage", ProfileData.balance(back, 0) == 43)
+	ok("and merging", ProfileData.balance(ProfileData.merge(back, p), 0) == 43)
+
+	-- Every box changes something, whatever is owned already.
+	local q = ProfileData.new()
+	local dups = 0
+	for i = 1, 400 do
+		local before, rides = ProfileData.balance(q, 0), #q.owned
+		local r = ProfileData.openBox(q, USER)
+		local gained = ProfileData.balance(q, 0) - before
+		if r.kind == "shards" then
+			assert(gained == r.amount, "shard box pays what it shows")
+		elseif r.duplicate then
+			dups += 1
+			assert(gained == r.duplicate and gained > 0, "duplicate pays what it shows")
+		else
+			assert(#q.owned == rides + 1 and gained == 0, "new ride is owned, for free")
+		end
+		assert(q.opened == i, "box counted")
+	end
+	ok("no box is ever empty", dups > 0)
+	local again = ProfileData.read(ProfileData.toStored(q, nil), USER)
+	ok("box winnings survive storage", ProfileData.balance(again, 0) == ProfileData.balance(q, 0) and #again.owned == #q.owned)
+end
+
+-- Profiles from before v0.79 have no prices paid and no box winnings.
+do
+	local USER = 123456
+	-- Three legendaries bought when they were cheaper than 25: 75 at the old list price.
+	local old = { owned = { "vortex", "aurora", "shadow" }, infiniteShards = 36, opened = 0 }
+	local p = ProfileData.read(old, USER)
+	ok("hidden debt is dropped", ProfileData.balance(p, 0) == 0)
+	p.infiniteShards += 5
+	ok("so new shards show up straight away", ProfileData.balance(p, 0) == 5)
+	ok("and only once", ProfileData.balance(ProfileData.read(ProfileData.toStored(p, nil), USER), 0) == 5)
+
+	local rich = ProfileData.read({ owned = { "vortex" }, ownedFx = { "squish" }, infiniteShards = 100 }, USER)
+	ok("a healthy balance stays the same", ProfileData.balance(rich, 0) == 35)
+
+	local won, shards, n = {} :: { string }, 0, 0
+	while #won == 0 or shards == 0 do
+		n += 1
+		local r = Progression.oldReward(USER, n)
+		if r.kind == "ride" then
+			table.insert(won, r.id)
+		else
+			shards += r.amount
+		end
+	end
+	local boxed = ProfileData.read({ owned = won, opened = n }, USER)
+	ok("old box prizes stay free and their shards kept", ProfileData.balance(boxed, 0) == shards and next(boxed.paid) == nil)
+	ok("a new profile needs no conversion", ProfileData.read(nil, USER).books == 1)
 end

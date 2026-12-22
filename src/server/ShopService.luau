@@ -158,6 +158,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 		Profiles.addXp(player, 500)
 		return "+500 XP"
 	end,
+	box1 = function(player)
+		Profiles.debugGrantBox(player)
+		return "+1 loot box: open it in the shop"
+	end,
 	resetShards = function(player)
 		Profiles.debugResetShards(player)
 		return "Shards can be picked up again"

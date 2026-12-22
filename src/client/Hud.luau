@@ -650,6 +650,11 @@ function Hud.hold(hud: Hud)
 	hud.held = { shards = true, xp = true }
 end
 
+-- Hold only the shard counter (while a loot box is being opened).
+function Hud.holdShards(hud: Hud)
+	hud.held.shards = true
+end
+
 function Hud.release(hud: Hud, counter: Counter)
 	if not hud.held[counter] then
 		return
