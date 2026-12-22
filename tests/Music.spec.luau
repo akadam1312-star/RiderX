@@ -67,7 +67,7 @@ for _, mode in { "menu", "tutorial", "levels1", "levels2", "levels2b", "levels3"
 end
 print("  ok  level groups")
 
--- Level numbers come from ids, so gaps (no level 17) and new levels don't shift groups.
+-- Level numbers come from ids, so gaps and new levels don't shift groups.
 assert(MusicMix.levelNumber("tutorial", 0) == 0, "tutorial is 0")
 assert(MusicMix.levelNumber("level07", 7) == 7, "zero-padded id")
 assert(MusicMix.levelNumber("level18", 17) == 18, "id wins over play-order index")

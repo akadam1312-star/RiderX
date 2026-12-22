@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local BikeView = require("./BikeView")
+local Motion = require("./Motion")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Theme = require("./Theme")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -26,6 +27,8 @@ local SHARD_COLOR = Theme.shard
 -- Tier 0 = shards, 1 = common, 2 = rare, 3 = epic, 4 = legendary.
 local TAPS = { [0] = 2, 2, 3, 4, 5 }
 local RAYS = { [0] = 0, 4, 6, 10, 16 }
+
+local DROP_TIME = 0.4 -- seconds the box takes to fall into view
 
 type Tier = number
 
@@ -176,10 +179,11 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	shade.Name = "Tap"
 	shade.Size = UDim2.fromScale(1, 1)
 	shade.BackgroundColor3 = Color3.new(0, 0, 0)
-	shade.BackgroundTransparency = 0.25
+	shade.BackgroundTransparency = 1
 	shade.AutoButtonColor = false
 	shade.Text = ""
 	shade.Parent = gui
+	tween(shade, 0.3, { BackgroundTransparency = 0.25 })
 
 	local fx = Instance.new("Frame")
 	fx.Name = "Fx"
@@ -213,7 +217,14 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local hint = label(gui, "TAP TO OPEN", UDim2.fromScale(0.4, 0.05), UDim2.fromScale(0.5, 0.86), Theme.text)
 	local title = label(gui, "LOOT BOX", UDim2.fromScale(0.4, 0.06), UDim2.fromScale(0.5, 0.12), Theme.text)
 
+	Motion.pop(title, 0.3)
+	local hintPulse = Motion.loop(Motion.scaleOf(hint), 0.6, { Scale = 1.08 })
+	if not Motion.reduced() then
+		hintPulse:Play()
+	end
+
 	local tap = 0
+	local dropped = Motion.reduced() -- the box falls in from above first
 	local shake = 0 -- current shake strength (studs), decays
 	local rumble = 0 -- constant shake that builds for rare prizes
 	local glowLevel = 0
@@ -356,6 +367,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 		end
 		finished = true
 		conn:Disconnect()
+		hintPulse:Cancel()
 		local p = prize
 		if p then
 			BikeView.destroy(p)
@@ -387,16 +399,27 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			flash(seamColor(tier, color, tap, taps), 0.93 - 0.04 * tap, 0.15)
 		end
 		title.Text = string.rep("!", tap)
+		Motion.pop(title, 1.4 + 0.2 * tap)
 	end)
 
 	conn = RunService.RenderStepped:Connect(function(dt)
 		t += dt
 		shake = math.max(0, shake - dt * (1.2 + shake * 3))
+		local height = 0
+		if not dropped then
+			local left = math.max(0, 1 - t / DROP_TIME)
+			height = 9 * (1 - (1 - left) * (1 - left)) -- falls faster and faster
+			if left <= 0 then
+				dropped = true
+				shake = math.max(shake, 0.22)
+				spark(8, 5, 160, 0.4)
+			end
+		end
 		local s = shake + rumble
 		local jitter = Vector3.new((math.random() - 0.5) * s, (math.random() - 0.5) * s * 0.6, (math.random() - 0.5) * s)
 		local spin = CFrame.Angles(0, 0.45 + math.sin(t * 0.7) * 0.25, 0)
 		local tilt = CFrame.Angles(0, 0, (math.random() - 0.5) * s * 0.4)
-		local base = CFrame.new(Vector3.new(0, math.sin(t * 2) * 0.12, 0) + jitter) * spin * tilt
+		local base = CFrame.new(Vector3.new(0, height + math.sin(t * 2) * 0.12, 0) + jitter) * spin * tilt
 		for _, p in body do
 			p.part.CFrame = base * p.offset
 		end

@@ -458,7 +458,15 @@ function LevelKit.rotorBridge(
 	LevelKit.pit(k, rad + 2 + (count - 1) * step + rad + 4, 40, -rad * 0.3 - (count - 1) * 0.8 - 6)
 end
 
-type JumpOpts = { radius: number?, spin: number?, gapIn: number?, gapOut: number?, drop: number?, speed: number? }
+type JumpOpts = {
+	radius: number?,
+	spin: number?,
+	gapIn: number?,
+	gapOut: number?,
+	drop: number?,
+	speed: number?,
+	sides: number?,
+}
 
 -- Triangle jumps: turning triangles spaced apart over a spike pit, each a little
 -- lower than the last, so you hop from one to the next. They all turn the same way
@@ -473,13 +481,33 @@ function LevelKit.triangleJumps(k: Kit, count: number, opts: JumpOpts?)
 	local gapOut = o.gapOut or 3
 	local drop = o.drop or 4
 	local speed = o.speed or 60
+	local sides = o.sides or 3
+	-- Centre sits so a flat face, when it's on top, is just under the run-in height.
+	local inner = rad * math.cos(math.pi / sides)
 	local step = gapIn + 2 * rad + gapOut
 	for i = 1, count do
 		local x = gapIn + rad + (i - 1) * step
-		local dy = -rad * 0.5 - 0.5 - drop * (i - 1)
-		LevelKit.rotor(k, x, dy, rad, 3, spin, { angle = -spin * x / speed })
+		local dy = -inner - 0.5 - drop * (i - 1)
+		LevelKit.rotor(k, x, dy, rad, sides, spin, { angle = -spin * x / speed })
 	end
 	LevelKit.pit(k, count * step, 40, -drop * count)
+end
+
+-- Cube jumps: the same idea as triangle jumps with turning squares. Spaced out over a
+-- spike pit with an open gap between each, stepping down, all turning top-forward and
+-- phase-locked so catching the first one right lines up the rest. A rising corner
+-- under you pops you up into the next hop.
+function LevelKit.cubeJumps(k: Kit, count: number, opts: JumpOpts?)
+	local o: JumpOpts = opts or {}
+	LevelKit.triangleJumps(k, count, {
+		radius = o.radius or 6,
+		spin = o.spin or -1.1,
+		gapIn = o.gapIn or 5,
+		gapOut = o.gapOut or 5,
+		drop = o.drop or 6,
+		speed = o.speed,
+		sides = 4,
+	})
 end
 
 -- An anti-gravity zone from `offset` to `offset + len` ahead of the cursor, from `bottom`

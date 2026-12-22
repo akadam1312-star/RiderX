@@ -1,0 +1,49 @@
+--!strict
+-- GUI motion maths: counts end exactly on the real number, bars never overshoot, and
+-- cascades stay short however long the list is.
+
+local UiMotion = require("../src/shared/UiMotion")
+
+print("UiMotion")
+
+-- Counting up and down: starts at `from`, never goes backwards, ends exactly on `to`.
+for _, pair in { { 0, 120 }, { 45, 5 }, { 7, 7 }, { 3, 4 } } do
+	local from, to = pair[1], pair[2]
+	local seconds = UiMotion.countSeconds(from, to)
+	assert(seconds >= 0.3 and seconds <= 1.1, "a count is quick")
+	assert(UiMotion.countAt(from, to, 0, seconds) == from, "starts at the old number")
+	local last = from
+	for i = 0, 60 do
+		local v = UiMotion.countAt(from, to, seconds * i / 60, seconds)
+		assert(v % 1 == 0, "whole numbers only")
+		assert(if to >= from then v >= last else v <= last, "never goes backwards")
+		last = v
+	end
+	assert(last == to and UiMotion.countAt(from, to, 99, seconds) == to, "ends on the real number")
+end
+assert(UiMotion.countAt(0, 10, 0, 0) == 10, "no duration: straight there")
+
+-- Bars: reach the target, never pass it, and move the same at 30 and 120 fps.
+local v = 0
+for _ = 1, 240 do
+	local n = UiMotion.approach(v, 1, 12, 1 / 60)
+	assert(n >= v and n <= 1, "no overshoot")
+	v = n
+end
+assert(v == 1, "arrives")
+local a, b = 0, 0
+for _ = 1, 3 do
+	a = UiMotion.approach(a, 1, 12, 1 / 30)
+end
+for _ = 1, 12 do
+	b = UiMotion.approach(b, 1, 12, 1 / 120)
+end
+assert(math.abs(a - b) < 1e-6, "frame rate does not matter")
+
+-- Cascades.
+assert(UiMotion.stagger(1, 0.03, 0.3) == 0, "first one starts at once")
+assert(UiMotion.stagger(3, 0.03, 0.3) > UiMotion.stagger(2, 0.03, 0.3), "one after another")
+assert(UiMotion.stagger(500, 0.03, 0.3) == 0.3, "long lists are capped")
+
+-- Flicker always ends fully lit.
+assert(UiMotion.flicker(0.02) < 1 and UiMotion.flicker(0.3) == 1, "flickers, then steady")

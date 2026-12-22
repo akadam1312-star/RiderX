@@ -8,7 +8,9 @@ local TweenService = game:GetService("TweenService")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Hud = require("./Hud")
+local Motion = require("./Motion")
 local Theme = require("./Theme")
+local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 export type View = {
@@ -19,7 +21,9 @@ export type View = {
 
 type Row = {
 	ach: Achievements.Achievement,
+	slot: Frame, -- what the grid places; the row slides about inside it
 	frame: Frame,
+	target: number, -- how full the bar should be
 	stroke: UIStroke,
 	fill: Frame,
 	count: TextLabel,
@@ -79,6 +83,13 @@ function AchievementsUi.build(hud: Hud.Hud)
 	scroll.CanvasSize = UDim2.new()
 	scroll.ZIndex = 6
 	scroll.Parent = panel
+	local scrollPad = Instance.new("UIPadding")
+	-- Room for a row to swell without being cut off.
+	scrollPad.PaddingTop = UDim.new(0, 4)
+	scrollPad.PaddingLeft = UDim.new(0, 6)
+	scrollPad.PaddingRight = UDim.new(0, 10)
+	scrollPad.PaddingBottom = UDim.new(0, 6)
+	scrollPad.Parent = scroll
 	local grid = Instance.new("UIGridLayout")
 	grid.CellSize = UDim2.new(0.485, 0, 0, 64)
 	grid.CellPadding = UDim2.new(0.02, 0, 0, 8)
@@ -93,11 +104,22 @@ function AchievementsUi.build(hud: Hud.Hud)
 			end
 			order += 1
 			local f = Instance.new("Frame")
-			f.Name = a.id
-			f.LayoutOrder = order
+			f.Name = "Row"
 			f.BackgroundColor3 = ROW_COLOR
 			f.ZIndex = 6
-			f.Parent = scroll
+			local slot = Motion.slot(scroll, a.id, order)
+			slot.ZIndex = 6
+			Motion.fill(f, slot)
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0.12, 0)
+			corner.Parent = f
+			f.MouseEnter:Connect(function()
+				Motion.sheen(f)
+				Motion.tween(Motion.scaleOf(f), Motion.QUICK, { Scale = 1.02 })
+			end)
+			f.MouseLeave:Connect(function()
+				Motion.tween(Motion.scaleOf(f), Motion.QUICK, { Scale = 1 })
+			end)
 			local stroke = Instance.new("UIStroke")
 			stroke.Color = Theme.trackHalo
 			stroke.Thickness = 1
@@ -132,14 +154,36 @@ function AchievementsUi.build(hud: Hud.Hud)
 			fill.Parent = bar
 			local count = text(f, "Count", "", UDim2.fromScale(0.18, 0.2), UDim2.fromScale(0.78, 0.71))
 			count.TextXAlignment = Enum.TextXAlignment.Right
-			table.insert(rows, { ach = a, frame = f, stroke = stroke, fill = fill, count = count, name = name })
+			table.insert(rows, {
+				ach = a,
+				slot = slot,
+				frame = f,
+				target = 0,
+				stroke = stroke,
+				fill = fill,
+				count = count,
+				name = name,
+			})
 		end
 	end
 
 	button.Activated:Connect(function()
-		local show = not panel.Visible
-		Hud.closePanels(hud)
-		panel.Visible = show
+		Hud.togglePanel(hud, panel)
+	end)
+	-- Rows sweep in and every bar fills up from empty.
+	Hud.onPanelOpen(panel, function()
+		scroll.CanvasPosition = Vector2.zero
+		local sorted = table.clone(rows)
+		table.sort(sorted, function(x: Row, y: Row)
+			return x.slot.LayoutOrder < y.slot.LayoutOrder
+		end)
+		for i, r in sorted do
+			local delay = UiMotion.stagger(i, 0.03, 0.4)
+			Motion.slideIn(r.frame, UDim2.fromScale(0, 0.8), delay)
+			r.fill.Size = UDim2.fromScale(0, 1)
+			local info = TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, 0, false, delay + 0.15)
+			Motion.tween(r.fill, info, { Size = UDim2.fromScale(r.target, 1) })
+		end
 	end)
 end
 
@@ -154,7 +198,8 @@ function AchievementsUi.refresh(view: View)
 			done += 1
 			have = goal
 		end
-		r.fill.Size = UDim2.fromScale(if unlocked then 1 else Achievements.progress(a, view.stats, view.levelCount), 1)
+		r.target = if unlocked then 1 else Achievements.progress(a, view.stats, view.levelCount)
+		Motion.tween(r.fill, Motion.SLIDE, { Size = UDim2.fromScale(r.target, 1) })
 		r.fill.BackgroundColor3 = if unlocked then GOLD else Theme.track
 		r.count.Text = if unlocked then "DONE" else `{have}/{goal}`
 		r.count.TextColor3 = if unlocked then GOLD else Theme.text
@@ -162,7 +207,7 @@ function AchievementsUi.refresh(view: View)
 		r.stroke.Color = if unlocked then GOLD else Theme.trackHalo
 		r.stroke.Thickness = if unlocked then 2 else 1
 		-- Unlocked ones first within their category.
-		r.frame.LayoutOrder = (r.frame.LayoutOrder % 1000) + (if unlocked then 0 else 1000)
+		r.slot.LayoutOrder = (r.slot.LayoutOrder % 1000) + (if unlocked then 0 else 1000)
 	end
 	local h = header
 	if h then
@@ -197,6 +242,11 @@ local function showNext()
 	stroke.Color = GOLD
 	stroke.Thickness = 2
 	stroke.Parent = f
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.12, 0)
+	corner.Parent = f
+	local edge = Motion.runningEdge(stroke, GOLD:Lerp(Color3.new(0, 0, 0), 0.35), Color3.fromRGB(255, 245, 210), 1.6)
+	edge:Play()
 	local function line(name: string, value: string, y: number, h: number, color: Color3)
 		local l = Instance.new("TextLabel")
 		l.Name = name
@@ -221,10 +271,14 @@ local function showNext()
 	local inInfo = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local outInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	TweenService:Create(f, inInfo, { Position = UDim2.fromScale(0.5, 0.16) }):Play()
+	task.delay(0.35, function()
+		Motion.sheen(f)
+	end)
 	task.delay(if reward then 4 else 2.8, function()
 		local out = TweenService:Create(f, outInfo, { Position = UDim2.fromScale(0.5, 0) })
 		out:Play()
 		out.Completed:Wait()
+		edge:Cancel()
 		f:Destroy()
 		showNext()
 	end)

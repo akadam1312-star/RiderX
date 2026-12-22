@@ -18,10 +18,12 @@ local TweenService = game:GetService("TweenService")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
+local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local ShardsUi = require("./ShardsUi")
 local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Theme = require("./Theme")
+local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 local WinPreviewView = require("./WinPreviewView")
@@ -40,11 +42,15 @@ type Tab = "rides" | "win"
 type Card = {
 	vehicle: Vehicles.Vehicle,
 	order: number,
+	slot: Frame, -- what the grid places; the card moves inside it
 	button: TextButton,
+	view: BikeView.BikeView,
+	sway: number, -- 0..1, how much the ride is turning in its window
 	edge: UIStroke,
 	pill: Frame,
 	pillText: TextLabel,
 	hovered: boolean,
+	equipped: boolean,
 }
 
 type FxCard = {
@@ -86,6 +92,11 @@ local previewRide = Vehicles.STARTER_ID
 local tabButtons: { [Tab]: TextButton } = {}
 local tabPages: { [Tab]: { GuiObject } } = { rides = {}, win = {} }
 local currentTab: Tab = "rides"
+local tabMarker: Frame? = nil -- the bright line under the open tab
+local TABS: { { id: Tab, label: string, x: number, w: number } } = {
+	{ id = "rides", label = "RIDES", x = 0.03, w = 0.17 },
+	{ id = "win", label = "WIN ANIMATIONS", x = 0.215, w = 0.3 },
+}
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
@@ -167,6 +178,8 @@ local function button(parent: Instance, name: string, label: string, size: UDim2
 		TweenService:Create(b, QUICK, { BackgroundColor3 = b:GetAttribute("Bg") :: Color3? or bg }):Play()
 	end)
 	b:SetAttribute("Bg", bg)
+	Motion.centre(b)
+	Motion.button(b)
 	return b, s
 end
 
@@ -175,7 +188,7 @@ local function setButtonColor(b: TextButton, bg: Color3)
 	b.BackgroundColor3 = bg
 end
 
-local function ridePreview(parent: Instance, vehicleId: string)
+local function ridePreview(parent: Instance, vehicleId: string): BikeView.BikeView
 	local frame = Instance.new("ViewportFrame")
 	frame.Name = "Preview"
 	frame.Size = UDim2.fromScale(0.94, 0.54)
@@ -194,10 +207,21 @@ local function ridePreview(parent: Instance, vehicleId: string)
 	frame.CurrentCamera = camera
 	local view = BikeView.new(false, vehicleId, world)
 	BikeView.placeStatic(view, CFrame.new())
+	return view
 end
 
 local function setTab(tab: Tab)
+	local switched = tab ~= currentTab
 	currentTab = tab
+	local marker = tabMarker
+	for _, t in TABS do
+		if t.id == tab and marker then
+			Motion.tween(marker, Motion.SLIDE, {
+				Position = UDim2.new(t.x, 0, 0.205, -1),
+				Size = UDim2.new(t.w, 0, 0, 3),
+			})
+		end
+	end
 	for t, b in tabButtons do
 		local on = t == tab
 		b.BackgroundColor3 = if on then HERO else CARD
@@ -211,6 +235,9 @@ local function setTab(tab: Tab)
 		end
 		for _, g in tabPages[t] do
 			g.Visible = on
+			if on and switched then
+				Motion.slideIn(g, UDim2.fromScale(if tab == "win" then 0.06 else -0.06, 0))
+			end
 		end
 	end
 	-- Leaving the tab stops every preview.
@@ -240,6 +267,8 @@ local function startPreview(c: FxCard, how: "hover" | "tap")
 	c.playing = how
 	c.badge.Visible = false
 	TweenService:Create(c.edge, QUICK, { Transparency = 0, Thickness = 2.5 }):Play()
+	Motion.tween(Motion.scaleOf(c.frame), Motion.BOUNCE, { Scale = 1.02 })
+	Motion.sheen(c.frame)
 end
 
 local function stopPreview(c: FxCard)
@@ -247,6 +276,7 @@ local function stopPreview(c: FxCard)
 	c.t = 0
 	c.badge.Visible = true
 	WinPreviewView.show(c.rig, 0)
+	Motion.tween(Motion.scaleOf(c.frame), Motion.QUICK, { Scale = 1 })
 	local view = lastView
 	local equipped = view ~= nil and view.equippedFx == c.anim.id
 	TweenService:Create(c.edge, QUICK, { Transparency = if equipped then 0 else 0.3, Thickness = if equipped then 2.5 else 1.5 }):Play()
@@ -255,15 +285,17 @@ end
 local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order: number)
 	local color = rgb(Vehicles.RARITY_COLORS[v.rarity])
 	local b = Instance.new("TextButton")
-	b.Name = v.id
-	b.LayoutOrder = order
+	b.Name = "Card"
 	b.Text = ""
 	b.AutoButtonColor = false
 	b.BackgroundColor3 = CARD
 	b.BackgroundTransparency = 0.15
 	b.ZIndex = 7
-	b.Parent = scroll
+	local slot = Motion.slot(scroll, v.id, order)
+	slot.ZIndex = 7
+	Motion.fill(b, slot)
 	corner(b, UDim.new(0.07, 0))
+	Motion.button(b, { hover = 1.03 })
 	local stroke = edge(b, color, 1.5, 0.35)
 
 	-- A rarity coloured glow strip along the top.
@@ -277,7 +309,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	strip.Parent = b
 	corner(strip, UDim.new(1, 0))
 
-	ridePreview(b, v.id)
+	local view = ridePreview(b, v.id)
 	text(b, "Name", string.upper(v.name), UDim2.fromScale(0.86, 0.1), UDim2.fromScale(0.07, 0.6))
 	quiet(b, "Rarity", string.upper(v.rarity), UDim2.fromScale(0.86, 0.07), UDim2.fromScale(0.07, 0.715), color)
 
@@ -289,17 +321,22 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	pill.ZIndex = 8
 	pill.Parent = b
 	corner(pill, UDim.new(1, 0))
+	Motion.centre(pill)
 	local pillText = quiet(pill, "Text", "", UDim2.fromScale(0.9, 0.62), UDim2.fromScale(0.05, 0.19), Theme.text)
 	pillText.TextXAlignment = Enum.TextXAlignment.Center
 
 	local card: Card = {
 		vehicle = v,
 		order = order,
+		slot = slot,
 		button = b,
+		view = view,
+		sway = 0,
 		edge = stroke,
 		pill = pill,
 		pillText = pillText,
 		hovered = false,
+		equipped = false,
 	}
 	table.insert(cards, card)
 	b.MouseEnter:Connect(function()
@@ -323,13 +360,14 @@ end
 
 local function buildFxCard(grid: Frame, a: WinAnims.WinAnim, i: number)
 	local f = Instance.new("Frame")
-	f.Name = "Win_" .. a.id
-	f.LayoutOrder = i
+	f.Name = "Card"
 	f.BackgroundColor3 = FX_CARD
 	f.BackgroundTransparency = 0.15
 	f.Active = true
 	f.ZIndex = 7
-	f.Parent = grid
+	local slot = Motion.slot(grid, "Win_" .. a.id, i)
+	slot.ZIndex = 7
+	Motion.fill(f, slot)
 	corner(f, UDim.new(0.06, 0))
 	local stroke = edge(f, FX_STROKE, 1.5, 0.3)
 
@@ -413,7 +451,6 @@ function ShopUi.build(hud: Hud.Hud)
 	panel.Size = UDim2.fromScale(0.68, 0.74)
 	panel.BackgroundColor3 = Color3.fromRGB(0, 14, 17)
 	panel.BackgroundTransparency = 0.04
-	corner(panel, UDim.new(0.025, 0))
 	local panelStroke = panel:FindFirstChildOfClass("UIStroke") :: UIStroke?
 	if panelStroke then
 		panelStroke.Thickness = 1.5
@@ -439,16 +476,13 @@ function ShopUi.build(hud: Hud.Hud)
 	balance = text(pill, "Balance", "", UDim2.fromScale(0.84, 0.6), UDim2.fromScale(0.08, 0.2), Theme.shard)
 	;(balance :: TextLabel).TextXAlignment = Enum.TextXAlignment.Center
 	local get = button(panel, "GetShards", "GET SHARDS", UDim2.fromScale(0.2, 0.06), UDim2.fromScale(0.77, 0.032), HERO, Theme.outline)
+	local getSheen = Motion.sheenLoop(pill, 3)
 	get.Activated:Connect(function()
 		ShardsUi.open(hud)
 	end)
 
 	-- Tabs.
-	local tabs: { { id: Tab, label: string, x: number, w: number } } = {
-		{ id = "rides", label = "RIDES", x = 0.03, w = 0.17 },
-		{ id = "win", label = "WIN ANIMATIONS", x = 0.215, w = 0.3 },
-	}
-	for _, t in tabs do
+	for _, t in TABS do
 		local b = Instance.new("TextButton")
 		b.Name = "Tab_" .. t.id
 		b.Size = UDim2.fromScale(t.w, 0.062)
@@ -466,6 +500,8 @@ function ShopUi.build(hud: Hud.Hud)
 		pad.PaddingBottom = UDim.new(0.22, 0)
 		pad.Parent = b
 		tabButtons[t.id] = b
+		Motion.centre(b)
+		Motion.button(b, { hover = 1.03 })
 		b.Activated:Connect(function()
 			setTab(t.id)
 		end)
@@ -479,6 +515,13 @@ function ShopUi.build(hud: Hud.Hud)
 	rule.Position = UDim2.fromScale(0.03, 0.205)
 	rule.ZIndex = 7
 	rule.Parent = panel
+	local marker = Instance.new("Frame")
+	marker.Name = "TabMarker"
+	marker.BorderSizePixel = 0
+	marker.BackgroundColor3 = Theme.outline
+	marker.ZIndex = 8
+	marker.Parent = panel
+	tabMarker = marker
 
 	-- RIDES: restock timer, loot boxes, the grid.
 	restock = quiet(panel, "Restock", "", UDim2.fromScale(0.22, 0.032), UDim2.fromScale(0.535, 0.14), SUB_TEXT)
@@ -510,7 +553,8 @@ function ShopUi.build(hud: Hud.Hud)
 	scroll.ZIndex = 6
 	scroll.Parent = panel
 	local scrollPad = Instance.new("UIPadding")
-	scrollPad.PaddingTop = UDim.new(0, 4)
+	scrollPad.PaddingTop = UDim.new(0, 6)
+	scrollPad.PaddingLeft = UDim.new(0, 6) -- room for a card to swell without being cut off
 	scrollPad.PaddingRight = UDim.new(0.02, 0)
 	scrollPad.PaddingBottom = UDim.new(0, 8)
 	scrollPad.Parent = scroll
@@ -573,23 +617,62 @@ function ShopUi.build(hud: Hud.Hud)
 	setTab("rides")
 
 	topButton.Activated:Connect(function()
-		local show = not panel.Visible
-		Hud.closePanels(hud)
-		panel.Visible = show
+		Hud.togglePanel(hud, panel)
 	end)
-	panel:GetPropertyChangedSignal("Visible"):Connect(function()
-		if not panel.Visible then
-			for _, c in fxCards do
-				if c.playing then
-					stopPreview(c)
-				end
+	Hud.onPanelOpen(panel, function()
+		-- Cards in sight rise into place one after another.
+		scroll.CanvasPosition = Vector2.zero
+		local sorted = table.clone(cards)
+		table.sort(sorted, function(x: Card, y: Card)
+			return x.slot.LayoutOrder < y.slot.LayoutOrder
+		end)
+		local first: { GuiObject } = {}
+		for i = 1, math.min(12, #sorted) do
+			table.insert(first, sorted[i].button)
+		end
+		Motion.cascade(first, UDim2.fromScale(0, 0.5))
+		local wins: { GuiObject } = {}
+		for _, c in fxCards do
+			table.insert(wins, c.frame)
+		end
+		Motion.cascade(wins, UDim2.fromScale(0, 0.3))
+	end)
+	panel:GetAttributeChangedSignal("Open"):Connect(function()
+		if Hud.isPanelOpen(panel) then
+			if not Motion.reduced() then
+				getSheen:Play()
+			end
+			return
+		end
+		getSheen:Pause()
+		for _, c in fxCards do
+			if c.playing then
+				stopPreview(c)
 			end
 		end
 	end)
 
 	-- Play the previews that are on, and keep the restock countdown going.
 	local acc = 0
+	local clock = 0
 	RunService.Heartbeat:Connect(function(dt)
+		clock += dt
+		if panel.Visible and currentTab == "rides" and not Motion.reduced() then
+			-- The ride under the cursor and the one you're riding turn and hover in their
+			-- windows; the rest keep still, which also keeps them cheap to draw.
+			for _, c in cards do
+				local want = if c.hovered then 1 elseif c.equipped then 0.55 else 0
+				if c.sway ~= want or want > 0 then
+					c.sway = UiMotion.approach(c.sway, want, 8, dt)
+					local turn = CFrame.Angles(0, math.sin(clock * 1.8) * 0.55 * c.sway, 0)
+					BikeView.placeStatic(c.view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn)
+				end
+			end
+			-- An unopened loot box rattles every couple of seconds.
+			local since = clock % 2.4
+			local boxes = if lastView then lastView.boxes else 0
+			open.Rotation = if boxes > 0 and since < 0.5 then math.sin(since * 45) * 3 * (1 - since * 2) else 0
+		end
 		if panel.Visible and currentTab == "win" then
 			for _, c in fxCards do
 				if c.playing then
@@ -623,9 +706,13 @@ local function setPill(c: Card, label: string, bg: Color3, fg: Color3)
 end
 
 function ShopUi.refresh(view: View)
+	local before = lastView
 	lastView = view
-	if balance then
-		balance.Text = `{view.shards} SHARDS`
+	local money = balance
+	if money then
+		Motion.count(money, view.shards, function(n)
+			money.Text = `{n} SHARDS`
+		end)
 	end
 	local open = boxButton
 	if open then
@@ -643,6 +730,12 @@ function ShopUi.refresh(view: View)
 	for _, c in fxCards do
 		local owned = table.find(view.ownedFx, c.anim.id) ~= nil
 		local equipped = view.equippedFx == c.anim.id
+		if before and equipped and before.equippedFx ~= c.anim.id then
+			Motion.pop(c.action, 0.8)
+		end
+		if before and owned and not table.find(before.ownedFx, c.anim.id) then
+			Motion.sheen(c.frame)
+		end
 		c.action:SetAttribute("Owned", owned)
 		c.action:SetAttribute("Equipped", equipped)
 		if equipped then
@@ -677,8 +770,17 @@ function ShopUi.refresh(view: View)
 		local rarityColor = rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
 		local b = c.button
 		b:SetAttribute("Owned", owned)
+		c.equipped = c.vehicle.id == view.equipped
+		if before and c.equipped and before.equipped ~= c.vehicle.id then
+			Motion.pop(c.pill, 0.7)
+		end
+		if before and owned and not table.find(before.owned, c.vehicle.id) then
+			-- Just got it.
+			Motion.pop(b, 0.85)
+			Motion.sheen(b)
+		end
 		-- In-stock and owned rides first; the rest wait for a restock.
-		b.LayoutOrder = c.order + (if owned or inStock then 0 else 1000)
+		c.slot.LayoutOrder = c.order + (if owned or inStock then 0 else 1000)
 		b.BackgroundTransparency = if owned or inStock then 0.15 else 0.55
 		local bg, edgeColor, edgeAlpha, thickness = CARD, rarityColor, 0.35, 1.5
 		if c.vehicle.id == view.equipped then

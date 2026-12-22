@@ -7,6 +7,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hud = require("./Hud")
+local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local ShardPacks = require(ReplicatedStorage.Shared.ShardPacks)
 local Theme = require("./Theme")
@@ -63,8 +64,7 @@ function ShardsUi.open(hud: Hud.Hud)
 	if not p then
 		return
 	end
-	Hud.closePanels(hud)
-	p.Visible = true
+	Hud.openPanel(hud, p)
 	loadPrices()
 end
 
@@ -88,16 +88,25 @@ function ShardsUi.build(hud: Hud.Hud)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = cards
 
+	local packCards: { GuiObject } = {}
 	for i, pack in ShardPacks.LIST do
 		local onSale = pack.productId ~= 0
 		local card = Instance.new("TextButton")
-		card.Name = pack.id
-		card.LayoutOrder = i
+		card.Name = "Pack"
 		card.Text = ""
-		card.AutoButtonColor = onSale
+		card.AutoButtonColor = false
 		card.BackgroundColor3 = CARD_COLOR
 		card.ZIndex = 6
-		card.Parent = cards
+		local slot = Motion.slot(cards, pack.id, i)
+		slot.ZIndex = 6
+		Motion.fill(card, slot)
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.08, 0)
+		corner.Parent = card
+		if onSale then
+			Motion.button(card, { hover = 1.04 })
+		end
+		table.insert(packCards, card)
 		local stroke = Instance.new("UIStroke")
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		stroke.Color = Theme.track
@@ -120,6 +129,10 @@ function ShardsUi.build(hud: Hud.Hud)
 		end
 	end
 
+	Hud.onPanelOpen(p, function()
+		Motion.cascade(packCards, UDim2.fromScale(0, 0.6))
+	end)
+
 	-- A small + right after the shard count, wherever the text ends.
 	local plus = Instance.new("TextButton")
 	plus.Name = "GetShards"
@@ -130,19 +143,22 @@ function ShardsUi.build(hud: Hud.Hud)
 	plus.TextColor3 = Theme.text
 	plus.Font = FONT
 	plus.TextScaled = true
+	plus.AnchorPoint = Vector2.new(0.5, 0.5)
 	plus.Parent = hud.shards
 	local plusStroke = Instance.new("UIStroke")
 	plusStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	plusStroke.Color = Theme.track
 	plusStroke.Parent = plus
 	local function place()
-		plus.Position = UDim2.fromOffset(hud.shards.TextBounds.X + 10, 0)
+		plus.Position = UDim2.new(0, hud.shards.TextBounds.X + 10 + hud.shards.AbsoluteSize.Y / 2, 0.5, 0)
 	end
 	hud.shards:GetPropertyChangedSignal("TextBounds"):Connect(place)
+	hud.shards:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
 	place()
+	Motion.button(plus, { hover = 1.2 })
 	plus.Activated:Connect(function()
-		if p.Visible then
-			p.Visible = false
+		if Hud.isPanelOpen(p) then
+			Hud.closePanels(hud)
 		else
 			ShardsUi.open(hud)
 		end
