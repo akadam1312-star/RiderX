@@ -20,6 +20,8 @@ local SMOOTHING = 8
 local FOV = 45
 local FOV_BOOST = 4 -- extra degrees at full phase speed
 local FOV_SMOOTHING = 3
+local PUNCH_FOV = 28 -- a launch starts this many degrees wider, then rushes in
+local PUNCH_RATE = 7 -- how fast it settles (about half a second)
 local ZOOM_OUT_RATE = 2.5 -- easing toward a wider view (per second)
 local ZOOM_IN_RATE = 1.2 -- and back to normal, slower so it doesn't snap in on landing
 
@@ -28,10 +30,16 @@ local shake = Shake.new()
 local fov = FOV
 local distance = DISTANCE
 local lower = 0
+local punch = 0 -- 1 right after a launch, dying away
 
 -- Jolt the camera (0.1 nudge, 0.3 hard landing, 0.6 crash).
 function CameraController.shake(amount: number)
 	Shake.add(shake, amount)
+end
+
+-- Rush in on the bike as a run begins. Survives `snap`, which the start of a run calls.
+function CameraController.launch()
+	punch = 1
 end
 
 -- `speed` is the bike's speed; above the normal cap the view widens a little.
@@ -52,7 +60,8 @@ function CameraController.update(
 		1
 	)
 	fov += (FOV + FOV_BOOST * over - fov) * (1 - math.exp(-FOV_SMOOTHING * dt))
-	camera.FieldOfView = fov
+	punch *= math.exp(-PUNCH_RATE * dt)
+	camera.FieldOfView = fov + PUNCH_FOV * punch
 	local wantD = wantDistance or DISTANCE
 	local rate = if wantD > distance then ZOOM_OUT_RATE else ZOOM_IN_RATE
 	local k = 1 - math.exp(-rate * dt)

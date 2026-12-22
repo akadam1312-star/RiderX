@@ -4,6 +4,7 @@
 -- simulation is the one that counts). Also drives the ghost, HUD and effects, and
 -- switches levels (level picker, and "next level" after a finish).
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,6 +15,7 @@ local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
 local Fx = require("./Fx")
+local GlassFx = require("./GlassFx")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Hud = require("./Hud")
@@ -188,6 +190,9 @@ local function playFromMenu(id: string)
 	MenuUi.close()
 	RaceUi.leave()
 	loadLevel(id)
+	if not GuiService.ReducedMotionEnabled then
+		CameraController.launch()
+	end
 end
 
 local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, raceId: unknown)
@@ -702,6 +707,7 @@ function RunController.start()
 	end)
 	Music.start(hud)
 	Sfx.start()
+	GlassFx.start()
 	Fx.start()
 
 	Remotes.RunStarted.OnClientEvent:Connect(onRunStarted)
