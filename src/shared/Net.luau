@@ -22,6 +22,7 @@ Net.Names = {
 	RacePos = "RacePos", -- server -> client: ({ RiderPos }) other racers, 10 Hz
 	BoxOpened = "BoxOpened", -- server -> client: (reward) a loot box you opened; the client plays the opening
 	Achievement = "Achievement", -- server -> client: (achievementId) just unlocked; the client shows a popup
+	Challenge = "Challenge", -- server -> client: (kind, desc, shards) a daily or weekly challenge was just completed
 	InfinitePage = "InfinitePage", -- server -> client: (runId, pageCount, score) build the next infinite page
 }
 
