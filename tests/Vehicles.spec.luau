@@ -13,6 +13,12 @@ for _, v in Vehicles.LIST do
 		assert(w.r > 0.3 and w.r < 2.5, `{v.id}: odd wheel size {w.r}`)
 	end
 	for _, s in v.shapes do
+		if s.layer then
+			assert(s.layer >= 1 and s.layer <= 14, `{v.id}: layer {s.layer} would poke through the wheels`)
+		end
+		if s.kind == "box" or s.kind == "tri" then
+			assert((s.w or 0) > 0 and (s.h or 0) > 0, `{v.id}: inside-out {s.kind}`)
+		end
 		if s.kind == "bar" then
 			assert(s.x2 and s.y2 and s.t, `{v.id}: bar needs an end and a thickness`)
 		elseif s.kind == "box" then

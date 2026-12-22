@@ -236,6 +236,14 @@ export type RunResult = {
 	shardsGained: number?, -- new shards banked by this finish
 	bestScore: number?, -- infinite mode high score after this run
 	xpGained: number?,
+	-- Levels, on a finish: the star rating for this run, the level's best rating after
+	-- it, shards the stars paid (included in shardsGained), the time bonus and the
+	-- rating (score + time bonus) the stars came from.
+	stars: number?,
+	bestStars: number?,
+	starShards: number?,
+	timeBonus: number?,
+	rating: number?,
 }
 
 -- Another racer, as sent to each client in a race.

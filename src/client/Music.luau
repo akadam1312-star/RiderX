@@ -197,6 +197,13 @@ function Music.setMuted(value: boolean)
 	refreshButton()
 end
 
+-- Settings saved with the profile (shared/Settings), applied when it first arrives.
+function Music.applySaved(settings: { [string]: any })
+	if typeof(settings.music) == "boolean" then
+		Music.setMuted(not settings.music)
+	end
+end
+
 function Music.start(hud: Hud.Hud)
 	local g = Instance.new("SoundGroup")
 	g.Name = "Music"
@@ -214,6 +221,7 @@ function Music.start(hud: Hud.Hud)
 		local b = Hud.topButton(hud, "MusicButton", "MUSIC ON", 4)
 		b.Activated:Connect(function()
 			Music.setMuted(not muted)
+			Remotes.Shop:FireServer("setting", "music", not muted) -- saved with the profile
 		end)
 		button = b
 		refreshButton()

@@ -1,34 +1,44 @@
 --!strict
--- Loot box opening: a full-screen 3D box you tap to open. Each tap shakes it harder
--- and makes its seams glow brighter, shifting towards the colour of what is inside.
--- The rarer the prize, the more taps it takes and the bigger the shake, flash, light
--- rays and sparks when it bursts (legendary steps through blue, purple, then gold).
--- The server already picked and banked the reward; this only shows it.
+-- Loot box opening: a full-screen 3D crate you tap to open. It drops in, every tap makes
+-- it hop and pops the lid wider with more light pouring out, the last tap winds it up,
+-- then the walls blow open and the prize rises out as a shape of light that cools into
+-- its real colours. The light climbs through the rarities, and rarer prizes take more
+-- taps, wind up longer and burst harder.
+-- The timing and movement are in shared/BoxShow; this draws them. The server already
+-- picked and banked the reward; this only shows it.
+-- With Roblox's Reduced Motion setting on there is no shake, flash, spinning or sparks.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 
 local BikeView = require("./BikeView")
+local BoxShow = require(ReplicatedStorage.Shared.BoxShow)
 local Motion = require("./Motion")
 local Progression = require(ReplicatedStorage.Shared.Progression)
+local Sfx = require("./Sfx")
+local Shake = require(ReplicatedStorage.Shared.Shake)
 local Theme = require("./Theme")
+local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local BoxOpening = {}
 
 local FONT = Enum.Font.GothamBlack
-local BOX_DARK = Color3.fromRGB(14, 16, 22)
-local BOX_TRIM = Color3.fromRGB(120, 130, 140)
+local WHITE = Color3.new(1, 1, 1)
+local PANEL = Color3.fromRGB(20, 23, 33)
+local INSET = Color3.fromRGB(32, 37, 52)
+local METAL = Color3.fromRGB(88, 98, 116)
+local TRIM = Color3.fromRGB(105, 118, 135) -- the neon edges before they light up
 local SHARD_COLOR = Theme.shard
 
--- How hard the box is to crack and how big it goes, per prize tier.
--- Tier 0 = shards, 1 = common, 2 = rare, 3 = epic, 4 = legendary.
-local TAPS = { [0] = 2, 2, 3, 4, 5 }
-local RAYS = { [0] = 0, 4, 6, 10, 16 }
-
-local DROP_TIME = 0.4 -- seconds the box takes to fall into view
+-- Crate size (studs): across, wall height, wall thickness. It stands on FLOOR.
+local W, H, THICK = 4, 2.7, 0.3
+local FLOOR = -1.9
+local FOV = 34
+local CAMERA_UP = 0.24 -- camera height per stud of distance
+local MAX_SPARKS = 110
+local MAX_SHARDS = 12 -- shards drawn circling, however many you win
 
 type Tier = number
 
@@ -51,19 +61,9 @@ local function tierOf(reward: Progression.Reward): (Tier, Color3, string, string
 	return tier, rgb(Vehicles.RARITY_COLORS[v.rarity]), v.name, string.upper(v.rarity)
 end
 
--- The seam colour after `tap` of `taps` taps: white at first, ending on the prize
--- colour. Legendary teases through the lower rarities on its way up.
-local function seamColor(tier: Tier, color: Color3, tap: number, taps: number): Color3
-	local white = Color3.fromRGB(235, 240, 245)
-	if tap <= 0 then
-		return white
-	end
-	if tier == 4 then
-		local steps = { Vehicles.RARITY_COLORS.Rare, Vehicles.RARITY_COLORS.Epic, Vehicles.RARITY_COLORS.Legendary }
-		local i = math.clamp(math.ceil(tap / taps * 3), 1, 3)
-		return rgb(steps[i])
-	end
-	return white:Lerp(color, tap / taps)
+local function tierColor(tier: Tier, prize: Color3): Color3
+	local rarity = Vehicles.RARITY_ORDER[tier]
+	return if rarity then rgb(Vehicles.RARITY_COLORS[rarity]) else prize
 end
 
 -- Validates the server's reward payload.
@@ -81,10 +81,30 @@ function BoxOpening.parse(value: unknown): Progression.Reward?
 	return nil
 end
 
+-- The crate ------------------------------------------------------------------------
+
+type Piece = {
+	part: Part,
+	size: Vector3,
+	offset: CFrame, -- from its group's pivot (a wall's bottom edge, the lid's underside)
+	diamond: boolean, -- turned 45 degrees, so it stretches evenly
+}
+
+type Crate = {
+	walls: { { Piece } },
+	lid: { Piece },
+	floor: { Piece },
+	core: Part, -- the light inside
+	glows: { Part }, -- neon edges that take the light's colour
+}
+
 local function part(parent: Instance, size: Vector3, color: Color3, neon: boolean): Part
 	local p = Instance.new("Part")
 	p.Anchored = true
 	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
 	p.Size = size
 	p.Color = color
 	p.Material = if neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
@@ -92,70 +112,254 @@ local function part(parent: Instance, size: Vector3, color: Color3, neon: boolea
 	return p
 end
 
-type Piece = { part: Part, offset: CFrame }
-
--- A chunky crate: dark body, neon edges, a lid with trim, a glowing seam and a
--- diamond emblem on the front. Pieces are posed relative to the box centre.
-local function buildBox(parent: Instance): ({ Piece }, { Piece }, { Part })
-	local body: { Piece } = {}
-	local lid: { Piece } = {}
+local function buildCrate(parent: Instance): Crate
 	local glows: { Part } = {}
-	local function add(list: { Piece }, size: Vector3, color: Color3, neon: boolean, offset: CFrame): Part
+	local function add(list: { Piece }, size: Vector3, color: Color3, offset: CFrame, diamond: boolean?)
+		local neon = color == TRIM
 		local p = part(parent, size, color, neon)
-		table.insert(list, { part = p, offset = offset })
-		return p
+		if neon then
+			table.insert(glows, p)
+		end
+		table.insert(list, { part = p, size = size, offset = offset, diamond = diamond == true })
 	end
-	local W, H, E = 4, 2.6, 0.18
-	add(body, Vector3.new(W, H, W), BOX_DARK, false, CFrame.new(0, -0.3, 0))
-	for _, sx in { -1, 1 } do
+	local quarter = CFrame.Angles(0, 0, math.pi / 4)
+
+	local walls: { { Piece } } = {}
+	for _ = 1, 4 do
+		local wall: { Piece } = {}
+		add(wall, Vector3.new(W - 0.02, H, THICK), PANEL, CFrame.new(0, H / 2, -THICK / 2))
+		add(wall, Vector3.new(W - 1, H - 0.9, 0.08), INSET, CFrame.new(0, H / 2, 0.02))
+		-- Neon edges: bottom, the seam under the lid, and one corner post each.
+		add(wall, Vector3.new(W, 0.14, 0.14), TRIM, CFrame.new(0, 0.07, 0.02))
+		add(wall, Vector3.new(W, 0.14, 0.14), TRIM, CFrame.new(0, H - 0.07, 0.02))
+		add(wall, Vector3.new(0.2, H, 0.2), TRIM, CFrame.new(-W / 2, H / 2, 0))
+		for _, sx in { -1, 1 } do
+			for _, y in { 0.45, H - 0.45 } do
+				add(wall, Vector3.new(0.62, 0.62, 0.12), METAL, CFrame.new(sx * (W / 2 - 0.42), y, 0.03))
+			end
+		end
+		-- Diamond emblem.
+		add(wall, Vector3.new(1.05, 1.05, 0.1), TRIM, CFrame.new(0, H / 2, 0.08) * quarter, true)
+		add(wall, Vector3.new(0.78, 0.78, 0.12), PANEL, CFrame.new(0, H / 2, 0.1) * quarter, true)
+		add(wall, Vector3.new(0.36, 0.36, 0.14), TRIM, CFrame.new(0, H / 2, 0.12) * quarter, true)
+		table.insert(walls, wall)
+	end
+
+	local lid: { Piece } = {}
+	add(lid, Vector3.new(W + 0.36, 0.6, W + 0.36), PANEL, CFrame.new(0, 0.3, 0))
+	add(lid, Vector3.new(W - 0.5, 0.24, W - 0.5), INSET, CFrame.new(0, 0.7, 0))
+	for _, s in { -1, 1 } do
+		add(lid, Vector3.new(W + 0.46, 0.13, 0.13), TRIM, CFrame.new(0, 0.6, s * (W + 0.36) / 2))
+		add(lid, Vector3.new(0.13, 0.13, W + 0.46), TRIM, CFrame.new(s * (W + 0.36) / 2, 0.6, 0))
 		for _, sz in { -1, 1 } do
-			table.insert(
-				glows,
-				add(body, Vector3.new(E, H, E), BOX_TRIM, true, CFrame.new(sx * W / 2, -0.3, sz * W / 2))
-			)
+			add(lid, Vector3.new(0.7, 0.5, 0.7), METAL, CFrame.new(s * (W / 2 - 0.12), 0.3, sz * (W / 2 - 0.12)))
 		end
 	end
-	for _, s in { -1, 1 } do
-		add(body, Vector3.new(W + E, E, E), BOX_TRIM, true, CFrame.new(0, -0.3 - H / 2, s * W / 2))
-		add(body, Vector3.new(E, E, W + E), BOX_TRIM, true, CFrame.new(s * W / 2, -0.3 - H / 2, 0))
-	end
-	-- The seam just under the lid: this is what glows up with each tap.
-	table.insert(glows, add(body, Vector3.new(W + 0.08, 0.14, W + 0.08), BOX_TRIM, true, CFrame.new(0, 0.98, 0)))
-	-- Front emblem: a diamond.
-	table.insert(
-		glows,
-		add(body, Vector3.new(0.9, 0.9, 0.1), BOX_TRIM, true, CFrame.new(0, -0.3, W / 2 + 0.06) * CFrame.Angles(0, 0, math.pi / 4))
-	)
-	add(body, Vector3.new(0.5, 0.5, 0.12), BOX_DARK, false, CFrame.new(0, -0.3, W / 2 + 0.08) * CFrame.Angles(0, 0, math.pi / 4))
+	add(lid, Vector3.new(1.3, 0.1, 1.3), TRIM, CFrame.new(0, 0.84, 0) * CFrame.Angles(0, math.pi / 4, 0))
+	add(lid, Vector3.new(0.9, 0.12, 0.9), PANEL, CFrame.new(0, 0.86, 0) * CFrame.Angles(0, math.pi / 4, 0))
 
-	add(lid, Vector3.new(W + 0.3, 0.6, W + 0.3), BOX_DARK, false, CFrame.new(0, 1.35, 0))
-	for _, s in { -1, 1 } do
-		table.insert(glows, add(lid, Vector3.new(W + 0.4, 0.12, 0.12), BOX_TRIM, true, CFrame.new(0, 1.66, s * (W + 0.3) / 2)))
-		table.insert(glows, add(lid, Vector3.new(0.12, 0.12, W + 0.4), BOX_TRIM, true, CFrame.new(s * (W + 0.3) / 2, 1.66, 0)))
-	end
-	add(lid, Vector3.new(0.5, 0.35, 1.6), BOX_TRIM, false, CFrame.new(0, 1.82, 0))
-	return body, lid, glows
+	local floor: { Piece } = {}
+	add(floor, Vector3.new(W - 0.1, 0.2, W - 0.1), PANEL, CFrame.new(0, 0.1, 0))
+
+	local core = part(parent, Vector3.new(W - 0.8, H, W - 0.8), TRIM, true)
+	return { walls = walls, lid = lid, floor = floor, core = core, glows = glows }
 end
 
-local function label(parent: Instance, value: string, size: UDim2, pos: UDim2, color: Color3): TextLabel
+-- Pose one group. `wide` and `tall` squash it; `size` shrinks it away.
+local function pose(list: { Piece }, pivot: CFrame, wide: number, tall: number, size: number)
+	local even = (wide + tall) / 2
+	for _, p in list do
+		local s = p.size
+		if p.diamond then
+			p.part.Size = Vector3.new(s.X * even, s.Y * even, s.Z) * size
+		else
+			p.part.Size = Vector3.new(s.X * wide, s.Y * tall, s.Z * wide) * size
+		end
+		local at = p.offset.Position
+		p.part.CFrame = pivot
+			* CFrame.new(Vector3.new(at.X * wide, at.Y * tall, at.Z * wide) * size)
+			* (p.offset - at)
+	end
+end
+
+local function wallPivot(crate: CFrame, i: number, wide: number, out: number): CFrame
+	return crate * CFrame.Angles(0, (i - 1) * math.pi / 2, 0) * CFrame.new(0, 0, W / 2 * wide + out)
+end
+
+local function destroyCrate(crate: Crate)
+	for _, list in { crate.walls[1], crate.walls[2], crate.walls[3], crate.walls[4], crate.lid, crate.floor } do
+		for _, p in list do
+			p.part:Destroy()
+		end
+	end
+	crate.core:Destroy()
+end
+
+-- Flat light on screen ---------------------------------------------------------------
+-- Everything here lives in the "stage": a square as tall as the screen with the crate in
+-- the middle, so sizes and speeds are fractions of the screen height on any device.
+
+local function square(parent: Instance, z: number): Frame
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.BorderSizePixel = 0
+	f.BackgroundColor3 = WHITE
+	f.ZIndex = z
+	f.Parent = parent
+	return f
+end
+
+local function round(f: Frame)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = f
+end
+
+-- A soft ball of light made of stacked faint circles. Returns a function to set it.
+local GLOW_LAYERS = 22
+local function softGlow(parent: Instance, z: number, flat: number, y: number): (Color3, number, number) -> ()
+	local layers: { Frame } = {}
+	for _ = 1, GLOW_LAYERS do
+		local f = square(parent, z)
+		f.Position = UDim2.fromScale(0.5, y)
+		f.BackgroundTransparency = 1
+		round(f)
+		table.insert(layers, f)
+	end
+	return function(color: Color3, strength: number, size: number)
+		for i, f in layers do
+			local u = i / GLOW_LAYERS
+			f.Size = UDim2.fromScale(size * u, size * u * flat)
+			f.BackgroundColor3 = color
+			-- The outer circles are the faintest, so there is no hard edge.
+			f.BackgroundTransparency = 1 - 0.13 * (1.04 - u) * math.clamp(strength, 0, 1.5)
+		end
+	end
+end
+
+-- Beams through the centre, in two layers that turn against each other.
+type Rays = { holders: { Frame }, beams: { Frame } }
+
+local function buildRays(parent: Instance, tier: Tier): Rays
+	local rays: Rays = { holders = {}, beams = {} }
+	local count = 4 + tier
+	for layer = 1, 2 do
+		local holder = square(parent, 2)
+		holder.Size = UDim2.fromScale(1, 1)
+		holder.BackgroundTransparency = 1
+		table.insert(rays.holders, holder)
+		for i = 1, count do
+			local r = square(holder, 2)
+			local wide = if (i + layer) % 2 == 0 then 0.09 else 0.045
+			r.Size = UDim2.fromScale(wide, 1.7 - 0.35 * (i % 3))
+			r.Rotation = (i - 1 + layer * 0.37) * 180 / count
+			r.BackgroundTransparency = 1
+			local grad = Instance.new("UIGradient")
+			grad.Rotation = 90
+			grad.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			grad.Parent = r
+			table.insert(rays.beams, r)
+		end
+	end
+	return rays
+end
+
+-- "streak": a spark drawn along its flight. "mote": drawn into the crate.
+-- "paper": confetti that flutters down.
+type SparkKind = "streak" | "mote" | "paper"
+type Spark = {
+	frame: Frame,
+	kind: SparkKind,
+	x: number, -- stage units from the centre, y down
+	y: number,
+	vx: number,
+	vy: number,
+	age: number,
+	life: number,
+	size: number,
+	spin: number,
+}
+
+local function stepSpark(s: Spark, dt: number)
+	s.age += dt
+	local u = math.min(1, s.age / s.life)
+	local x, y = s.x, s.y
+	if s.kind == "mote" then
+		local left = 1 - u * u
+		x, y = s.x * left, s.y * left
+		s.frame.Size = UDim2.fromScale(s.size, s.size)
+		s.frame.BackgroundTransparency = 1 - 0.9 * math.min(1, u * 3)
+	else
+		local paper = s.kind == "paper"
+		local slow = math.exp(-(if paper then 2.2 else 3) * dt)
+		s.vx *= slow
+		s.vy = s.vy * slow + (if paper then 0.75 else 0.5) * dt
+		s.x += s.vx * dt
+		s.y += s.vy * dt
+		x, y = s.x, s.y
+		if paper then
+			x += 0.012 * math.sin(s.age * 5 + s.spin)
+			s.frame.Size = UDim2.fromScale(s.size, s.size * (0.25 + 0.75 * math.abs(math.cos(s.age * s.spin))))
+			s.frame.Rotation = s.spin * 40 * s.age
+			s.frame.BackgroundTransparency = math.max(0, u * 3 - 2)
+		else
+			local speed = math.sqrt(s.vx * s.vx + s.vy * s.vy)
+			s.frame.Size = UDim2.fromScale(s.size + speed * 0.045, s.size)
+			s.frame.Rotation = math.deg(math.atan2(s.vy, s.vx))
+			s.frame.BackgroundTransparency = u * u
+		end
+	end
+	s.frame.Position = UDim2.fromScale(0.5 + x, 0.5 + y)
+end
+
+local function label(parent: Instance, value: string, y: number, width: number, height: number, color: Color3, edge: Color3?): TextLabel
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
 	l.AnchorPoint = Vector2.new(0.5, 0.5)
-	l.Size = size
-	l.Position = pos
+	l.Size = UDim2.fromScale(width, height)
+	l.Position = UDim2.fromScale(0.5, y)
 	l.Font = FONT
 	l.TextScaled = true
 	l.TextColor3 = color
 	l.Text = value
 	l.ZIndex = 5
+	if edge then
+		-- Its own outline in the prize's colour (see TextOutline).
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = edge
+		stroke.Thickness = 2
+		stroke.Parent = l
+	end
 	l.Parent = parent
 	return l
 end
 
-local function tween(inst: Instance, seconds: number, goal: { [string]: any }, style: any?)
-	TweenService:Create(inst, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goal)
-		:Play()
+-- How much to scale a ride so that long and tall ones all fill the same space, and the
+-- height of its middle.
+local function fitRide(view: BikeView.BikeView): (number, number)
+	local wide, low, high = 1, math.huge, -math.huge
+	for i, o in view.offsets do
+		local s = view.baseSizes[i]
+		local rx, ry, rz = o.RightVector, o.UpVector, o.LookVector
+		local hx = (math.abs(rx.X) * s.X + math.abs(ry.X) * s.Y + math.abs(rz.X) * s.Z) / 2
+		local hy = (math.abs(rx.Y) * s.X + math.abs(ry.Y) * s.Y + math.abs(rz.Y) * s.Z) / 2
+		wide = math.max(wide, math.abs(o.X) + hx)
+		low = math.min(low, o.Y - hy)
+		high = math.max(high, o.Y + hy)
+	end
+	return math.min(4.8 / wide, 5.2 / math.max(1, high - low)), (low + high) / 2
 end
+
+local function semitones(n: number): number
+	return 2 ^ (n / 12)
+end
+
+-- The show ---------------------------------------------------------------------------
 
 local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local player = Players.LocalPlayer
@@ -165,297 +369,543 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 		return
 	end
 	local tier, color, prizeName, rarityName = tierOf(reward)
-	local taps = TAPS[tier] or 2
-	local intensity = tier / 4
+	local taps = BoxShow.tapsFor(tier)
+	local power = tier / 4
+	local calm = Motion.reduced()
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "BoxOpening"
 	gui.DisplayOrder = 25
 	gui.IgnoreGuiInset = true
 	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = playerGui
 
 	local shade = Instance.new("TextButton")
 	shade.Name = "Tap"
 	shade.Size = UDim2.fromScale(1, 1)
-	shade.BackgroundColor3 = Color3.new(0, 0, 0)
+	shade.BackgroundColor3 = Color3.fromRGB(2, 3, 8)
 	shade.BackgroundTransparency = 1
 	shade.AutoButtonColor = false
 	shade.Text = ""
 	shade.Parent = gui
-	tween(shade, 0.3, { BackgroundTransparency = 0.25 })
 
-	local fx = Instance.new("Frame")
-	fx.Name = "Fx"
-	fx.Size = UDim2.fromScale(1, 1)
-	fx.BackgroundTransparency = 1
-	fx.ZIndex = 2
-	fx.Parent = gui
+	local function stageFrame(z: number): Frame
+		local f = square(gui, z)
+		f.Size = UDim2.fromScale(1, 1)
+		f.BackgroundTransparency = 1
+		local keep = Instance.new("UIAspectRatioConstraint")
+		keep.Parent = f
+		return f
+	end
+	local back = stageFrame(2) -- light behind the crate
+	local front = stageFrame(4) -- sparks and words in front of it
 
 	local viewport = Instance.new("ViewportFrame")
-	viewport.AnchorPoint = Vector2.new(0.5, 0.5)
-	viewport.Position = UDim2.fromScale(0.5, 0.47)
-	viewport.Size = UDim2.fromScale(0.6, 0.6)
+	viewport.Size = UDim2.fromScale(1, 1)
 	viewport.BackgroundTransparency = 1
-	viewport.Ambient = Color3.fromRGB(120, 120, 135)
-	viewport.LightColor = Color3.new(1, 1, 1)
+	viewport.Ambient = Color3.fromRGB(125, 125, 145)
+	viewport.LightColor = WHITE
 	viewport.LightDirection = Vector3.new(-0.5, -1, -0.6)
 	viewport.ZIndex = 3
 	viewport.Parent = gui
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.AspectRatio = 1.4
-	aspect.Parent = viewport
 	local world = Instance.new("WorldModel")
 	world.Parent = viewport
 	local camera = Instance.new("Camera")
-	camera.FieldOfView = 34
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 4.5, 13), Vector3.new(0, 0.2, 0))
+	camera.FieldOfView = FOV
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
 
-	local body, lid, glows = buildBox(world)
-	local hint = label(gui, "TAP TO OPEN", UDim2.fromScale(0.4, 0.05), UDim2.fromScale(0.5, 0.86), Theme.text)
-	local title = label(gui, "LOOT BOX", UDim2.fromScale(0.4, 0.06), UDim2.fromScale(0.5, 0.12), Theme.text)
+	local flash = square(gui, 6)
+	flash.Size = UDim2.fromScale(1, 1)
+	flash.BackgroundTransparency = 1
 
+	local setPool = softGlow(back, 1, 0.22, 0.66) -- light on the floor under the crate
+	local setGlow = softGlow(back, 1, 1, 0.5)
+	local rays = buildRays(back, tier)
+	local title = label(front, "LOOT BOX", 0.13, 0.7, 0.07, Theme.text)
+	local hint = label(front, "TAP TO OPEN", 0.935, 0.7, 0.05, Theme.text)
 	Motion.pop(title, 0.3)
-	local hintPulse = Motion.loop(Motion.scaleOf(hint), 0.6, { Scale = 1.08 })
-	if not Motion.reduced() then
+	local hintPulse = Motion.loop(Motion.scaleOf(hint), 0.5, { Scale = 1.1 })
+	if not calm then
 		hintPulse:Play()
 	end
 
+	local crate: Crate? = buildCrate(world)
+	local sparks: { Spark } = {}
+	local shake = Shake.new()
+
+	local t = if calm then BoxShow.DROP + 1 else 0 -- seconds since the crate appeared
+	local landed = calm
 	local tap = 0
-	local dropped = Motion.reduced() -- the box falls in from above first
-	local shake = 0 -- current shake strength (studs), decays
-	local rumble = 0 -- constant shake that builds for rare prizes
-	local glowLevel = 0
-	local t = 0
-	local opened = false
-	local lidT = -1 -- time since the lid flew off
+	local tapped = 10 -- seconds since the last tap
+	local charge = 0 -- 0..1 through the wind-up after the last tap
+	local burstT = -1 -- seconds since the burst, or -1
+	local closing = -1 -- seconds since it was dismissed, or -1
 	local closable = false
-	local finished = false
-	local prize: BikeView.BikeView? = nil
+	local glow = 0 -- how much light is showing, eased
+	local tint = WHITE
+	local distance = 23
+	local flashLeft = 0
+	local moteWait = 0
+	local confettiLeft = 0
 
-	local function setGlow(c: Color3, level: number)
-		local base = BOX_TRIM:Lerp(c, math.clamp(level, 0, 1))
-		for _, g in glows do
-			g.Color = base
+	local ride: BikeView.BikeView? = nil
+	local rideColors: { Color3 } = {}
+	local rideFit, rideMiddle = 1, 0
+	local rideScale, rideLight = -1, -1
+	local shards: { Part } = {}
+	local amount: TextLabel? = nil
+	local cues: { { at: number, run: () -> () } } = {}
+
+	-- Effects -------------------------------------------------------------------------
+
+	local function spark(kind: SparkKind, x: number, y: number, vx: number, vy: number, life: number, size: number, c: Color3)
+		if calm or #sparks >= MAX_SPARKS then
+			return
 		end
-	end
-
-	local function spark(n: number, size: number, speed: number, life: number)
-		for _ = 1, n do
-			local s = Instance.new("Frame")
-			s.AnchorPoint = Vector2.new(0.5, 0.5)
-			s.Position = UDim2.fromScale(0.5, 0.45)
-			local px = size * (0.6 + math.random() * 0.8)
-			s.Size = UDim2.fromOffset(px, px)
-			s.Rotation = math.random(0, 90)
-			s.BorderSizePixel = 0
-			s.BackgroundColor3 = if math.random() < 0.3 then Color3.new(1, 1, 1) else color
-			s.ZIndex = 4
-			s.Parent = fx
-			local a = math.random() * math.pi * 2
-			local d = speed * (0.5 + math.random() * 0.7)
-			tween(s, life, {
-				Position = UDim2.new(0.5, math.cos(a) * d, 0.45, math.sin(a) * d),
-				BackgroundTransparency = 1,
-				Rotation = s.Rotation + math.random(-180, 180),
-			})
-			task.delay(life, function()
-				s:Destroy()
-			end)
-		end
-	end
-
-	local function flash(c: Color3, from: number, seconds: number)
-		local f = Instance.new("Frame")
-		f.Size = UDim2.fromScale(1, 1)
-		f.BorderSizePixel = 0
+		local f = square(front, if kind == "mote" then 1 else 4)
 		f.BackgroundColor3 = c
-		f.BackgroundTransparency = from
-		f.ZIndex = 6
-		f.Parent = gui
-		tween(f, seconds, { BackgroundTransparency = 1 })
+		if kind == "mote" then
+			f.Rotation = 45
+		end
+		local s: Spark = {
+			frame = f,
+			kind = kind,
+			x = x,
+			y = y,
+			vx = vx,
+			vy = vy,
+			age = 0,
+			life = life,
+			size = size,
+			spin = 3 + math.random() * 5,
+		}
+		stepSpark(s, 0)
+		table.insert(sparks, s)
+	end
+
+	local function burstSparks(n: number, speed: number, life: number, y: number)
+		for _ = 1, n do
+			local a = math.random() * math.pi * 2
+			local v = speed * (0.35 + math.random() * 0.8)
+			local c = if math.random() < 0.35 then WHITE else tint
+			local r = 0.06 + math.random() * 0.05
+			spark(
+				"streak",
+				math.cos(a) * r,
+				y + math.sin(a) * r,
+				math.cos(a) * v,
+				math.sin(a) * v,
+				life * (0.6 + math.random() * 0.5),
+				0.004 + math.random() * 0.004,
+				c
+			)
+		end
+	end
+
+	local function paper(x: number, y: number, vx: number, vy: number)
+		local pick = math.random(1, 3)
+		local c = if pick == 1 then WHITE elseif pick == 2 then color else color:Lerp(WHITE, 0.45)
+		spark("paper", x, y, vx, vy, 2.2 + math.random(), 0.012 + math.random() * 0.012, c)
+	end
+
+	-- A ring of light that races outward.
+	local function wave(size: number, seconds: number, thickness: number, c: Color3)
+		if calm then
+			return
+		end
+		local f = square(back, 3)
+		f.Size = UDim2.fromScale(0.12, 0.12)
+		f.BackgroundTransparency = 1
+		round(f)
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = c
+		stroke.Thickness = thickness
+		stroke.Parent = f
+		local info = TweenInfo.new(seconds, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+		Motion.tween(f, info, { Size = UDim2.fromScale(size, size) })
+		Motion.tween(stroke, info, { Transparency = 1, Thickness = 0 })
 		task.delay(seconds, function()
 			f:Destroy()
 		end)
 	end
 
-	-- Slow-spinning light rays behind the prize; more and brighter for rarer prizes.
-	local rays = Instance.new("Frame")
-	rays.AnchorPoint = Vector2.new(0.5, 0.5)
-	rays.Position = UDim2.fromScale(0.5, 0.45)
-	rays.Size = UDim2.fromScale(1, 1)
-	rays.BackgroundTransparency = 1
-	rays.Visible = false
-	rays.ZIndex = 2
-	rays.Parent = fx
-	local square = Instance.new("UIAspectRatioConstraint")
-	square.Parent = rays
-	local rayCount = RAYS[tier] or 0
-	for i = 1, rayCount do
-		local r = Instance.new("Frame")
-		r.AnchorPoint = Vector2.new(0.5, 0.5)
-		r.Position = UDim2.fromScale(0.5, 0.5)
-		r.Size = UDim2.fromScale(0.05 + 0.02 * tier, 1.6)
-		r.Rotation = (i - 1) * 180 / rayCount
-		r.BorderSizePixel = 0
-		r.BackgroundColor3 = color
-		r.BackgroundTransparency = 0.85 - 0.08 * tier
-		r.ZIndex = 2
-		r.Parent = rays
-		local grad = Instance.new("UIGradient")
-		grad.Rotation = 90
-		grad.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.5, 0),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		grad.Parent = r
+	local function flashScreen(c: Color3, strength: number)
+		if not calm then
+			flash.BackgroundColor3 = c
+			flashLeft = strength
+		end
 	end
 
-	local function reveal()
-		for _, p in body do
-			p.part:Destroy()
+	local function jolt(strength: number)
+		if not calm then
+			Shake.add(shake, strength)
 		end
-		hint.Text = ""
-		title.Text = ""
+	end
+
+	-- The burst and the prize ------------------------------------------------------------
+
+	local function showPrize()
 		if reward.kind == "ride" then
 			local view = BikeView.new(false, reward.id, world)
-			BikeView.placeStatic(view, CFrame.new(0, 0.3, 0))
-			prize = view
-			camera.FieldOfView = 70
-			camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.9, 15), Vector3.new(0, 0.9, 0))
-			tween(camera, 0.35 + 0.1 * tier, { FieldOfView = 30 }, Enum.EasingStyle.Back)
+			for i, p in view.parts do
+				rideColors[i] = p.Color
+			end
+			rideFit, rideMiddle = fitRide(view)
+			ride = view
+			table.insert(cues, {
+				at = 0.55,
+				run = function()
+					Motion.pop(label(front, prizeName, 0.79, 1.2, 0.085, Theme.text, color), 2.2)
+					Sfx.play("flip", semitones(5), 0.8)
+				end,
+			})
+			table.insert(cues, {
+				at = 0.75,
+				run = function()
+					Motion.pop(label(front, rarityName, 0.72, 0.6, 0.048, color, PANEL), 0.2)
+				end,
+			})
+			-- One diamond per rarity step, chiming upwards.
+			for i = 1, tier do
+				table.insert(cues, {
+					at = 0.8 + 0.12 * i,
+					run = function()
+						local pip = square(front, 5)
+						pip.Position = UDim2.fromScale(0.5 + (i - (tier + 1) / 2) * 0.045, 0.86)
+						pip.Size = UDim2.fromScale(0.02, 0.02)
+						pip.Rotation = 45
+						pip.BackgroundColor3 = color
+						Motion.pop(pip, 2.6)
+						Sfx.play("chime", semitones(i * 3 - 3), 0.6)
+					end,
+				})
+			end
 		else
-			local big = label(gui, prizeName, UDim2.fromScale(0.5, 0.14), UDim2.fromScale(0.5, 0.45), color)
-			big.Size = UDim2.fromScale(0.1, 0.03)
-			tween(big, 0.35, { Size = UDim2.fromScale(0.5, 0.14) }, Enum.EasingStyle.Back)
+			for _ = 1, math.min(reward.amount, MAX_SHARDS) do
+				table.insert(shards, part(world, Vector3.new(0.01, 0.01, 0.01), SHARD_COLOR, true))
+			end
+			local l = label(front, "", 0.485, 0.6, 0.17, Theme.text, color)
+			amount = l
+			Motion.pop(l, 0.2)
+			table.insert(cues, {
+				at = 0.55,
+				run = function()
+					Motion.pop(label(front, rarityName, 0.79, 0.8, 0.07, color, PANEL), 1.8)
+				end,
+			})
+			table.insert(cues, {
+				at = BoxShow.COUNT_FROM + BoxShow.COUNT_SECONDS,
+				run = function()
+					Motion.pop(l, 1.35)
+					Sfx.play("chime", 1, 0.9)
+				end,
+			})
 		end
-		rays.Visible = rayCount > 0
-		local name = label(gui, if reward.kind == "ride" then prizeName else "", UDim2.fromScale(0.5, 0.07), UDim2.fromScale(0.5, 0.74), Theme.text)
-		local rar = label(gui, rarityName, UDim2.fromScale(0.3, 0.045), UDim2.fromScale(0.5, 0.8), color)
-		name.TextTransparency = 1
-		rar.TextTransparency = 1
-		tween(name, 0.3, { TextTransparency = 0 })
-		tween(rar, 0.3, { TextTransparency = 0 })
-		task.delay(0.7, function()
-			hint.Text = "TAP TO CLOSE"
-			closable = true
-		end)
+		table.insert(cues, {
+			at = BoxShow.SETTLE[tier] or 1,
+			run = function()
+				closable = true
+				hint.Text = "TAP TO CLOSE"
+			end,
+		})
 	end
 
 	local function burst()
-		opened = true
-		lidT = 0
-		hint.Text = ""
-		-- Legendary gets a white impact frame before the colour flash.
-		if tier >= 4 then
-			flash(Color3.new(1, 1, 1), 0, 0.12)
+		burstT = 0
+		tint = color
+		-- Legendary goes fully white for an instant before the gold.
+		flashScreen(if tier >= 4 then WHITE else color:Lerp(WHITE, 0.4), 0.4 + 0.5 * power)
+		jolt(0.45 + 0.5 * power)
+		distance = 17
+		wave(1.1 + 0.6 * power, 0.55 + 0.2 * power, 6 + 6 * power, WHITE)
+		if tier >= 2 then
+			wave(0.8 + 0.9 * power, 0.9 + 0.3 * power, 14, color)
 		end
-		flash(color, 0.75 - 0.6 * intensity, 0.25 + 0.4 * intensity)
-		spark(6 + 10 * tier, 8 + 3 * tier, 180 + 120 * tier, 0.5 + 0.2 * tier)
-		shake = 0.15 + 0.6 * intensity
-		rumble = 0
-		task.delay(0.25 + 0.1 * tier, reveal)
+		burstSparks(16 + 12 * tier, 0.9 + 1.1 * power, 0.6 + 0.35 * power, 0)
+		if tier >= 3 then
+			for _ = 1, 8 * tier do
+				local a = -math.pi / 2 + (math.random() - 0.5) * 1.9
+				local v = 1.1 + math.random() * 1.1
+				paper(0, 0, math.cos(a) * v, math.sin(a) * v)
+			end
+		end
+		-- Legendary: confetti keeps falling for a while.
+		confettiLeft = if tier >= 4 then 2.5 else 0
+		Sfx.play(`land{math.max(1, tier)}`, 1, 1)
+		if tier >= 2 then
+			Sfx.play("perfect", 1, 0.5 + 0.5 * power)
+		end
+		showPrize()
 	end
 
-	local conn: RBXScriptConnection
-	local function close()
-		if finished then
+	-- After the last tap.
+	local function wind()
+		hint.Text = ""
+		if calm then
+			burst()
+		else
+			charge = 0.0001
+			Sfx.play("phaseStart", 1 + 0.15 * (4 - tier), 0.9)
+		end
+	end
+
+	-- Input --------------------------------------------------------------------------------
+
+	shade.Activated:Connect(function()
+		if closing >= 0 or not landed then
 			return
 		end
-		finished = true
+		if closable then
+			closing = 0
+			return
+		end
+		if burstT >= 0 or charge > 0 then
+			return
+		end
+		tap += 1
+		tapped = 0
+		local k = tap / taps
+		if tap == 1 then
+			title.Text = ""
+		end
+		local before = BoxShow.hint(tier, tap - 1)
+		local shown = BoxShow.hint(tier, tap)
+		tint = tierColor(shown, color)
+		burstSparks(4 + math.floor(8 * k), 0.4 + 0.4 * k, 0.4, -0.06)
+		wave(0.55 + 0.25 * k, 0.4, 3, tint)
+		jolt(0.2 + 0.2 * k)
+		Sfx.play("flip", semitones(tap * 3 - 3), 0.9)
+		if tap > 1 and shown > before then
+			-- The light just stepped up a rarity: make sure it's noticed.
+			wave(1.1, 0.6, 10, tint)
+			flashScreen(tint, 0.22)
+			Sfx.play("chime", semitones(shown * 3), 0.8)
+		end
+		if tap >= taps then
+			wind()
+			return
+		end
+		hint.Text = if tap == taps - 1 then "ONE MORE!" else "AGAIN!"
+	end)
+
+	-- Every frame ---------------------------------------------------------------------------
+
+	local conn: RBXScriptConnection
+
+	local function finish()
 		conn:Disconnect()
 		hintPulse:Cancel()
-		local p = prize
-		if p then
-			BikeView.destroy(p)
+		local v = ride
+		if v then
+			BikeView.destroy(v)
 		end
 		gui:Destroy()
 		onDone()
 	end
 
-	shade.Activated:Connect(function()
-		if closable then
-			close()
+	local function drawCrate(c: Crate, dt: number)
+		if burstT < 0 and not landed and t >= BoxShow.DROP then
+			landed = true
+			jolt(0.45)
+			wave(0.8, 0.45, 4, TRIM)
+			for i = 1, 12 do
+				local side = if i % 2 == 0 then 1 else -1
+				spark("streak", side * 0.12, 0.13, side * (0.3 + math.random() * 0.6), -math.random() * 0.25, 0.45, 0.005, METAL)
+			end
+			Sfx.play("land1", 0.8, 0.8)
+		end
+		local now = if calm then BoxShow.DROP + 1.2 else t
+		local p = BoxShow.crate(tier, now, tap, if calm then 10 else tapped, if burstT >= 0 and not calm then 1 else charge)
+		local x = 0
+		if charge > 0 and burstT < 0 then
+			-- Trembles harder and harder as it winds up.
+			x = (0.03 + 0.06 * power) * charge * math.sin(t * 71)
+		end
+		local base = CFrame.new(x, FLOOR + p.y, 0) * CFrame.Angles(0, p.yaw, 0)
+		if burstT < 0 then
+			for i, wall in c.walls do
+				pose(wall, wallPivot(base, i, p.wide, 0), p.wide, p.tall, 1)
+			end
+			pose(c.floor, base, p.wide, p.tall, 1)
+			pose(
+				c.lid,
+				base * CFrame.new(0, H * p.tall + p.gap, 0) * CFrame.Angles(0, 0, p.lidTilt),
+				p.wide,
+				p.tall,
+				1
+			)
+			-- The light inside swells up into the gap under the lid.
+			local tall = H * p.tall + p.gap * 0.8
+			c.core.Size = Vector3.new((W - 0.8) * p.wide, tall, (W - 0.8) * p.wide)
+			c.core.CFrame = base * CFrame.new(0, tall / 2, 0)
+			c.core.Color = tint:Lerp(WHITE, 0.45)
+			local pulse = 0.85 + 0.15 * math.sin(t * (5 + 12 * charge))
+			local lit = TRIM:Lerp(tint, math.min(1, glow * 1.6) * pulse)
+			for _, g in c.glows do
+				g.Color = lit:Lerp(WHITE, 0.6 * charge)
+			end
 			return
 		end
-		if opened then
+		c.core.Size = Vector3.new(0.01, 0.01, 0.01)
+		local w = BoxShow.wall(tier, burstT)
+		if calm or w.fade >= 1 then
+			destroyCrate(c)
+			crate = nil
 			return
 		end
-		tap += 1
-		local k = tap / taps
-		glowLevel = k
-		setGlow(seamColor(tier, color, tap, taps), 0.5 + 0.5 * k)
-		if tap >= taps then
-			burst()
-			return
+		for i, wall in c.walls do
+			-- Each wall tumbles a little differently, so it doesn't look stamped.
+			local own = 1 + 0.12 * ((i * 2) % 3 - 1)
+			local pivot = wallPivot(base, i, p.wide, w.x * own) * CFrame.new(0, w.y * own, 0)
+			pose(wall, pivot * CFrame.Angles(w.turn * own, 0, 0), p.wide, p.tall, 1 - w.fade)
 		end
-		shake = (0.08 + 0.25 * intensity) * (0.5 + k)
-		rumble = if tier >= 2 then 0.03 * tier * k else 0
-		spark(2 + tier * tap, 5 + tier, 60 + 40 * tier * k, 0.35)
-		if tier >= 3 then
-			flash(seamColor(tier, color, tap, taps), 0.93 - 0.04 * tap, 0.15)
+		pose(c.floor, base * CFrame.new(0, w.y - 3 * burstT, 0), p.wide, p.tall, 1 - w.fade)
+		local l = BoxShow.lid(tier, burstT)
+		pose(
+			c.lid,
+			base * CFrame.new(l.x, H * p.tall + l.y, 0) * CFrame.Angles(l.turn * 0.6, l.turn * 0.2, -l.turn),
+			p.wide,
+			p.tall,
+			1 - l.fade
+		)
+	end
+
+	local function drawPrize(out: number)
+		local view = ride
+		if view then
+			local p = BoxShow.ride(tier, burstT)
+			if calm then
+				p = { scale = 1, y = 0, yaw = 0, light = 0 }
+			end
+			local scale = math.max(0.01, p.scale * rideFit * out)
+			if scale ~= rideScale then
+				rideScale = scale
+				BikeView.setScale(view, scale)
+			end
+			if p.light ~= rideLight then
+				rideLight = p.light
+				for i, q in view.parts do
+					q.Color = rideColors[i]:Lerp(WHITE, p.light)
+				end
+			end
+			BikeView.placeStatic(
+				view,
+				CFrame.new(0, p.y, 0) * CFrame.Angles(0, p.yaw, 0) * CFrame.new(0, -rideMiddle * scale, 0)
+			)
 		end
-		title.Text = string.rep("!", tap)
-		Motion.pop(title, 1.4 + 0.2 * tap)
-	end)
+		for i, s in shards do
+			local x, y, z, scale = BoxShow.shard(i, #shards, if calm then 5 else burstT)
+			s.Size = Vector3.new(0.9, 1.5, 0.4) * math.max(0.01, scale * out * 0.8)
+			s.CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, burstT * 2.2 + i, math.pi / 4)
+		end
+		local l = amount
+		if l and reward.kind == "shards" then
+			local n = UiMotion.countAt(0, reward.amount, burstT - BoxShow.COUNT_FROM, BoxShow.COUNT_SECONDS)
+			l.Text = if calm then `+{reward.amount}` elseif burstT < BoxShow.COUNT_FROM then "" else `+{n}`
+		end
+	end
 
 	conn = RunService.RenderStepped:Connect(function(dt)
 		t += dt
-		shake = math.max(0, shake - dt * (1.2 + shake * 3))
-		local height = 0
-		if not dropped then
-			local left = math.max(0, 1 - t / DROP_TIME)
-			height = 9 * (1 - (1 - left) * (1 - left)) -- falls faster and faster
-			if left <= 0 then
-				dropped = true
-				shake = math.max(shake, 0.22)
-				spark(8, 5, 160, 0.4)
+		tapped += dt
+		if charge > 0 and burstT < 0 then
+			charge = math.min(1, charge + dt / (BoxShow.CHARGE[tier] or 0.5))
+			jolt(dt * (1.8 + 0.5 * power) * charge)
+			if charge >= 1 then
+				burst()
 			end
-		end
-		local s = shake + rumble
-		local jitter = Vector3.new((math.random() - 0.5) * s, (math.random() - 0.5) * s * 0.6, (math.random() - 0.5) * s)
-		local spin = CFrame.Angles(0, 0.45 + math.sin(t * 0.7) * 0.25, 0)
-		local tilt = CFrame.Angles(0, 0, (math.random() - 0.5) * s * 0.4)
-		local base = CFrame.new(Vector3.new(0, height + math.sin(t * 2) * 0.12, 0) + jitter) * spin * tilt
-		for _, p in body do
-			p.part.CFrame = base * p.offset
-		end
-		if lidT >= 0 then
-			lidT += dt
-			local up = 12 * lidT + 0.5 * 20 * lidT * lidT * (0.5 + intensity)
-			local lidCf = base
-				* CFrame.new(1.5 * lidT, 1.35 + up, -1 * lidT)
-				* CFrame.Angles(lidT * 6, lidT * 3, lidT * 4)
-				* CFrame.new(0, -1.35, 0)
-			for _, p in lid do
-				p.part.CFrame = lidCf * p.offset
-			end
-			if lidT > 1.2 then
-				for _, p in lid do
-					p.part:Destroy()
+		elseif burstT >= 0 then
+			burstT += dt
+			for i = #cues, 1, -1 do
+				if burstT >= cues[i].at then
+					local cue = table.remove(cues, i)
+					if cue then
+						cue.run()
+					end
 				end
-				lid = {}
-				lidT = -1
-			end
-		elseif not opened then
-			for _, p in lid do
-				p.part.CFrame = base * p.offset
 			end
 		end
-		-- Seams pulse while waiting for the next tap.
-		if not opened and tap > 0 then
-			local pulse = 0.5 + 0.5 * math.sin(t * (4 + 3 * glowLevel))
-			setGlow(seamColor(tier, color, tap, taps), 0.55 + 0.45 * glowLevel * pulse)
+		local out = 1 -- everything shrinks and fades on the way out
+		if closing >= 0 then
+			closing += dt
+			out = 1 - math.clamp(closing / 0.22, 0, 1)
+			if out <= 0 or calm then
+				finish()
+				return
+			end
+			front.Visible = false
 		end
-		if rays.Visible then
-			rays.Rotation += dt * (12 + 6 * tier)
+
+		-- Light: a bit more with every tap, a lot while winding up, sucked back in just
+		-- before the burst, then steady behind the prize.
+		local clench = math.clamp((charge - 0.82) / 0.18, 0, 1)
+		local want = 0.1 + 0.45 * tap / taps + 0.5 * charge
+		if burstT >= 0 then
+			want = 0.65 + 0.35 * power
+		elseif clench > 0 then
+			want = 0.25
 		end
-		local p = prize
-		if p then
-			BikeView.placeStatic(p, CFrame.new(0, 0.3 + math.sin(t * 2.2) * 0.12, 0))
+		glow = UiMotion.approach(glow, want, if clench > 0 then 18 else 9, dt)
+		local kick = if burstT >= 0 then math.exp(-4 * burstT) else 0
+		setGlow(tint, (glow + kick) * out, (0.35 + 0.75 * glow + 0.6 * kick) * (0.5 + 0.5 * out))
+		setPool(tint, if burstT >= 0 then 0 else glow * 0.9, 0.75 + 0.3 * glow)
+		local beam = if burstT >= 0 then 0.16 + 0.2 * power + 0.3 * kick else 0.22 * math.max(0, glow - 0.2)
+		for _, r in rays.beams do
+			r.BackgroundColor3 = tint
+			r.BackgroundTransparency = 1 - beam * out
+		end
+		if not calm then
+			rays.holders[1].Rotation += dt * (10 + 8 * tier + 140 * charge * (1 - math.min(1, math.max(0, burstT) * 2)))
+			rays.holders[2].Rotation -= dt * (7 + 5 * tier)
+		end
+		local dark = math.min(1, t / 0.3) * out
+		shade.BackgroundTransparency = 1 - dark * (0.8 + 0.12 * charge)
+		flashLeft = math.max(0, flashLeft - dt * (1.4 + 2.5 * flashLeft))
+		flash.BackgroundTransparency = 1 - flashLeft
+
+		-- Motes stream into the crate while it winds up.
+		if charge > 0 and burstT < 0 and clench <= 0 then
+			moteWait -= dt
+			while moteWait <= 0 do
+				moteWait += 0.045 - 0.007 * tier
+				local a = math.random() * math.pi * 2
+				local r = 0.4 + math.random() * 0.3
+				spark("mote", math.cos(a) * r, math.sin(a) * r, 0, 0, 0.35 + math.random() * 0.15, 0.007 + math.random() * 0.007, tint:Lerp(WHITE, math.random() * 0.6))
+			end
+		end
+		if confettiLeft > 0 and burstT > 0.5 then
+			confettiLeft -= dt
+			if math.random() < dt * 26 then
+				paper((math.random() - 0.5) * 1.7, -0.55, 0, 0.1)
+			end
+		end
+		for i = #sparks, 1, -1 do
+			local s = sparks[i]
+			stepSpark(s, dt)
+			if s.age >= s.life then
+				s.frame:Destroy()
+				sparks[i] = sparks[#sparks]
+				sparks[#sparks] = nil
+			end
+		end
+
+		-- Camera: leans in with every tap, thrown back by the burst.
+		local near = if burstT >= 0 then 22 else 21.5 - 2.5 * tap / taps - 1.5 * charge
+		distance = if calm then 22 else UiMotion.approach(distance, near, if burstT >= 0 then 5 else 8, dt)
+		local size = viewport.AbsoluteSize
+		-- On a tall screen, back off until the prize fits across it.
+		local d = distance * math.max(1, 0.85 * size.Y / math.max(1, size.X))
+		local sx, sy, roll = Shake.step(shake, dt)
+		camera.CFrame = CFrame.lookAt(Vector3.new(sx, d * CAMERA_UP + sy, d), Vector3.new(sx, sy, 0)) * CFrame.Angles(0, 0, roll)
+
+		local c = crate
+		if c then
+			drawCrate(c, dt)
+		end
+		if burstT >= 0 then
+			drawPrize(out)
 		end
 	end)
 end

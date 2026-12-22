@@ -1,0 +1,164 @@
+--!strict
+-- Saved player profiles: cleaning stored data, merging two copies, keeping unknown
+-- fields, settings, and spotting "saving can't work here" errors.
+
+local Achievements = require("../src/shared/Achievements")
+local LevelRegistry = require("../src/shared/LevelRegistry")
+local ProfileData = require("../src/shared/ProfileData")
+local Settings = require("../src/shared/Settings")
+local Vehicles = require("../src/shared/Vehicles")
+local WinAnims = require("../src/shared/WinAnims")
+
+print("ProfileData")
+
+local function ok(name: string, cond: boolean)
+	if not cond then
+		error(`FAILED: {name}`, 0)
+	end
+	print(`  ok  {name}`)
+end
+
+local levelId = LevelRegistry.ORDER[2]
+local otherRide: string = Vehicles.STARTER_ID
+for _, v in Vehicles.LIST do
+	if v.id ~= Vehicles.STARTER_ID and v.rarity ~= "Secret" then
+		otherRide = v.id
+		break
+	end
+end
+local fx = WinAnims.LIST[1].id
+local ach = Achievements.LIST[1].id
+local stat = Achievements.STORED_STATS[1]
+
+-- A full profile survives a round trip through storage.
+do
+	local p = ProfileData.new()
+	p.xp = 1234
+	p.opened = 3
+	p.bestInfinite = 77
+	p.infiniteShards = 12
+	p.bonus = 5
+	p.collected[levelId] = { 1 }
+	table.insert(p.owned, otherRide)
+	p.equipped = otherRide
+	table.insert(p.ownedFx, fx)
+	p.equippedFx = fx
+	table.insert(p.achieved, ach)
+	p.stats[stat] = 9
+	table.insert(p.cleared, levelId)
+	p.settings.music = false
+	p.stars[levelId] = 2
+	local back = ProfileData.sanitize(ProfileData.toStored(p, nil))
+	ok("xp kept", back.xp == 1234)
+	ok("boxes opened kept", back.opened == 3)
+	ok("infinite best and shards kept", back.bestInfinite == 77 and back.infiniteShards == 12)
+	ok("bonus kept", back.bonus == 5)
+	ok("level shards kept", back.collected[levelId] ~= nil and back.collected[levelId][1] == 1)
+	ok("rides and equipped kept", table.find(back.owned, otherRide) ~= nil and back.equipped == otherRide)
+	ok("win animations kept", table.find(back.ownedFx, fx) ~= nil and back.equippedFx == fx)
+	ok("achievements and stats kept", table.find(back.achieved, ach) ~= nil and back.stats[stat] == 9)
+	ok("levels cleared kept", table.find(back.cleared, levelId) ~= nil)
+	ok("settings kept", back.settings.music == false)
+	ok("stars kept", back.stars[levelId] == 2)
+end
+
+-- Junk is dropped, never crashes.
+do
+	local p = ProfileData.sanitize({
+		xp = 0 / 0,
+		opened = -4,
+		owned = { "nope", 5, Vehicles.STARTER_ID },
+		equipped = "nope",
+		collected = { nope = { 1 }, [levelId] = { 1, 1, 999, 1.5 } },
+		settings = { music = "yes", unknownSetting = true },
+		stats = { notAStat = 4 },
+		stars = { nope = 3, [levelId] = 99 },
+	})
+	ok("NaN xp becomes 0", p.xp == 0)
+	ok("negative clamps to 0", p.opened == 0)
+	ok("unknown rides dropped, no duplicate starter", #p.owned == 1)
+	ok("equipped falls back to starter", p.equipped == Vehicles.STARTER_ID)
+	ok("unknown level dropped", p.collected.nope == nil)
+	ok("bad shard indices dropped", #p.collected[levelId] == 1)
+	ok("bad settings dropped", next(p.settings) == nil)
+	ok("unknown stats dropped", next(p.stats) == nil)
+	ok("stars clamped, unknown level dropped", p.stars[levelId] == 3 and p.stars.nope == nil)
+	ok("non-table gives a new profile", ProfileData.sanitize("x").xp == 0)
+end
+
+-- Merging two servers' copies never loses anything.
+do
+	local a = ProfileData.new()
+	a.xp = 100
+	a.collected[levelId] = { 1 }
+	table.insert(a.cleared, levelId)
+	local b = ProfileData.new()
+	b.xp = 50
+	table.insert(b.owned, otherRide)
+	b.equipped = otherRide
+	b.stats[stat] = 3
+	a.stars[levelId] = 3
+	b.stars[levelId] = 1
+	local m = ProfileData.merge(a, b)
+	ok("best stars kept", m.stars[levelId] == 3)
+	ok("max xp", m.xp == 100)
+	ok("union rides", table.find(m.owned, otherRide) ~= nil)
+	ok("union shards and cleared", #m.collected[levelId] == 1 and #m.cleared == 1)
+	ok("stats kept", m.stats[stat] == 3)
+	ok("in-memory choice wins when synced", m.equipped == otherRide)
+end
+
+-- A newer epoch (debug reset) wins outright when synced.
+do
+	local stored = ProfileData.new()
+	stored.xp = 500
+	local mine = ProfileData.new()
+	mine.epoch = 1
+	ok("reset wins", ProfileData.merge(stored, mine).xp == 0)
+	ok("stored reset wins", ProfileData.merge(mine, stored).xp == 0)
+end
+
+-- A profile whose load failed joins the stored data instead of losing to it.
+do
+	local stored = ProfileData.new()
+	stored.epoch = 3
+	stored.xp = 900
+	table.insert(stored.owned, otherRide)
+	stored.equipped = otherRide
+	stored.settings.music = false
+	local mine = ProfileData.new()
+	mine.xp = 40
+	mine.collected[levelId] = { 1 }
+	stored.stars[levelId] = 1
+	mine.stars[levelId] = 3
+	local m = ProfileData.merge(stored, mine, false)
+	ok("unsynced keeps this session's shards", m.collected[levelId] ~= nil)
+	ok("unsynced keeps stored progress", m.xp == 900 and table.find(m.owned, otherRide) ~= nil)
+	ok("unsynced keeps the better stars", m.stars[levelId] == 3)
+	ok("unsynced takes stored epoch", m.epoch == 3)
+	ok("unsynced takes stored choices", m.equipped == otherRide and m.settings.music == false)
+end
+
+-- Fields from a newer build pass through an older one.
+do
+	local p = ProfileData.new()
+	local out = ProfileData.toStored(p, { futureField = { level01 = 3 }, xp = 7 })
+	ok("unknown field kept", typeof(out.futureField) == "table" and out.futureField.level01 == 3)
+	ok("known field not overwritten by old", out.xp == 0)
+end
+
+-- Settings
+do
+	ok("default music on", Settings.get(nil, "music") == true)
+	ok("clean rejects wrong type", Settings.clean("music", 1) == nil)
+	ok("clean rejects unknown", Settings.clean("nope", true) == nil)
+	ok("defaults not stored", next(Settings.sanitize({ music = true })) == nil)
+end
+
+-- Errors that mean saving can't work here.
+do
+	ok("studio access", ProfileData.isAccessDenied("StudioAccessToApisNotAllowed"))
+	ok("403", ProfileData.isAccessDenied("502: API Services rejected request with error. HTTP 403 (Forbidden)"))
+	ok("unpublished", ProfileData.isAccessDenied("You must publish this place to the web to access DataStore."))
+	ok("throttle is not", not ProfileData.isAccessDenied("Request was throttled. Try sending fewer requests."))
+end
