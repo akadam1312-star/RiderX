@@ -27,11 +27,11 @@ MusicConfig.tracks = {
 	levels = { 117367694094222 }, -- "PhaseFlipper theme" (original, uploaded by adam)
 	menu = { 95029378903055 }, -- main menu: calm remake of the theme (phaseflipper-menu-v2.mp3)
 	tutorial = { 130651964645533 }, -- tutorial: same tune with more drive (phaseflipper-tutorial-v1.mp3)
-	levels1 = { 107641850216783 }, -- levels 1-10: dark synth strings (levels-1-10-v1.mp3)
+	levels1 = { 81849324268232 }, -- levels 1-10: second edition, swung two-step (levels-1-10-v2.mp3)
 	levels2 = { 131329185574582 }, -- levels 11-15 (levels-11-20-main-v1.mp3)
 	levels2b = { 91680155741461 }, -- levels 16-20, breakcore version (levels-11-20-breakcore-v1.mp3)
 	levels3 = { 103740084574714 }, -- levels 21-30 and up: breakcore tutorial (levels-21-30-v4.mp3)
-	infinite = { 100186803045666 }, -- original breakcore track (tools/compose_infinite_breakcore.py)
+	infinite = { 138379624427998 }, -- breakcore track without crackle (phaseflipper-infinite-breakcore-v2.mp3)
 	race = {},
 } :: { [Mode]: { number } }
 
