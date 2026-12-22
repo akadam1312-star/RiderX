@@ -129,7 +129,7 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 
 ## Not done yet
 
-- Levels 1 to 10 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
+- Levels 1 to 30 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
 - Races and duels are within one server; no cross-server matchmaking yet.
 - An infinite mode leaderboard (high scores are saved per player only).
 - Sound and music.
