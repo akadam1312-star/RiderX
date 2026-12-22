@@ -1147,15 +1147,20 @@ local function setOpen(value: boolean)
 	end
 end
 
--- `levelName` is what PLAY will ride.
-function MenuUi.open(levelName: string)
+-- The line under PLAY: what it will ride.
+function MenuUi.setPlayName(name: string)
+	if playSub then
+		playSub.Text = string.upper(name)
+	end
+end
+
+-- `playName` is what PLAY will ride.
+function MenuUi.open(playName: string)
 	setOpen(true)
 	impact = nil
 	Hud.closePanels(hudRef)
 	setRideHud(false)
-	if playSub then
-		playSub.Text = string.upper(levelName)
-	end
+	MenuUi.setPlayName(playName)
 	if root then
 		root.Visible = true
 	end

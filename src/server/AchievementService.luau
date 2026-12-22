@@ -48,13 +48,12 @@ function AchievementService.onEvents(player: Player, s: Types.BikeState, events:
 end
 
 -- A run ended normally (not cut off for bad input). Records a finished level and saves
--- the counters. Returns true if anything unlocked.
+-- the counters. Returns true if the client's profile is out of date: something unlocked,
+-- or a level was finished for the first time.
 function AchievementService.onRunEnd(player: Player, levelId: string, finished: boolean): boolean
-	if finished then
-		Profiles.markCleared(player, levelId)
-	end
+	local firstClear = finished and Profiles.markCleared(player, levelId)
 	Profiles.save(player)
-	return AchievementService.check(player)
+	return AchievementService.check(player) or firstClear
 end
 
 function AchievementService.onRaceWin(player: Player): boolean

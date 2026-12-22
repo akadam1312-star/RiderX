@@ -65,7 +65,7 @@ local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
-local lastLevelId = levelId -- what PLAY on the main menu rides (never infinite)
+local lastLevelId = levelId -- the level behind the main menu (never infinite)
 local menuState: Types.BikeState? = nil -- the parked bike behind the main menu
 
 local runId: number? = nil
@@ -105,6 +105,7 @@ type ProfileView = {
 	stats: { [string]: number },
 	stars: { [string]: number }, -- best star rating per level
 	levelCount: number,
+	tutorialDone: boolean,
 	debug: boolean,
 }
 local profile: ProfileView? = nil
@@ -188,6 +189,17 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	requestStart()
 end
 
+-- What PLAY on the main menu rides, and its name: infinite once the tutorial has been
+-- finished, the last level (the tutorial for a new player) until then.
+local function playTarget(): (string, string)
+	local prof = profile
+	if prof and prof.tutorialDone then
+		return Infinite.ID, Infinite.NAME
+	end
+	local last = LevelRegistry.get(lastLevelId) :: Track.CompiledLevel
+	return lastLevelId, last.def.name
+end
+
 -- Drop whatever is going on and show the main menu over the start of the last level.
 local function openMenu()
 	RaceUi.leave()
@@ -195,7 +207,8 @@ local function openMenu()
 	Hud.hideMessage(hud)
 	CameraController.snap()
 	menuState = BikeSim.newState(level)
-	MenuUi.open(level.def.name)
+	local _, playName = playTarget()
+	MenuUi.open(playName)
 end
 
 -- Leave the menu and ride `id`.
@@ -547,6 +560,7 @@ local function onProfile(data: unknown)
 		stats = if typeof(d.stats) == "table" then d.stats else {},
 		stars = if typeof(d.stars) == "table" then d.stars else {},
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
+		tutorialDone = d.tutorialDone == true,
 		debug = d.debug == true,
 	}
 	local firstProfile = profile == nil
@@ -563,6 +577,9 @@ local function onProfile(data: unknown)
 	InventoryUi.refresh(view)
 	AchievementsUi.refresh(view)
 	DebugUi.setAllowed(view.debug)
+	-- The menu opens before the saved profile arrives, so PLAY may change under it.
+	local _, playName = playTarget()
+	MenuUi.setPlayName(playName)
 	local lv = levelView
 	if lv then
 		lv.banked = view.collected[levelId] or {}
@@ -855,7 +872,8 @@ function RunController.start()
 	Hud.buildLevelSelect(hud, entries, playFromMenu)
 	MenuUi.build(hud, {
 		play = function()
-			playFromMenu(lastLevelId)
+			local id = playTarget()
+			playFromMenu(id)
 		end,
 		infinite = function()
 			playFromMenu(Infinite.ID)

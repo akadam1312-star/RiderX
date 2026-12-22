@@ -47,6 +47,7 @@ export type ProfileView = {
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
 	stars: { [string]: number }, -- best star rating per level
 	levelCount: number,
+	tutorialDone: boolean, -- finished the tutorial at least once
 	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
 }
@@ -662,6 +663,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		settings = settingsView(p),
 		stars = table.clone(p.stars),
 		levelCount = #LevelRegistry.ORDER,
+		tutorialDone = table.find(p.cleared, LevelRegistry.DEFAULT_ID) ~= nil,
 		saving = Profiles.problem() == nil,
 		debug = isDebug,
 	}
