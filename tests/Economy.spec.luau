@@ -19,6 +19,7 @@ end
 local seenLegendary, minItems, total = 0, math.huge, 0
 for w = 1, 2000 do
 	local stock = ShopStock.stock(w)
+	assert(table.find(stock, "dreadwake") and table.find(stock, "jadewyrm"), "mythics are always on sale")
 	minItems = math.min(minItems, #stock)
 	total += #stock
 	for _, id in stock do
@@ -78,6 +79,7 @@ do
 			local v = Vehicles.get(r.id) :: Vehicles.Vehicle
 			assert(v and r.id ~= Vehicles.STARTER_ID, "bad ride reward")
 			assert(v.rarity ~= "Secret", "secret rides never come from loot boxes")
+			assert(v.rarity ~= "Mythic", "mythic rides never come from loot boxes")
 			if v.rarity == "Legendary" then
 				legend += 1
 			end
@@ -99,10 +101,12 @@ do
 	ok("different players get different boxes", same < 40)
 end
 
--- Win animations: unique ids, look-up works, and dearer than any ride.
+-- Win animations: unique ids, look-up works, and dearer than any ride below Mythic.
 local maxRide = 0
 for _, v in Vehicles.LIST do
-	maxRide = math.max(maxRide, v.price)
+	if v.rarity ~= "Mythic" then
+		maxRide = math.max(maxRide, v.price)
+	end
 end
 local seenFx: { [string]: boolean } = {}
 for _, a in WinAnims.LIST do
@@ -112,7 +116,7 @@ for _, a in WinAnims.LIST do
 end
 ok("win animations are unique", #WinAnims.LIST == 9)
 for _, a in WinAnims.LIST do
-	assert(a.price > maxRide, `{a.id} should cost more than any ride`)
+	assert(a.price > maxRide, `{a.id} should cost more than any ride below Mythic`)
 end
-ok("win animations cost more than any ride", true)
+ok("win animations cost more than any ride below Mythic", true)
 ok("unknown win animation is nil", WinAnims.get("nope") == nil and WinAnims.get("") == nil)

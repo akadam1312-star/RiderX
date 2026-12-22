@@ -9,8 +9,8 @@ local ShopStock = {}
 
 ShopStock.ROTATE_SECONDS = 600
 ShopStock.MIN_ITEMS = 3
--- Chance a ride of each rarity is in a given restock.
-ShopStock.CHANCE = { Common = 0.7, Rare = 0.35, Epic = 0.15, Legendary = 0.05 } :: { [Vehicles.Rarity]: number }
+-- Chance a ride of each rarity is in a given restock. Mythics never leave the shop.
+ShopStock.CHANCE = { Common = 0.7, Rare = 0.35, Epic = 0.15, Legendary = 0.05, Mythic = 1 } :: { [Vehicles.Rarity]: number }
 
 -- Restock number for a time in seconds (use workspace:GetServerTimeNow()).
 function ShopStock.window(time: number): number
