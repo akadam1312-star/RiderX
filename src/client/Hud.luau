@@ -11,6 +11,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local GlassFx = require("./GlassFx")
 local Motion = require("./Motion")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -833,9 +834,11 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Color3.fromRGB(0, 30, 34) })
 			Motion.tween(stroke, Motion.QUICK, { Color = Theme.trackHalo, Thickness = 1 })
 		end)
-		b.Activated:Connect(function()
+		GlassFx.breakable(b)
+		b.Activated:Connect(function(input: InputObject)
 			-- Not while it slides away: a double click must not pick twice.
 			if Hud.isPanelOpen(hud.levelPanel) then
+				GlassFx.shatter(b, input)
 				Hud.closePanels(hud)
 				onPick(entry.id)
 			end
@@ -904,6 +907,7 @@ function Hud.showMessage(hud: Hud, title: string, sub: string?, mood: MessageMoo
 			Motion.wobble(message, 7)
 		elseif mood == "win" then
 			Motion.flashText(message)
+			GlassFx.celebrate(message)
 		end
 	end
 	local line = sub or ""
