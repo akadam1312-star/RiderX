@@ -59,7 +59,13 @@ local function openBox(player: Player)
 	ShopService.sendProfile(player)
 end
 
-local function onShop(player: Player, action: unknown, vehicleId: unknown)
+local function onShop(player: Player, action: unknown, vehicleId: unknown, value: unknown)
+	if action == "setting" then
+		-- Not throttled (quick toggles must all land; saves coalesce anyway), and no
+		-- profile resend: the client already shows the new value.
+		Profiles.setSetting(player, vehicleId, value)
+		return
+	end
 	if throttled(player) then
 		return
 	end
@@ -192,6 +198,9 @@ function ShopService.start()
 		Profiles.load(player)
 		if player.Parent then
 			ShopService.sendProfile(player)
+			if Profiles.problem() then
+				notice(player, "Progress isn't saving here (see Output)")
+			end
 		end
 	end
 	Players.PlayerAdded:Connect(onPlayerAdded)

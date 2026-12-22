@@ -8,6 +8,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 export type Record = {
@@ -37,6 +38,7 @@ end
 
 local cache: { [Player]: { [string]: Record } } = {}
 local pendingSaves = 0
+local accessDenied = false -- Studio without API access: don't wait on retries
 
 local function key(player: Player, levelId: string): string
 	return `{levelId}_{player.UserId}`
@@ -52,9 +54,17 @@ end
 
 local function withRetries<T>(label: string, fn: () -> T): (boolean, T?)
 	for attempt = 1, MAX_ATTEMPTS do
+		if accessDenied then
+			return false, nil
+		end
 		local ok, result = pcall(fn)
 		if ok then
 			return true, result
+		end
+		if ProfileData.isAccessDenied(result) then
+			accessDenied = true
+			warn(`[BestTimes] {label} failed, bests won't save here: {result}`)
+			return false, nil
 		end
 		warn(`[BestTimes] {label} failed (attempt {attempt}): {result}`)
 		if attempt < MAX_ATTEMPTS then
