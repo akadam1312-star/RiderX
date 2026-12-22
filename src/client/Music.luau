@@ -204,6 +204,12 @@ function Music.applySaved(settings: { [string]: any })
 	end
 end
 
+-- How loud the music is this instant (0 to about 1000), for screens that move with it.
+function Music.loudness(): number
+	local v = if leading then leaderVoice else (chaserVoice or current)
+	return if v and v.sound.IsLoaded and not muted then v.sound.PlaybackLoudness else 0
+end
+
 function Music.start(hud: Hud.Hud)
 	local g = Instance.new("SoundGroup")
 	g.Name = "Music"

@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local GlassFx = require("./GlassFx")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
@@ -213,7 +214,8 @@ function Motion.sheenLoop(obj: GuiObject, every: number): Tween
 	return TweenService:Create(g, info, { Offset = Vector2.new(1, 0) })
 end
 
--- Make a button feel alive: swells under the cursor, squashes while held, springs back.
+-- Make a button feel alive: swells under the cursor, squashes while held, springs back,
+-- and throws a few sparks where it was hit.
 -- Scales from the anchor point, so centre it first (see Motion.centre). Returns a function
 -- that puts it back to rest, for a screen that closed under the cursor.
 function Motion.button(b: GuiButton, options: ButtonOptions?): () -> ()
@@ -248,6 +250,9 @@ function Motion.button(b: GuiButton, options: ButtonOptions?): () -> ()
 	end)
 	b.MouseButton1Up:Connect(function()
 		settle(Motion.BOUNCE)
+	end)
+	b.Activated:Connect(function(input: InputObject)
+		GlassFx.tap(b, input)
 	end)
 	b.InputEnded:Connect(function(input)
 		-- A finger never "leaves", so lifting it ends the hover too.
