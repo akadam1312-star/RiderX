@@ -205,11 +205,7 @@ local function ridePreview(parent: Instance, vehicleId: string): BikeView.BikeVi
 	frame.Parent = parent
 	local world = Instance.new("WorldModel")
 	world.Parent = frame
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = 30
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.6, 15), Vector3.new(0, 0.6, 0))
-	camera.Parent = frame
-	frame.CurrentCamera = camera
+	BikeView.previewCamera(frame)
 	local view = BikeView.new(false, vehicleId, world)
 	BikeView.placeStatic(view, CFrame.new())
 	return view

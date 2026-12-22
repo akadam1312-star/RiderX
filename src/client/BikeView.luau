@@ -148,7 +148,7 @@ local WHEEL_DEPTH = 1.4
 -- Rides are painted in layers (Shape.layer, Vehicles.layerDepth), each a little deeper than
 -- the one before, and all behind the wheels.
 local TREAD_INSET = 0.06 -- white rim left showing at each side of a car's tyre
-local TYRE_WIDTH = 0.34 -- width of a car's tyre, as a share of the whole car's
+local TYRE_WIDTH = 0.28 -- width of a car's tyre, as a share of the whole car's
 
 local DARK = Color3.fromRGB(18, 18, 22)
 local LIGHT = Color3.fromRGB(225, 235, 235)
@@ -163,6 +163,10 @@ local BLACK = Color3.new(0, 0, 0)
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
+end
+
+local function wheelDepthOf(wide: number?): number
+	return if wide then Vehicles.trackWidth(wide) else WHEEL_DEPTH
 end
 
 -- Builds the ride `vehicleId` (see shared/Vehicles). `parent` defaults to the workspace;
@@ -181,7 +185,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		baseTransparency = {},
 		outlineParts = {},
 		outlineEdges = nil,
-		outlineZ = WHEEL_DEPTH * (spec.wide or 1) / 2 + OUTLINE_GAP,
+		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
@@ -236,7 +240,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 	}
 
 	local wide = spec.wide or 1
-	local wheelDepth = WHEEL_DEPTH * wide
+	local wheelDepth = wheelDepthOf(spec.wide)
 	local seeThrough = spec.seeThrough or 0
 	for i, shape in spec.shapes do
 		local firstPart = #view.parts + 1
@@ -248,12 +252,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		end
 		-- Riders and their visors (never outlined) sit in front of the body.
 		local front = shape.outline == false or layer ~= nil
-		local depth = if layer
-			then Vehicles.layerDepth(layer)
-			elseif front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0)
-			else BODY_DEPTH
-		depth = (shape.d or depth) * wide
-		local z = (shape.z or 0) * wide
+		local depth = shape.d or if front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0) else BODY_DEPTH
+		local z = 0
+		if layer then
+			depth, z = Vehicles.across(shape, wide)
+		end
 		local part: BasePart
 		local offset: CFrame
 		if shape.kind == "bar" then
@@ -954,6 +957,23 @@ end
 -- The ride's model parts (win animations take them over).
 function BikeView.model(view: BikeView): Model
 	return view.model
+end
+
+-- The camera for a ride's window in the shop and the inventory. It stands far back with a
+-- long lens, slightly above: up close, the nearest wheel swells and the car looks pulled
+-- out of shape as it turns.
+local PREVIEW_AT = Vector3.new(0, 0.6, 0)
+local PREVIEW_HEIGHT = 8 -- studs from the bottom of the window to the top
+local PREVIEW_FOV = 12
+local PREVIEW_PITCH = math.rad(9)
+function BikeView.previewCamera(frame: ViewportFrame): Camera
+	local camera = Instance.new("Camera")
+	local distance = PREVIEW_HEIGHT / 2 / math.tan(math.rad(PREVIEW_FOV) / 2)
+	camera.FieldOfView = PREVIEW_FOV
+	camera.CFrame = CFrame.lookAt(PREVIEW_AT + Vector3.new(0, math.sin(PREVIEW_PITCH), math.cos(PREVIEW_PITCH)) * distance, PREVIEW_AT)
+	camera.Parent = frame
+	frame.CurrentCamera = camera
+	return camera
 end
 
 -- Pose the ride once at `cframe` without the per-frame machinery (shop previews).

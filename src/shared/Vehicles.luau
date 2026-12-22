@@ -60,6 +60,7 @@ export type Shape = {
 	z: number?,
 	d: number?,
 	flat: boolean?, -- a bar with square ends
+	narrow: number?, -- drawn this share of the ride's width (a car's cabin over its body)
 }
 
 export type Room = { back: number, front: number, up: number, down: number }
@@ -77,7 +78,9 @@ export type Vehicle = {
 	shapes: { Shape },
 	solidWheels: boolean?, -- cars: a dark tyre behind the rim (bikes are see-through)
 	hub: ColorKey?, -- colour of the wheel spokes (default body)
-	wide: number?, -- cars: drawn this many times wider than a bike (looks only)
+	-- Cars: drawn this many times wider than a bike (looks only). A real car is a bit under
+	-- half as wide as it is long; much narrower and it looks stretched when it turns.
+	wide: number?,
 	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
 }
 
@@ -100,9 +103,25 @@ Vehicles.RARITY_COLORS = {
 -- wider than the one before, so details sit proud of the panel behind them.
 local LAYER_DEPTH = 0.9
 local LAYER_STEP = 0.02
+local MAX_LAYER = 14 -- the most layers a ride can have: all of them sit behind the wheels
 
 function Vehicles.layerDepth(layer: number): number
 	return LAYER_DEPTH + layer * LAYER_STEP
+end
+
+-- How deep a layered shape is drawn and how far from the middle, in studs, on a ride
+-- `wide` times as wide as a bike. Only the body widens: the layers keep their small steps,
+-- so details stay flush with the panels.
+function Vehicles.across(shape: Shape, wide: number): (number, number)
+	local layer = shape.layer or 1
+	local depth = Vehicles.layerDepth(layer)
+	local grow = (LAYER_DEPTH * wide + layer * LAYER_STEP) / depth * (shape.narrow or 1)
+	return (shape.d or depth) * grow, (shape.z or 0) * grow
+end
+
+-- How far apart the outsides of a car's tyres are: just past its topmost layer.
+function Vehicles.trackWidth(wide: number): number
+	return LAYER_DEPTH * wide + MAX_LAYER * LAYER_STEP + 0.1
 end
 
 -- Price per rarity. Each level holds 5 shards (the tutorial too) and each shard can
@@ -341,6 +360,7 @@ type CarDef = {
 	hull: { { Shape } },
 	panels: { { Shape } }, -- each list is its own layer
 	cabin: { top: { number }, bottom: { number } }?, -- window opening
+	cabinWidth: number?, -- share of the body's width (default CABIN_WIDTH; 1 for boxy cabs)
 	driver: number?, -- how far along the window the driver sits
 	seat: number?, -- how high their chin is over the window's bottom edge
 	plates: { Plate }?, -- hood, windscreen, grille and lights, seen from the front
@@ -348,12 +368,58 @@ type CarDef = {
 	badge: { { Shape } }?,
 }
 
-local MAX_LAYER = 14 -- BikeView keeps this many in front of the body and behind the wheels
+-- A car's cabin is narrower than its body, as on a real one. Everything above the window
+-- line, near the cabin, is drawn at this share of the body's width.
+local CABIN_WIDTH = 0.84
+local WELL_WIDTH = 0.28
+local CABIN_BEHIND, CABIN_AHEAD = 1.6, 0.8 -- how far past the windows the roof can reach
+
+-- Boxes that cross height y, cut in two there.
+local function cutAt(y: number, list: { Shape }): { Shape }
+	local out: { Shape } = {}
+	for _, sh in list do
+		local h = sh.h or 0
+		local low, high = sh.y - h / 2, sh.y + h / 2
+		if sh.kind == "box" and not sh.rot and low < y - 0.01 and high > y + 0.06 then
+			local upper = table.clone(sh)
+			sh.y, sh.h = (low + y) / 2, y - low
+			upper.y, upper.h = (y + high) / 2, high - y
+			table.insert(out, upper)
+		end
+		table.insert(out, sh)
+	end
+	return out
+end
+
+local function narrowed(list: { Shape }, by: number): { Shape }
+	for _, sh in list do
+		sh.narrow = by
+	end
+	return list
+end
 
 -- Paints any ride, cars and bikes alike; bikes set noArches and add a rider().
 local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 	local shapes: { Shape } = {}
 	local layer = 0
+	local cabin = def.cabin
+	local cabinWidth = def.cabinWidth or CABIN_WIDTH
+	local belt, cabinBack, cabinFront = math.huge, 0, 0
+	if cabin and cabinWidth < 1 then
+		local sill = cabin.bottom
+		belt = -math.huge
+		for i = 2, #sill, 2 do
+			belt = math.max(belt, sill[i])
+		end
+		cabinBack, cabinFront = sill[1] - CABIN_BEHIND, sill[#sill - 1] + CABIN_AHEAD
+	end
+	-- Pulls in a shape that belongs to the cabin.
+	local function tuck(sh: Shape)
+		local x, y = (sh.x + (sh.x2 or sh.x)) / 2, (sh.y + (sh.y2 or sh.y)) / 2
+		if y > belt + 0.05 and x > cabinBack and x < cabinFront then
+			sh.narrow = cabinWidth
+		end
+	end
 	local function paint(list: { Shape })
 		layer += 1
 		assert(layer <= MAX_LAYER, "too many layers")
@@ -364,6 +430,10 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 			if z and d then
 				sh.z = z * (Vehicles.layerDepth(layer) - d) / 2 -- a `pair` sits out at the sides
 			end
+			-- Paired struts (wings, roll bars) stand on the body, not the cabin.
+			if layer >= 3 or not z then
+				tuck(sh)
+			end
 			table.insert(shapes, sh)
 		end
 	end
@@ -372,7 +442,7 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 		local base = layer
 		for i, list in lists or {} do
 			layer = base + (i - 1) / 8
-			paint(list)
+			paint(cutAt(belt, list))
 		end
 		layer = base + 1
 	end
@@ -387,13 +457,12 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 		for _, w in wheelList do
 			table.insert(wells, disc(w.x, w.r - 1 + 0.07, 2 * w.r + 0.14, "dark"))
 		end
-		paint(wells)
+		paint(pair(wells, WELL_WIDTH)) -- one per side: right across, they look like barrels
 	end
 	local trim: { Shape } = {}
-	local cabin = def.cabin
 	if cabin then
-		paint(hull("dark", cabin.top, cabin.bottom))
-		paint(hull("glass", cabin.top, cabin.bottom))
+		paint(narrowed(hull("dark", cabin.top, cabin.bottom), cabinWidth))
+		paint(narrowed(hull("glass", cabin.top, cabin.bottom), cabinWidth))
 		local x = def.driver
 		if x then
 			-- The driver leans in the open window, with a helmet as big as it allows.
@@ -427,9 +496,9 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 				sh.neck = { x, y - r * 0.8 }
 				sh.room = room
 			end
-			paint({ box(x - 0.04, (y + sill) / 2, size * 0.75, math.max(0.05, y - sill), "suit") })
-			paint({ helmet })
-			paint({ visor })
+			paint(narrowed({ box(x - 0.04, (y + sill) / 2, size * 0.75, math.max(0.05, y - sill), "suit") }, cabinWidth))
+			paint(narrowed({ helmet }, cabinWidth))
+			paint(narrowed({ visor }, cabinWidth))
 			-- The door's top edge, so a nodding head dips behind it.
 			local under = table.clone(cabin.bottom)
 			for i = 2, #under, 2 do
@@ -446,6 +515,7 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 		for _, sh in plate(p) do
 			sh.layer = 3
 			sh.outline = false
+			tuck(sh)
 			table.insert(shapes, sh)
 		end
 	end
@@ -703,7 +773,7 @@ local LIST: { Vehicle } = {
 		accent = { 210, 170, 0 },
 		wheels = TRACTOR_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.0,
 		hub = "accent",
 		shapes = car(TRACTOR_WHEELS, {
 			noArches = true,
@@ -750,7 +820,7 @@ local LIST: { Vehicle } = {
 		accent = { 170, 180, 190 },
 		wheels = HATCH_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.2,
 		hub = "accent",
 		-- A chunky little city car: tall round roof, short nose, roof spoiler.
 		shapes = car(HATCH_WHEELS, {
@@ -807,7 +877,7 @@ local LIST: { Vehicle } = {
 		accent = { 255, 210, 90 },
 		wheels = COUPE_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.2,
 		hub = "accent",
 		-- A classic long-nosed coupe: round haunches, a sweeping fastback and chrome.
 		shapes = car(COUPE_WHEELS, {
@@ -911,7 +981,7 @@ local LIST: { Vehicle } = {
 		accent = { 200, 200, 210 },
 		wheels = LIMO_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.2,
 		hub = "accent",
 		shapes = car(LIMO_WHEELS, {
 			hull = {
@@ -971,7 +1041,7 @@ local LIST: { Vehicle } = {
 		accent = { 170, 175, 180 },
 		wheels = PICKUP_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.3,
 		hub = "accent",
 		-- A lifted off-roader: open bed, roll bar with lamps, bull bar.
 		shapes = car(PICKUP_WHEELS, {
@@ -1031,7 +1101,7 @@ local LIST: { Vehicle } = {
 		accent = { 230, 230, 60 },
 		wheels = MONSTER_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.4,
 		hub = "accent",
 		-- A pickup body jacked up over huge tyres on a tube frame with coil shocks.
 		shapes = car(MONSTER_WHEELS, {
@@ -1095,7 +1165,7 @@ local LIST: { Vehicle } = {
 		accent = { 60, 120, 200 },
 		wheels = CARGO_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.4,
 		-- A long-haul truck: ribbed container, sleeper cab with a wind deflector.
 		shapes = car(CARGO_WHEELS, {
 			hull = {
@@ -1120,6 +1190,7 @@ local LIST: { Vehicle } = {
 					box(0.35, 1.45, 0.08, 1.7, "shadeAccent"),
 				},
 			},
+			cabinWidth = 1,
 			cabin = { top = { 1.7, 1.78, 2.28, 1.76, 2.62, 1.12 }, bottom = { 1.7, 1.1, 2.62, 1.1 } },
 			driver = 2.05,
 			trim = add({
@@ -1158,7 +1229,7 @@ local LIST: { Vehicle } = {
 		accent = { 220, 170, 30 },
 		wheels = TRAIN_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.1,
 		hub = "accent",
 		shapes = car(TRAIN_WHEELS, {
 			noArches = true,
@@ -1184,6 +1255,7 @@ local LIST: { Vehicle } = {
 					bar(-2.25, 0.8, -0.75, 0.8, 0.07, "accent"),
 				},
 			},
+			cabinWidth = 1,
 			cabin = { top = { -2.05, 1.68, -1.95, 1.76, -1.05, 1.76, -0.95, 1.68 }, bottom = { -2.05, 0.98, -0.95, 0.98 } },
 			driver = -1.4,
 			trim = add({
@@ -1218,7 +1290,7 @@ local LIST: { Vehicle } = {
 		accent = { 255, 200, 60 },
 		wheels = SUPER_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.4,
 		hub = "accent",
 		-- An original mid-engined wedge: cab far forward, open side duct that spirals
 		-- back to the engine, tall wing on swept struts.
@@ -1272,7 +1344,7 @@ local LIST: { Vehicle } = {
 		accent = { 0, 190, 255 },
 		wheels = GT_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.4,
 		hub = "accent",
 		-- A flowing grand tourer: one unbroken curve nose to tail, a glass teardrop and a
 		-- ribbon of light that runs the whole side.
@@ -1323,7 +1395,7 @@ local LIST: { Vehicle } = {
 		accent = { 255, 90, 20 },
 		wheels = SHADOW_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.4,
 		hub = "accent",
 		-- An original stealth coupe: flat facets, a chopped tail and hot orange seams.
 		shapes = car(SHADOW_WHEELS, {
@@ -1427,7 +1499,7 @@ local LIST: { Vehicle } = {
 		-- A rocket dragster: giant back wheel, tiny front wheel, glowing exhaust.
 		wheels = NOVA_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 1.9,
 		hub = "accent",
 		shapes = car(NOVA_WHEELS, {
 			noArches = true,
@@ -1456,6 +1528,7 @@ local LIST: { Vehicle } = {
 					bar(0.6, 0.25, 2.6, -0.42, 0.07, "accent"),
 				},
 			},
+			cabinWidth = 1,
 			cabin = { top = { -0.45, 0.62, -0.3, 1.02, 0.1, 1.08, 0.5, 0.88, 1.1, 0.3 }, bottom = { -0.45, 0.4, 1.1, 0.2 } },
 			driver = 0.05,
 			trim = add({
@@ -1627,7 +1700,7 @@ local LIST: { Vehicle } = {
 		-- An angular car that looks split, its magenta copy sliding out from the cyan.
 		wheels = RIFT_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.4,
 		hub = "accent",
 		shapes = car(RIFT_WHEELS, {
 			-- The glitch copy, slipped up and back.
@@ -1683,6 +1756,7 @@ local LIST: { Vehicle } = {
 		-- A go-kart built round a giant trophy cup.
 		wheels = KART_WHEELS,
 		solidWheels = true,
+		wide = 1.8,
 		shapes = add(car(KART_WHEELS, {
 			noArches = true,
 			hull = {
@@ -1720,7 +1794,7 @@ local LIST: { Vehicle } = {
 				{ c = "light", on = { 1.7, 0.42, 2.3, 0.25, 2.85, -0.2, 2.85, -0.3, 2.6, -0.45 }, from = 0.36, to = 0.54, z = 0.3, d = 0.18, lift = 0.045 }, -- headlights
 				{ c = "dark", on = { 1.7, 0.42, 2.3, 0.25, 2.85, -0.2, 2.85, -0.3, 2.6, -0.45 }, from = 0.66, to = 0.9, d = 0.5, lift = 0.035 }, -- grille
 			},
-		}), rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15)),
+		}), narrowed(rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15), 0.6)),
 	},
 	{
 		id = "oddball",
@@ -1733,7 +1807,7 @@ local LIST: { Vehicle } = {
 		-- round window up top for the driver. Found by hunting the menu's secrets.
 		wheels = EGG_WHEELS,
 		solidWheels = true,
-		wide = 1.5,
+		wide = 2.4,
 		hub = "accent",
 		shapes = car(EGG_WHEELS, {
 			hull = {
@@ -1760,6 +1834,7 @@ local LIST: { Vehicle } = {
 				}),
 				line("shine", 0.07, { -2.05, 1.85, -1.6, 2.12, -1.15, 2.27 }), -- gleam on the shell
 			},
+			cabinWidth = 1,
 			cabin = {
 				top = { -0.9, 2.21, -0.5, 2.25, 0.1, 2.24, 0.7, 2.16, 1.1, 2.06, 1.4, 1.94 },
 				bottom = { -0.9, 1.32, 1.4, 1.32 },

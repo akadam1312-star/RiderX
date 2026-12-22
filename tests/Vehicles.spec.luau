@@ -40,6 +40,8 @@ for _, v in Vehicles.LIST do
 	if not v.wide then
 		continue
 	end
+	local wide = v.wide :: number
+	local back, front = math.huge, -math.huge
 	local head, left, right, screen = false, 0, 0, false
 	for _, sh in v.shapes do
 		local z, d = sh.z or 0, sh.d or 0
@@ -50,14 +52,25 @@ for _, v in Vehicles.LIST do
 		elseif sh.x > 0 and z > 0 then
 			right += 1
 		end
+		local reach = (sh.w or 0) / 2
+		back = math.min(back, sh.x - reach, sh.x2 or sh.x)
+		front = math.max(front, sh.x + reach, sh.x2 or sh.x)
+		local across, off = Vehicles.across(sh, wide)
+		assert(math.abs(off) + across / 2 < Vehicles.trackWidth(wide) / 2, `{v.id}: a {sh.c} {sh.kind} is wider than the tyres`)
 		local room = sh.room
-		if sh.neck and room then
+		if v.id == "trophy" and sh.neck then
+			head = true -- an open kart: a rider, not a driver behind glass
+		elseif sh.neck and room then
 			head = true
 			assert(room.back >= 0.06 and room.front >= 0.06, `{v.id}: the driver has no room to wobble`)
 		end
 	end
 	assert(head, `{v.id}: no wobbly driver`)
-	assert(screen, `{v.id}: no windscreen`)
+	assert(screen or v.id == "trophy", `{v.id}: no windscreen`)
+	-- Too narrow for its length and a car looks stretched. (The limo is meant to.)
+	local share = Vehicles.trackWidth(wide) / (front - back)
+	assert(share > (if v.id == "limo" then 0.27 else 0.3) and share < 0.6, `{v.id}: width is {share} of its length`)
+	print(`  {v.id} width/length {string.format("%.2f", share)}`)
 	assert(left > 0 and left == right, `{v.id}: front is lopsided ({left} left, {right} right)`)
 end
 print("  ok  car fronts and drivers")

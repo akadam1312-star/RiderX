@@ -216,11 +216,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	frame.Parent = b
 	local world = Instance.new("WorldModel")
 	world.Parent = frame
-	local camera = Instance.new("Camera")
-	camera.FieldOfView = 30
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.6, 15), Vector3.new(0, 0.6, 0))
-	camera.Parent = frame
-	frame.CurrentCamera = camera
+	BikeView.previewCamera(frame)
 	local view = BikeView.new(false, v.id, world)
 	BikeView.placeStatic(view, CFrame.new())
 
