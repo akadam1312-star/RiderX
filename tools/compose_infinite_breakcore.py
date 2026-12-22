@@ -412,19 +412,8 @@ def drums():
     return rk.at_level(np.tanh(1.3 * eq(x, ("peak", 200, 0.9, 2), ("peak", 4500, 0.8, 2))), -15.5)
 
 
-def dust():
-    """Vinyl crackle in the quiet parts."""
-    rng = np.random.default_rng(4)
-    pops = np.where(rng.random((TOTAL, 2)) < 0.0002, rng.normal(size=(TOTAL, 2)) * 6, 0)
-    x = eq(pops + 0.02 * rng.normal(size=(TOTAL, 2)), ("high", 900), ("low", 6500))
-    gate = np.zeros(TOTAL)
-    for a, b in ((1, 9), (49, 57), (89, 97)):
-        gate[int((a - 1) * 4 * BEAT * SR): int((b - 1) * 4 * BEAT * SR)] = 1
-    return rk.at_level(x * gate[:, None], -40)
-
-
 def main():
-    parts = (rhythm, rhythm_two, solo, clean, trumpets_front, trumpets_far, drums, strings, synth, bass, dust)
+    parts = (rhythm, rhythm_two, solo, clean, trumpets_front, trumpets_far, drums, strings, synth, bass)
     with ProcessPoolExecutor(4) as pool:
         done = dict(zip([p.__name__ for p in parts], [j.result() for j in [pool.submit(p) for p in parts]]))
     done["guitars"] = rk.at_level(rk.pan(done.pop("rhythm"), -0.85) + rk.pan(done.pop("rhythm_two"), 0.85), -20)
