@@ -209,7 +209,11 @@ local function copyBike(fx: Player_): { Piece }
 	for _, p in bike.parts do
 		if p.Transparency < 1 then
 			local c = p:Clone() :: BasePart
-			c:ClearAllChildren()
+			for _, child in c:GetChildren() do
+				if not child:IsA("SpecialMesh") then -- round helmets keep their shape
+					child:Destroy()
+				end
+			end
 			c.Parent = fx.folder
 			table.insert(pieces, { part = c, rel = inv * p.CFrame, size = p.Size })
 		end
