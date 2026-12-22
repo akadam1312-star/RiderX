@@ -25,6 +25,7 @@ return {
 	Profile = get(Net.Names.Profile),
 	Shop = get(Net.Names.Shop),
 	Debug = get(Net.Names.Debug),
+	Market = get(Net.Names.Market),
 	Notice = get(Net.Names.Notice),
 	Race = get(Net.Names.Race),
 	RaceState = get(Net.Names.RaceState),

@@ -1,8 +1,7 @@
 --!strict
--- Shop rotation, player levels and loot boxes.
+-- Player levels, loot boxes and win animation prices. (The market is in Market.spec.)
 
 local Progression = require("../src/shared/Progression")
-local ShopStock = require("../src/shared/ShopStock")
 local Vehicles = require("../src/shared/Vehicles")
 local WinAnims = require("../src/shared/WinAnims")
 
@@ -13,42 +12,6 @@ local function ok(name: string, cond: boolean)
 		error(`FAILED: {name}`, 0)
 	end
 	print(`  ok  {name}`)
-end
-
--- Shop stock
-local seenLegendary, minItems, total = 0, math.huge, 0
-for w = 1, 2000 do
-	local stock = ShopStock.stock(w)
-	minItems = math.min(minItems, #stock)
-	total += #stock
-	for _, id in stock do
-		local v = Vehicles.get(id) :: Vehicles.Vehicle
-		assert(v and id ~= Vehicles.STARTER_ID, `bad stock item {id}`)
-		assert(v.rarity ~= "Secret", `secret ride {id} in the shop`)
-		if v.rarity == "Legendary" then
-			seenLegendary += 1
-		end
-	end
-	assert(table.concat(stock, ",") == table.concat(ShopStock.stock(w), ","), "stock not deterministic")
-end
-ok("stock is deterministic and never near-empty", minItems >= ShopStock.MIN_ITEMS)
-print(string.format("      avg %.1f rides per restock, a legendary in stock %.0f%% of restocks", total / 2000, seenLegendary / 20))
-ok("legendaries are rare in the shop", seenLegendary > 0 and seenLegendary < 2000 * 0.25)
-ok("stock rotates every 10 minutes", ShopStock.window(599) == 0 and ShopStock.window(600) == 1)
-ok("countdown", ShopStock.secondsLeft(590) == 10)
-do
-	local w = 777
-	local onlyBefore: string? = nil
-	for _, id in ShopStock.stock(w - 1) do
-		if not table.find(ShopStock.stock(w), id) then
-			onlyBefore = id
-		end
-	end
-	if onlyBefore then
-		local t = w * 600
-		ok("a click just before a restock still counts", ShopStock.inStock(onlyBefore, t + 3))
-		ok("but not long after", not ShopStock.inStock(onlyBefore, t + 60))
-	end
 end
 
 -- Levels
@@ -78,6 +41,7 @@ do
 			local v = Vehicles.get(r.id) :: Vehicles.Vehicle
 			assert(v and r.id ~= Vehicles.STARTER_ID, "bad ride reward")
 			assert(v.rarity ~= "Secret", "secret rides never come from loot boxes")
+			assert(not v.noBox, `{r.id} is only sold, never in a box`)
 			if v.rarity == "Legendary" then
 				legend += 1
 			end
@@ -112,20 +76,18 @@ do
 	ok("different players get different boxes", same < 40)
 end
 
--- Win animations: unique ids, look-up works, and dearer than any ride.
-local maxRide = 0
-for _, v in Vehicles.LIST do
-	maxRide = math.max(maxRide, v.price)
-end
+-- Win animations: unique ids, look-up works, and each dearer and no less rare than the last.
 local seenFx: { [string]: boolean } = {}
+local lastPrice, lastRank = 0, 0
 for _, a in WinAnims.LIST do
 	assert(not seenFx[a.id], `duplicate win animation {a.id}`)
 	seenFx[a.id] = true
 	assert(WinAnims.get(a.id) == a, `get {a.id}`)
+	local rank = table.find(Vehicles.RARITY_ORDER, a.rarity)
+	assert(rank and rank >= lastRank, `{a.id} is less rare than a cheaper one`)
+	assert(a.price > lastPrice * 1.2, `{a.id} should clearly cost more than the one before`)
+	lastPrice, lastRank = a.price, rank
 end
 ok("win animations are unique", #WinAnims.LIST == 9)
-for _, a in WinAnims.LIST do
-	assert(a.price > maxRide, `{a.id} should cost more than any ride`)
-end
-ok("win animations cost more than any ride", true)
+ok("win animations get steadily dearer and rarer", lastRank == table.find(Vehicles.RARITY_ORDER, "Legendary" :: Vehicles.Rarity))
 ok("unknown win animation is nil", WinAnims.get("nope") == nil and WinAnims.get("") == nil)

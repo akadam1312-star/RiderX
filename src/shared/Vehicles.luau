@@ -85,6 +85,7 @@ export type Vehicle = {
 	-- Cars: drawn this many times wider than a bike (looks only). A real car is a bit under
 	-- half as wide as it is long; much narrower and it looks stretched when it turns.
 	wide: number?,
+	noBox: boolean?, -- never in a loot box: only sold in the shop
 	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
 }
 
@@ -149,9 +150,9 @@ function Vehicles.glowScale(paint: RGB): number
 end
 
 -- Price per rarity. Each level holds 5 shards (the tutorial too) and each shard can
--- only be banked once; loot boxes from player levels add more. Legendaries are meant
--- to be a long-term goal.
-local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 25 }
+-- only be banked once; stars, infinite runs and loot boxes add more. A legendary's price
+-- is only where it starts each hour: it climbs with every sale (shared/Market).
+local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 120 }
 
 local function bar(x: number, y: number, x2: number, y2: number, t: number, c: ColorKey): Shape
 	return { kind = "bar", x = x, y = y, x2 = x2, y2 = y2, t = t, c = c }
@@ -672,6 +673,8 @@ local CARGO_WHEELS = wheels({ x = -2.7, r = 0.75 }, { x = -1.7, r = 0.75 }, { x 
 local SUPER_WHEELS = wheels({ x = -1.9, r = 0.75 }, { x = 1.9, r = 0.75 })
 local GT_WHEELS = wheels({ x = -1.9, r = 0.78 }, { x = 1.9, r = 0.78 })
 local SHADOW_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.85 })
+local DUNE_WHEELS = wheels({ x = -2.1, r = 1.2 }, { x = 2.1, r = 1.2 })
+local REGENT_WHEELS = wheels({ x = -2.1, r = 0.82 }, { x = 2.1, r = 0.82 })
 local NOVA_WHEELS = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 })
 local RIFT_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
 local KART_WHEELS = wheels({ x = -1.9, r = 0.6 }, { x = 1.9, r = 0.6 })
@@ -1565,6 +1568,361 @@ local LIST: { Vehicle } = {
 				{ c = "accent", on = { 2.32, 0.76, 3.05, 0.4, 3.2, 0.1, 3.2, 0, 2.72, -0.4 }, from = 0.38, to = 0.44, z = 0.17, d = 0.24, lift = 0.045 },
 				{ c = "dark", on = { 2.32, 0.76, 3.05, 0.4, 3.2, 0.1, 3.2, 0, 2.72, -0.4 }, from = 0.5, to = 0.9, d = 0.6, lift = 0.035 }, -- jaw
 				{ c = "accent", on = { 2.32, 0.76, 3.05, 0.4, 3.2, 0.1, 3.2, 0, 2.72, -0.4 }, from = 0.92, to = 0.97, d = 0.6, lift = 0.05 },
+			},
+		}),
+	},
+	-- The next six are sold only in the hourly legendary market (noBox: see Progression.reward).
+	{
+		id = "sunlance",
+		name = "Sunlance",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 255, 180, 0 },
+		accent = { 255, 70, 60 },
+		wheels = SUPER_WHEELS,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- An endurance prototype: a bubble cabin on a flat deck, humps over the wheels and a
+		-- tall fin running back to a full-width wing.
+		shapes = car(SUPER_WHEELS, {
+			under = {
+				slim(hull("accent", { -3.1, 1.5, -2.2, 1.46, -0.9, 1.06 }, { -3.1, 0.5, -2.2, 0.5, -0.9, 0.5 }), 0.1), -- fin
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.2, 0.42, -2.7, 0.62, -2.2, 0.74, -1.6, 0.74, -1.0, 0.56, 1.0, 0.5, 1.5, 0.7, 2.1, 0.7, 2.6, 0.42, 3.2, -0.05, 3.35, -0.25 },
+					{ -3.2, 0.1, -2.8, -0.35, -2.4, -0.45, 3.1, -0.45, 3.35, -0.35 }
+				),
+				hull("body", { -1.15, 0.6, -0.7, 1.02, -0.2, 1.16, 0.3, 1.08, 1.05, 0.52 }, { -1.15, 0.45, 1.05, 0.45 }), -- bubble
+				hull("accent", { -3.45, 1.56, -2.75, 1.5 }, { -3.45, 1.44, -2.75, 1.42 }), -- wing
+			},
+			panels = {
+				hull("shade", { -2.9, -0.05, 0.8, -0.12, 3.25, -0.26 }, { -2.9, -0.24, -2.4, -0.45, 3.1, -0.45, 3.25, -0.36 }),
+				add(line("accent", 0.12, { -2.9, 0.3, -1.0, 0.3, 1.0, 0.22, 2.8, 0.06 }), line("shine", 0.05, { -2.6, 0.56, -1.6, 0.62, -1.0, 0.44 })),
+				hull("dark", { -1.05, 0.14, 0.7, 0.08 }, { -1.05, -0.12, 0.7, -0.06 }), -- side tunnel
+			},
+			cabin = { top = { -0.6, 0.94, -0.2, 1.05, 0.25, 0.98, 0.82, 0.6 }, bottom = { -0.6, 0.6, 0.82, 0.56 } },
+			driver = -0.05,
+			trim = add({
+				disc(-1.35, 0.42, 0.34, "light"), -- race number roundel
+				bar(-1, -0.36, 1, -0.36, 0.08, "accent"),
+				bar(-2.95, 0.02, -3.08, 0.02, 0.16, "dark"), -- exhaust
+			}, pair({
+				bar(2.5, 0.36, 2.95, 0.04, 0.1, "light"),
+				bar(-3.12, 0.4, -3.12, 0.16, 0.12, "tail"),
+			}, 0.26)),
+			plates = {
+				{ c = "top", on = { -0.7, 1.02, -0.2, 1.16, 0.3, 1.08 }, d = 0.6 },
+				{ c = "screen", on = { 0.3, 1.08, 1.05, 0.52 }, from = 0.05, to = 0.95, d = 0.74 }, -- windscreen
+				{ c = "accent", on = { 1.0, 0.5, 1.5, 0.7, 2.1, 0.7, 2.6, 0.42 }, d = 0.18, lift = 0.03 }, -- stripe
+				{ c = "front", on = { 2.6, 0.42, 3.2, -0.05, 3.35, -0.25, 3.35, -0.35, 3.1, -0.45 } }, -- nose
+				{ c = "accent", on = { 2.6, 0.42, 3.2, -0.05 }, d = 0.18, lift = 0.035 },
+				{ c = "light", on = { 2.6, 0.42, 3.2, -0.05 }, from = 0.1, to = 0.42, z = 0.4, d = 0.24, lift = 0.045 }, -- stacked headlights
+				{ c = "light", on = { 2.6, 0.42, 3.2, -0.05 }, from = 0.52, to = 0.7, z = 0.4, d = 0.24, lift = 0.045 },
+				{ c = "dark", on = { 2.6, 0.42, 3.2, -0.05, 3.35, -0.25 }, from = 0.62, to = 0.96, z = 0.17, d = 0.2, lift = 0.035 }, -- intakes
+			},
+		}),
+	},
+	{
+		id = "riptide",
+		name = "Riptide",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 20, 90, 255 },
+		accent = { 90, 255, 230 },
+		wheels = GT_WHEELS,
+		solidWheels = true,
+		wide = 2.3,
+		hub = "accent",
+		-- An electric speedster shaped like a wave: the back rolls up, curls over the cabin
+		-- and breaks towards the nose, with foam lines down the side.
+		shapes = car(GT_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -3.2, 0.9, -2.9, 1.06, -2.3, 1.06, -1.5, 1.12, -0.8, 1.3, -0.2, 1.32, 0.3, 1.18, 1.0, 0.78, 1.7, 0.66, 2.3, 0.6, 2.9, 0.3, 3.2, -0.1 },
+					{ -3.2, 0.72, -2.95, 0.3, -2.75, -0.2, -2.4, -0.42, 2.9, -0.42, 3.2, -0.2 }
+				),
+				hull("accent", { -3.45, 1.32, -2.9, 1.14, -2.4, 1.1 }, { -3.45, 1.22, -2.9, 0.98, -2.4, 0.95 }), -- ducktail
+			},
+			panels = {
+				hull("shade", { -2.7, 0.0, -0.6, -0.16, 1.4, -0.1, 3.12, -0.12 }, { -2.7, -0.22, -2.4, -0.42, 2.9, -0.42, 3.12, -0.24 }),
+				add(
+					line("accent", 0.1, { -2.9, 0.7, -2.0, 0.86, -1.2, 0.74, -0.5, 0.36, 0.3, 0.12, 1.1, 0.22, 1.6, 0.48 }), -- the wave
+					line("shine", 0.06, { -2.6, 0.5, -1.9, 0.6, -1.3, 0.48, -0.7, 0.14, 0.2, -0.06, 1.0, 0.0 })
+				),
+			},
+			cabin = {
+				top = { -1.35, 1.0, -0.8, 1.17, -0.2, 1.2, 0.25, 1.07, 0.85, 0.74 },
+				bottom = { -1.35, 0.92, -0.5, 0.74, 0.85, 0.7 },
+			},
+			driver = -0.15,
+			trim = add({
+				bar(-0.62, 0.8, -0.78, 1.18, 0.08, "body"), -- pillar
+				bar(-1, -0.33, 1, -0.33, 0.08, "accent"), -- glow strip
+				disc(-1.9, -0.22, 0.24, "accent"),
+				disc(1.9, -0.22, 0.24, "accent"),
+			}, pair({
+				bar(2.4, 0.46, 2.86, 0.2, 0.08, "accent"),
+				bar(-3.12, 0.84, -2.9, 0.86, 0.1, "tail"),
+			}, 0.26)),
+			plates = {
+				{ c = "glass", on = { -1.5, 1.12, -0.8, 1.3, -0.2, 1.32, 0.3, 1.18 }, d = 0.62 }, -- glass roof
+				{ c = "screen", on = { 0.3, 1.18, 1.0, 0.78 }, from = 0.04, to = 0.96, d = 0.74 }, -- windscreen
+				{ c = "top", on = { 1.0, 0.78, 1.7, 0.66, 2.3, 0.6 } }, -- hood
+				{ c = "accent", on = { 1.0, 0.78, 1.7, 0.66, 2.3, 0.6 }, z = 0.27, d = 0.06, lift = 0.035 },
+				{ c = "front", on = { 2.3, 0.6, 2.9, 0.3, 3.2, -0.1, 3.2, -0.2, 2.9, -0.42 } }, -- nose, no grille: it's electric
+				{ c = "accent", on = { 2.3, 0.6, 2.9, 0.3, 3.2, -0.1 }, from = 0.42, to = 0.5, d = 0.88, lift = 0.045 }, -- light bar
+				{ c = "light", on = { 2.3, 0.6, 2.9, 0.3, 3.2, -0.1 }, from = 0.52, to = 0.72, z = 0.42, d = 0.22, lift = 0.05 },
+				{ c = "dark", on = { 3.2, -0.1, 3.2, -0.2, 2.9, -0.42 }, d = 0.6, lift = 0.035 },
+				{ c = "accent", on = { -3.2, 0.9, -3.2, 0.72, -2.95, 0.3 }, from = 0.05, to = 0.3, d = 0.86, lift = 0.04 }, -- tail bar
+			},
+		}),
+	},
+	{
+		id = "cinder",
+		name = "Cinder Rally",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 255, 95, 15 },
+		accent = { 235, 235, 235 },
+		wheels = SHADOW_WHEELS,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- A rally monster: a boxy hatch with swollen arches, a roof scoop, a two-storey wing
+		-- and a rack of night lamps on the nose.
+		shapes = car(SHADOW_WHEELS, {
+			under = {
+				pair({ bar(-2.35, 0.9, -2.75, 1.75, 0.12, "dark"), bar(-1.95, 1.2, -2.35, 1.75, 0.12, "dark") }, 0.08),
+				hull("accent", { -3.05, 1.92, -2.0, 1.82 }, { -3.05, 1.78, -2.0, 1.72 }), -- top wing
+				hull("accent", { -2.95, 1.44, -2.3, 1.38 }, { -2.95, 1.34, -2.3, 1.3 }), -- lower wing
+			},
+			hull = {
+				hull(
+					"body",
+					{ -2.75, 0.75, -2.6, 0.95, -1.3, 0.98, 1.0, 0.86, 2.5, 0.66, 2.75, 0.42 },
+					{ -2.75, -0.1, -2.6, -0.4, 2.6, -0.4, 2.75, -0.2 }
+				),
+				hull("body", { -2.4, 0.95, -1.95, 1.5, -1.6, 1.56, -0.1, 1.56, 0.2, 1.48, 1.0, 0.86 }, { -2.4, 0.8, 1.0, 0.8 }), -- cabin
+				hull("body", { -0.75, 1.55, -0.3, 1.78, -0.1, 1.76, 0.0, 1.55 }, { -0.75, 1.5, 0.0, 1.5 }), -- roof scoop
+			},
+			panels = {
+				hull("shade", { -2.65, -0.1, 2.68, -0.14 }, { -2.65, -0.34, -2.6, -0.4, 2.6, -0.4, 2.68, -0.28 }),
+				add(
+					hull("accent", { -2.7, 0.7, -0.6, 0.42, 0.6, 0.12 }, { -2.7, 0.42, -0.6, 0.16, 0.6, 0.08 }), -- slash
+					line("shine", 0.06, { 1.0, 0.72, 2.4, 0.54 })
+				),
+				-- Box arches.
+				pair(add(arc("shade", 0.16, -1.9, -0.15, 1.0, 12, 168, 6), arc("shade", 0.16, 1.9, -0.15, 1.0, 12, 168, 6)), 0.12),
+			},
+			cabinWidth = 0.92,
+			cabin = { top = { -2.0, 1.32, -1.8, 1.42, -0.15, 1.42, 0.1, 1.36, 0.68, 0.94 }, bottom = { -2.0, 0.98, 0.68, 0.92 } },
+			driver = -0.35,
+			trim = add({
+				bar(-0.95, 0.95, -0.95, 1.45, 0.12, "body"), -- pillar
+				bar(-0.95, 0.75, -0.95, -0.05, 0.04, "shade"), -- door
+				bar(0.45, 0.8, 0.45, -0.05, 0.04, "shade"),
+				disc(-0.25, 0.42, 0.42, "light"), -- number plate
+				bar(-2.68, -0.2, -2.86, -0.2, 0.15, "tail"), -- spitting exhaust
+			}, pair({
+				box(2.64, 0.4, 0.14, 0.24, "light"),
+				box(-2.7, 0.55, 0.1, 0.28, "tail"),
+			}, 0.26)),
+			plates = {
+				{ c = "top", on = { -1.6, 1.56, -0.1, 1.56, 0.2, 1.48 } }, -- roof
+				{ c = "dark", on = { -0.1, 1.76, 0.0, 1.55 }, from = 0.1, to = 0.85, d = 0.4, lift = 0.03 }, -- scoop mouth
+				{ c = "screen", on = { 0.2, 1.48, 1.0, 0.86 }, from = 0.06, to = 0.94, d = 0.78 }, -- windscreen
+				{ c = "top", on = { 1.0, 0.86, 2.5, 0.66 } }, -- hood
+				{ c = "dark", on = { 1.0, 0.86, 2.5, 0.66 }, from = 0.3, to = 0.7, z = 0.18, d = 0.16, lift = 0.035 }, -- vents
+				{ c = "front", on = { 2.5, 0.66, 2.75, 0.42, 2.75, -0.2, 2.6, -0.4 } }, -- nose
+				{ c = "dark", on = { 2.75, 0.42, 2.75, -0.2 }, from = 0.05, to = 0.45, d = 0.86, lift = 0.03 }, -- grille
+				{ c = "light", on = { 2.75, 0.42, 2.75, -0.2 }, from = 0.08, to = 0.42, z = 0.42, d = 0.2, lift = 0.05 }, -- headlights
+				{ c = "light", on = { 2.75, 0.62, 2.75, 0.3 }, z = 0.09, d = 0.13, lift = 0.09 }, -- night lamps
+				{ c = "light", on = { 2.75, 0.62, 2.75, 0.3 }, z = 0.25, d = 0.13, lift = 0.09 },
+				{ c = "accent", on = { 2.75, -0.05, 2.75, -0.2, 2.6, -0.4 }, d = 0.9, lift = 0.05 }, -- bumper
+			},
+		}),
+	},
+	{
+		id = "dunebaron",
+		name = "Dune Baron",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 215, 165, 95 },
+		accent = { 40, 200, 170 },
+		wheels = DUNE_WHEELS,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- A desert raider on tall tyres: long suspension arms, a cage over the back, two spare
+		-- wheels and a lamp bar on the roof.
+		shapes = car(DUNE_WHEELS, {
+			noArches = true,
+			under = {
+				pair(line("dark", 0.14, { -2.1, 0.2, -1.2, 0.75, 1.1, 0.7, 2.1, 0.2 }), 0.12), -- arms
+				pair(line("accent", 0.13, { -2.1, 0.25, -1.75, 1.35 }), 0.1), -- shocks
+				pair(line("accent", 0.13, { 2.1, 0.25, 1.75, 1.15 }), 0.1),
+			},
+			hull = {
+				hull(
+					"body",
+					{ -2.7, 1.3, -2.5, 1.5, -1.0, 1.52, 1.0, 1.42, 2.2, 1.2, 2.75, 0.85 },
+					{ -2.7, 1.1, -1.3, 0.35, 1.3, 0.3, 2.5, 0.65, 2.75, 0.75 }
+				),
+				hull("body", { -1.1, 1.5, -0.8, 2.2, -0.55, 2.28, 0.3, 2.24, 1.1, 1.42 }, { -1.1, 1.4, 1.1, 1.35 }), -- cabin
+				pair(line("accent", 0.11, { -2.5, 1.5, -1.9, 2.1, -0.8, 2.2 }), 0.09), -- cage
+				pair(line("accent", 0.09, { -1.9, 2.1, -1.5, 1.5 }), 0.09),
+			},
+			panels = {
+				hull("shade", { -1.7, 0.72, -1.2, 0.62, 1.2, 0.56, 1.9, 0.62 }, { -1.7, 0.57, -1.3, 0.35, 1.3, 0.3, 1.9, 0.48 }),
+				add(line("accent", 0.12, { -2.4, 1.25, -0.9, 1.05, 0.9, 1.02, 2.3, 0.98 }), line("shine", 0.06, { -2.3, 1.4, -1.0, 1.42, 1.0, 1.32 })),
+				{ disc(-1.95, 1.72, 0.92, "dark"), disc(-1.95, 1.72, 0.42, "accent") }, -- spare wheel
+			},
+			cabin = { top = { -0.85, 1.95, -0.55, 2.13, 0.22, 2.1, 0.8, 1.52 }, bottom = { -0.85, 1.54, 0.8, 1.48 } },
+			driver = -0.1,
+			trim = add({
+				bar(-0.35, 1.5, -0.4, 2.12, 0.1, "body"), -- pillar
+				bar(-0.55, 0.78, -0.55, 0.45, 0.05, "dark"), -- vents
+				bar(-0.35, 0.78, -0.35, 0.45, 0.05, "dark"),
+				bar(-0.15, 0.78, -0.15, 0.45, 0.05, "dark"),
+				bar(-0.4, 2.4, 0.2, 2.38, 0.1, "dark"), -- lamp rail
+			}, pair({
+				box(2.52, 0.95, 0.16, 0.2, "light"),
+				box(-2.6, 1.28, 0.1, 0.2, "tail"),
+			}, 0.26)),
+			plates = {
+				{ c = "top", on = { -0.55, 2.28, 0.3, 2.24 } }, -- roof
+				{ c = "light", on = { 0.26, 2.3, 0.26, 2.5 }, z = 0.1, d = 0.14, lift = 0.05 }, -- roof lamps
+				{ c = "light", on = { 0.26, 2.3, 0.26, 2.5 }, z = 0.3, d = 0.14, lift = 0.05 },
+				{ c = "screen", on = { 0.3, 2.24, 1.1, 1.42 }, from = 0.06, to = 0.94, d = 0.76 }, -- windscreen
+				{ c = "top", on = { 1.0, 1.42, 2.2, 1.2 }, from = 0.1 }, -- hood
+				{ c = "accent", on = { 1.0, 1.42, 2.2, 1.2, 2.75, 0.85 }, from = 0.1, d = 0.2, lift = 0.035 },
+				{ c = "front", on = { 2.2, 1.2, 2.75, 0.85, 2.75, 0.75, 2.5, 0.65 } }, -- nose
+				{ c = "light", on = { 2.2, 1.2, 2.75, 0.85 }, from = 0.35, to = 0.8, z = 0.38, d = 0.22, lift = 0.05 }, -- headlights
+				{ c = "dark", on = { 2.75, 0.85, 2.75, 0.75, 2.5, 0.65, 1.9, 0.48 }, from = 0.1, d = 0.6, lift = 0.04 }, -- skid plate
+			},
+		}),
+	},
+	{
+		id = "regent",
+		name = "Violet Regent",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 125, 40, 215 },
+		accent = { 255, 205, 95 },
+		wheels = REGENT_WHEELS,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- A stately grand coupe: an endless hood, gold chevrons across the nose, side pipes and a boat tail.
+		shapes = car(REGENT_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -3.3, 0.3, -2.9, 0.62, -2.2, 0.86, -1.4, 0.94, 0.4, 0.94, 2.3, 0.86, 2.85, 0.74, 3.0, 0.5 },
+					{ -3.3, 0.18, -2.95, -0.2, -2.6, -0.4, 2.8, -0.4, 3.0, -0.2 }
+				),
+				hull("body", { -2.3, 0.84, -1.8, 1.24, -1.3, 1.44, -0.7, 1.46, -0.3, 1.38, 0.3, 0.92 }, { -2.3, 0.75, 0.3, 0.75 }), -- low cabin set far back
+			},
+			panels = {
+				hull("shade", { -2.9, 0.0, 0, -0.06, 2.95, -0.04 }, { -2.9, -0.24, -2.6, -0.4, 2.8, -0.4, 2.95, -0.25 }),
+				-- A sweeping two-tone line over the front wheel and down the door.
+				line("accent", 0.09, { 2.85, 0.42, 2.4, 0.66, 1.8, 0.7, 1.2, 0.56, 0.4, 0.22, -0.4, 0.1, -1.0, 0.22, -1.5, 0.6, -2.2, 0.66, -2.95, 0.42 }),
+			},
+			cabin = { top = { -1.75, 1.08, -1.28, 1.29, -0.72, 1.32, -0.35, 1.25, 0.06, 0.95 }, bottom = { -1.75, 0.96, 0.06, 0.94 } },
+			driver = -0.62,
+			trim = add({
+				bar(-1.12, 0.95, -1.2, 1.33, 0.09, "body"), -- pillar
+				bar(-1.7, 0.86, 0.3, 0.86, 0.05, "accent"), -- window line
+				bar(-1.0, -0.24, 1.0, -0.24, 0.13, "accent"), -- side pipe
+				bar(0.5, 0.72, 0.5, 0.5, 0.05, "dark"), -- hood louvres
+				bar(0.7, 0.74, 0.7, 0.54, 0.05, "dark"),
+				bar(0.9, 0.76, 0.9, 0.6, 0.05, "dark"),
+			}, pair({
+				disc(2.72, 0.5, 0.26, "light"),
+				bar(-3.15, 0.36, -2.95, 0.52, 0.1, "tail"),
+			}, 0.26)),
+			plates = {
+				{ c = "top", on = { -1.3, 1.44, -0.7, 1.46, -0.3, 1.38 } }, -- roof
+				{ c = "screen", on = { -0.3, 1.38, 0.3, 0.92 }, from = 0.05, to = 0.95, d = 0.76 }, -- windscreen
+				{ c = "top", on = { 0.4, 0.94, 2.3, 0.86, 2.85, 0.74 }, d = 0.6 }, -- hood
+				{ c = "accent", on = { 0.4, 0.94, 2.3, 0.86, 2.85, 0.74 }, d = 0.05, lift = 0.05 }, -- hood spear
+				{ c = "front", on = { 2.85, 0.74, 3.0, 0.5, 3.0, -0.2, 2.8, -0.4 } }, -- nose
+				{ c = "dark", on = { 3.0, 0.46, 3.0, -0.08 }, d = 0.5, lift = 0.035 }, -- low, wide mouth
+				{ c = "accent", on = { 3.0, 0.46, 3.0, 0.38 }, d = 0.5, lift = 0.055 }, -- gold bars, each narrower than the last
+				{ c = "accent", on = { 3.0, 0.26, 3.0, 0.18 }, d = 0.36, lift = 0.055 },
+				{ c = "accent", on = { 3.0, 0.06, 3.0, -0.02 }, d = 0.2, lift = 0.055 },
+				{ c = "light", on = { 3.0, 0.52, 3.0, 0.2 }, z = 0.36, d = 0.2, lift = 0.05 }, -- headlights
+				{ c = "accent", on = { 3.0, -0.18, 2.8, -0.4 }, from = 0.05, to = 0.5, d = 0.92, lift = 0.05 }, -- bumper
+			},
+		}),
+	},
+	{
+		id = "moonliner",
+		name = "Moonliner",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 165, 180, 200 },
+		accent = { 130, 110, 255 },
+		wheels = GT_WHEELS,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- An art deco streamliner: one long teardrop with a split windscreen, speed lines
+		-- and a crescent moon on the door.
+		shapes = car(GT_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -3.5, -0.05, -3.0, 0.42, -2.4, 0.82, -1.7, 1.14, -0.9, 1.36, -0.1, 1.42, 0.5, 1.3, 1.15, 0.9, 1.9, 0.84, 2.5, 0.68, 2.9, 0.38, 3.05, 0.05 },
+					{ -3.5, -0.2, -3.2, -0.42, 2.8, -0.42, 3.05, -0.15 }
+				),
+			},
+			panels = {
+				hull("shade", { -3.3, -0.12, 0, -0.16, 2.98, -0.1 }, { -3.3, -0.35, -3.2, -0.42, 2.8, -0.42, 2.98, -0.24 }),
+				-- Speed lines running back from the front wheel.
+				{
+					bar(0.95, 0.42, -0.1, 0.42, 0.07, "accent"),
+					bar(0.9, 0.26, 0.05, 0.26, 0.06, "accent"),
+					bar(0.95, 0.1, -0.1, 0.1, 0.05, "accent"),
+				},
+			},
+			cabin = {
+				top = { -1.75, 0.96, -0.9, 1.22, -0.1, 1.28, 0.42, 1.18, 0.95, 0.88 },
+				bottom = { -1.75, 0.84, 0.95, 0.8 },
+			},
+			driver = -0.05,
+			trim = add({
+				bar(-0.5, 0.82, -0.55, 1.28, 0.1, "body"), -- pillars
+				bar(-1.2, 0.84, -1.2, 1.18, 0.08, "body"),
+				bar(-1, -0.33, 1, -0.33, 0.07, "accent"),
+			}, pair({
+				disc(2.6, 0.4, 0.28, "light"),
+				bar(-3.25, 0.0, -3.05, 0.2, 0.1, "tail"),
+			}, 0.26)),
+			badge = {
+				{ disc(-0.62, 0.26, 0.72, "accent") }, -- crescent moon: a disc with a bite out of it
+				{ disc(-0.46, 0.34, 0.6, "body") },
+			},
+			plates = {
+				{ c = "top", on = { -0.9, 1.36, -0.1, 1.42, 0.5, 1.3 }, d = 0.7 }, -- roof
+				{ c = "accent", on = { -3.0, 0.42, -2.4, 0.82, -1.7, 1.14, -0.9, 1.36, -0.1, 1.42, 0.5, 1.3 }, to = 0.94, d = 0.07, lift = 0.05 }, -- spine
+				{ c = "screen", on = { 0.5, 1.3, 1.15, 0.9 }, from = 0.05, to = 0.95, z = 0.19, d = 0.34 }, -- split windscreen
+				{ c = "top", on = { 1.15, 0.9, 1.9, 0.84, 2.5, 0.68 }, d = 0.55 }, -- hood
+				{ c = "front", on = { 2.5, 0.68, 2.9, 0.38, 3.05, 0.05, 3.05, -0.15, 2.8, -0.42 } }, -- nose
+				{ c = "accent", on = { 2.5, 0.68, 2.9, 0.38, 3.05, 0.05 }, from = 0.1, to = 0.95, z = 0.05, d = 0.04, lift = 0.045 }, -- waterfall grille
+				{ c = "accent", on = { 2.5, 0.68, 2.9, 0.38, 3.05, 0.05 }, from = 0.18, to = 0.95, z = 0.14, d = 0.04, lift = 0.045 },
+				{ c = "light", on = { 2.5, 0.68, 2.9, 0.38 }, from = 0.3, to = 0.95, z = 0.38, d = 0.2, lift = 0.05 }, -- headlights
+				{ c = "shine", on = { 3.05, -0.08, 3.05, -0.15, 2.8, -0.42 }, to = 0.5, d = 0.92, lift = 0.06 }, -- bumper
 			},
 		}),
 	},

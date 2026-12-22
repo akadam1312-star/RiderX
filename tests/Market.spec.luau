@@ -1,0 +1,93 @@
+--!strict
+-- The hourly legendary market: which three are in, and how prices climb.
+
+local Market = require("../src/shared/Market")
+local Vehicles = require("../src/shared/Vehicles")
+
+print("Market")
+
+local function ok(name: string, cond: boolean)
+	if not cond then
+		error(`FAILED: {name}`, 0)
+	end
+	print(`  ok  {name}`)
+end
+
+local traded = 0
+for _, v in Vehicles.LIST do
+	if Market.isTraded(v) then
+		traded += 1
+		assert(v.rarity == "Legendary" and not Market.isAlwaysSold(v), `{v.id} is sold in two places`)
+	elseif v.rarity == "Secret" or v.id == Vehicles.STARTER_ID then
+		assert(not Market.isAlwaysSold(v), `{v.id} must not be for sale`)
+	else
+		assert(Market.isAlwaysSold(v), `{v.id} can't be bought anywhere`)
+	end
+end
+ok("every ride is sold in exactly one place, or not at all", traded >= 3 * Market.SLOTS)
+
+-- Stock
+local seen: { [string]: number } = {}
+local HOURS = 3000
+local start = Market.window(1.77e9) -- about now
+local before: { string } = {}
+for w = start, start + HOURS - 1 do
+	local stock = Market.stock(w)
+	assert(#stock == Market.SLOTS, `hour {w} has {#stock} rides`)
+	assert(table.concat(stock, ",") == table.concat(Market.stock(w), ","), "stock not deterministic")
+	for i, id in stock do
+		local v = Vehicles.get(id) :: Vehicles.Vehicle
+		assert(v and Market.isTraded(v), `{id} doesn't belong in the market`)
+		assert(table.find(stock, id) == i, `{id} is in twice`)
+		assert(not table.find(before, id), `{id} is in two hours in a row`)
+		seen[id] = (seen[id] or 0) + 1
+	end
+	before = stock
+end
+ok("three new legendaries every hour, never the same one twice running", true)
+for _, v in Vehicles.LIST do
+	if Market.isTraded(v) then
+		local share = (seen[v.id] or 0) / HOURS
+		assert(math.abs(share - Market.SLOTS / traded) < 0.03, `{v.id} is in {share} of the hours`)
+	end
+end
+ok("every legendary gets its fair share of hours", true)
+ok("a window is an hour", Market.window(3599) == 0 and Market.window(3600) == 1 and Market.secondsLeft(3590) == 10)
+
+-- Prices
+local id = Market.stock(start)[1]
+local base = (Vehicles.get(id) :: Vehicles.Vehicle).price
+ok("starts at the list price", Market.price(id, 0) == base)
+ok("each sale adds 10%", Market.price(id, 1) == math.floor(base * 1.1 + 0.5) and Market.price(id, 2) == math.floor(base * 1.21 + 0.5))
+local last = 0
+for n = 0, 200 do
+	local p = Market.price(id, n)
+	assert(p % 1 == 0 and (p > last or p == base * Market.MAX_RISE), `price stuck at {p} after {n} sales`)
+	last = p
+end
+ok("climbs with every sale up to the ceiling", last == base * Market.MAX_RISE)
+ok("absurd counts are fine", Market.price(id, 1e6) == base * Market.MAX_RISE)
+
+-- Sales
+do
+	local none: Market.Sold = {}
+	local one, paid = Market.sell(none, id, base)
+	assert(one)
+	ok("a sale counts one and charges the current price", one[id] == 1 and paid == base and none[id] == nil)
+	local two, now = Market.sell(one, id, base)
+	ok("nobody pays more than the price they saw", two == nil and now == Market.price(id, 1))
+	local again = Market.sell(one, id, now)
+	ok("at the new price it goes through", again ~= nil and again[id] == 2)
+	ok("a sale that falls through is put back", Market.unsell(one, id)[id] == 0 and Market.unsell({}, id)[id] == 0)
+	local other = Market.stock(start)[2]
+	ok("each ride has its own price", Market.price(other, one[other] or 0) == base)
+end
+do
+	local clean = Market.cleanSold({ [id] = 2.5, nope = 4, [Market.stock(start)[2]] = 0 / 0, [3] = 1 })
+	local n = 0
+	for _ in clean do
+		n += 1
+	end
+	ok("junk counts are dropped", n == 1 and clean[id] == 2)
+	ok("no counts yet is fine", next(Market.cleanSold(nil)) == nil)
+end

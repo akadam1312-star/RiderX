@@ -18,8 +18,12 @@ local FONT = Enum.Font.GothamBlack
 local ROBUX = utf8.char(0xE002) -- Roblox's Robux symbol
 local CARD_COLOR = Color3.fromRGB(0, 18, 22)
 local DIM = Color3.fromRGB(110, 110, 120)
+local GOLD = Color3.fromRGB(255, 190, 40)
+local PITCH = "Spend them on legendaries, win animations and GUI skins."
 
 local panel: Frame? = nil
+local help: TextLabel? = nil
+local edges: { [string]: UIStroke } = {}
 local priceLabels: { [string]: TextLabel } = {}
 local pricesLoaded: { [string]: boolean } = {}
 
@@ -59,10 +63,21 @@ local function loadPrices()
 	end
 end
 
-function ShardsUi.open(hud: Hud.Hud)
+-- `missing`: how many shards short the player is of what they just tried to buy. The
+-- smallest pack that covers it lights up.
+function ShardsUi.open(hud: Hud.Hud, missing: number?)
 	local p = panel
 	if not p then
 		return
+	end
+	local label = help
+	if label then
+		label.Text = if missing then `You need {missing} more for that one.` else PITCH
+	end
+	local fits = if missing then ShardPacks.covering(missing).id else nil
+	for id, stroke in edges do
+		stroke.Color = if id == fits then GOLD else Theme.track
+		stroke.Thickness = if id == fits then 3 else 1.5
 	end
 	Hud.openPanel(hud, p)
 	loadPrices()
@@ -73,7 +88,7 @@ function ShardsUi.build(hud: Hud.Hud)
 	p.Size = UDim2.fromScale(0.5, 0.5)
 	panel = p
 	text(p, "Header", "GET SHARDS", UDim2.fromScale(0.6, 0.09), UDim2.fromScale(0.2, 0.03))
-	text(p, "Help", "Spend them on rides and win animations.", UDim2.fromScale(0.8, 0.045), UDim2.fromScale(0.1, 0.13))
+	help = text(p, "Help", PITCH, UDim2.fromScale(0.8, 0.045), UDim2.fromScale(0.1, 0.13))
 
 	local cards = Instance.new("Frame")
 	cards.Name = "Packs"
@@ -112,8 +127,25 @@ function ShardsUi.build(hud: Hud.Hud)
 		stroke.Color = Theme.track
 		stroke.Thickness = 1.5
 		stroke.Parent = card
-		text(card, "Name", string.upper(pack.name), UDim2.fromScale(0.9, 0.16), UDim2.fromScale(0.05, 0.08))
-		text(card, "Shards", `{pack.shards} SHARDS`, UDim2.fromScale(0.9, 0.3), UDim2.fromScale(0.05, 0.3), Theme.shard)
+		edges[pack.id] = stroke
+		text(card, "Name", string.upper(pack.name), UDim2.fromScale(0.9, 0.15), UDim2.fromScale(0.05, 0.07))
+		text(card, "Shards", `{pack.shards} SHARDS`, UDim2.fromScale(0.9, 0.27), UDim2.fromScale(0.05, 0.24), Theme.shard)
+		-- What makes this one worth it: how much further each Robux goes.
+		local bonus = ShardPacks.bonus(pack)
+		local perks: { string } = {}
+		if bonus > 0 then
+			table.insert(perks, `+{bonus}% VALUE`)
+		end
+		if pack.tag then
+			table.insert(perks, pack.tag)
+		end
+		local perk = text(card, "Perk", table.concat(perks, "  ·  "), UDim2.fromScale(0.9, 0.11), UDim2.fromScale(0.05, 0.55), GOLD)
+		perk.Font = Enum.Font.GothamBold
+		local perkStroke = Instance.new("UIStroke") -- its own, so the bright outline leaves it alone
+		perkStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		perkStroke.Color = Color3.new(0, 0, 0)
+		perkStroke.Transparency = 0.5
+		perkStroke.Parent = perk
 		priceLabels[pack.id] = text(
 			card,
 			"Price",

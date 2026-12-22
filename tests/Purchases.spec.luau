@@ -3,6 +3,7 @@
 
 local Receipts = require("../src/server/Receipts")
 local ShardPacks = require("../src/shared/ShardPacks")
+local Vehicles = require("../src/shared/Vehicles")
 
 print("Purchases")
 
@@ -31,6 +32,15 @@ do
 	ok("packs are valid and bigger ones are better value", true)
 	ok("a pack that isn't set up never matches a receipt", ShardPacks.byProduct(0) == nil)
 	ok("unknown pack is nil", ShardPacks.get("nope") == nil)
+	ok("the first pack is the yardstick", ShardPacks.bonus(ShardPacks.LIST[1]) == 0 and ShardPacks.bonus(ShardPacks.LIST[2]) > 0)
+	ok(
+		"the smallest pack that covers a gap",
+		ShardPacks.covering(1) == ShardPacks.LIST[1]
+			and ShardPacks.covering(ShardPacks.LIST[1].shards + 1) == ShardPacks.LIST[2]
+			and ShardPacks.covering(1e6) == ShardPacks.LIST[#ShardPacks.LIST]
+	)
+	local legendary = (Vehicles.get("vortex") :: Vehicles.Vehicle).price
+	ok("the second pack buys a fresh legendary", ShardPacks.LIST[2].shards >= legendary)
 end
 
 -- A pretend DataStore.

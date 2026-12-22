@@ -59,7 +59,7 @@ Progression.SHARDS_MIN = 3
 Progression.SHARDS_MAX = 8
 
 -- What a box ride you already own pays instead (so a box is never empty).
-Progression.DUPLICATE = { Common = 4, Rare = 6, Epic = 12, Legendary = 25 } :: { [Vehicles.Rarity]: number }
+Progression.DUPLICATE = { Common = 4, Rare = 6, Epic = 12, Legendary = 40 } :: { [Vehicles.Rarity]: number }
 
 type Pool = { rarity: Vehicles.Rarity, odds: number, ids: { string } }
 
@@ -102,7 +102,7 @@ function Progression.reward(userId: number, box: number): Reward
 		local odds = Progression.RIDE_ODDS[rarity]
 		local ids: { string } = {}
 		for _, v in Vehicles.LIST do
-			if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID then -- never "Secret": not in RARITY_ORDER
+			if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID and not v.noBox then -- never "Secret": not in RARITY_ORDER
 				table.insert(ids, v.id)
 			end
 		end

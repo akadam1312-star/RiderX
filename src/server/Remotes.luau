@@ -25,6 +25,7 @@ local Remotes = {
 	Profile = event(Net.Names.Profile),
 	Shop = event(Net.Names.Shop),
 	Debug = event(Net.Names.Debug),
+	Market = event(Net.Names.Market),
 	Notice = event(Net.Names.Notice),
 	Race = event(Net.Names.Race),
 	RaceState = event(Net.Names.RaceState),

@@ -1,5 +1,6 @@
 --!strict
--- Profiles on join/leave, the shop (buy and equip rides, shard packs) and the debug menu.
+-- Profiles on join/leave, the shop (buy and equip rides, the legendary market, shard
+-- packs) and the debug menu.
 -- Every request is checked here; the client only asks.
 
 local Players = game:GetService("Players")
@@ -11,10 +12,11 @@ local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
+local LegendaryMarket = require("./LegendaryMarket")
+local Market = require(ReplicatedStorage.Shared.Market)
 local Profiles = require("./Profiles")
 local Purchases = require("./Purchases")
 local Remotes = require("./Remotes")
-local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
@@ -22,6 +24,7 @@ local ShopService = {}
 
 local REQUEST_COOLDOWN = 0.25 -- seconds between shop/debug requests per player
 local lastRequest: { [Player]: number } = {}
+local buying: { [Player]: boolean } = {} -- a legendary purchase is on its way
 
 function ShopService.isDebugUser(player: Player): boolean
 	return RunService:IsStudio() or table.find(Config.DEBUG_USER_IDS, player.UserId) ~= nil
@@ -58,6 +61,45 @@ local function openBox(player: Player)
 		-- The client shows the box and plays the opening; the prize is already banked.
 		Remotes.BoxOpened:FireClient(player, r)
 	end
+	ShopService.sendProfile(player)
+end
+
+-- Yields. Buy a legendary for at most `seen`, the price the player clicked on.
+local function buyLegendary(player: Player, v: Vehicles.Vehicle, seen: number)
+	local function refuse(reason: string)
+		notice(player, reason)
+		LegendaryMarket.send(player) -- their price or stock may be out of date
+		ShopService.sendProfile(player)
+	end
+	-- Check what can be checked first, so a hopeless click never moves the price.
+	local price = LegendaryMarket.price(v.id)
+	local p = Profiles.get(player)
+	if not p then
+		refuse("Profile still loading")
+		return
+	elseif not price then
+		refuse(`{v.name} isn't in stock right now`)
+		return
+	elseif table.find(p.owned, v.id) then
+		refuse("Already owned")
+		return
+	elseif Profiles.balance(p, player.UserId) < price then
+		refuse("Not enough shards")
+		return
+	end
+	local sale, cost = LegendaryMarket.claim(v.id, seen)
+	if not sale then
+		refuse(if cost then `Someone got there first! {v.name} is now {cost} shards` else `{v.name} just left the market`)
+		return
+	end
+	-- Checks everything again: shards may have been spent while the claim went through.
+	local ok, reason = Profiles.buy(player, v.id, sale.price)
+	if not ok then
+		LegendaryMarket.cancel(sale)
+		refuse(reason or "Can't buy that")
+		return
+	end
+	notice(player, `Unlocked {v.name} for {sale.price} shards!`)
 	ShopService.sendProfile(player)
 end
 
@@ -121,9 +163,21 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 	if not v then
 		return
 	end
+	if action == "buyLegendary" then
+		if not Market.isTraded(v) or typeof(value) ~= "number" or value ~= value or buying[player] then
+			return
+		end
+		buying[player] = true
+		local ok, err = pcall(buyLegendary, player, v, value)
+		buying[player] = nil
+		if not ok then
+			warn(`[Shop] buying {v.id} failed: {err}`)
+		end
+		return
+	end
 	if action == "buy" then
-		if not ShopStock.inStock(vehicleId, workspace:GetServerTimeNow()) then
-			notice(player, "Not in stock right now")
+		if not Market.isAlwaysSold(v) then
+			notice(player, "That one isn't sold here")
 			ShopService.sendProfile(player)
 			return
 		end
@@ -215,11 +269,13 @@ end
 function ShopService.start()
 	Remotes.Shop.OnServerEvent:Connect(onShop)
 	Remotes.Debug.OnServerEvent:Connect(onDebug)
+	LegendaryMarket.start()
 	Purchases.start(function(player: Player, shards: number)
 		notice(player, `+{shards} shards! Thank you!`)
 		ShopService.sendProfile(player)
 	end)
 	local function onPlayerAdded(player: Player)
+		LegendaryMarket.send(player)
 		task.spawn(function()
 			Purchases.load(player)
 			if player.Parent then
