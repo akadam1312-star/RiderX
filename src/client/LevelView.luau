@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require("./Theme")
+local Curve = require(ReplicatedStorage.Shared.Curve)
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -59,7 +60,15 @@ type TrackColors = { line: Color3, halo: Color3, glow: Color3 }
 local STATIC_COLORS: TrackColors = { line = Theme.track, halo = Theme.trackHalo, glow = Theme.glow }
 local MOVER_COLORS: TrackColors = { line = Theme.mover, halo = Theme.moverHalo, glow = Theme.moverGlow }
 
-local function buildSegment(seg: Track.Segment, i: number, parent: Instance, colors: TrackColors)
+-- `glowDepth` is how far the soft glow fades out behind the line (less on tight bends,
+-- where neighbouring pieces would pile up).
+local function buildSegment(
+	seg: Track.Segment,
+	i: number,
+	parent: Instance,
+	colors: TrackColors,
+	glowDepth: number?
+)
 	do
 		local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
 		local len = math.sqrt(dx * dx + dy * dy)
@@ -82,21 +91,23 @@ local function buildSegment(seg: Track.Segment, i: number, parent: Instance, col
 		})
 		halo.Transparency = 0.9
 		-- Teal glow fading down under the line.
+		local depth = glowDepth or 10
 		local glow = basePart({
 			name = `Glow{i}`,
-			size = Vector3.new(len, 10, 0.2),
-			cframe = rot * CFrame.new(0, -5.5, -TRACK_DEPTH / 2 - 0.4),
+			size = Vector3.new(len, depth, 0.2),
+			cframe = rot * CFrame.new(0, -0.5 - depth / 2, -TRACK_DEPTH / 2 - 0.4),
 			color = colors.glow,
 			parent = parent,
 		})
 		glow.Transparency = 0.94
 		-- Round joints so corners read as one continuous line.
+		local under = Vector3.new(-math.sin(seg.slope), math.cos(seg.slope), 0) * (TRACK_THICKNESS / 2)
 		for _, p in { Vector3.new(seg.x0, seg.y0, 0), Vector3.new(seg.x1, seg.y1, 0) } do
 			-- Cylinders run along X; turning 90 degrees about Y points them into the screen.
 			local joint = basePart({
 				name = "Joint",
 				size = Vector3.new(TRACK_DEPTH, TRACK_THICKNESS, TRACK_THICKNESS),
-				cframe = CFrame.new(p - Vector3.new(0, TRACK_THICKNESS / 2, 0)) * CFrame.Angles(0, math.pi / 2, 0),
+				cframe = CFrame.new(p - under) * CFrame.Angles(0, math.pi / 2, 0),
 				color = colors.line,
 				parent = parent,
 			})
@@ -117,6 +128,19 @@ local function buildLoop(l: Types.LoopDef, parent: Instance)
 		local x1, y1 = cx + l.r * math.sin(a1), cy - l.r * math.cos(a1)
 		local seg: Track.Segment = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, slope = math.atan2(y1 - y0, x1 - x0) }
 		buildSegment(seg, i, parent, STATIC_COLORS)
+	end
+end
+
+-- Curved track, as short straight pieces. The line sits behind the surface the wheels
+-- ride on, whichever way up that is.
+local CURVE_STEP = 2.2
+local function buildCurve(c: Curve.CompiledCurve, parent: Instance)
+	local pts = Curve.sample(c, CURVE_STEP)
+	for i = 1, #pts - 1 do
+		local a, b = pts[i], pts[i + 1]
+		local seg: Track.Segment =
+			{ x0 = a.x, y0 = a.y, x1 = b.x, y1 = b.y, slope = math.atan2(b.y - a.y, b.x - a.x) }
+		buildSegment(seg, i, parent, STATIC_COLORS, 4)
 	end
 end
 
@@ -574,6 +598,11 @@ local function addBuilders(view: LevelView)
 	for _, l in def.loops or {} do
 		at(l.x, function(tile)
 			buildLoop(l, tile.folder)
+		end)
+	end
+	for _, c in level.curves do
+		at((c.minX + c.maxX) / 2, function(tile)
+			buildCurve(c, tile.folder)
 		end)
 	end
 	for i, sh in def.shards or {} do

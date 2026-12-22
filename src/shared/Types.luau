@@ -81,6 +81,19 @@ export type CircleDef = {
 	motion: Motion?,
 }
 
+-- Curved track that can go past vertical and upside down: half-pipe bowls, curls,
+-- overhangs. It starts at (x, y) heading `heading` (radians, 0 = right) and follows
+-- `parts` in order: each is `len` studs long and turns by `turn` radians on the way
+-- (positive = left / upwards, 0 = straight). Ridden on the left side of that direction.
+-- Where an end meets the end of a ground piece, the bike rides straight across.
+export type CurvePart = { len: number, turn: number }
+export type CurveDef = {
+	x: number,
+	y: number,
+	heading: number,
+	parts: { CurvePart },
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -107,6 +120,7 @@ export type LevelDef = {
 	pits: { { x0: number, x1: number, y: number } }?,
 	loops: { LoopDef }?,
 	circles: { CircleDef }?,
+	curves: { CurveDef }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"
@@ -138,6 +152,8 @@ export type BikeState = {
 	loopAngle: number, -- how far round it (0 at the bottom, 2*pi all the way)
 	circle: number?, -- index of the disc being ridden, if any
 	circleAngle: number, -- where on it: angle from the disc's centre (pi/2 = on top)
+	curve: number?, -- index of the curve being ridden, if any
+	curveS: number, -- how far along it, in studs
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },

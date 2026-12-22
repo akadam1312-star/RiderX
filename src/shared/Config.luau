@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.43"
+Config.BUILD = "v0.45"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -47,6 +47,15 @@ Config.Circle = {
 	accel = 30, -- throttle on a disc (less bite than on the ground)
 	maxSpeed = 45, -- speed relative to the rim
 	landTolerance = math.rad(60), -- a bit kinder than ground landings
+}
+
+-- Curved track (bowls, curls, overhangs). Same rule as discs: hold to stick to it, even
+-- upside down or round the outside of a bend at full speed; let go and only speed and
+-- gravity keep you on. Too slow and you drop off whatever you do.
+Config.Curve = {
+	accel = 85, -- throttle on a curve: just beats gravity, so holding never stalls on a wall
+	gripSpeed = 8, -- slower than this, holding doesn't grip
+	landTolerance = math.rad(60),
 }
 
 Config.Score = {
