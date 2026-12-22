@@ -20,6 +20,7 @@ local GlassFx = require("./GlassFx")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Hud = require("./Hud")
+local Impact = require(ReplicatedStorage.Shared.Impact)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
@@ -70,6 +71,7 @@ local predictor: Prediction.Predictor? = nil
 local pending: { string } = {}
 local pendingFirst = 1
 local accumulator = 0
+local landSpeed = 0 -- how fast the ride last ran into the ground
 
 local endedAt: number? = nil -- when the local run stopped (crash or finish)
 local result: Types.RunResult? = nil
@@ -250,41 +252,47 @@ end
 
 local function crashFx()
 	local x, y, _, vx = bikePose()
-	Fx.crash(x, y, vx)
-	CameraController.shake(0.55)
+	local hit = Impact.crash(math.abs(vx))
+	Fx.crash(x, y, vx, hit)
+	-- Everything stops dead, so the view is thrown on the way you were going.
+	CameraController.impact(hit, if vx >= 0 then 1 else -1, 0)
 end
 
 local function handleEvent(e: Types.SimEvent)
 	Sfx.onEvent(e)
 	if e.kind == "Flip" then
 		BikeView.popOutline(bike, e.count)
+		local x, y, angle, vx = bikePose()
+		Fx.flip(x, y, angle, vx, e.count)
 		Hud.popAtWorld(hud, bike.pivot.Position, "+1")
 	elseif e.kind == "Land" then
+		local hit = Impact.landing(e.flips, e.perfect, landSpeed)
+		local x, y, angle, vx = bikePose()
 		if e.flips > 0 then
-			Hud.popLanding(hud, bike.pivot.Position, Hud.flipName(e.flips, e.perfect))
+			Hud.popLanding(hud, bike.pivot.Position, Hud.flipName(e.flips, e.perfect), hit.power)
 			if e.perfect then
-				BikeView.popPerfect(bike)
+				BikeView.popPerfect(bike, e.flips)
 			end
-			local x, y, angle, vx = bikePose()
-			Fx.landing(x, y, angle, vx, e.perfect)
-			-- Bigger jumps land harder; a perfect one gets a little extra thump.
-			CameraController.shake(math.min(0.12 + 0.06 * e.flips, 0.32) + (if e.perfect then 0.06 else 0))
 		end
+		Fx.landing(x, y, angle, vx, e.perfect, hit)
+		BikeView.sink(bike, hit.dip)
+		CameraController.impact(hit, math.sin(angle), -math.cos(angle)) -- into the ground
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)
 		crashFx()
 		Hud.showMessage(hud, "CRASHED", e.reason, "crash")
 	elseif e.kind == "PhaseStart" then
 		local x, y, _, vx = bikePose()
-		Fx.phaseStart(x, y, vx)
-		CameraController.shake(0.15)
+		local hit = Impact.phase()
+		Fx.phaseStart(x, y, vx, hit)
+		CameraController.impact(hit, if vx >= 0 then -1 else 1, 0) -- the ride leaps ahead of the view
 	elseif e.kind == "ShardPickup" then
-		local x, y = bikePose()
-		Fx.pickup(x, y, "ice")
+		local x, y, _, vx = bikePose()
+		Fx.pickup(x, y, vx, "ice")
 		Hud.popAtWorld(hud, bike.pivot.Position, "SHARD")
 	elseif e.kind == "PhaseRefill" then
-		local x, y = bikePose()
-		Fx.pickup(x, y, "teal")
+		local x, y, _, vx = bikePose()
+		Fx.pickup(x, y, vx, "teal")
 		Hud.popPoints(hud, "PHASE READY")
 	elseif e.kind == "ZoneFull" then
 		Hud.popPoints(hud, "ZONE MAXED")
@@ -559,7 +567,13 @@ local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
 		if InputController.consumePhase() then
 			input += BikeSim.INPUT_PHASE
 		end
+		local before = p.state
+		local wasAirborne, vx, vy = not before.grounded, before.vx, before.vy
 		Prediction.step(p, input, events)
+		local after = p.state
+		if wasAirborne and after.grounded then
+			landSpeed = Impact.closing(vx, vy, after.angle)
+		end
 		table.insert(pending, InputCodec.encode(input))
 	end
 	flushInputs(id)
@@ -639,7 +653,16 @@ local function onRender(dt: number)
 			local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, s.tick * Config.DT)
 			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy), wantDistance, wantLower)
 		end
-		Fx.update(dt, x, y, s.vx, s.vy, s.status == "running", CameraController.focusX(), y)
+		Fx.update(dt, {
+			x = x,
+			y = y,
+			angle = angle,
+			vx = s.vx,
+			vy = s.vy,
+			riding = s.status == "running",
+			grounded = s.grounded,
+			phasing = s.phaseTime > 0,
+		}, CameraController.focusX(), y)
 		RaceView.render(dt)
 
 		local g = ghostData
