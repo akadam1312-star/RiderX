@@ -51,6 +51,11 @@ function Sfx.play(name: string, speed: number?, volume: number?)
 	end)
 end
 
+-- A quiet pluck for the menus: note 1, 2, 3... climbs the same scale as flips do.
+function Sfx.note(i: number, volume: number?)
+	Sfx.play("flip", SoundCues.noteSpeed(i), volume or 0.35)
+end
+
 function Sfx.onEvent(e: Types.SimEvent)
 	for _, c in SoundCues.forEvent(e) do
 		Sfx.play(c.name, c.speed, c.volume)
