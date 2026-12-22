@@ -820,6 +820,17 @@ function Hud.setLevelName(hud: Hud, name: string)
 	end
 end
 
+-- Show or hide what belongs to the run itself, for an end screen that takes over the
+-- middle of the screen. The corner counters and the buttons stay.
+function Hud.setRunHud(hud: Hud, shown: boolean)
+	local riding: { GuiObject } =
+		{ hud.score, hud.timer, hud.best, hud.flips, hud.popup, hud.meter, hud.meterLabel, hud.hint }
+	for _, obj in riding do
+		obj.Visible = shown
+	end
+	hud.phaseButton.Visible = shown and hud.isTouch
+end
+
 export type LevelEntry = { id: string, name: string }
 
 local STAR_HEX = Theme.star:ToHex()

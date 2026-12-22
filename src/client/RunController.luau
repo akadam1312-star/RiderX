@@ -21,6 +21,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Hud = require("./Hud")
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
+local InfiniteEndUi = require("./InfiniteEndUi")
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
@@ -122,6 +123,11 @@ local function isInfinite(): boolean
 	return levelId == Infinite.ID
 end
 
+local function clearEndScreens()
+	FinishUi.clear()
+	InfiniteEndUi.clear()
+end
+
 local function showLevel(lv: Track.CompiledLevel)
 	level = lv
 	if levelView then
@@ -139,7 +145,7 @@ local stayOnLevel = false -- after a race, a click rides the same level again
 local function loadLevel(id: string, waitForServer: boolean?)
 	stayOnLevel = false
 	WinFx.stop()
-	FinishUi.clear()
+	clearEndScreens()
 	if id == Infinite.ID then
 		-- The course is built once the server sends the seed (a new one every run).
 		levelId = id
@@ -206,7 +212,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		return
 	end
 	WinFx.stop()
-	FinishUi.clear()
+	clearEndScreens()
 	if startedLevel ~= levelId then
 		-- The server can start a race run on another level; otherwise it's stale.
 		if typeof(raceId) ~= "number" or not LevelRegistry.get(startedLevel) then
@@ -248,6 +254,13 @@ local function bikePose(): (number, number, number, number)
 	return pos.X, pos.Y, angle, vx
 end
 
+local function onCrash(reason: string?)
+	if isInfinite() then
+		Hud.hold(hud) -- the XP and shards land during the end screen
+	end
+	Hud.showMessage(hud, "CRASHED", reason, "crash")
+end
+
 local function crashFx()
 	local x, y, _, vx = bikePose()
 	Fx.crash(x, y, vx)
@@ -273,7 +286,7 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)
 		crashFx()
-		Hud.showMessage(hud, "CRASHED", e.reason, "crash")
+		onCrash(e.reason)
 	elseif e.kind == "PhaseStart" then
 		local x, y, _, vx = bikePose()
 		Fx.phaseStart(x, y, vx)
@@ -316,13 +329,13 @@ local function onSnapshot(id: unknown, server: unknown)
 		-- We predicted a crash the server didn't agree with; carry on.
 		endedAt = nil
 		BikeView.reset(bike)
-		FinishUi.clear()
+		clearEndScreens()
 		Hud.hideMessage(hud)
 	elseif fixed.status == "crashed" and wasRunning then
 		BikeView.explode(bike)
 		crashFx()
 		Sfx.play("crash")
-		Hud.showMessage(hud, "CRASHED", fixed.crashReason, "crash")
+		onCrash(fixed.crashReason)
 	end
 	if fixed.status ~= "running" and endedAt == nil then
 		endedAt = os.clock()
@@ -342,29 +355,27 @@ local function onRunResult(id: unknown, r: unknown)
 	end
 	local xpGained = if typeof(res.xpGained) == "number" then res.xpGained else 0
 	local shardsGained = if typeof(res.shardsGained) == "number" then res.shardsGained else 0
-	-- A solo finish hands these over one by one (FinishUi); any other run just shows them.
+	-- A solo finish hands these over one by one (FinishUi), and so does an infinite run
+	-- (InfiniteEndUi); any other run just shows them.
 	local fullShow = res.kind == "finish" and res.ticks ~= nil and not isInfinite() and not RaceUi.isRacing()
-	if not fullShow then
-		FinishUi.clear()
+	if not fullShow and not isInfinite() then
+		clearEndScreens()
 		Hud.gain(hud, "xp", xpGained)
 		Hud.gain(hud, "shards", shardsGained)
 	end
 	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
 	if isInfinite() then
-		local best = res.bestScore
-		local title = if res.isBest then `NEW HIGH SCORE  {res.score}` else `{res.score} pts`
-		local sub = `{res.flips} flips`
-		local gained = res.shardsGained
-		if typeof(gained) == "number" and gained > 0 then
-			sub ..= `  ·  +{gained} {if gained == 1 then "shard" else "shards"}`
+		-- The server can end a run it couldn't follow while the bike is still going here.
+		local p = predictor
+		if p and p.state.status == "running" then
+			p.state.status = "crashed"
+			endedAt = os.clock()
 		end
-		if typeof(res.xpGained) == "number" and res.xpGained > 0 then
-			sub ..= `  ·  +{res.xpGained} XP`
+		local breakdown = res.infinite
+		if breakdown then
+			local how = res.reason or "Run over"
+			InfiniteEndUi.play({ breakdown = breakdown, xp = xpGained, shards = shardsGained }, how, `{tap} to ride again`)
 		end
-		if not res.isBest and typeof(best) == "number" and best > 0 then
-			sub ..= `  ·  high score {best}`
-		end
-		Hud.showMessage(hud, title, `{sub}  ·  {tap} to ride again`, if res.isBest then "win" else nil)
 		pressesAtEnd = InputController.pressCount()
 		return
 	end
@@ -563,9 +574,12 @@ local function maybeRetry()
 	local pressed = InputController.pressCount() ~= pressesAtEnd
 	if res then
 		local sinceResult = now - resultAt
-		local autoRetry = res.kind ~= "finish" and sinceResult > CRASH_RETRY_DELAY
+		local autoRetry = not isInfinite() and res.kind ~= "finish" and sinceResult > CRASH_RETRY_DELAY
 		if res.kind == "finish" and RaceUi.isRacing() then
 			return -- wait for the race to end
+		elseif pressed and sinceResult > MIN_RETRY_DELAY and InfiniteEndUi.skip() then
+			-- The first press shows the full score; the next one rides again.
+			pressesAtEnd = InputController.pressCount()
 		elseif pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel then
 			local nextId = LevelRegistry.nextId(levelId)
 			if nextId then
@@ -700,6 +714,7 @@ function RunController.start()
 	InputController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
 	FinishUi.build(hud)
+	InfiniteEndUi.build(hud, CameraController.shake)
 	setVehicle(Vehicles.STARTER_ID)
 	ShardsUi.build(hud)
 	ShopUi.build(hud)

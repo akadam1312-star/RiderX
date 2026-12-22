@@ -23,14 +23,22 @@ export type Input = {
 export type BeatKind = "points" | "time" | "star" | "xp" | "shard" | "hint"
 export type Beat = { at: number, kind: BeatKind, n: number }
 
+-- XP and shards flying to their counters. Any end screen can have one (InfiniteShow does).
+export type Payout = {
+	xp: number,
+	xpFrom: number, -- when the XP lifts off
+	shardFrom: number, -- when the first shard lifts off
+	flying: number, -- shards drawn; a big gain shares them out
+	fromX: number, -- where they come out of
+	fromY: number,
+}
+
 export type Plan = {
 	input: Input,
 	total: number,
 	mergeAt: number?, -- when the time bonus hits the points; nil with no bonus
 	countSeconds: number,
-	xpFrom: number, -- when the XP lifts off
-	shardFrom: number, -- when the first shard lifts off
-	flying: number, -- shards drawn; a big gain shares them out
+	payout: Payout,
 	beats: { Beat }, -- in order
 	length: number, -- when everything has settled
 }
@@ -57,6 +65,31 @@ local SETTLE = 0.5
 
 local function whole(n: number): number
 	return math.max(0, math.floor(n))
+end
+
+-- Plan a payout starting at `at` out of (fromX, fromY). Calls `land` for the XP and for
+-- each shard, with what has landed by then. Also returns when the last one is in.
+function FinishShow.payout(
+	xp: number,
+	shards: number,
+	at: number,
+	fromX: number,
+	fromY: number,
+	land: (at: number, kind: "xp" | "shard", n: number) -> ()
+): (Payout, number)
+	local last = at
+	if xp > 0 then
+		last = at + XP_FLY
+		land(last, "xp", xp)
+	end
+	local shardFrom = if xp > 0 then at + 0.22 else at
+	local flying = math.min(shards, FinishShow.MAX_FLYING)
+	for i = 1, flying do
+		local landAt = shardFrom + (i - 1) * SHARD_GAP + SHARD_FLY
+		last = math.max(last, landAt)
+		land(landAt, "shard", math.floor(shards * i / flying))
+	end
+	return { xp = xp, xpFrom = at, shardFrom = shardFrom, flying = flying, fromX = fromX, fromY = fromY }, last
 end
 
 function FinishShow.plan(raw: Input): Plan
@@ -107,18 +140,8 @@ function FinishShow.plan(raw: Input): Plan
 
 	local settled = math.max(starAt, (mergeAt or landed) + countSeconds)
 	beat(settled + 0.1, "hint", 0)
-	local xpFrom = settled + 0.15
-	local last = settled + 0.1
-	if input.xp > 0 then
-		last = xpFrom + XP_FLY
-		beat(last, "xp", input.xp)
-	end
-	local shardFrom = if input.xp > 0 then xpFrom + 0.22 else xpFrom
-	local flying = math.min(input.shards, FinishShow.MAX_FLYING)
-	for i = 1, flying do
-		last = math.max(last, shardFrom + (i - 1) * SHARD_GAP + SHARD_FLY)
-		beat(shardFrom + (i - 1) * SHARD_GAP + SHARD_FLY, "shard", math.floor(input.shards * i / flying))
-	end
+	local home = FinishShow.POINTS
+	local payout, last = FinishShow.payout(input.xp, input.shards, settled + 0.15, home.x - 0.16, home.y, beat)
 	table.sort(beats, function(a: Beat, b: Beat)
 		return a.at < b.at
 	end)
@@ -127,9 +150,7 @@ function FinishShow.plan(raw: Input): Plan
 		total = total,
 		mergeAt = mergeAt,
 		countSeconds = countSeconds,
-		xpFrom = xpFrom,
-		shardFrom = shardFrom,
-		flying = flying,
+		payout = payout,
 		beats = beats,
 		length = last + SETTLE,
 	}
@@ -149,7 +170,7 @@ local function mix(a: number, b: number, p: number): number
 end
 
 -- The wobble of something heavy that was just hit, dying away.
-local function ring(since: number): number
+function FinishShow.ring(since: number): number
 	return if since < 0 then 0 else math.exp(-9 * since) * math.cos(24 * since)
 end
 
@@ -171,14 +192,14 @@ function FinishShow.points(plan: Plan, t: number): Pose?
 		}
 	end
 	local landed = t - POINTS_IN - POINTS_FLY
-	local scale = 1 + 0.16 * ring(landed)
-	local rotation = -5 * ring(landed)
+	local scale = 1 + 0.16 * FinishShow.ring(landed)
+	local rotation = -5 * FinishShow.ring(landed)
 	local x = home.x
 	local hit = plan.mergeAt
 	if hit and t >= hit then
-		scale += 0.34 * ring(t - hit)
-		rotation += 7 * ring(t - hit)
-		x -= 0.018 * ring(t - hit) -- knocked back by the bonus
+		scale += 0.34 * FinishShow.ring(t - hit)
+		rotation += 7 * FinishShow.ring(t - hit)
+		x -= 0.018 * FinishShow.ring(t - hit) -- knocked back by the bonus
 	end
 	return { x = x, y = home.y, rotation = rotation, scale = scale, alpha = 1 }
 end
@@ -214,9 +235,8 @@ function FinishShow.time(plan: Plan, t: number): Pose?
 	}
 end
 
--- From the left end of the points to a corner: pops out, hangs for a moment, then dives.
-local function dive(p: number, toX: number, toY: number, bendX: number, bendY: number): Pose
-	local fromX, fromY = FinishShow.POINTS.x - 0.16, FinishShow.POINTS.y
+-- From (fromX, fromY) to a corner: pops out, hangs for a moment, then dives.
+local function dive(p: number, fromX: number, fromY: number, toX: number, toY: number, bendX: number, bendY: number): Pose
 	local e = p * p * (3 - 2 * p)
 	e = mix(e, p * p * p, 0.5)
 	local a, b, c = (1 - e) ^ 2, 2 * e * (1 - e), e * e
@@ -229,24 +249,24 @@ local function dive(p: number, toX: number, toY: number, bendX: number, bendY: n
 	}
 end
 
-function FinishShow.xp(plan: Plan, t: number): Pose?
-	local p = (t - plan.xpFrom) / XP_FLY
-	if plan.input.xp <= 0 or p <= 0 or p >= 1 then
+function FinishShow.xp(out: Payout, t: number): Pose?
+	local p = (t - out.xpFrom) / XP_FLY
+	if out.xp <= 0 or p <= 0 or p >= 1 then
 		return nil
 	end
-	local pose = dive(p, FinishShow.XP.x, FinishShow.XP.y, 0.2, 0.5)
+	local pose = dive(p, out.fromX, out.fromY, FinishShow.XP.x, FinishShow.XP.y, 0.2, 0.5)
 	pose.rotation = -10 * math.sin(math.pi * p)
 	return pose
 end
 
 -- Shard number `i`; they fan out and close in again on the counter.
-function FinishShow.shard(plan: Plan, i: number, t: number): Pose?
-	local p = (t - plan.shardFrom - (i - 1) * SHARD_GAP) / SHARD_FLY
-	if i > plan.flying or p <= 0 or p >= 1 then
+function FinishShow.shard(out: Payout, i: number, t: number): Pose?
+	local p = (t - out.shardFrom - (i - 1) * SHARD_GAP) / SHARD_FLY
+	if i > out.flying or p <= 0 or p >= 1 then
 		return nil
 	end
 	local fan = (i * 0.618) % 1 -- spreads any number of them evenly
-	local pose = dive(p, FinishShow.SHARDS.x, FinishShow.SHARDS.y, mix(0.08, 0.34, fan), mix(0.4, 0.95, fan))
+	local pose = dive(p, out.fromX, out.fromY, FinishShow.SHARDS.x, FinishShow.SHARDS.y, mix(0.08, 0.34, fan), mix(0.4, 0.95, fan))
 	pose.rotation = 45 + 300 * p * (if i % 2 == 0 then 1 else -1)
 	return pose
 end

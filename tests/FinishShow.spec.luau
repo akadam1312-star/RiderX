@@ -72,15 +72,15 @@ for _, score in { 0, 1, 7, 12, 40, 150 } do
 					return FinishShow.time(plan, t)
 				end)
 				check("xp", function(t)
-					return FinishShow.xp(plan, t)
+					return FinishShow.xp(plan.payout, t)
 				end)
 				check("shard", function(t)
-					return FinishShow.shard(plan, 1, t)
+					return FinishShow.shard(plan.payout, 1, t)
 				end)
 				local rest = FinishShow.points(plan, plan.length + 5) :: FinishShow.Pose
 				assert(math.abs(rest.x - 0.5) < 1e-6 and math.abs(rest.rotation) < 1e-3 and math.abs(rest.scale - 1) < 1e-3, "at rest")
-				assert(FinishShow.time(plan, plan.length) == nil and FinishShow.xp(plan, plan.length) == nil, "gone")
-				assert(FinishShow.shard(plan, 1, plan.length) == nil, "gone")
+				assert(FinishShow.time(plan, plan.length) == nil and FinishShow.xp(plan.payout, plan.length) == nil, "gone")
+				assert(FinishShow.shard(plan.payout, 1, plan.length) == nil, "gone")
 			end
 		end
 	end
