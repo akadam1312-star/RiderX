@@ -9,6 +9,17 @@ local Track = require("../src/shared/Track")
 local Types = require("../src/shared/Types")
 
 print("Levels")
+
+-- Tutorial, then levels 1 to 30 in order, each named after its number.
+assert(#LevelRegistry.ORDER == 31, `expected the tutorial and 30 levels, got {#LevelRegistry.ORDER}`)
+for i, id in LevelRegistry.ORDER do
+	if i > 1 then
+		local n = i - 1
+		assert(id == string.format("level%02d", n), `play order: {id} is at place {n}`)
+		local name = (LevelRegistry.get(id) :: Track.CompiledLevel).def.name
+		assert(string.find(name, `Level {n}: `, 1, true) == 1, `{id} is named "{name}"`)
+	end
+end
 local failed = {}
 for _, id in LevelRegistry.ORDER do
 	local level = LevelRegistry.get(id) :: Track.CompiledLevel
@@ -56,9 +67,10 @@ local function hasSpinners(def: Types.LevelDef): boolean
 end
 
 -- Levels with spinning hazards are meant to need phasing: without it the bot must not
--- get through, however it times its throttle. Level 14's saw is different on purpose: it
--- fills the middle of a bowl, and riding the curl round it is the way through.
-local RIDE_AROUND = { level14 = true }
+-- get through, however it times its throttle. These are different on purpose: the saws in
+-- 14 and 25 fill the middle of a bowl, and riding the curl round them is the way through;
+-- the bars in 17 and 27 are there to be timed.
+local RIDE_AROUND = { level14 = true, level17 = true, level25 = true, level27 = true }
 for _, id in LevelRegistry.ORDER do
 	local level = LevelRegistry.get(id) :: Track.CompiledLevel
 	if hasSpinners(level.def) and not RIDE_AROUND[id] then
@@ -70,16 +82,30 @@ for _, id in LevelRegistry.ORDER do
 end
 print("  hazard levels need phase: ok")
 
--- A phase jump must really need the phase: with the marks removed the bot never phases
--- on those run-ups, and it must not make it.
+-- A phase jump must really need the phase. Each one is tried on its own, starting on its
+-- run-up: flat out (the furthest a normal jump goes), with any number of flips, it must
+-- fall short without the marks, and be clearable with them.
+local function clears(def: Types.LevelDef, bx: number, marks: { number }?): boolean
+	local copy = table.clone(def)
+	copy.boosts = marks
+	copy.startX = bx - 190
+	copy.finishX = bx + 400
+	local level = Track.compile(copy)
+	for flips = 3, 0, -1 do
+		if Bot.run(level, flips, true, {}).state.status == "finished" then
+			return true
+		end
+	end
+	return false
+end
 for _, id in LevelRegistry.ORDER do
 	local def = (LevelRegistry.get(id) :: Track.CompiledLevel).def
-	if def.boosts then
-		local copy = table.clone(def)
-		copy.boosts = nil
-		local r = Bot.solve(Track.compile(copy), 3, 40)
-		if r.state.status == "finished" then
-			error(`{id}: the phase jump can be cleared without phasing`, 0)
+	for _, bx in def.boosts or {} do
+		if clears(def, bx, nil) then
+			error(`{id}: the phase jump at x={math.floor(bx)} can be cleared without phasing`, 0)
+		end
+		if not clears(def, bx, { bx }) then
+			error(`{id}: the phase jump at x={math.floor(bx)} can't be cleared with a phase`, 0)
 		end
 	end
 end
