@@ -136,7 +136,12 @@ export type LevelDef = {
 	circles: { CircleDef }?,
 	curves: { CurveDef }?,
 	zones: { ZoneDef }?,
+	-- Stretches where the camera pulls back to `distance` (default view is 80) and looks
+	-- `lower` studs below the bike, to show off height. Eased in and out at the edges.
+	cameraZones: { CameraZone }?,
 }
+
+export type CameraZone = { x0: number, x1: number, distance: number, lower: number? }
 
 export type RunStatus = "running" | "crashed" | "finished"
 
