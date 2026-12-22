@@ -4,6 +4,7 @@
 -- jump off the top into the longest fall in the game.
 
 local LevelKit = require("../LevelKit")
+local Types = require("../Types")
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 150)
@@ -19,7 +20,8 @@ LevelKit.shard(k, -120)
 LevelKit.triangleJumps(k, 5)
 LevelKit.flat(k, 160)
 LevelKit.shard(k, -50)
-LevelKit.curl(k)
+-- Two switchbacks stacked, straight up over your own head.
+LevelKit.switchback(k, 2)
 LevelKit.flat(k, 100)
 
 -- Act 2: the climb.
@@ -57,9 +59,14 @@ LevelKit.waves(k, 200, 2, 6)
 LevelKit.flat(k, 240)
 
 local def = LevelKit.build(k, "level30", "Level 30: The Summit", -80)
-def.cameraZones = {
+local zones: { Types.CameraZone } = {
 	{ x0 = climbX, x1 = topX - 200, distance = 110, lower = 15 },
 	{ x0 = topX - 200, x1 = topX, distance = 140, lower = 25 },
 	{ x0 = topX, x1 = topX + 480, distance = 175, lower = 40 },
 }
+local cameras = def.cameraZones or {}
+for _, z in zones do
+	table.insert(cameras, z)
+end
+def.cameraZones = cameras
 return def

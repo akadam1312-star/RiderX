@@ -91,7 +91,7 @@ export type CircleDef = {
 	motion: Motion?,
 }
 
--- Curved track that can go past vertical and upside down: half-pipe bowls, curls,
+-- Curved track that can go past vertical and upside down: half-pipe bowls, folds,
 -- overhangs. It starts at (x, y) heading `heading` (radians, 0 = right) and follows
 -- `parts` in order: each is `len` studs long and turns by `turn` radians on the way
 -- (positive = left / upwards, 0 = straight). Ridden on the left side of that direction.
