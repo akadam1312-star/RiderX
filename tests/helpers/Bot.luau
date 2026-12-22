@@ -31,6 +31,13 @@ Bot.lead = 24
 -- holding a steady pace (it still holds on curves, to stick to them). Used to check that a section works at sensible speeds.
 Bot.cruise = nil :: number?
 
+-- When set, every jump is turned this much further than planned (called once a jump), like
+-- a player who doesn't stop the spin at exactly the right moment.
+Bot.slip = nil :: (() -> number)?
+
+-- When set, added to when the bot lets go on a wall and for how long, in ticks.
+Bot.late = nil :: (() -> number)?
+
 local function airInput(s: Types.BikeState, target: number): number
 	local coast = s.angVel / Config.Physics.spinDamping
 	return if s.airRotation + coast < target then HOLD else 0
@@ -166,6 +173,32 @@ local function planCurveRelease(level: Track.CompiledLevel, s: Types.BikeState):
 	return works[#works // 2 + 1] or math.huge
 end
 
+-- On a wall where holding on runs into something sliding across it, and there's nowhere to
+-- jump to: when to let go and for how long, so gravity holds the bike back until the way is
+-- clear. Picks the shortest wait that works; nil if none does (or none is needed).
+local function planCurveWait(level: Track.CompiledLevel, s: Types.BikeState): (number?, number)
+	local function getsPast(from: number, len: number): boolean
+		local probe = BikeSim.clone(s)
+		while probe.curve == s.curve and probe.status == "running" and probe.tick < s.tick + 600 do
+			local n = probe.tick - s.tick
+			BikeSim.step(probe, if n >= from and n < from + len then 0 else HOLD, level)
+		end
+		return probe.status == "running" and probe.x > s.x
+	end
+	if getsPast(0, 0) then
+		return nil, 0
+	end
+	for len = 4, 90, 4 do
+		for from = 0, 150, 6 do
+			-- A little early or late has to work too.
+			if getsPast(from, len) and getsPast(from, len + 3) and getsPast(from + 3, len) then
+				return s.tick + from, len
+			end
+		end
+	end
+	return nil, 0
+end
+
 local function inCoast(coasts: { Coast }, x: number): boolean
 	for _, c in coasts do
 		if x >= c.x0 and x <= c.x1 then
@@ -185,6 +218,7 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 	local releaseAt = math.huge
 	local onCurve: number? = nil
 	local curveReleaseAt = math.huge
+	local waitAt: number?, waitFor = nil, 0
 	local leaping = false -- jumping clear of a curve as planned: no phasing on the way
 	while s.status == "running" and s.tick < 60 * 180 do
 		if wasGrounded and not s.grounded then
@@ -226,6 +260,10 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 				end
 			end
 		end
+		local slip = Bot.slip
+		if wasGrounded and not s.grounded and slip then
+			jumpTarget += slip()
+		end
 		wasGrounded = s.grounded
 		if s.circle ~= onCircle then
 			onCircle = s.circle
@@ -236,6 +274,15 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 			if s.curve then
 				curveReleaseAt = planCurveRelease(level, s)
 				leaping = curveReleaseAt < math.huge
+				waitAt, waitFor = nil, 0
+				if not leaping then
+					waitAt, waitFor = planCurveWait(level, s)
+					local late = Bot.late
+					if waitAt and late then
+						waitAt += late()
+						waitFor += late()
+					end
+				end
 			end
 		end
 		local cruise = Bot.cruise
@@ -243,6 +290,7 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 		local input = if s.circle
 			then (if s.tick < releaseAt then HOLD else 0)
 			elseif s.curve and s.tick >= curveReleaseAt then 0
+			elseif s.curve and waitAt and s.tick >= waitAt and s.tick < waitAt + waitFor then 0
 			elseif s.grounded then (if throttle then HOLD else 0)
 			else airInput(s, jumpTarget)
 		if leaping and s.grounded and not s.curve then

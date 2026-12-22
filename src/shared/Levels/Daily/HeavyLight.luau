@@ -1,7 +1,8 @@
 --!strict
 -- Daily level example "Heavy Light": the air keeps changing weight. Light air carries you
--- over gaps you could never jump, heavy air drops you like a stone, and the last jump is
--- both: float over the saw, then get slammed down behind it.
+-- over gaps you could never jump, heavy air drops you like a stone right behind a row of
+-- spikes, and the last jump is both: float over the saw, then get slammed down behind it.
+-- One more row of spikes on the way needs a phase.
 
 local LevelKit = require("../../LevelKit")
 
@@ -16,13 +17,22 @@ LevelKit.kicker(k, 45, 12)
 LevelKit.zone(k, 6, 120, -30, 70, LIGHT)
 LevelKit.pit(k, 145, 40, -18)
 LevelKit.landing(k, 70, 30)
-LevelKit.flat(k, 90)
+LevelKit.flat(k, 60)
+-- Phase through these.
+LevelKit.giver(k, -10)
+LevelKit.spikes(k, 34, 3)
+LevelKit.flat(k, 170)
 -- Heavy: a big ramp that hardly gets you off the ground. Don't start a flip you can't end.
 LevelKit.kicker(k, 60, 22)
 LevelKit.zone(k, 4, 90, -60, 70, HEAVY)
 LevelKit.gap(k, 20, -20)
 LevelKit.landing(k, 90, 40)
-LevelKit.flat(k, 110)
+LevelKit.flat(k, 60)
+-- A low hop over spikes, with heavy air right behind them.
+LevelKit.kicker(k, 32, 11)
+LevelKit.spikes(k, 10, 2)
+LevelKit.zone(k, 24, 60, -10, 60, HEAVY)
+LevelKit.flat(k, 120, -4)
 -- Both: over the saw and straight down behind it.
 LevelKit.kicker(k, 50, 18)
 LevelKit.zone(k, 6, 100, -40, 80, LIGHT)
@@ -32,4 +42,4 @@ LevelKit.pit(k, 118, 60, -32)
 LevelKit.landing(k, 90, 40)
 LevelKit.flat(k, 200)
 
-return LevelKit.build(k, "daily-example-2", "Heavy Light", -80)
+return LevelKit.build(k, "daily-heavy-light", "Heavy Light", -80)

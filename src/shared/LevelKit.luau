@@ -486,6 +486,35 @@ function LevelKit.pillar(k: Kit, height: number?)
 	LevelKit.landing(k, 90, 26)
 end
 
+-- A wall with saws sliding across it: the road bends straight up, and each saw crosses it
+-- from side to side. Letting go on the wall doesn't drop you off, but gravity drags you
+-- down it and the throttle barely wins the speed back, so wait as little as you can.
+-- `saws`: how far up the wall each one is, seconds for a full swing, and starting phase.
+function LevelKit.sawWall(k: Kit, height: number, saws: { { up: number, period: number, phase: number? } })
+	view(k, 60, 130)
+	local r, steep = 24, 88 -- just short of vertical, so the wheels stay on without throttle
+	local a = math.rad(steep)
+	local footX, footY = r * math.sin(a), r * (1 - math.cos(a))
+	for _, s in saws do
+		LevelKit.obstacle(k, footX + s.up * math.cos(a), footY + s.up * math.sin(a), {
+			kind = "saw",
+			hx = 4.5,
+			spin = 6,
+			motion = { dx = 17, dy = 0, period = s.period, phase = s.phase },
+		})
+	end
+	LevelKit.bends(k, { { r = r, degrees = steep }, { line = height }, { r = 14, degrees = -steep }, { line = 30 } })
+end
+
+-- A narrow gap in mid-air: two spiked blocks, one above the other, with `opening` studs
+-- between them, centred `dy` above the cursor.
+function LevelKit.slot(k: Kit, offset: number, dy: number, opening: number)
+	local tall = 11
+	for side = -1, 1, 2 do
+		LevelKit.obstacle(k, offset, dy + side * (opening / 2 + tall), { kind = "box", hx = 3, hy = tall })
+	end
+end
+
 type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }
 
 -- A spike pit `len` wide: no ground, and a spike floor `depth` below that ends the run.
@@ -633,6 +662,22 @@ function LevelKit.crumbleBridge(k: Kit, len: number, dy: number?, opts: CrumbleO
 		})
 	end
 	LevelKit.pit(k, len, (o.depth or 40) + math.max(0, -rise), rise)
+end
+
+-- Crumbling track with a shape of its own: `shape(t)` is the height above the start as t
+-- goes from 0 to 1 along `len`. The ground carries on at shape(1).
+function LevelKit.crumbleTrack(k: Kit, len: number, depth: number, shape: (number) -> number)
+	local count = math.max(1, math.floor(len / 6 + 0.5))
+	for i = 0, count - 1 do
+		local a, b = i / count, (i + 1) / count
+		table.insert(k.crumbles, {
+			x0 = k.x + len * a,
+			y0 = k.y + shape(a),
+			x1 = k.x + len * b,
+			y1 = k.y + shape(b),
+		})
+	end
+	LevelKit.pit(k, len, depth, shape(1))
 end
 
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef

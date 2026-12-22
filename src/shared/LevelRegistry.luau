@@ -42,7 +42,6 @@ local DEFS: { Types.LevelDef } = {
 -- aren't part of the game proper: not in ORDER, so no races, stars, shards or "all levels
 -- cleared" from them.
 local EXAMPLE_DEFS: { Types.LevelDef } = {
-	require("./Levels/Daily/OneJump"),
 	require("./Levels/Daily/HeavyLight"),
 	require("./Levels/Daily/Tower"),
 	require("./Levels/Daily/Domino"),
