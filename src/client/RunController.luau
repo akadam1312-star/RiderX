@@ -330,6 +330,24 @@ local function onSnapshot(id: unknown, server: unknown)
 	end
 end
 
+-- The win animation you have equipped (the plain one if none).
+local function equippedWin(): WinFx.Kind
+	local prof = profile
+	local id = if prof then prof.equippedFx else ""
+	return if WinFx.isKind(id) then id :: WinFx.Kind else "basic"
+end
+
+-- Play a win animation where the bike is now. `underHud`: a level finish, with its
+-- numbers on screen.
+local function playWin(kind: WinFx.Kind, underHud: boolean?)
+	local p = predictor
+	local s = if p then p.state else nil
+	if not s then
+		return
+	end
+	WinFx.play(kind, { bike = bike, level = level, x = s.x, y = s.y, angle = s.angle, underHud = underHud })
+end
+
 local function onRunResult(id: unknown, r: unknown)
 	if id ~= runId or typeof(r) ~= "table" then
 		return
@@ -391,6 +409,12 @@ local function onRunResult(id: unknown, r: unknown)
 				xp = xpGained,
 				shards = shardsGained,
 			}, hint)
+			-- Your win animation plays behind the numbers. With none equipped the finish
+			-- stays as it is.
+			local win = equippedWin()
+			if win ~= "basic" and not GuiService.ReducedMotionEnabled then
+				playWin(win, true)
+			end
 		else
 			local points = if timeBonus > 0 then `{res.score} pts + {timeBonus} time` else `{res.score} pts`
 			Hud.showMessage(hud, title, `{points}  ·  {hint}`, mood)
@@ -441,6 +465,7 @@ local function setVehicle(vehicleId: string)
 		return
 	end
 	local crashed = bike ~= nil and bike.debris ~= nil
+	WinFx.stop() -- it may be holding the old ride
 	if bike then
 		BikeView.destroy(bike)
 	end
@@ -622,7 +647,7 @@ local function onRender(dt: number)
 		if g then
 			gx, gy, ga = Ghost.poseAt(g, s.tick + alpha)
 		end
-		if gx then
+		if gx and not WinFx.isPlaying() then
 			BikeView.setVisible(ghostBike, true)
 			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
 		else
@@ -676,23 +701,6 @@ local function onRender(dt: number)
 	local bikePos: Vector3? = if s and not WinFx.isPlaying() then bike.pivot.Position else nil
 	Hud.followBike(hud, s, bikePos, dt)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
-end
-
--- The win animation you have equipped (the plain one if none).
-local function equippedWin(): WinFx.Kind
-	local prof = profile
-	local id = if prof then prof.equippedFx else ""
-	return if WinFx.isKind(id) then id :: WinFx.Kind else "basic"
-end
-
--- Play a win animation where the bike is now.
-local function playWin(kind: WinFx.Kind)
-	local p = predictor
-	local s = if p then p.state else nil
-	if not s then
-		return
-	end
-	WinFx.play(kind, { bike = bike, level = level, x = s.x, y = s.y, angle = s.angle })
 end
 
 function RunController.start()

@@ -28,8 +28,10 @@ local FIELDS = {
 	"fw",
 	"vortex",
 	"thrust",
+	"front",
+	"jets",
 }
-local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust" }
+local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust", "front", "jets" }
 
 local function get(p: WinPreview.Pose, k: string): number
 	return (p :: any)[k] :: number
@@ -46,6 +48,7 @@ for _, a in WinAnims.LIST do
 	local kind = a.id
 	local maxBurst, maxFlash, maxWon, minSy, maxSx, maxTilt, maxBreak, maxFire, maxSwing =
 		0, 0, 0, math.huge, 0, 0, 0, 0, 0
+	local maxFront, maxJets, frontAtWon = 0, 0, 0
 	local maxRing, maxFw, maxVortex, maxThrust, maxY, maxShells, maxBursts, spin = 0, 0, 0, 0, 0, 0, 0, 0
 	local lastAngle = 0
 	local prev: WinPreview.Pose? = nil
@@ -77,6 +80,11 @@ for _, a in WinAnims.LIST do
 		maxBreak = math.max(maxBreak, p.barBreak)
 		maxFire = math.max(maxFire, p.fire)
 		maxSwing = math.max(maxSwing, math.abs(p.angle))
+		maxFront = math.max(maxFront, p.front)
+		maxJets = math.max(maxJets, p.jets)
+		if p.won > 0.99 then
+			frontAtWon = math.max(frontAtWon, p.front)
+		end
 		maxRing = math.max(maxRing, p.ring)
 		maxFw = math.max(maxFw, p.fw)
 		maxVortex = math.max(maxVortex, p.vortex)
@@ -110,6 +118,11 @@ for _, a in WinAnims.LIST do
 	assert(poster.burst == 0 and poster.sx == 1 and poster.sy == 1 and poster.hide == 0, `{kind} poster is plain`)
 	assert(poster.barTilt == 0 and poster.barFade == 0 and poster.won == 0, `{kind} poster bar stands`)
 
+	if kind == "headon" then
+		assert(maxFront > 0.99 and frontAtWon > 0.99 and maxJets > 0.9, "headon: seen from the front, between jets")
+	else
+		assert(maxFront == 0, `{kind} is seen from the side`)
+	end
 	if kind == "squish" then
 		assert(minSy < 0.4 and maxTilt > 1.2, "squish: the bar falls and flattens the ride")
 	elseif kind == "breakthrough" then

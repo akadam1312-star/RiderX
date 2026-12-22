@@ -29,6 +29,8 @@ export type Rig = {
 	holeRing: BasePart, -- and its glowing rim
 	orbit: { BasePart }, -- bits spiralling into it
 	exhaust: { BasePart }, -- rocket flames out of the back of the ride
+	jets: { BasePart }, -- fire jets, alternating sides
+	camera: Camera,
 	flash: Frame,
 	won: TextLabel,
 }
@@ -51,6 +53,7 @@ local VOID = Color3.fromRGB(4, 0, 10)
 local RIM = Color3.fromRGB(150, 110, 255)
 local ORBIT = 10
 local CAMERA_DISTANCE = 21
+local JETS = 12
 local rng = Random.new(7)
 
 local function neon(name: string, color: Color3, parent: Instance): Part
@@ -114,7 +117,6 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	world.Parent = frame
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = 30
-	camera.CFrame = CFrame.lookAt(CAMERA_AT + Vector3.new(0, 1.5, CAMERA_DISTANCE), CAMERA_AT)
 	camera.Parent = frame
 	frame.CurrentCamera = camera
 
@@ -157,6 +159,12 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		local e = neon("Exhaust" .. i, FIRE_HOT, world)
 		e.Shape = Enum.PartType.Ball
 		table.insert(exhaust, e)
+	end
+	local jets: { BasePart } = {}
+	for i = 1, JETS do
+		local j = neon("Jet" .. i, FIRE_HOT, world)
+		j.Shape = Enum.PartType.Ball
+		table.insert(jets, j)
 	end
 
 	local flash = Instance.new("Frame")
@@ -204,6 +212,8 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		holeRing = holeRing,
 		orbit = orbit,
 		exhaust = exhaust,
+		jets = jets,
+		camera = camera,
 		flash = flash,
 		won = won,
 	}
@@ -224,6 +234,12 @@ end
 -- Pose everything `t` seconds into the loop.
 function WinPreviewView.show(rig: Rig, t: number)
 	local p = WinPreview.pose(rig.kind, t)
+
+	local round = p.front * math.pi / 2
+	rig.camera.CFrame = CFrame.lookAt(
+		CAMERA_AT + Vector3.new(math.sin(round) * CAMERA_DISTANCE, 1.5, math.cos(round) * CAMERA_DISTANCE),
+		CAMERA_AT
+	)
 
 	-- The ride: scaled about its pivot, pieces thrown out along their own directions.
 	local pivot = CFrame.new(p.x, p.y, 0) * CFrame.Angles(0, 0, p.angle)
@@ -337,6 +353,16 @@ function WinPreviewView.show(rig: Rig, t: number)
 		e.CFrame = pivot * CFrame.new(-(1.7 + 0.75 * i * flicker) * p.sx, -0.2 * p.sy, 0.1)
 		e.Color = FIRE_HOT:Lerp(FIRE, k)
 		e.Transparency = 1 - p.thrust * (1 - p.hide) * (1 - 0.7 * k)
+	end
+
+	-- Fire jets: blobs shooting up either side of the ride, shrinking as they climb.
+	for i, j in rig.jets do
+		local side = if i % 2 == 0 then 1 else -1
+		local climb = (now * 2.4 + math.ceil(i / 2) / (JETS / 2)) % 1
+		j.Size = Vector3.one * (0.75 - 0.5 * climb)
+		j.CFrame = CFrame.new(p.x - 0.5, 0.2 + 3.6 * climb * p.jets, side * (2.7 + 0.15 * math.sin(now * 19 + i)))
+		j.Color = FIRE_HOT:Lerp(FIRE, climb)
+		j.Transparency = 1 - p.jets * (1 - climb)
 	end
 
 	rig.flash.BackgroundTransparency = 1 - p.flash * 0.85

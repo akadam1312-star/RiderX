@@ -110,7 +110,7 @@ for _, a in WinAnims.LIST do
 	seenFx[a.id] = true
 	assert(WinAnims.get(a.id) == a, `get {a.id}`)
 end
-ok("win animations are unique", #WinAnims.LIST == 8)
+ok("win animations are unique", #WinAnims.LIST == 9)
 for _, a in WinAnims.LIST do
 	assert(a.price > maxRide, `{a.id} should cost more than any ride`)
 end
