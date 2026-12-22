@@ -12,6 +12,7 @@
 
 local Achievements = require("./Achievements")
 local EasterEggs = require("./EasterEggs")
+local HudSkins = require("./HudSkins")
 local LevelRegistry = require("./LevelRegistry")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
@@ -31,6 +32,8 @@ export type Profile = {
 	opened: number, -- loot boxes opened; what each held is worked out from the box number
 	ownedFx: { string }, -- win animations bought
 	equippedFx: string, -- win animation that plays when you win ("" = plain)
+	ownedSkins: { string }, -- GUI skins bought (shared/HudSkins)
+	equippedSkin: string, -- "" = the classic look
 	achieved: { string }, -- achievement ids unlocked
 	stats: { [string]: number }, -- achievement counters (Achievements.STORED_STATS), only ever grow
 	cleared: { string }, -- level ids finished at least once
@@ -62,6 +65,8 @@ function ProfileData.new(): Profile
 		opened = 0,
 		ownedFx = {},
 		equippedFx = "",
+		ownedSkins = {},
+		equippedSkin = "",
 		achieved = {},
 		stats = {},
 		cleared = {},
@@ -136,6 +141,12 @@ function ProfileData.sanitize(value: unknown): Profile
 	end)
 	if typeof(t.equippedFx) == "string" and table.find(p.ownedFx, t.equippedFx) then
 		p.equippedFx = t.equippedFx
+	end
+	idList(t.ownedSkins, p.ownedSkins, function(id)
+		return HudSkins.forSale(id) ~= nil
+	end)
+	if typeof(t.equippedSkin) == "string" and table.find(p.ownedSkins, t.equippedSkin) then
+		p.equippedSkin = t.equippedSkin
 	end
 	idList(t.achieved, p.achieved, function(id)
 		return Achievements.get(id) ~= nil
@@ -213,6 +224,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		end
 		union(out.owned, src.owned)
 		union(out.ownedFx, src.ownedFx)
+		union(out.ownedSkins, src.ownedSkins)
 		union(out.achieved, src.achieved)
 		union(out.cleared, src.cleared)
 		union(out.eggs, src.eggs)
@@ -224,6 +236,9 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.equippedFx = if choices.equippedFx == "" or table.find(out.ownedFx, choices.equippedFx)
 		then choices.equippedFx
 		else mine.equippedFx
+	out.equippedSkin = if choices.equippedSkin == "" or table.find(out.ownedSkins, choices.equippedSkin)
+		then choices.equippedSkin
+		else mine.equippedSkin
 	out.settings = table.clone(choices.settings)
 	return out
 end

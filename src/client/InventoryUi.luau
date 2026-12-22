@@ -3,8 +3,9 @@
 --   RIDES           every ride you own with a live 3D preview; tap one to ride it.
 --   WIN ANIMATIONS  the plain win plus every win animation you own; hover a card (or
 --                   tap its window on touch) to watch it, press EQUIP to use it.
+--   GUI SKINS       the classic look plus every skin you own (client/SkinCards).
 -- What's listed comes from shared/Inventory. Equipping goes through the same "equip" /
--- "equipFx" shop calls the shop uses, so the server still decides.
+-- "equipFx" / "equipSkin" shop calls the shop uses, so the server still decides.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -12,9 +13,11 @@ local TweenService = game:GetService("TweenService")
 
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
+local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local SkinCards = require("./SkinCards")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -22,13 +25,16 @@ local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 local WinPreviewView = require("./WinPreviewView")
 
 export type View = {
+	shards: number,
 	owned: { string },
 	equipped: string,
 	ownedFx: { string },
 	equippedFx: string,
+	ownedSkins: { string },
+	equippedSkin: string,
 }
 
-type Tab = "rides" | "win"
+type Tab = "rides" | "win" | "skins"
 
 type RideCard = {
 	vehicle: Vehicles.Vehicle,
@@ -69,15 +75,17 @@ local FX_CARD = Color3.fromRGB(26, 18, 4)
 local FX_STROKE = Color3.fromRGB(255, 190, 40)
 local QUICK = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local TABS: { { id: Tab, label: string, x: number, w: number } } = {
-	{ id = "rides", label = "RIDES", x = 0.03, w = 0.17 },
-	{ id = "win", label = "WIN ANIMATIONS", x = 0.215, w = 0.3 },
+	{ id = "rides", label = "RIDES", x = 0.03, w = 0.12 },
+	{ id = "win", label = "WIN ANIMATIONS", x = 0.165, w = 0.25 },
+	{ id = "skins", label = "GUI SKINS", x = 0.43, w = 0.16 },
 }
 
 local rideCards: { RideCard } = {}
 local winCards: { WinCard } = {}
 local tabButtons: { [Tab]: TextButton } = {}
-local tabPages: { [Tab]: { GuiObject } } = { rides = {}, win = {} }
+local tabPages: { [Tab]: { GuiObject } } = { rides = {}, win = {}, skins = {} }
 local currentTab: Tab = "rides"
+local skinCards: SkinCards.SkinCards? = nil
 local tabMarker: Frame? = nil
 local countLabel: TextLabel? = nil
 local lastView: View? = nil
@@ -169,12 +177,16 @@ local function setTab(tab: Tab)
 		for _, g in tabPages[t] do
 			g.Visible = on
 			if on and switched then
-				Motion.slideIn(g, UDim2.fromScale(if tab == "win" then 0.06 else -0.06, 0))
+				Motion.slideIn(g, UDim2.fromScale(if tab == "rides" then -0.06 else 0.06, 0))
 			end
 		end
 	end
 	for _, c in winCards do
 		still(c)
+	end
+	local skins = skinCards
+	if skins then
+		SkinCards.stop(skins)
 	end
 end
 
@@ -451,7 +463,7 @@ function InventoryUi.build(hud: Hud.Hud)
 	tabMarker = marker
 
 	-- RIDES: a card for every ride, shown only once you own it.
-	local hint = quiet(panel, "Hint", "TAP A RIDE TO RIDE IT", UDim2.fromScale(0.44, 0.03), UDim2.fromScale(0.535, 0.141), SUB_TEXT)
+	local hint = quiet(panel, "Hint", "TAP A RIDE TO RIDE IT", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), SUB_TEXT)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "Rides"
@@ -498,9 +510,9 @@ function InventoryUi.build(hud: Hud.Hud)
 	local winHint = quiet(
 		panel,
 		"WinHint",
-		"HOVER A CARD TO WATCH IT  ·  TAP THE WINDOW ON TOUCH",
-		UDim2.fromScale(0.44, 0.03),
-		UDim2.fromScale(0.535, 0.141),
+		"HOVER TO WATCH  ·  TAP ON TOUCH",
+		UDim2.fromScale(0.365, 0.03),
+		UDim2.fromScale(0.61, 0.141),
 		SUB_TEXT
 	)
 	winHint.TextXAlignment = Enum.TextXAlignment.Right
@@ -543,6 +555,13 @@ function InventoryUi.build(hud: Hud.Hud)
 		buildWinCard(winScroll, id, i)
 	end
 	tabPages.win = { winHint, winScroll }
+
+	-- GUI SKINS: the classic look and the ones you own.
+	local skins = SkinCards.new(panel, false)
+	skinCards = skins
+	local skinHint = quiet(panel, "SkinHint", "MORE SKINS IN THE SHOP", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), SUB_TEXT)
+	skinHint.TextXAlignment = Enum.TextXAlignment.Right
+	tabPages.skins = { skinHint, skins.scroll }
 	setTab("rides")
 
 	topButton.Activated:Connect(function()
@@ -565,12 +584,14 @@ function InventoryUi.build(hud: Hud.Hud)
 			end
 		end
 		Motion.cascade(wins, UDim2.fromScale(0, 0.3))
+		SkinCards.cascade(skins)
 	end)
 	panel:GetAttributeChangedSignal("Open"):Connect(function()
 		if not Hud.isPanelOpen(panel) then
 			for _, c in winCards do
 				still(c)
 			end
+			SkinCards.stop(skins)
 		end
 	end)
 
@@ -597,6 +618,8 @@ function InventoryUi.build(hud: Hud.Hud)
 					WinPreviewView.show(c.rig, c.t)
 				end
 			end
+		elseif currentTab == "skins" then
+			SkinCards.step(skins, dt)
 		end
 	end)
 end
@@ -607,7 +630,13 @@ function InventoryUi.refresh(view: View)
 	local r, rTotal, f, fTotal = Inventory.counts(view.owned, view.ownedFx)
 	local count = countLabel
 	if count then
-		count.Text = `RIDES {r}/{rTotal}   ·   WIN ANIMATIONS {f}/{fTotal}`
+		-- The classic skin isn't counted, like the plain win.
+		local s = #Inventory.skins(view.ownedSkins) - 1
+		count.Text = `RIDES {r}/{rTotal}   ·   WIN ANIMATIONS {f}/{fTotal}   ·   SKINS {s}/{#HudSkins.LIST - 1}`
+	end
+	local skins = skinCards
+	if skins then
+		SkinCards.refresh(skins, view)
 	end
 
 	for _, c in rideCards do

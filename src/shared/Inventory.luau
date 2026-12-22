@@ -2,9 +2,11 @@
 -- What the inventory shows and what the shop hides. Pure, so it can be tested headless.
 --   * The inventory lists only what you own: rides by rarity (Common first, secret rides
 --     last) and win animations in shop order, with the plain win always there first.
+--   * GUI skins work like win animations, with the classic look always there first.
 --   * A secret ride you haven't unlocked yet shows as a "?" in the shop. This goes by
 --     rarity, so any secret ride added later is hidden too.
 
+local HudSkins = require("./HudSkins")
 local Vehicles = require("./Vehicles")
 local WinAnims = require("./WinAnims")
 
@@ -49,6 +51,17 @@ function Inventory.wins(ownedFx: { string }): { string }
 	for _, a in WinAnims.LIST do
 		if table.find(ownedFx, a.id) then
 			table.insert(list, a.id)
+		end
+	end
+	return list
+end
+
+-- Owned GUI skins in shop order, with the classic look ("") first.
+function Inventory.skins(ownedSkins: { string }): { string }
+	local list: { string } = {}
+	for _, s in HudSkins.LIST do
+		if s.id == HudSkins.CLASSIC or table.find(ownedSkins, s.id) then
+			table.insert(list, s.id)
 		end
 	end
 	return list

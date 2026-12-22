@@ -62,6 +62,11 @@ local first = WinAnims.LIST[1].id
 local w2 = Inventory.wins({ last, "nope", first })
 assert(#w2 == 3 and w2[2] == first and w2[3] == last, "wins in shop order")
 
+-- Skins: the classic look first, then owned in shop order.
+local s = Inventory.skins({ "goop", "nope", "water" })
+assert(#s == 3 and s[1] == "" and s[2] == "water" and s[3] == "goop", "skins in shop order")
+assert(#Inventory.skins({}) == 1, "classic look always there")
+
 local r, rt, f, ft = Inventory.counts({ other.id }, { first })
 assert(r == 2 and rt == #Vehicles.LIST and f == 1 and ft == #WinAnims.LIST, "counts")
 
