@@ -142,6 +142,18 @@ Infinite.CHUNKS = {
 		end,
 	},
 	{
+		name = "orbit bar",
+		tier = 2,
+		-- Timing only, no phase block: never straight after a phase section.
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			-- Circles twice as fast as it turns, so it dips low while still upright.
+			LevelKit.orbitBar(k, 55, { height = 11, radius = 4, length = 13.5, spin = 1, orbit = -2, angle = 0.8 })
+			LevelKit.flat(k, 120)
+		end,
+	},
+	{
 		name = "popper",
 		tier = 2,
 		build = function(k)
@@ -295,6 +307,27 @@ Infinite.CHUNKS = {
 			LevelKit.spinBar(k, 40, 9, 17, 1.3)
 			LevelKit.spinBar(k, 170, 9, 17, -1.3, 1)
 			LevelKit.flat(k, 240)
+		end,
+	},
+	{
+		name = "orbit pair",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			-- Two orbiters turning opposite ways; the block is there if the timing is off.
+			LevelKit.flat(k, 60)
+			LevelKit.giver(k, -10)
+			LevelKit.orbitBar(k, 45, { height = 11, radius = 4, length = 13.5, spin = 1, orbit = -2, angle = 0.8 })
+			LevelKit.orbitBar(k, 95, {
+				height = 11,
+				radius = 4,
+				length = 13.5,
+				spin = -1,
+				orbit = 2,
+				angle = -0.8,
+				phase = math.pi,
+			})
+			LevelKit.flat(k, 200)
 		end,
 	},
 	{

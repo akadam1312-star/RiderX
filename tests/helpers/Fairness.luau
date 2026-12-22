@@ -18,6 +18,7 @@ function Fairness.check(id: string, def: Types.LevelDef)
 	for _, o in def.obstacles or {} do
 		local reach = math.max(o.hx, o.hy) * (if o.spin then 1.42 else 1)
 			+ (if o.motion then math.abs(o.motion.dx) else 0)
+			+ (if o.orbit then o.orbit.r else 0)
 		table.insert(spans, { o.x - reach, o.x + reach })
 	end
 	for _, r in def.rotors or {} do

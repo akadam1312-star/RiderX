@@ -919,7 +919,10 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 		for _, j in Track.near(level, "obstacles", s.x) do
 			local o = obstacles[j]
 			local m = o.motion
-			local reach = math.max(o.hx, o.hy) * 1.5 + 4 + (if m then math.abs(m.dx) else 0)
+			local reach = math.max(o.hx, o.hy) * 1.5
+				+ 4
+				+ (if m then math.abs(m.dx) else 0)
+				+ (if o.orbit then o.orbit.r else 0)
 			if math.abs(o.x - s.x) < reach and touchesObstacle(s, o, t) then
 				if not hitHazard(s, base + j, if o.kind == "saw" then "Sawed" else "Spiked", events) then
 					return
