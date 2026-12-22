@@ -131,6 +131,23 @@ function Vehicles.trackWidth(wide: number): number
 	return LAYER_DEPTH * wide + MAX_LAYER * LAYER_STEP + 0.1
 end
 
+-- Rides are neon, so white or very bright paint glows far more than the rest. Paint brighter
+-- than the knee is turned down part of the way: enough to stay under where the bloom starts
+-- (0.9, server Main), while white still reads as white.
+local GLOW_KNEE = 0.65
+local GLOW_KEEP = 0.5 -- how much of the brightness above the knee is left
+
+-- What to multiply a ride's colours by to keep its glow in check: 1 for most rides, lower
+-- the brighter `paint` is. Counts vivid colours as well as pale ones.
+function Vehicles.glowScale(paint: RGB): number
+	local r, g, b = paint[1] / 255, paint[2] / 255, paint[3] / 255
+	local bright = (0.299 * r + 0.587 * g + 0.114 * b + math.max(r, g, b)) / 2
+	if bright <= GLOW_KNEE then
+		return 1
+	end
+	return (GLOW_KNEE + (bright - GLOW_KNEE) * GLOW_KEEP) / bright
+end
+
 -- Price per rarity. Each level holds 5 shards (the tutorial too) and each shard can
 -- only be banked once; loot boxes from player levels add more. Legendaries are meant
 -- to be a long-term goal.

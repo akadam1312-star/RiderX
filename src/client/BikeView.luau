@@ -220,23 +220,33 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		lastAngle = 0,
 		moved = false,
 	}
+	-- White and very bright rides are turned down so they don't outglow everything else. The
+	-- tones below all follow, so panels keep their contrast; headlights stay bright.
+	local bodyGlow = Vehicles.glowScale(spec.body)
+	local accentGlow = if bodyGlow < 1 then Vehicles.glowScale(spec.accent) else 1 -- trim on a dim ride is fine
+	local function body(toward: Color3, amount: number): Color3
+		return BLACK:Lerp(rgb(spec.body):Lerp(toward, amount), bodyGlow)
+	end
+	local function accent(toward: Color3, amount: number): Color3
+		return BLACK:Lerp(rgb(spec.accent):Lerp(toward, amount), accentGlow)
+	end
 	local colors: { [Vehicles.ColorKey]: Color3 } = {
-		body = rgb(spec.body),
-		accent = rgb(spec.accent),
+		body = body(WHITE, 0),
+		accent = accent(WHITE, 0),
 		dark = DARK,
 		light = LIGHT,
 		glass = GLASS,
 		rider = RIDER,
 		suit = SUIT,
 		visor = VISOR,
-		shade = rgb(spec.body):Lerp(BLACK, 0.45),
-		shine = rgb(spec.body):Lerp(WHITE, 0.35),
-		top = rgb(spec.body):Lerp(WHITE, 0.14),
-		front = rgb(spec.body):Lerp(BLACK, 0.2),
+		shade = body(BLACK, 0.45),
+		shine = body(WHITE, 0.35),
+		top = body(WHITE, 0.14),
+		front = body(BLACK, 0.2),
 		screen = SCREEN,
-		shadeAccent = rgb(spec.accent):Lerp(BLACK, 0.3),
+		shadeAccent = accent(BLACK, 0.3),
 		tail = TAIL,
-		glow = rgb(spec.accent):Lerp(BLACK, 0.35),
+		glow = accent(BLACK, 0.35),
 	}
 
 	local wide = spec.wide or 1
