@@ -225,6 +225,17 @@ export type GhostData = {
 	frames: { number }, -- flat x, y, angle triples, quantised to integers
 }
 
+-- Where an infinite run's points came from, and the high score it was up against.
+export type InfiniteBreakdown = {
+	flips: number,
+	flipPoints: number,
+	sections: number, -- sections got past
+	sectionPoints: number,
+	meters: number,
+	distancePoints: number,
+	previousBest: number, -- before this run; 0 = none yet
+}
+
 export type RunResult = {
 	kind: "crash" | "finish" | "invalid",
 	reason: string?,
@@ -244,6 +255,7 @@ export type RunResult = {
 	starShards: number?,
 	timeBonus: number?,
 	rating: number?,
+	infinite: InfiniteBreakdown?, -- infinite mode only
 }
 
 -- Another racer, as sent to each client in a race.
