@@ -877,16 +877,17 @@ function Infinite.generate(seed: number, sections: number?, skip: number?): (Typ
 end
 
 -- Points for getting past `layout`'s sections with the bike's furthest x at `maxX`: a
--- section counts once the bike reaches the start of the next one.
-function Infinite.clearedPoints(layout: { Placed }, maxX: number): number
-	local total = 0
+-- section counts once the bike reaches the start of the next one. Also returns how many.
+function Infinite.clearedPoints(layout: { Placed }, maxX: number): (number, number)
+	local total, count = 0, 0
 	for i = 1, #layout - 1 do
 		if layout[i + 1].x > maxX then
 			break
 		end
 		total += layout[i].points
+		count += 1
 	end
-	return total
+	return total, count
 end
 
 -- Points for distance: one per Config.Score.distanceMeters of furthest progress.
@@ -901,6 +902,24 @@ end
 function Infinite.score(s: Types.BikeState, layout: { Placed }?): number
 	local cleared = if layout then Infinite.clearedPoints(layout, s.maxX) else 0
 	return s.score + cleared + Infinite.distancePoints(s.maxX)
+end
+
+-- Where the points of a run came from, for the end screen. The three kinds of points add
+-- up to Infinite.score.
+function Infinite.breakdown(s: Types.BikeState, layout: { Placed }?, previousBest: number): Types.InfiniteBreakdown
+	local cleared, sections = 0, 0
+	if layout then
+		cleared, sections = Infinite.clearedPoints(layout, s.maxX)
+	end
+	return {
+		flips = s.totalFlips,
+		flipPoints = s.score,
+		sections = sections,
+		sectionPoints = cleared,
+		meters = math.floor(math.max(0, s.maxX) / Config.Score.studsPerMeter),
+		distancePoints = Infinite.distancePoints(s.maxX),
+		previousBest = previousBest,
+	}
 end
 
 function Infinite.isSeed(seed: unknown): boolean

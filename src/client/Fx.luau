@@ -1,25 +1,57 @@
 --!strict
 -- World effects around the ride (cosmetic only; the simulation never sees them):
---  * sparks: thin neon strokes stretched along their motion, for landings, crashes,
---    pickups and the kick when phase starts
---  * speed streaks: faint cyan lines rushing past while you're over normal top speed
+--  * sparks: thin neon strokes stretched along their motion, for flips, landings, crashes,
+--    pickups, the kick when phase starts and off the back wheel while phasing
+--  * shock rings (shared/Rings): a dome off the ground on a landing, full circles for a
+--    crash, a pickup and phase
+--  * a white-hot glint for an instant, and a quick lift of the whole picture, on big hits
+--  * speed streaks: cyan lines rushing past while you're over normal top speed
+--  * a cyan glow round the screen edges while phasing, a red one on a crash
 --  * motes: a few dim specks drifting far behind the track, for depth
 --  * a soft dark vignette round the screen edges so the eye sits on the ride
--- Everything stays dim and thin so the landing surface is always the clearest thing on
--- screen; only perfect landings and crashes get white.
+-- How big each one is comes from shared/Impact, so effects grow with the moment. Big ones
+-- are bright but brief, and rings and glints sit behind the track, so the landing surface
+-- is always the clearest thing on screen.
 
+local GuiService = game:GetService("GuiService")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Impact = require(ReplicatedStorage.Shared.Impact)
+local Rings = require(ReplicatedStorage.Shared.Rings)
 local Sparks = require(ReplicatedStorage.Shared.Sparks)
 local Theme = require("./Theme")
 
 type Mote = { part: BasePart, x: number, y: number, z: number, phase: number, drift: number }
 
+-- What the ride is doing this frame.
+export type Ride = {
+	x: number,
+	y: number,
+	angle: number,
+	vx: number,
+	vy: number,
+	riding: boolean, -- false between runs (nothing new starts, but what's there finishes)
+	grounded: boolean,
+	phasing: boolean,
+}
+
 local Fx = {}
 
-local POOL_SIZE = 96
+local POOL_SIZE = 200
+local RING_COUNT = 6
+local RING_STROKES = 28
+local CARRY = 0.7 -- share of the ride's speed its rings keep, so it doesn't outrun them
+local RING_Z = -2.4 -- behind the track and its glow
+local CORE_LIFE = 0.14
+local FACE_CAMERA = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
+local DOME = math.pi * 1.05 -- a landing ring only shows above the ground
+local FLASH_FADE = 9 -- per second
+local EDGE_FADE = 5
+local PHASE_EDGE = 0.3 -- how strong the edge glow is while phasing
+local GRIND_RATE = 70 -- sparks a second off the back wheel while phasing on the ground
 local MOTE_COUNT = 34
 local MOTE_SPAN_X = 220 -- motes wrap round within this window about the camera
 local MOTE_SPAN_Y = 120
@@ -34,12 +66,27 @@ local TINTS: { [string]: Color3 } = {
 	teal = Theme.giver,
 	pink = Theme.hazardMoving,
 	streak = Theme.track,
+	phase = Theme.phaseBright,
+	red = Theme.hazardMoving,
 }
 
 local folder: Folder? = nil
 local pool = Sparks.new(POOL_SIZE)
 local parts: { BasePart } = {}
 local motes: { Mote } = {}
+local ringPool = Rings.new(RING_COUNT)
+local ringParts: { { BasePart } } = {}
+local core: { BasePart } = {} -- disc, long streak, cross streak
+local coreAge = CORE_LIFE
+local coreSize = 0
+local coreX, coreY, coreVx, coreAngle = 0, 0, 0, 0
+local grade: ColorCorrectionEffect? = nil
+local flash = 0
+local flashedAt = -math.huge
+local edges: { Frame } = {}
+local edgeLevel = 0
+local edgeColor = Theme.outline
+local grindDebt = 0
 local streakDebt = 0
 local moverParts: { BasePart } = {}
 local moverFrames: { CFrame } = {}
@@ -64,11 +111,11 @@ local function hash(i: number, k: number): number
 	return v - math.floor(v)
 end
 
--- A soft edge band that darkens toward the screen border.
-local function edge(gui: ScreenGui, size: UDim2, position: UDim2, rotation: number)
+-- A soft edge band of `color`, strongest at the screen border.
+local function edge(gui: ScreenGui, size: UDim2, position: UDim2, rotation: number, color: Color3, strongest: number): Frame
 	local f = Instance.new("Frame")
 	f.Name = "Vignette"
-	f.BackgroundColor3 = Color3.new(0, 0, 0)
+	f.BackgroundColor3 = color
 	f.BorderSizePixel = 0
 	f.Size = size
 	f.Position = position
@@ -76,10 +123,11 @@ local function edge(gui: ScreenGui, size: UDim2, position: UDim2, rotation: numb
 	local g = Instance.new("UIGradient")
 	g.Rotation = rotation
 	g.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(0, strongest),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	g.Parent = f
+	return f
 end
 
 local function buildVignette()
@@ -94,10 +142,21 @@ local function buildVignette()
 	gui.DisplayOrder = -10 -- under the HUD
 	gui.Parent = player:WaitForChild("PlayerGui")
 	-- Gradients run from their 0 end (darkest) inward.
-	edge(gui, UDim2.fromScale(1, 0.18), UDim2.fromScale(0, 0), 90) -- top
-	edge(gui, UDim2.fromScale(1, 0.18), UDim2.fromScale(0, 0.82), -90) -- bottom
-	edge(gui, UDim2.fromScale(0.12, 1), UDim2.fromScale(0, 0), 0) -- left
-	edge(gui, UDim2.fromScale(0.12, 1), UDim2.fromScale(0.88, 0), 180) -- right
+	local function frame(color: Color3, strongest: number): { Frame }
+		return {
+			edge(gui, UDim2.fromScale(1, 0.18), UDim2.fromScale(0, 0), 90, color, strongest), -- top
+			edge(gui, UDim2.fromScale(1, 0.18), UDim2.fromScale(0, 0.82), -90, color, strongest), -- bottom
+			edge(gui, UDim2.fromScale(0.12, 1), UDim2.fromScale(0, 0), 0, color, strongest), -- left
+			edge(gui, UDim2.fromScale(0.12, 1), UDim2.fromScale(0.88, 0), 180, color, strongest), -- right
+		}
+	end
+	frame(Color3.new(0, 0, 0), 0.45)
+	-- The same bands again in colour, unseen until something lights them.
+	edges = frame(edgeColor, 0)
+	for _, f in edges do
+		f.Name = "EdgeGlow"
+		f.BackgroundTransparency = 1
+	end
 end
 
 function Fx.start()
@@ -111,6 +170,25 @@ function Fx.start()
 	for i = 1, POOL_SIZE do
 		table.insert(parts, newStroke(f, `Spark{i}`))
 	end
+	for i = 1, RING_COUNT do
+		local strokes: { BasePart } = {}
+		for k = 1, RING_STROKES do
+			table.insert(strokes, newStroke(f, `Ring{i}_{k}`))
+		end
+		table.insert(ringParts, strokes)
+	end
+	local c = newStroke(f, "Core")
+	c.Shape = Enum.PartType.Cylinder
+	core = { c, newStroke(f, "Glint1"), newStroke(f, "Glint2") }
+	for _, p in core do
+		p.Color = Color3.new(1, 1, 1)
+	end
+	-- This player's own picture only, on top of the server's grade.
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.Name = "HitFlash"
+	cc.Enabled = false
+	cc.Parent = Lighting
+	grade = cc
 	for i = 1, MOTE_COUNT do
 		local p = newStroke(f, `Mote{i}`)
 		local s = 0.18 + 0.22 * hash(i, 1)
@@ -131,103 +209,231 @@ function Fx.start()
 	buildVignette()
 end
 
--- Landing a jump with flips: a low fan of cyan sparks off the wheels; a perfect one
--- adds a brighter white spray.
-function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: boolean)
-	local gx = x + math.sin(angle) * WHEEL_DROP
-	local gy = y - math.cos(angle) * WHEEL_DROP
-	local up = angle + math.pi / 2
-	Sparks.burst(pool, gx, gy, {
-		count = 8,
-		tint = "cyan",
-		speed = 16,
-		angle = up,
-		spread = 1.2,
-		life = 0.35,
-		gravity = 50,
-		inheritX = vx * 0.3,
-		transparency = 0.35,
-	})
-	if perfect then
-		Sparks.burst(pool, gx, gy, {
-			count = 14,
-			tint = "white",
-			speed = 26,
-			angle = up,
-			spread = 1.35,
-			life = 0.5,
-			gravity = 45,
-			inheritX = vx * 0.3,
-			width = 0.09,
-			transparency = 0.1,
+-- Lift the whole picture for an instant. Never twice in quick succession, and not at all
+-- with Reduced Motion on.
+local function lift(amount: number)
+	local now = os.clock()
+	if amount <= 0 or GuiService.ReducedMotionEnabled or now - flashedAt < Impact.FLASH_GAP then
+		return
+	end
+	flashedAt = now
+	flash = math.min(amount, Impact.MAX_FLASH)
+end
+
+local function lightEdges(color: Color3, level: number)
+	edgeColor = color
+	edgeLevel = math.max(edgeLevel, level)
+end
+
+-- A white-hot glint that's gone almost before you see it: a small disc with one long
+-- streak along the ground and a short one across it. It rides along at `vx`.
+local function burn(x: number, y: number, vx: number, angle: number, size: number)
+	coreX, coreY, coreVx, coreAngle, coreSize, coreAge = x, y, vx, angle, size, 0
+end
+
+-- Each flip throws sparks off the spin; the longer the chain, the more of them.
+function Fx.flip(x: number, y: number, angle: number, vx: number, chain: number)
+	local n = math.min(chain, 5)
+	-- Two opposite sprays, like a pinwheel.
+	for side = 0, 1 do
+		Sparks.burst(pool, x, y, {
+			count = 2 + n,
+			tint = if n >= 3 then "white" else "cyan",
+			speed = 14 + 4 * n,
+			angle = angle + side * math.pi,
+			spread = 0.5,
+			life = 0.35,
+			gravity = 10,
+			inheritX = vx * 0.6,
+			transparency = 0.3,
+		})
+	end
+	if n >= 2 then
+		Rings.burst(ringPool, x, y, {
+			to = 2.5 + 0.8 * n,
+			from = 1.5,
+			tint = "cyan",
+			vx = vx * CARRY,
+			width = 0.12 + 0.03 * n,
+			life = 0.3,
+			transparency = 0.45,
 		})
 	end
 end
 
--- Crash: a sharp spray every way, white core and cyan edges.
-function Fx.crash(x: number, y: number, vx: number)
+-- Touching down: sparks fan off the wheels and a ring bursts up off the ground. A hard
+-- landing without flips just kicks up sparks.
+function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: boolean, hit: Impact.Recipe)
+	if hit.power <= 0 then
+		return
+	end
+	local gx = x + math.sin(angle) * WHEEL_DROP
+	local gy = y - math.cos(angle) * WHEEL_DROP
+	local up = angle + math.pi / 2
+	local p = hit.power
+	-- Low sprays both ways along the ground, so the hit reads as wide as it is hard.
+	for side = -1, 1, 2 do
+		Sparks.burst(pool, gx, gy, {
+			count = math.ceil(hit.sparks / 2),
+			tint = "cyan",
+			speed = 18 + 34 * p,
+			angle = up - side * 1.05,
+			spread = 0.45,
+			life = 0.3 + 0.2 * p,
+			gravity = 60,
+			stretch = 0.045,
+			inheritX = vx * 0.6,
+			width = 0.08 + 0.06 * p,
+			transparency = 0.25,
+		})
+	end
+	for i = 1, hit.rings do
+		Rings.burst(ringPool, gx, gy, {
+			to = hit.ring * (1 + 0.35 * (i - 1)),
+			tint = if perfect and i == 1 then "white" else "cyan",
+			angle = angle,
+			arc = DOME,
+			squash = 0.6,
+			width = 0.2 + 0.35 * p,
+			vx = vx * CARRY,
+			vy = vx * CARRY * math.tan(math.clamp(angle, -1, 1)),
+			life = 0.35 + 0.15 * p,
+			delay = 0.07 * (i - 1),
+			transparency = 0.15,
+		})
+	end
+	if perfect and hit.rings > 0 then
+		Sparks.burst(pool, gx, gy, {
+			count = hit.sparks,
+			tint = "white",
+			speed = 24 + 30 * p,
+			angle = up,
+			spread = 1.2,
+			life = 0.5 + 0.2 * p,
+			gravity = 45,
+			stretch = 0.045,
+			inheritX = vx * 0.6,
+			width = 0.09 + 0.05 * p,
+			transparency = 0.05,
+		})
+		if hit.flash > 0 then
+			burn(gx, gy, vx, angle, 5 + 6 * p)
+		end
+	end
+	lift(hit.flash)
+end
+
+-- Crash: a white-hot core, two rings, and a long spray thrown on the way you were going.
+function Fx.crash(x: number, y: number, vx: number, hit: Impact.Recipe)
+	burn(x, y, 0, 0, 14)
+	lift(hit.flash)
+	lightEdges(Theme.hazardMoving, 0.8)
+	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "white", width = 0.7, life = 0.5, transparency = 0.05 })
+	Rings.burst(ringPool, x, y, { to = hit.ring * 1.4, tint = "red", width = 0.4, life = 0.65, delay = 0.08, transparency = 0.2 })
 	Sparks.burst(pool, x, y, {
-		count = 18,
+		count = hit.sparks,
 		tint = "white",
-		speed = 34,
+		speed = 55,
 		spread = math.pi,
-		life = 0.55,
+		life = 0.65,
 		gravity = 35,
-		inheritX = vx * 0.25,
-		width = 0.1,
-		transparency = 0.05,
+		inheritX = vx * 0.35,
+		width = 0.14,
+		transparency = 0,
 	})
 	Sparks.burst(pool, x, y, {
-		count = 14,
+		count = hit.sparks,
 		tint = "cyan",
-		speed = 22,
+		speed = 32,
 		spread = math.pi,
-		life = 0.7,
-		gravity = 40,
-		inheritX = vx * 0.25,
-		transparency = 0.25,
+		life = 0.9,
+		gravity = 45,
+		inheritX = vx * 0.45,
+		width = 0.1,
+		transparency = 0.15,
 	})
 end
 
--- Picking something up: a small floaty twinkle in its colour ("ice" or "teal").
-function Fx.pickup(x: number, y: number, tint: string)
+-- Picking something up: a ring and a floaty twinkle in its colour ("ice" or "teal").
+function Fx.pickup(x: number, y: number, vx: number, tint: string)
+	Rings.burst(ringPool, x, y, { to = 5, tint = tint, vx = vx * CARRY, width = 0.3, life = 0.4, transparency = 0.2 })
 	Sparks.burst(pool, x, y, {
-		count = 10,
+		count = 16,
 		tint = tint,
-		speed = 12,
+		speed = 22,
 		spread = math.pi,
-		life = 0.5,
+		inheritX = vx * 0.5,
+		life = 0.55,
 		gravity = 0,
 		drag = 4,
 		stretch = 0.02,
-		minLength = 0.18,
-		transparency = 0.2,
+		minLength = 0.22,
+		width = 0.12,
+		transparency = 0.1,
 	})
 end
 
--- Phase kicks in: a quick backwards puff of streaks.
-function Fx.phaseStart(x: number, y: number, vx: number)
+-- Phase kicks in: a ring stands up behind the ride and a jet of streaks blasts backwards.
+function Fx.phaseStart(x: number, y: number, vx: number, hit: Impact.Recipe)
 	local back = if vx >= 0 then math.pi else 0
+	burn(x, y, vx, 0, 8)
+	lift(hit.flash)
+	lightEdges(Theme.outline, 0.7)
+	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "cyan", vx = vx * CARRY, width = 0.5, life = 0.45, transparency = 0.1 })
 	Sparks.burst(pool, x, y, {
-		count = 10,
+		count = hit.sparks,
 		tint = "cyan",
-		speed = 30,
+		speed = 60,
 		angle = back,
-		spread = 0.45,
-		life = 0.3,
+		spread = 0.4,
+		life = 0.4,
 		gravity = 0,
 		drag = 3,
 		stretch = 0.05,
-		transparency = 0.4,
+		width = 0.12,
+		transparency = 0.15,
 	})
 end
 
 function Fx.clear()
 	Sparks.clear(pool)
+	Rings.clear(ringPool)
 	streakDebt = 0
+	grindDebt = 0
+	coreAge = CORE_LIFE
+	flash = 0
+	edgeLevel = 0
 end
 
--- Faint speed lines past the ride, more of them the faster you go over the cap.
+-- Sparks streaming off the back wheel while phasing along the ground.
+local function emitGrind(dt: number, ride: Ride)
+	if not (ride.phasing and ride.grounded) then
+		grindDebt = 0
+		return
+	end
+	grindDebt += dt * GRIND_RATE
+	local side = if ride.vx >= 0 then -1 else 1
+	local along, down = Config.Bike.halfWheelBase * side, -WHEEL_DROP
+	local c, s = math.cos(ride.angle), math.sin(ride.angle)
+	local gx, gy = ride.x + along * c - down * s, ride.y + along * s + down * c
+	while grindDebt >= 1 do
+		grindDebt -= 1
+		Sparks.burst(pool, gx, gy, {
+			count = 1,
+			tint = "phase",
+			speed = 34,
+			angle = ride.angle + math.pi / 2 - side * 1.15,
+			spread = 0.3,
+			life = 0.3,
+			gravity = 50,
+			inheritX = ride.vx * 0.4,
+			width = 0.1,
+			transparency = 0.15,
+		})
+	end
+end
+
+-- Speed lines past the ride, longer and more of them the faster you go over the cap.
 local function emitStreaks(dt: number, x: number, y: number, vx: number, vy: number)
 	local speed = math.sqrt(vx * vx + vy * vy)
 	if speed < STREAK_SPEED then
@@ -235,13 +441,13 @@ local function emitStreaks(dt: number, x: number, y: number, vx: number, vy: num
 		return
 	end
 	local k = math.clamp((speed - STREAK_SPEED) / (STREAK_FULL - STREAK_SPEED), 0, 1)
-	streakDebt += dt * (10 + 30 * k)
+	streakDebt += dt * (14 + 56 * k)
 	local dir = math.atan2(vy, vx)
 	while streakDebt >= 1 do
 		streakDebt -= 1
 		local seed = os.clock() * 37.1 + streakDebt * 13.7
-		local oy = (hash(seed, 1) - 0.5) * 10
-		local ox = 6 + hash(seed, 2) * 10
+		local oy = (hash(seed, 1) - 0.5) * 30
+		local ox = 10 + hash(seed, 2) * 22
 		Sparks.burst(pool, x + ox * math.cos(dir), y + oy, {
 			count = 1,
 			tint = "streak",
@@ -251,26 +457,101 @@ local function emitStreaks(dt: number, x: number, y: number, vx: number, vy: num
 			life = 0.22,
 			gravity = 0,
 			drag = 0,
-			width = 0.05,
-			stretch = 0.05,
-			minLength = 0.6,
-			transparency = 0.55 + 0.25 * (1 - k),
-			z = -1.5 + hash(seed, 3) * 3,
+			width = 0.05 + 0.05 * k,
+			stretch = 0.05 + 0.03 * k,
+			minLength = 0.6 + k,
+			transparency = 0.45 + 0.35 * (1 - k),
+			z = -2.2 - hash(seed, 3) * 6, -- behind the track, so they never cover it
 		})
 	end
 end
 
--- Call once a frame with the bike's pose and velocity and the camera focus. `active`
--- is false between runs (no new streaks, but existing sparks finish).
-function Fx.update(dt: number, x: number, y: number, vx: number, vy: number, active: boolean, camX: number, camY: number)
+local function drawRings(dt: number)
+	Rings.step(ringPool, dt)
+	for i, ring in ringPool.slots do
+		local strokes = ringParts[i]
+		if ring.alive then
+			local radius, width, transparency = Rings.look(ring)
+			local color = TINTS[ring.tint] or TINTS.white
+			for k, p in strokes do
+				if transparency < 1 then
+					local x, y, len, angle = Rings.stroke(ring, radius, k, RING_STROKES)
+					p.Color = color
+					p.Size = Vector3.new(len + width * 0.5, width, 0.05)
+					p.CFrame = CFrame.new(x, y, RING_Z) * CFrame.Angles(0, 0, angle)
+				end
+				p.Transparency = transparency
+			end
+		elseif strokes[1].Transparency < 1 then
+			for _, p in strokes do
+				p.Transparency = 1
+			end
+		end
+	end
+end
+
+-- The core, the lift of the picture and the edge glow all just die away.
+local function drawFlash(dt: number, phasing: boolean)
+	local disc, long, cross = core[1], core[2], core[3]
+	if disc then
+		coreAge += dt
+		if coreAge < CORE_LIFE then
+			local t = coreAge / CORE_LIFE
+			coreX += coreVx * dt
+			coreY += coreVx * math.tan(coreAngle) * dt
+			local size = coreSize * 0.35 * (1 - 0.6 * t)
+			local thin = 0.45 * (1 - t) + 0.03
+			local at = CFrame.new(coreX, coreY, RING_Z - 0.2) * CFrame.Angles(0, 0, coreAngle)
+			disc.Size = Vector3.new(0.05, size, size)
+			disc.CFrame = at * FACE_CAMERA
+			long.Size = Vector3.new(coreSize * (1.6 + 2 * t), thin, 0.05)
+			long.CFrame = at
+			cross.Size = Vector3.new(thin, coreSize * (1 + 0.4 * t), 0.05)
+			cross.CFrame = at
+			for _, p in core do
+				p.Transparency = 0.05 + 0.95 * t * t
+			end
+		elseif disc.Transparency < 1 then
+			for _, p in core do
+				p.Transparency = 1
+			end
+		end
+	end
+	flash *= math.exp(-FLASH_FADE * dt)
+	local cc = grade
+	if cc then
+		cc.Enabled = flash > 0.003
+		-- Mostly contrast: the neon flares while the black background stays black.
+		cc.Brightness = flash * 0.3
+		cc.Contrast = flash * 2
+		cc.Saturation = flash
+	end
+	local rest = if phasing then PHASE_EDGE else 0
+	edgeLevel = rest + (edgeLevel - rest) * math.exp(-EDGE_FADE * dt)
+	for _, f in edges do
+		f.BackgroundColor3 = edgeColor
+		f.BackgroundTransparency = if edgeLevel < 0.01 then 1 else 1 - 0.45 * edgeLevel
+	end
+end
+
+-- Call once a frame with what the ride is doing and the camera focus.
+function Fx.update(dt: number, ride: Ride, camX: number, camY: number)
 	if not folder then
 		return
 	end
-	if active then
-		emitStreaks(dt, x, y, vx, vy)
+	local phasing = ride.riding and ride.phasing
+	if ride.riding then
+		emitStreaks(dt, ride.x, ride.y, ride.vx, ride.vy)
+		emitGrind(dt, ride)
 	else
 		streakDebt = 0
+		grindDebt = 0
 	end
+	if phasing then
+		edgeColor = edgeColor:Lerp(Theme.outline, 1 - math.exp(-EDGE_FADE * dt))
+	end
+	drawRings(dt)
+	drawFlash(dt, phasing)
 	Sparks.step(pool, dt)
 	for i, s in pool.slots do
 		local p = parts[i]

@@ -12,40 +12,21 @@ local FinishShow = require(ReplicatedStorage.Shared.FinishShow)
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
 local Motion = require("./Motion")
+local Payout = require("./Payout")
 local Sfx = require("./Sfx")
-local Theme = require("./Theme")
 
 local FinishUi = {}
-
-local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 
 type Parts = {
 	hud: Hud.Hud,
 	points: TextLabel,
 	time: TextLabel,
-	xp: TextLabel,
 	hint: TextLabel,
-	shards: { Frame },
+	payout: Payout.Payout,
 }
 
 local parts: Parts? = nil
 local connection: RBXScriptConnection? = nil
-
-local function text(parent: Instance, name: string, width: number, height: number, z: number): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.AnchorPoint = Vector2.new(0.5, 0.5)
-	l.Size = UDim2.fromScale(width, height)
-	l.BackgroundTransparency = 1
-	l.FontFace = FONT
-	l.TextScaled = true
-	l.TextColor3 = Theme.text
-	l.TextTransparency = 1
-	l.Text = ""
-	l.ZIndex = z
-	l.Parent = parent
-	return l
-end
 
 function FinishUi.build(hud: Hud.Hud)
 	local holder = Instance.new("Frame")
@@ -54,49 +35,16 @@ function FinishUi.build(hud: Hud.Hud)
 	holder.BackgroundTransparency = 1
 	holder.ZIndex = 3 -- over the HUD, under the panels
 	holder.Parent = hud.gui
-	local shards: { Frame } = {}
-	for i = 1, FinishShow.MAX_FLYING do
-		local f = Instance.new("Frame")
-		f.Name = "Shard"
-		f.AnchorPoint = Vector2.new(0.5, 0.5)
-		f.Size = UDim2.fromScale(0.022, 0.022)
-		f.SizeConstraint = Enum.SizeConstraint.RelativeYY
-		f.BackgroundColor3 = Theme.shard
-		f.BorderSizePixel = 0
-		f.Visible = false
-		f.Parent = holder
-		local edge = Instance.new("UIStroke")
-		edge.Color = Theme.outline
-		edge.Thickness = 1.5
-		edge.Parent = f
-		shards[i] = f
-	end
-	local hint = text(holder, "Hint", 0.6, 0.036, 1)
+	local hint = Payout.text(holder, "Hint", 0.6, 0.036, 1)
 	hint.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
 	hint.Position = UDim2.fromScale(0.5, 0.635)
 	parts = {
 		hud = hud,
-		time = text(holder, "Time", 0.3, 0.07, 1),
-		points = text(holder, "Points", 0.42, 0.095, 2),
-		xp = text(holder, "Xp", 0.3, 0.065, 2),
+		time = Payout.text(holder, "Time", 0.3, 0.07, 1),
+		points = Payout.text(holder, "Points", 0.42, 0.095, 2),
 		hint = hint,
-		shards = shards,
+		payout = Payout.build(hud, holder),
 	}
-end
-
-local function place(obj: GuiObject, pose: FinishShow.Pose)
-	obj.Position = UDim2.fromScale(pose.x, pose.y)
-	obj.Rotation = pose.rotation
-	Motion.scaleOf(obj).Scale = pose.scale
-end
-
-local function placeText(l: TextLabel, pose: FinishShow.Pose?)
-	if pose then
-		place(l, pose)
-		l.TextTransparency = 1 - pose.alpha
-	else
-		l.TextTransparency = 1
-	end
 end
 
 local function pointsText(n: number): string
@@ -112,10 +60,7 @@ end
 
 local function hideFlying(p: Parts)
 	p.time.TextTransparency = 1
-	p.xp.TextTransparency = 1
-	for _, f in p.shards do
-		f.Visible = false
-	end
+	Payout.hide(p.payout)
 end
 
 local function showHint(p: Parts)
@@ -123,7 +68,7 @@ local function showHint(p: Parts)
 	Motion.slideIn(p.hint, UDim2.fromScale(0, 0.03))
 end
 
-local function onBeat(p: Parts, plan: FinishShow.Plan, beat: FinishShow.Beat)
+local function onBeat(p: Parts, beat: FinishShow.Beat)
 	local hud = p.hud
 	if beat.kind == "points" then
 		GlassFx.tap(p.points)
@@ -138,17 +83,8 @@ local function onBeat(p: Parts, plan: FinishShow.Plan, beat: FinishShow.Beat)
 		if beat.n == 3 then
 			Sfx.play("perfect", 1, 0.7)
 		end
-	elseif beat.kind == "xp" then
-		Hud.release(hud, "xp")
-		Hud.gain(hud, "xp", beat.n)
-		Sfx.note(4, 0.6)
-	elseif beat.kind == "shard" then
-		Hud.release(hud, "shards")
-		Hud.gain(hud, "shards", beat.n)
-		Sfx.note(beat.n, 0.5)
-		if beat.n == plan.input.shards then
-			Sfx.play("chime", 1, 0.6)
-		end
+	elseif beat.kind == "xp" or beat.kind == "shard" then
+		Payout.land(p.payout, beat.kind, beat.n)
 	elseif beat.kind == "hint" then
 		showHint(p)
 	end
@@ -181,19 +117,16 @@ function FinishUi.play(input: FinishShow.Input, hint: string)
 	p.hint.Text = hint
 	p.hint.TextTransparency = 1
 	p.time.Text = `+{plan.input.timeBonus} TIME`
-	p.xp.Text = `+{plan.input.xp} XP`
+	Payout.start(p.payout, plan.payout, plan.input.shards)
 	Hud.dimStars(p.hud)
 
 	if Motion.reduced() then
 		p.points.Text = pointsText(plan.total)
-		placeText(p.points, FinishShow.points(plan, plan.length + 10))
+		Payout.placeText(p.points, FinishShow.points(plan, plan.length + 10))
 		for i = 1, plan.input.stars do
 			Hud.lightStar(p.hud, i)
 		end
-		Hud.release(p.hud, "xp")
-		Hud.release(p.hud, "shards")
-		Hud.gain(p.hud, "xp", plan.input.xp)
-		Hud.gain(p.hud, "shards", plan.input.shards)
+		Payout.now(p.payout)
 		showHint(p)
 		return
 	end
@@ -203,18 +136,11 @@ function FinishUi.play(input: FinishShow.Input, hint: string)
 	connection = RunService.RenderStepped:Connect(function(dt: number)
 		t += dt
 		p.points.Text = pointsText(FinishShow.number(plan, t))
-		placeText(p.points, FinishShow.points(plan, t))
-		placeText(p.time, FinishShow.time(plan, t))
-		placeText(p.xp, FinishShow.xp(plan, t))
-		for i, f in p.shards do
-			local pose = FinishShow.shard(plan, i, t)
-			f.Visible = pose ~= nil
-			if pose then
-				place(f, pose)
-			end
-		end
+		Payout.placeText(p.points, FinishShow.points(plan, t))
+		Payout.placeText(p.time, FinishShow.time(plan, t))
+		Payout.draw(p.payout, t)
 		while nextBeat <= #plan.beats and plan.beats[nextBeat].at <= t do
-			onBeat(p, plan, plan.beats[nextBeat])
+			onBeat(p, plan.beats[nextBeat])
 			nextBeat += 1
 		end
 		if t >= plan.length then

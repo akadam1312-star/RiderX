@@ -1,5 +1,6 @@
 --!strict
--- Win animations, played when you win a race (and from the debug menu to try them).
+-- Win animations, played when you win a race or finish a level (and from the debug menu
+-- to try them). On a level they run under the finish numbers: see Context.underHud.
 -- Purely cosmetic: the run is already over, so these take over the bike's look and the
 -- camera until the next run starts.
 --
@@ -17,6 +18,8 @@
 --   slam          crouch, leap, three backflips, then slam down: shockwave, cracks, dust
 --   blackhole     a black hole opens past the bar, swallows the bar and then you (in
 --                 stretched pieces), snaps shut and spits you back out onto the track
+--   headon        seen from the front: the camera swings round to face you, you charge
+--                 straight at it and stop just short, between fire jets
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,7 +30,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "basic"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "basic"
 
 export type Context = {
 	bike: BikeView.BikeView,
@@ -35,14 +38,18 @@ export type Context = {
 	x: number,
 	y: number,
 	angle: number,
+	-- A level finish: the time, stars and points fill the middle of the screen, so the
+	-- action is framed below them, YOU WON stays off and flashes go behind the numbers.
+	underHud: boolean?,
 }
 
 local WinFx = {}
 
-
 local R = Config.Bike.wheelRadius
 local BAR_HEIGHT = 30
 local CAMERA_DISTANCE = 80
+local CAMERA_EASE = 0.35 -- seconds to move over from the riding camera
+local GROUND_DROP = 0.34 -- on a level finish the ground sits this far below mid-screen
 local RENDER_NAME = "PhaseFlipperWinFx"
 local WHITE = Color3.new(1, 1, 1)
 
@@ -57,8 +64,10 @@ type Player_ = {
 	wonAt: number?,
 	focus: Vector3,
 	distance: number,
+	view: CFrame?, -- set by an animation that places the camera itself
 	shakeUntil: number,
 	hiddenFinish: { BasePart },
+	hiddenSigns: { BillboardGui },
 	bike: BikeView.BikeView,
 	extraViews: { BikeView.BikeView },
 	started: number,
@@ -180,20 +189,26 @@ local function groundAt(level: Track.CompiledLevel, x: number, fallback: number)
 	return Track.heightAt(level, x) or fallback
 end
 
--- The finish bar (a fresh copy we can throw around); the level's own one is hidden.
-local function makeBar(fx: Player_, x: number, ground: number): Part
-	local bar = neon("WinBar", Vector3.new(0.6, BAR_HEIGHT, 0.6), CFrame.new(x, ground + BAR_HEIGHT / 2, 0), Theme.finish, fx.folder)
+-- The level's own finish bar at x.
+local function finishBars(x: number): { BasePart }
+	local found: { BasePart } = {}
 	local level = workspace:FindFirstChild("Level")
 	if level then
 		for _, d in level:GetDescendants() do
-			if d:IsA("BasePart") and d.Name == "Finish" then
-				local part = d :: BasePart
-				if math.abs(part.Position.X - x) < 60 then
-					part.LocalTransparencyModifier = 1
-					table.insert(fx.hiddenFinish, part)
-				end
+			if d:IsA("BasePart") and d.Name == "Finish" and math.abs((d :: BasePart).Position.X - x) < 60 then
+				table.insert(found, d :: BasePart)
 			end
 		end
+	end
+	return found
+end
+
+-- The finish bar (a fresh copy we can throw around); the level's own one is hidden.
+local function makeBar(fx: Player_, x: number, ground: number): Part
+	local bar = neon("WinBar", Vector3.new(0.6, BAR_HEIGHT, 0.6), CFrame.new(x, ground + BAR_HEIGHT / 2, 0), Theme.finish, fx.folder)
+	for _, part in finishBars(x) do
+		part.LocalTransparencyModifier = 1
+		table.insert(fx.hiddenFinish, part)
 	end
 	return bar
 end
@@ -326,7 +341,7 @@ local function reassemble(fx: Player_, ctx: Context): Step
 	end
 	shake(fx, 0.3)
 
-	local top = CFrame.new(ctx.x + 4, ground + 24, 0)
+	local top = CFrame.new(ctx.x + 4, ground + (if ctx.underHud then 9 else 24), 0) -- below the numbers on a level
 	local snapshot: { CFrame }? = nil
 	local slammed = false
 	local SLAM_AT = 1.25
@@ -458,7 +473,7 @@ local function squish(fx: Player_, ctx: Context): Step
 			d.part.Transparency = clamp01((t - FALL) / 0.8)
 		end
 		-- YOU WON comes up out of the squished ride.
-		if hitAt and t - hitAt > 0.35 then
+		if hitAt and t - hitAt > 0.35 and not ctx.underHud then
 			if not label then
 				local a = neon("WonAnchor", Vector3.new(0.1, 0.1, 0.1), CFrame.new(ctx.x, ground + 0.5, 1), WHITE, fx.folder)
 				a.Transparency = 1
@@ -971,6 +986,190 @@ local function blackhole(fx: Player_, ctx: Context): Step
 end
 
 ---------------------------------------------------------------------------------------
+-- Head on: the camera swings round to face you, you burn out, then charge straight at it
+-- and stop just short, nose down, between fire jets.
+
+local FIRE_COLORS = { Color3.fromRGB(255, 225, 130), Color3.fromRGB(255, 160, 50), Color3.fromRGB(255, 95, 30) }
+
+local function headon(fx: Player_, ctx: Context): Step
+	local bike = fx.bike
+	local x0 = ctx.x
+	local ground = groundAt(ctx.level, x0, ctx.y - R)
+	local SWING, GO, STOP = 0.9, 1.0, 1.55
+	local RUN = 24 -- how far you charge
+	local STAND_OFF = if ctx.underHud then 20 else 15 -- from where you stop to the camera
+	local drop = math.max(0, ctx.y - R - ground) -- finished in the air: come down first
+	local lean = math.atan2(math.sin(ctx.angle), math.cos(ctx.angle))
+	-- How far below mid-screen the ride sits, as a share of the screen, and the tilt for it.
+	local low = if ctx.underHud then 0.27 else 0.1
+	local tilt = math.atan(low * 2 * math.tan(math.rad(workspace.CurrentCamera.FieldOfView) / 2))
+
+	-- A black stage with a low sun behind you, since the level is only dressed for the
+	-- side view. It fades in as the camera comes round.
+	type Dress = { part: BasePart, from: number, alpha: number }
+	local stage: { Dress } = {}
+	local function dress(size: Vector3, cf: CFrame, color: Color3, alpha: number, shape: Enum.PartType?)
+		local p = neon("Stage", size, cf, color, fx.folder, shape)
+		if shape == nil then
+			p.Material = Enum.Material.SmoothPlastic
+		end
+		p.Transparency = 1
+		table.insert(stage, { part = p, from = 0.45, alpha = alpha })
+	end
+	dress(Vector3.new(1, 300, 260), CFrame.new(x0 - 62, ground, 0), Theme.background, 0)
+	dress(Vector3.new(260, 300, 1), CFrame.new(x0 + 60, ground, -40), Theme.background, 0)
+	dress(Vector3.new(260, 300, 1), CFrame.new(x0 + 60, ground, 60), Theme.background, 0)
+	dress(Vector3.new(0.2, 46, 46), CFrame.new(x0 - 58, ground + 4, 0), Theme.glow, 0.8, Enum.PartType.Cylinder)
+	dress(Vector3.new(0.2, 32, 32), CFrame.new(x0 - 57, ground + 4, 0), Theme.glow, 0.55, Enum.PartType.Cylinder)
+
+	-- The finish bar splits into a gate behind you.
+	local left = makeBar(fx, x0 - 0.5, ground)
+	local right = left:Clone() :: Part
+	right.Parent = fx.folder
+
+	-- Runway lights either side of the track, running toward the camera.
+	local LIGHTS = 14
+	local lights: { BasePart } = {}
+	for i = 1, LIGHTS do
+		for side = -1, 1, 2 do
+			local x = x0 - 18 + i * 4
+			local p = neon("Light", Vector3.new(1.8, 0.25, 0.4), CFrame.new(x, groundAt(ctx.level, x, ground), side * 4), Theme.outline, fx.folder)
+			p.Transparency = 1
+			table.insert(lights, p)
+		end
+	end
+
+	-- The glint off your nose just before you go.
+	local glint = {
+		neon("Glint", Vector3.one, CFrame.new(x0, ground, 0), WHITE, fx.folder),
+		neon("Glint", Vector3.one, CFrame.new(x0, ground, 0), WHITE, fx.folder),
+	}
+	local ring = neon("Ring", Vector3.one, CFrame.new(x0, ground, 0), Theme.outline, fx.folder, Enum.PartType.Cylinder)
+	ring.Transparency = 1
+
+	local sparks: { Spark } = {}
+	local lastPuff, lastStreak, lastJet = 0, 0, 0
+	local stopped = false
+	return function(t, dt)
+		-- The ride: settle and burn out, charge with the nose up, then stop on the front wheel.
+		local x, y, angle = x0, ground + R, 0
+		if t < GO then
+			local settle = clamp01(t / 0.35)
+			y += drop * (1 - settle * settle)
+			angle = lean * (1 - settle)
+			if t > 0.35 then
+				y += 0.05 * math.sin(t * 95) -- revving
+				bike.wheelSpin += 45 * dt
+			end
+		elseif t < STOP then
+			local u = (t - GO) / (STOP - GO)
+			x = x0 + RUN * u ^ 2.2
+			angle = 0.32 * math.sin(math.pi * u)
+			y = wheelieY(groundAt(ctx.level, x, ground), angle)
+		else
+			local d = t - STOP
+			x = x0 + RUN + 1.5 * (1 - math.exp(-10 * d))
+			local dive = 0.45 * clamp01(d / 0.1) * math.exp(-4.5 * d)
+			angle = -dive
+			y = wheelieY(groundAt(ctx.level, x, ground), dive)
+		end
+		BikeView.update(bike, x, y, angle, if t >= GO and t < STOP then 99 else 0, false, dt)
+
+		-- Tyre smoke while the wheels spin and as you leave.
+		if t > 0.35 and t < GO + 0.2 and t - lastPuff > 0.04 then
+			lastPuff = t
+			for side = -1, 1, 2 do
+				local puff: BasePart = neon("Smoke", Vector3.one * rng:NextNumber(1.2, 2.4), CFrame.new(x - 2, ground + 0.6, side * 0.6), Color3.fromRGB(80, 92, 102), fx.folder, Enum.PartType.Ball)
+				puff.Material = Enum.Material.SmoothPlastic
+				table.insert(sparks, { part = puff, vel = Vector3.new(rng:NextNumber(-14, -4), rng:NextNumber(1, 5), side * rng:NextNumber(3, 11)), born = t, life = 0.9, drag = 1.6, fall = -3 })
+			end
+		end
+		-- Streaks of light rushing past you into the camera.
+		if t > GO - 0.1 and t < STOP and t - lastStreak > 0.015 then
+			lastStreak = t
+			local a = rng:NextNumber(-0.15, math.pi + 0.15)
+			local r = rng:NextNumber(5, 13)
+			local s: BasePart = neon("Streak", Vector3.new(7, 0.12, 0.12), CFrame.new(x - 12, ground + 1 + math.sin(a) * r, math.cos(a) * r), Theme.outline:Lerp(WHITE, rng:NextNumber(0, 0.6)), fx.folder)
+			table.insert(sparks, { part = s, vel = Vector3.new(rng:NextNumber(110, 160), 0, 0), born = t, life = 0.4, drag = 0, fall = 0 })
+		end
+
+		if t >= STOP and not stopped then
+			stopped = true
+			shake(fx, 0.45)
+			showWon(fx)
+			-- Sparks sprayed out round you, off the tyres.
+			for i = 1, 26 do
+				local a = i / 26 * 2 * math.pi + rng:NextNumber(-0.1, 0.1)
+				local sp: BasePart = neon("Spark", Vector3.one * rng:NextNumber(0.2, 0.4), CFrame.new(x, ground + 1.5, 0), Theme.star:Lerp(WHITE, rng:NextNumber(0, 0.6)), fx.folder, Enum.PartType.Ball)
+				local v = rng:NextNumber(14, 26)
+				table.insert(sparks, { part = sp, vel = Vector3.new(rng:NextNumber(0, 8), math.abs(math.sin(a)) * v, math.cos(a) * v), born = t, life = rng:NextNumber(0.6, 1), drag = 1.8, fall = 26 })
+			end
+		end
+		impactFrame(fx, t, STOP)
+
+		-- A ring thrown out behind you as you stop.
+		local ru = clamp01((t - STOP) / 0.5)
+		if t >= STOP then
+			local d = 2 + 26 * (1 - (1 - ru) ^ 2)
+			ring.Size = Vector3.new(0.1, d, d)
+			ring.CFrame = CFrame.new(x0 + RUN - 3, ground + 2, 0)
+			ring.Transparency = 0.65 + 0.35 * ru
+		end
+
+		-- Fire jets either side: a big blast as you stop, then bursts.
+		if t >= STOP and t - lastJet > 0.03 then
+			lastJet = t
+			local d = t - STOP
+			local power = if d < 0.9 then 1 else 0.75 * math.max(0, math.sin((d - 0.9) * 4.5)) ^ 2
+			if power > 0.12 then
+				for side = -1, 1, 2 do
+					for k = 0, 1 do
+						local foot = Vector3.new(x0 + RUN - 1 - 3 * k, ground + 0.3, side * (4.6 + 3 * k))
+						local f: BasePart = neon("Jet", Vector3.one * rng:NextNumber(0.5, 1.1), CFrame.new(foot), FIRE_COLORS[rng:NextInteger(1, #FIRE_COLORS)], fx.folder, Enum.PartType.Ball)
+						table.insert(sparks, { part = f, vel = Vector3.new(rng:NextNumber(-1, 1), power * rng:NextNumber(16, 25), rng:NextNumber(-1.5, 1.5)), born = t, life = rng:NextNumber(0.3, 0.5), drag = 1.2, fall = -4 })
+					end
+				end
+			end
+		end
+		stepSparks(sparks, t, dt)
+
+		-- The camera comes round from the side, waits up the track, then drifts a little.
+		local s = clamp01(t / SWING)
+		s = s * s * (3 - 2 * s)
+		for _, d in stage do
+			d.part.Transparency = 1 - (1 - d.alpha) * clamp01((s - d.from) / 0.3)
+		end
+		local gate = 7.5 * easeOutBack(clamp01((t - 0.35) / 0.5))
+		local gateY = ground + BAR_HEIGHT / 2
+		left.CFrame = CFrame.new(x0 - 0.5, gateY, gate)
+		right.CFrame = CFrame.new(x0 - 0.5, gateY, -gate)
+		for i, p in lights do
+			local k = math.ceil(i / 2) / LIGHTS
+			local pulse = math.max(0, math.cos((k - t * 1.6) * 2 * math.pi)) ^ 3
+			p.Transparency = 1 - s * (0.25 + 0.7 * pulse)
+		end
+		local gu = clamp01((t - (GO - 0.3)) / 0.35)
+		local g = math.sin(math.pi * gu)
+		local nose = CFrame.new(x + 2.8, y + 0.4, 0)
+		glint[1].Size = Vector3.new(0.05, 0.02 + 0.22 * g, 0.02 + 20 * g)
+		glint[2].Size = Vector3.new(0.05, 0.02 + 9 * g, 0.02 + 0.22 * g)
+		for _, p in glint do
+			p.CFrame = nose
+			p.Transparency = if g > 0.01 then 0.1 else 1
+		end
+
+		local lateness = math.max(0, t - STOP)
+		local round = math.pi / 2 * s + 0.2 * math.sin(lateness * 0.7) * clamp01(lateness)
+		-- It circles the ride at first and the spot where you'll stop in the end.
+		local at = Vector3.new(x0 + RUN * s, ground + 2, 0)
+		local distance = CAMERA_DISTANCE + (STAND_OFF - CAMERA_DISTANCE) * s
+		local look = CFrame.lookAt(at + Vector3.new(math.sin(round) * distance, 0.6, math.cos(round) * distance), at)
+		-- Tilted up, so you're low on screen both far up the track and right in front.
+		fx.view = look * CFrame.Angles(tilt * s, 0, 0)
+	end
+end
+
+---------------------------------------------------------------------------------------
 -- Plain (no win animation equipped): a white outline swells off you and YOU WON lands.
 
 local function basic(fx: Player_, ctx: Context): Step
@@ -999,6 +1198,7 @@ local BUILDERS: { [Kind]: (Player_, Context) -> Step } = {
 	liftoff = liftoff,
 	slam = slam,
 	blackhole = blackhole,
+	headon = headon,
 	basic = basic,
 }
 
@@ -1019,6 +1219,9 @@ function WinFx.stop()
 	end
 	for _, p in fx.hiddenFinish do
 		p.LocalTransparencyModifier = 0
+	end
+	for _, sign in fx.hiddenSigns do
+		sign.Enabled = true
 	end
 	fx.folder:Destroy()
 	fx.gui:Destroy()
@@ -1045,14 +1248,29 @@ function WinFx.play(kind: Kind, ctx: Context)
 		wonAt = nil,
 		focus = Vector3.new(ctx.x, ctx.y, 0),
 		distance = CAMERA_DISTANCE,
+		view = nil,
 		shakeUntil = 0,
 		hiddenFinish = {},
+		hiddenSigns = {},
 		bike = ctx.bike,
 		extraViews = {},
 		started = os.clock(),
 		step = function() end,
 	}
 	current = fx
+	if ctx.underHud then
+		gui.DisplayOrder = -1 -- over the vignette, under the HUD
+		won.Visible = false
+		for _, bar in finishBars(ctx.x) do
+			local sign = bar:FindFirstChildOfClass("BillboardGui") :: BillboardGui?
+			if sign then
+				sign.Enabled = false -- FINISH would sit right behind the finish time
+				table.insert(fx.hiddenSigns, sign)
+			end
+		end
+	end
+	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
+	local cameraFrom = workspace.CurrentCamera.CFrame
 	fx.step = BUILDERS[kind](fx, ctx)
 	local smoothFocus = fx.focus
 	local smoothDistance = fx.distance
@@ -1075,8 +1293,22 @@ function WinFx.play(kind: Kind, ctx: Context)
 		end
 		local camera = workspace.CurrentCamera
 		camera.CameraType = Enum.CameraType.Scriptable
-		local focus = smoothFocus + offset
-		camera.CFrame = CFrame.lookAt(focus + Vector3.new(0, 2, smoothDistance), focus)
+		local target: CFrame
+		local view = fx.view
+		if view then
+			target = view * CFrame.new(offset * 0.3)
+		else
+			local focus = smoothFocus + offset
+			if ctx.underHud then
+				-- Keep the ground low on screen, clear of the numbers.
+				local viewHeight = 2 * smoothDistance * math.tan(math.rad(camera.FieldOfView) / 2)
+				focus = Vector3.new(focus.X, math.max(focus.Y, ground + GROUND_DROP * viewHeight + offset.Y), focus.Z)
+			end
+			target = CFrame.lookAt(focus + Vector3.new(0, 2, smoothDistance), focus)
+		end
+		-- Ease over from wherever the camera was instead of cutting.
+		local e = clamp01(t / CAMERA_EASE)
+		camera.CFrame = if e < 1 then cameraFrom:Lerp(target, e * e * (3 - 2 * e)) else target
 	end)
 end
 

@@ -35,6 +35,25 @@ for _, v in Vehicles.LIST do
 	end
 end
 
+-- White and very bright rides glow less; everything else keeps its own colours.
+do
+	for _, id in { "aurora", "halo", "oddball", "trophy" } do
+		local v = Vehicles.get(id) :: Vehicles.Vehicle
+		local k = Vehicles.glowScale(v.body)
+		assert(k < 0.9, `{id}: still glows at {k}`)
+	end
+	assert(Vehicles.glowScale({ 255, 255, 255 }) < 0.9, "white paint stays under the bloom threshold")
+	for _, id in { "phaser", "hatchback", "vortex", "shadow", "limo" } do
+		assert(Vehicles.glowScale((Vehicles.get(id) :: Vehicles.Vehicle).body) == 1, `{id}: should not be dimmed`)
+	end
+	local last = 0
+	for c = 0, 255, 5 do
+		local out = c * Vehicles.glowScale({ c, c, c })
+		assert(out >= last, "brighter paint must never come out darker")
+		last = out
+	end
+end
+
 -- Cars have a proper front, lights in pairs, and a driver whose head can wobble.
 for _, v in Vehicles.LIST do
 	if not v.wide then

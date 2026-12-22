@@ -1,14 +1,17 @@
 --!strict
 -- Side-view camera that follows the bike with a little look-ahead.
--- Effects: a small shake on hard landings and crashes (shared/Shake), and a gentle
--- field-of-view widen while you're going faster than normal top speed, so phase
--- feels fast without hiding the track ahead.
+-- Effects: every hit (shared/Impact) shakes the view, shoves it into the surface and snaps
+-- the zoom for a moment; and the field of view widens gently while you're going faster
+-- than normal top speed, so phase feels fast without hiding the track ahead.
+-- With the player's Reduced Motion setting on, hits don't move the camera.
 -- Big heights: the caller passes a wider distance and a downward look (from
 -- shared/CameraFrame) and the camera eases out to it, then slowly back in.
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Impact = require(ReplicatedStorage.Shared.Impact)
 local Shake = require(ReplicatedStorage.Shared.Shake)
 
 local CameraController = {}
@@ -22,6 +25,8 @@ local FOV_BOOST = 4 -- extra degrees at full phase speed
 local FOV_SMOOTHING = 3
 local PUNCH_FOV = 28 -- a launch starts this many degrees wider, then rushes in
 local PUNCH_RATE = 7 -- how fast it settles (about half a second)
+local SNAP_RATE = 6 -- how fast a hit's zoom settles (per second)
+local SNAP_MAX = 8 -- degrees
 local ZOOM_OUT_RATE = 2.5 -- easing toward a wider view (per second)
 local ZOOM_IN_RATE = 1.2 -- and back to normal, slower so it doesn't snap in on landing
 
@@ -30,10 +35,25 @@ local shake = Shake.new()
 local fov = FOV
 local distance = DISTANCE
 local lower = 0
+local snapZoom = 0 -- degrees added by the last hits, dying away
 local punch = 0 -- 1 right after a launch, dying away
 
--- Jolt the camera (0.1 nudge, 0.3 hard landing, 0.6 crash).
+-- Something hit: jolt the camera by `r`, shoving it along (dirX, dirY), a unit vector.
+function CameraController.impact(r: Impact.Recipe, dirX: number, dirY: number)
+	if GuiService.ReducedMotionEnabled then
+		return
+	end
+	Shake.add(shake, r.shake)
+	Shake.kick(shake, dirX * r.kick, dirY * r.kick)
+	snapZoom = math.clamp(snapZoom + r.zoom, -SNAP_MAX, SNAP_MAX)
+end
+
+-- A plain jolt with no direction, for moments on screen rather than in the world (the
+-- infinite end screen). 0.1 is a nudge, 0.4 a big moment.
 function CameraController.shake(amount: number)
+	if GuiService.ReducedMotionEnabled then
+		return
+	end
 	Shake.add(shake, amount)
 end
 
@@ -61,7 +81,8 @@ function CameraController.update(
 	)
 	fov += (FOV + FOV_BOOST * over - fov) * (1 - math.exp(-FOV_SMOOTHING * dt))
 	punch *= math.exp(-PUNCH_RATE * dt)
-	camera.FieldOfView = fov + PUNCH_FOV * punch
+	snapZoom *= math.exp(-SNAP_RATE * dt)
+	camera.FieldOfView = fov + PUNCH_FOV * punch + snapZoom
 	local wantD = wantDistance or DISTANCE
 	local rate = if wantD > distance then ZOOM_OUT_RATE else ZOOM_IN_RATE
 	local k = 1 - math.exp(-rate * dt)
@@ -76,6 +97,9 @@ function CameraController.update(
 	end
 	focus = current
 	local sx, sy, roll = Shake.step(shake, dt)
+	local kx, ky = Shake.stepKick(shake, dt)
+	sx += kx
+	sy += ky
 	local eye = current + Vector3.new(sx, 2 + sy, distance)
 	camera.CFrame = CFrame.lookAt(eye, current + Vector3.new(sx, sy, 0)) * CFrame.Angles(0, 0, roll)
 end
@@ -84,6 +108,7 @@ function CameraController.snap()
 	focus = nil
 	distance = DISTANCE
 	lower = 0
+	snapZoom = 0
 	Shake.reset(shake)
 end
 
