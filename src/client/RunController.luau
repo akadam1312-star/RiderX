@@ -21,6 +21,7 @@ local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local LevelView = require("./LevelView")
 local MenuUi = require("./MenuUi")
 local Music = require("./Music")
@@ -586,7 +587,9 @@ local function onRender(dt: number)
 			LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), simTime)
 		end
 	end
-	Music.update(dt, if RaceUi.isRacing() then "race" elseif isInfinite() then "infinite" else "levels", s)
+	local levelIndex = table.find(LevelRegistry.ORDER, levelId)
+	local levelMode = MusicMix.levelMode(if levelIndex then levelIndex - 1 else nil) -- ORDER[1] is the tutorial
+	Music.update(dt, if RaceUi.isRacing() then "race" elseif isInfinite() then "infinite" else levelMode, s)
 	local prof = profile
 	local gen = infiniteGen
 	local infScore: number? = nil

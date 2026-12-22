@@ -55,6 +55,21 @@ function MusicMix.playlist(mode: MusicConfig.Mode): { number }
 	return MusicConfig.tracks.levels or {}
 end
 
+-- Which soundtrack a level plays, from its number (1 = first level after the tutorial).
+-- The tutorial (0) and anything unnumbered play the main `levels` list.
+function MusicMix.levelMode(levelNumber: number?): MusicConfig.Mode
+	if levelNumber == nil or levelNumber < 1 then
+		return "levels"
+	elseif levelNumber <= 10 then
+		return "levels1"
+	elseif levelNumber <= 15 then
+		return "levels2"
+	elseif levelNumber <= 20 then
+		return "levels2b"
+	end
+	return "levels3"
+end
+
 -- Order to play `count` tracks in, shuffled with `nextInt(lo, hi)` (Random:NextInteger),
 -- never starting with `avoid` (the index that just played) when there is a choice.
 function MusicMix.shuffle(count: number, nextInt: (number, number) -> number, avoid: number?): { number }
