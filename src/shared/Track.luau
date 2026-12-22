@@ -84,7 +84,9 @@ local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Ki
 		addRange(cells.spikes, sp.x - sp.w - pad, sp.x + sp.w + pad, i)
 	end
 	for i, o in def.obstacles or {} do
-		local reach = math.max(o.hx, o.hy) * 1.5 + (if o.motion then math.abs(o.motion.dx) else 0)
+		local reach = math.max(o.hx, o.hy) * 1.5
+			+ (if o.motion then math.abs(o.motion.dx) else 0)
+			+ (if o.orbit then o.orbit.r else 0)
 		addRange(cells.obstacles, o.x - reach - pad, o.x + reach + pad, i)
 	end
 	for i, g in def.givers do
@@ -346,6 +348,12 @@ end
 -- Centre and angle of an obstacle at time t.
 function Track.obstaclePose(o: Types.ObstacleDef, t: number): (number, number, number)
 	local ox, oy = Track.motionOffset(o.motion, t)
+	local orbit = o.orbit
+	if orbit then
+		local a = (orbit.phase or 0) + orbit.spin * t
+		ox += orbit.r * math.cos(a)
+		oy += orbit.r * math.sin(a)
+	end
 	return o.x + ox, o.y + oy, (o.angle or 0) + (o.spin or 0) * t
 end
 

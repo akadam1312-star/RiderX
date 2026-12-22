@@ -359,9 +359,36 @@ local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instan
 		end
 	end
 	model.WorldPivot = CFrame.new()
-	model:PivotTo(CFrame.new(o.x, o.y, 0) * CFrame.Angles(0, 0, o.angle or 0))
+	local cx, cy, angle = Track.obstaclePose(o, 0)
+	model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
 	model.Parent = parent
 	return model
+end
+
+-- The point an orbiting hazard circles, and a faint dotted path so you can read where
+-- it will go. Neither moves or hurts, so they sit behind the hazard.
+local function buildOrbit(o: Types.ObstacleDef, orbit: Types.Orbit, parent: Instance)
+	local hub = basePart({
+		name = "OrbitPoint",
+		size = Vector3.new(0.6, 1.2, 1.2),
+		cframe = CFrame.new(o.x, o.y, 0.8) * CFrame.Angles(0, math.pi / 2, 0),
+		color = Theme.spinBar,
+		parent = parent,
+	})
+	hub.Shape = Enum.PartType.Cylinder
+	hub.Transparency = 0.3
+	local dots = math.floor(orbit.r * 5)
+	for i = 1, dots do
+		local a = math.pi * 2 * i / dots
+		local dot = basePart({
+			name = "OrbitDot",
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cframe = CFrame.new(o.x + orbit.r * math.cos(a), o.y + orbit.r * math.sin(a), 0.8),
+			color = Theme.spinBar,
+			parent = parent,
+		})
+		dot.Transparency = 0.55
+	end
 end
 
 -- Phase-jump mark: three teal chevrons on the track pointing the way.
@@ -539,6 +566,9 @@ local function addBuilders(view: LevelView)
 	for i, o in def.obstacles or {} do
 		at(o.x, function(tile)
 			track(tile, view.obstacles, i, buildObstacle(o, i, tile.folder))
+			if o.orbit then
+				buildOrbit(o, o.orbit, tile.folder)
+			end
 		end)
 	end
 	for i, sp in def.spikes do

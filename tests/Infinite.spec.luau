@@ -5,6 +5,7 @@
 local Bot = require("./helpers/Bot")
 local Fairness = require("./helpers/Fairness")
 local Infinite = require("../src/shared/Infinite")
+local LevelKit = require("../src/shared/LevelKit")
 local Track = require("../src/shared/Track")
 
 print("Infinite")
@@ -92,6 +93,56 @@ do
 		error("spinning bars never block a rider who doesn't time them", 0)
 	end
 	print(`  spinning bars need timing: ok ({dead}/12 blind runs hit one)`)
+end
+
+-- Orbiting bars: the pose circles the point while the bar turns, riding blind hits them
+-- some of the time, and the bot gets past on throttle timing alone (no phase).
+do
+	local o = {
+		kind = "bar" :: "bar",
+		x = 10,
+		y = 13,
+		hx = 7,
+		hy = 0.7,
+		spin = 2,
+		orbit = { r = 4, spin = 1, phase = 0 },
+	}
+	local x, y, angle = Track.obstaclePose(o, math.pi / 2)
+	assert(math.abs(x - 10) < 1e-6 and math.abs(y - 17) < 1e-6, "orbit position")
+	assert(math.abs(angle - math.pi) < 1e-6, "orbiting bar's own spin")
+
+	-- Each section on its own, after run-ups of many lengths so the bike arrives at
+	-- every part of the swing.
+	for _, name in { "orbit bar", "orbit pair" } do
+		local chunk
+		for _, c in Infinite.CHUNKS do
+			if c.name == name then
+				chunk = c
+			end
+		end
+		assert(chunk, `no section called {name}`)
+		local dead, stuck = 0, {}
+		for i = 0, 23 do
+			local k = LevelKit.new(-40, 0)
+			LevelKit.flat(k, 80 + i * 23)
+			chunk.build(k)
+			LevelKit.flat(k, 200) -- the finish line sits well short of the end
+			local level = Track.compile(LevelKit.build(k, "orbit", "Orbit", -80))
+			Fairness.check(name, level.def)
+			if Bot.run(level, 0, false, {}).state.status ~= "finished" then
+				dead += 1
+				-- Caught at full throttle: easing off (no phase) has to get through.
+				-- The pair may need its phase block instead.
+				local r = Bot.solve(level, 0, 60, name == "orbit pair")
+				if r.state.status ~= "finished" then
+					table.insert(stuck, i)
+				end
+			end
+		end
+		print(`  {name}: {dead}/24 blind runs hit it`)
+		assert(dead > 0, `{name} never blocks a rider who doesn't time it`)
+		assert(#stuck == 0, `{name}: bot stuck on run-ups {table.concat(stuck, ", ")}`)
+	end
 end
 
 -- Distance points: one per Config.Score.distanceMeters, on top of flips and sections.

@@ -209,6 +209,32 @@ function LevelKit.spinBar(k: Kit, offset: number, height: number, length: number
 	})
 end
 
+-- A spin bar that also circles a point: it turns about its own middle (`spin`) while
+-- that middle goes round a point `height` above flat ground, `offset` ahead, at distance
+-- `radius` (`orbit` rad/s, starting `phase` radians round). Keep height - radius -
+-- length / 2 above zero so the tips clear the track, and height - radius well above the
+-- bike so there is a way under.
+function LevelKit.orbitBar(k: Kit, offset: number, o: {
+	height: number,
+	radius: number,
+	length: number,
+	spin: number,
+	orbit: number,
+	angle: number?,
+	phase: number?,
+})
+	table.insert(k.obstacles, {
+		kind = "bar" :: "bar",
+		x = k.x + offset,
+		y = k.y + o.height,
+		hx = o.length / 2,
+		hy = 0.7,
+		spin = o.spin,
+		angle = o.angle,
+		orbit = { r = o.radius, spin = o.orbit, phase = o.phase },
+	})
+end
+
 -- Steep ramp that sends you up nearly vertically, over a crest, and down a long slope
 -- on the far side: ride up, flip, land on the way down.
 function LevelKit.peak(k: Kit, rise: number, drop: number, len: number?)

@@ -33,6 +33,15 @@ export type MoverDef = {
 -- Lethal hazard unless phasing. "box" is a (spiked) rectangle that can spin; "saw" is a
 -- disc; "bar" is a long spiked bar spinning on a pivot above the track (time it and ride
 -- under it while it's flat). Bars collide like boxes.
+--
+-- With `orbit`, x/y is a fixed point the hazard circles at distance r, on top of its own
+-- spin. orbit.spin is rad/s (sign = direction), orbit.phase the starting angle round it.
+export type Orbit = {
+	r: number,
+	spin: number,
+	phase: number?,
+}
+
 export type ObstacleDef = {
 	kind: "box" | "saw" | "bar",
 	x: number,
@@ -42,6 +51,7 @@ export type ObstacleDef = {
 	spin: number?, -- rad/s
 	angle: number?, -- starting angle
 	motion: Motion?,
+	orbit: Orbit?,
 }
 
 -- A rotating outline (square or triangle) you can ride on, like a floating platform
