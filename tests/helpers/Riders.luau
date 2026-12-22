@@ -1,7 +1,7 @@
 --!strict
 -- A crowd of made-up players, to compare how hard levels are. Each one holds its own
 -- pace, tries its own number of flips, stops a spin a little early or late, presses phase
--- at its own distance from a hazard, and is a bit off when timing a wall. The share that
+-- at its own distance from a hazard, and is a bit off when timing a wall or a saw. The share that
 -- finishes on the first try says how hard the level is (against other levels: real
 -- players also learn, which this doesn't model).
 
@@ -21,7 +21,8 @@ function Riders.send(level: Track.CompiledLevel, count: number, seed: number): C
 	for _ = 1, 10 do
 		between(0, 1)
 	end
-	local lead = Bot.lead
+	local lead, reads = Bot.lead, Bot.reads
+	Bot.reads = true
 	local crowd: Crowd = { finished = 0, riders = count, deaths = {} }
 	for _ = 1, count do
 		Bot.cruise = between(55, 95) -- over 90 is flat out
@@ -40,7 +41,7 @@ function Riders.send(level: Track.CompiledLevel, count: number, seed: number): C
 			crowd.deaths[where] = (crowd.deaths[where] or 0) + 1
 		end
 	end
-	Bot.cruise, Bot.lead, Bot.slip, Bot.late = nil, lead, nil, nil
+	Bot.cruise, Bot.lead, Bot.slip, Bot.late, Bot.reads = nil, lead, nil, nil, reads
 	return crowd
 end
 

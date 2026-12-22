@@ -15,6 +15,7 @@
 -- (say, during a rolling update) never wipes a field a newer one saved.
 
 local Achievements = require("./Achievements")
+local DailyLevels = require("./DailyLevels")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
 local LevelRegistry = require("./LevelRegistry")
@@ -47,6 +48,8 @@ export type Profile = {
 	cleared: { string }, -- level ids finished at least once
 	settings: { [string]: Settings.Value }, -- see shared/Settings; only non-default values
 	stars: { [string]: number }, -- levelId -> best star rating (1-3), only ever grows
+	dailyStars: { [string]: number }, -- daily level id (one per day) -> best stars
+	dailyShards: { [string]: number }, -- daily level id -> shards it has paid
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 }
 
@@ -83,6 +86,8 @@ function ProfileData.new(): Profile
 		cleared = {},
 		settings = {},
 		stars = {},
+		dailyStars = {},
+		dailyShards = {},
 		eggs = {},
 	}
 end
@@ -195,6 +200,21 @@ function ProfileData.sanitize(value: unknown): Profile
 			end
 		end
 	end
+	-- Any daily id is kept, even of a level that has since been dropped: what it paid may
+	-- have been spent.
+	local function dailies(from: unknown, into: { [string]: number }, limit: number)
+		if typeof(from) ~= "table" then
+			return
+		end
+		for id, value in from :: { [unknown]: unknown } do
+			local n = count(value, limit)
+			if typeof(id) == "string" and string.match(id, "^daily%-%l+%-%d+$") and n and n > 0 then
+				into[id] = n
+			end
+		end
+	end
+	dailies(t.dailyStars, p.dailyStars, Stars.MAX)
+	dailies(t.dailyShards, p.dailyShards, DailyLevels.MAX_SHARDS)
 	return p
 end
 
@@ -215,7 +235,25 @@ function ProfileData.balance(p: Profile, purchased: number): number
 	for _, n in p.stars do
 		total += Stars.shardsFor(n)
 	end
+	for _, n in p.dailyShards do
+		total += n
+	end
 	return total - ProfileData.spent(p)
+end
+
+-- Rate a finished daily level. Returns the best stars before and after, and the shards
+-- this added: like a level's star shards, only the improvement pays.
+function ProfileData.rateDaily(p: Profile, id: string, stars: number): (number, number, number)
+	local before = p.dailyStars[id] or 0
+	local after = math.max(before, math.clamp(math.floor(stars), 0, Stars.MAX))
+	if after == 0 then
+		return 0, 0, 0
+	end
+	local paid = p.dailyShards[id] or 0
+	local due = math.max(paid, math.min(DailyLevels.shardsFor(id, after), DailyLevels.MAX_SHARDS))
+	p.dailyStars[id] = after
+	p.dailyShards[id] = if due > 0 then due else nil
+	return before, after, due - paid
 end
 
 function ProfileData.spent(p: Profile): number
@@ -370,6 +408,12 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		union(out.eggs, src.eggs)
 		for levelId, n in src.stars do
 			out.stars[levelId] = math.max(out.stars[levelId] or 0, n)
+		end
+		for id, n in src.dailyStars do
+			out.dailyStars[id] = math.max(out.dailyStars[id] or 0, n)
+		end
+		for id, n in src.dailyShards do
+			out.dailyShards[id] = math.max(out.dailyShards[id] or 0, n)
 		end
 	end
 	out.equipped = if table.find(out.owned, choices.equipped) then choices.equipped else mine.equipped

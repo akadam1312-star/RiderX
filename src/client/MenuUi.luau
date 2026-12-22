@@ -14,6 +14,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local DebugUi = require("./DebugUi")
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local GlassFx = require("./GlassFx")
@@ -23,6 +24,7 @@ local Music = require("./Music")
 local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local World = require("./World")
@@ -31,6 +33,8 @@ export type Callbacks = {
 	play: () -> (),
 	infinite: () -> (),
 	menu: () -> (), -- the in-game MENU button
+	daily: (string) -> (), -- ride a daily level, by id
+	dailyStars: (string) -> number, -- your best stars on one
 }
 
 local MenuUi = {}
@@ -131,6 +135,11 @@ local column: CanvasGroup? = nil -- title and buttons, hidden while a panel is o
 local back: TextButton? = nil
 local playSub: TextLabel? = nil
 local cards: { Card } = {}
+local callbacks: Callbacks
+local dailyCards: { TextButton } = {} -- today's easier and harder level, on the right
+local dailyIds: { string } = {}
+local dailyTimer: TextLabel? = nil
+local dailyMinute = -1 -- what the countdown shows, in minutes
 local loops: { Tween } = {} -- shimmer and pulse, only run while the menu is up
 local opened = false
 local columnShown = false
@@ -918,6 +927,75 @@ local function launch(button: TextButton, input: InputObject, go: () -> ())
 	go()
 end
 
+local function dailySub(d: DailyLevels.Daily, stars: number): string
+	local top = d.shards[3]
+	if stars == 0 then
+		return `{if d.tier == "hard" then "HARDER" else "EASIER"}   ·   up to {top} shards`
+	elseif stars < 3 then
+		return `{Stars.text(stars)}   {d.shards[stars]} of {top} shards`
+	end
+	return `{Stars.text(stars)}   all {top} shards`
+end
+
+-- Show today's daily levels: their names, your stars and shards, and the time left.
+function MenuUi.refreshDaily()
+	if #dailyCards == 0 then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	for i, d in DailyLevels.on(DailyLevels.dayOf(now)) do
+		dailyIds[i] = d.id
+		local b = dailyCards[i]
+		local label = b:FindFirstChild("Label", true) :: TextLabel?
+		local sub = b:FindFirstChild("Sub", true) :: TextLabel?
+		if label and sub then
+			label.Text = string.upper(d.name)
+			sub.Text = dailySub(d, callbacks.dailyStars(d.id))
+		end
+	end
+	dailyMinute = math.ceil(DailyLevels.secondsLeft(now) / 60)
+	if dailyTimer then
+		local hours, minutes = dailyMinute // 60, dailyMinute % 60
+		dailyTimer.Text = `NEW IN {if hours > 0 then `{hours}H {minutes}M` else `{minutes}M`}`
+	end
+end
+
+-- Two cards at the bottom right, away from the column: these are courses of the day, not
+-- another menu entry.
+local function buildDaily(parent: Instance)
+	local x, width = 0.7, 0.265
+	local heading = quietLabel(parent, "DailyHeading", "DAILY LEVELS", Theme.text)
+	heading.Font = FONT
+	heading.Size = UDim2.fromScale(width * 0.6, 0.034)
+	heading.Position = UDim2.fromScale(x, 0.597)
+	local timer = quietLabel(parent, "DailyTimer", "", SUB_TEXT)
+	timer.TextXAlignment = Enum.TextXAlignment.Right
+	timer.Size = UDim2.fromScale(width * 0.4, 0.024)
+	timer.Position = UDim2.fromScale(x + width * 0.6, 0.606)
+	dailyTimer = timer
+	for i = 1, 2 do
+		local pos = UDim2.fromScale(x, 0.645 + (i - 1) * 0.112)
+		local b = card(parent, `Daily{i}`, "", "", nil, UDim2.fromScale(width, 0.098), pos, false)
+		GlassFx.breakable(b)
+		b.Activated:Connect(function(input: InputObject)
+			launch(b, input, function()
+				callbacks.daily(dailyIds[i])
+			end)
+		end)
+		dailyCards[i] = b
+	end
+	MenuUi.refreshDaily()
+	-- The countdown, and the new pair at midnight UTC.
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			if opened and math.ceil(DailyLevels.secondsLeft(workspace:GetServerTimeNow()) / 60) ~= dailyMinute then
+				MenuUi.refreshDaily()
+			end
+		end
+	end)
+end
+
 local function fadeWave(show: boolean)
 	for i, f in waveTicks do
 		local lit = 0.4 * math.sin((i - 0.5) / WAVE_TICKS * math.pi)
@@ -928,6 +1006,7 @@ end
 -- Call after every other UI module has built, so their buttons and panels exist.
 function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	hudRef = hud
+	callbacks = cb
 
 	local frame = Instance.new("Frame")
 	frame.Name = "MainMenu"
@@ -1058,6 +1137,8 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		)
 	end
 
+	buildDaily(col)
+
 	local build = quietLabel(col, "Build", Config.BUILD, INDEX_TEXT)
 	buildLabel = build
 	build.Size = UDim2.fromScale(0.2, 0.024)
@@ -1156,6 +1237,7 @@ function MenuUi.open(levelName: string)
 	if playSub then
 		playSub.Text = string.upper(levelName)
 	end
+	MenuUi.refreshDaily()
 	if root then
 		root.Visible = true
 	end
@@ -1185,7 +1267,8 @@ function MenuUi.open(levelName: string)
 		end
 	end
 	for i, b in sliding do
-		Motion.slideIn(b, UDim2.fromScale(-0.1, 0), 0.06 * i)
+		local side = if table.find(dailyCards, b :: any) then 0.1 else -0.1 -- in from the edge it's on
+		Motion.slideIn(b, UDim2.fromScale(side, 0), 0.06 * i)
 	end
 	if not Motion.reduced() then
 		for _, t in loops do
@@ -1219,7 +1302,8 @@ function MenuUi.close()
 			local throw = UDim2.fromScale(x / distance * BLAST, y / distance * BLAST)
 			Motion.slideOut(c.button, throw, 0.08 * distance)
 		else
-			Motion.slideOut(c.button, UDim2.fromScale(-0.2, 0), 0.015 * (i - 1))
+			local side = if table.find(dailyCards, c.button) then 0.2 else -0.2
+			Motion.slideOut(c.button, UDim2.fromScale(side, 0), 0.015 * (i - 1))
 		end
 	end
 	if column then

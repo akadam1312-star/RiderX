@@ -12,6 +12,7 @@ local AchievementService = require("./AchievementService")
 local BestTimes = require("./BestTimes")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
+local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
@@ -34,6 +35,7 @@ type Run = {
 	received: number, -- ticks of input received so far
 	startClock: number,
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
+	daily: ("open" | "debug")?, -- a daily level: one of today's, or another tried from the debug menu
 	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
 }
 
@@ -186,8 +188,17 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local gained = Profiles.bankShards(player, run.levelId, s.shards)
 		-- Stars from this run's score and time; a better rating pays the shard difference.
 		local rate = Stars.rate(run.levelId, s.score, ticks)
-		local starsBefore, starsAfter = Profiles.submitStars(player, run.levelId, rate.stars)
-		local starShards = Stars.shardsFor(starsAfter) - Stars.shardsFor(starsBefore)
+		local starsAfter, starShards = 0, 0
+		if run.daily == nil then
+			local starsBefore, starsNow = Profiles.submitStars(player, run.levelId, rate.stars)
+			starsAfter = starsNow
+			starShards = Stars.shardsFor(starsNow) - Stars.shardsFor(starsBefore)
+		elseif run.daily == "open" then
+			local _, bestStars, paid = Profiles.submitDaily(player, run.levelId, rate.stars)
+			starsAfter, starShards = bestStars, paid
+		else
+			starsAfter = rate.stars -- a debug try: rated, but not saved or paid
+		end
 		gained += starShards
 		result = {
 			kind = "finish",
@@ -204,7 +215,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			timeBonus = rate.timeBonus,
 			rating = rate.rating,
 		}
-		if gained > 0 then -- the one sent with the XP was before these
+		if gained > 0 or run.daily == "open" then -- the one sent with the XP was before these
 			ShopService.sendProfile(player)
 		end
 	else
@@ -263,6 +274,11 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		level = LevelRegistry.get(levelId) :: Track.CompiledLevel
 	end
 
+	local daily: ("open" | "debug")? = nil
+	if DailyLevels.parse(levelId) then
+		daily = if DailyLevels.isOpen(levelId, workspace:GetServerTimeNow()) then "open" else "debug"
+	end
+
 	local runId = d.nextRunId
 	d.nextRunId += 1
 	d.run = {
@@ -276,6 +292,7 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		startClock = now,
 		ghost = if isInfinite then nil else Ghost.newRecording(),
 		gen = gen,
+		daily = daily,
 	}
 	if not isInfinite then
 		ensureLoaded(player, d, levelId)
@@ -304,7 +321,12 @@ local function onRequestStart(player: Player, levelId: unknown)
 		end
 		return
 	end
-	if levelId ~= Infinite.ID and not LevelRegistry.get(levelId) then
+	if DailyLevels.parse(levelId) then
+		-- Only today's (checked before the course is built). Debug users can try any.
+		if not DailyLevels.isOpen(levelId, workspace:GetServerTimeNow()) and not ShopService.isDebugUser(player) then
+			return
+		end
+	elseif levelId ~= Infinite.ID and not LevelRegistry.get(levelId) then
 		return
 	end
 	startRun(player, d, levelId, nil)

@@ -873,6 +873,10 @@ local TILE = 100
 local BEHIND = 250 -- studs of level kept built behind the camera
 local AHEAD = 320 -- and ahead of it
 
+-- Things that roam the whole level (the Chase's saw) don't belong to one strip. They go in
+-- this tile, which is always built.
+local ROAMING = -1000000
+
 local function tileOf(x: number): number
 	return math.floor(x / TILE)
 end
@@ -916,7 +920,8 @@ local function addBuilders(view: LevelView)
 		end)
 	end
 	for i, o in def.obstacles or {} do
-		at(o.x, function(tile)
+		local roams = o.motion ~= nil and math.abs(o.motion.dx) > TILE
+		at(if roams then ROAMING * TILE else o.x, function(tile)
 			track(tile, view.obstacles, i, buildObstacle(o, i, tile.folder))
 			if o.orbit then
 				buildOrbit(o, o.orbit, tile.folder)
@@ -1088,13 +1093,14 @@ local function stream(view: LevelView, cameraX: number)
 		return
 	end
 	for t in view.tiles do
-		if t < first or t > last then
+		if t ~= ROAMING and (t < first or t > last) then
 			dropTile(view, t)
 		end
 	end
 	for t = first, last do
 		makeTile(view, t)
 	end
+	makeTile(view, ROAMING)
 	view.firstTile, view.lastTile = first, last
 end
 

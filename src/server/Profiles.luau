@@ -18,6 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
+local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -46,6 +47,7 @@ export type ProfileView = {
 	stats: { [string]: number }, -- every achievement stat, stored and derived
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
 	stars: { [string]: number }, -- best star rating per level
+	dailyStars: { [string]: number }, -- best stars on the latest daily levels
 	levelCount: number,
 	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
@@ -253,6 +255,9 @@ function Profiles.bankShards(player: Player, levelId: string, indices: { number 
 		return 0
 	end
 	local count = #(level.def.shards or {})
+	if count == 0 then
+		return 0
+	end
 	local list = p.collected[levelId] or {}
 	p.collected[levelId] = list
 	local gained = 0
@@ -281,6 +286,20 @@ function Profiles.submitStars(player: Player, levelId: string, stars: number): (
 		Profiles.save(player)
 	end
 	return before, after
+end
+
+-- Rate a finished daily level and pay for any improvement. Returns the best stars before
+-- and after, and the shards added.
+function Profiles.submitDaily(player: Player, id: string, stars: number): (number, number, number)
+	local p = profiles[player]
+	if not p then
+		return 0, 0, 0
+	end
+	local before, after, gained = ProfileData.rateDaily(p, id, stars)
+	if after > before or gained > 0 then
+		Profiles.save(player)
+	end
+	return before, after, gained
 end
 
 -- Bank shards picked up on an infinite run (every run's shards count, finished or
@@ -478,6 +497,8 @@ function Profiles.debugResetShards(player: Player)
 	p.epoch += 1
 	p.collected = {}
 	p.stars = {}
+	p.dailyStars = {}
+	p.dailyShards = {}
 	p.infiniteShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
 	Profiles.save(player)
@@ -639,6 +660,19 @@ local function settingsView(p: Profile): { [string]: Settings.Value }
 	return out
 end
 
+-- Daily stars go back forever; the client only needs the days that can still be played.
+local function recentDailies(p: Profile): { [string]: number }
+	local out: { [string]: number } = {}
+	local yesterday = DailyLevels.dayOf(workspace:GetServerTimeNow()) - 1
+	for id, n in p.dailyStars do
+		local _, day = DailyLevels.parse(id)
+		if day >= yesterday then
+			out[id] = n
+		end
+	end
+	return out
+end
+
 function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 	local p = profiles[player]
 	if not p then
@@ -661,6 +695,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		stats = Profiles.stats(p),
 		settings = settingsView(p),
 		stars = table.clone(p.stars),
+		dailyStars = recentDailies(p),
 		levelCount = #LevelRegistry.ORDER,
 		saving = Profiles.problem() == nil,
 		debug = isDebug,

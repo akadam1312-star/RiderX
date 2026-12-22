@@ -6,6 +6,8 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local DailyCourses = require(ReplicatedStorage.Shared.DailyCourses)
+local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Hud = require("./Hud")
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -16,6 +18,7 @@ local WinFx = require("./WinFx")
 
 export type Callbacks = {
 	playWin: (WinFx.Kind) -> (),
+	playDaily: (string) -> (),
 	testBox: (Progression.Reward) -> (),
 }
 
@@ -65,8 +68,8 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	local panel = Hud.panel(hud, "DebugPanel")
 	panel.Size = UDim2.fromScale(0.46, 0.62)
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromScale(0.46, 0.09)
-	grid.CellPadding = UDim2.fromScale(0.03, 0.025)
+	grid.CellSize = UDim2.fromScale(0.46, 0.085)
+	grid.CellPadding = UDim2.fromScale(0.03, 0.022)
 	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	grid.VerticalAlignment = Enum.VerticalAlignment.Center
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
@@ -126,6 +129,23 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 		cb.testBox(BOX_PREVIEWS[boxIndex].reward)
 		boxIndex = boxIndex % #BOX_PREVIEWS + 1
 		self.Text = `PREVIEW BOX, NO PRIZE: {BOX_PREVIEWS[boxIndex].label}`
+	end)
+
+	-- Every version of every daily level in turn. Stars and shards only count on today's two.
+	local dailies: { { id: string, label: string } } = {}
+	for _, e in DailyLevels.LEVELS do
+		local course = DailyCourses.find(e.key)
+		for v in e.versions do
+			local name = if course then string.upper(course.name) else e.key
+			table.insert(dailies, { id = DailyLevels.versionId(e, v), label = `TRY DAILY: {name} {v}` })
+		end
+	end
+	local dailyIndex = 1
+	add(dailies[1].label, function(self)
+		Hud.closePanels(hud)
+		cb.playDaily(dailies[dailyIndex].id)
+		dailyIndex = dailyIndex % #dailies + 1
+		self.Text = dailies[dailyIndex].label
 	end)
 
 	b.Activated:Connect(function()

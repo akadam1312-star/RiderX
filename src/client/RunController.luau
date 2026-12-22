@@ -18,6 +18,7 @@ local FinishUi = require("./FinishUi")
 local Fx = require("./Fx")
 local GlassFx = require("./GlassFx")
 local Config = require(ReplicatedStorage.Shared.Config)
+local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Hud = require("./Hud")
 local Impact = require(ReplicatedStorage.Shared.Impact)
@@ -65,7 +66,8 @@ local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
-local lastLevelId = levelId -- what PLAY on the main menu rides (never infinite)
+local lastLevelId = levelId -- what PLAY on the main menu rides (never infinite or a daily level)
+local dailyTier: DailyLevels.Tier? = nil -- set while on a daily level
 local menuState: Types.BikeState? = nil -- the parked bike behind the main menu
 
 local runId: number? = nil
@@ -104,6 +106,7 @@ type ProfileView = {
 	achieved: { string },
 	stats: { [string]: number },
 	stars: { [string]: number }, -- best star rating per level
+	dailyStars: { [string]: number }, -- best stars on today's daily levels
 	levelCount: number,
 	debug: boolean,
 }
@@ -122,6 +125,33 @@ local function requestStart()
 	requestedAt = now
 	awaitingStart = true
 	Remotes.RequestStart:FireServer(levelId)
+end
+
+local function serverTime(): number
+	return workspace:GetServerTimeNow()
+end
+
+local function dailyStars(id: string): number
+	local prof = profile
+	return if prof then prof.dailyStars[id] or 0 else 0
+end
+
+-- After a daily level: the other one of today's, if you haven't finished it yet.
+local function otherDaily(): string?
+	if dailyTier then
+		for _, d in DailyLevels.on(DailyLevels.dayOf(serverTime())) do
+			if d.id ~= levelId and d.tier ~= dailyTier and dailyStars(d.id) == 0 then
+				return d.id
+			end
+		end
+	end
+	return nil
+end
+
+-- A daily level whose day is over: the server won't start it any more.
+local function dailyIsOver(): boolean
+	local prof = profile
+	return dailyTier ~= nil and not (prof and prof.debug) and not DailyLevels.isOpen(levelId, serverTime())
 end
 
 local function isInfinite(): boolean
@@ -154,6 +184,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	if id == Infinite.ID then
 		-- The course is built once the server sends the seed (a new one every run).
 		levelId = id
+		dailyTier = nil
 		infiniteGen = nil
 		if levelView then
 			LevelView.destroy(levelView)
@@ -165,7 +196,11 @@ local function loadLevel(id: string, waitForServer: boolean?)
 			return
 		end
 		levelId = id
-		lastLevelId = id
+		local daily = DailyLevels.parse(id)
+		dailyTier = if daily then daily.tier else nil
+		if not daily then
+			lastLevelId = id
+		end
 		showLevel(nextLevel)
 	end
 	local b = bests[id]
@@ -184,7 +219,15 @@ local function loadLevel(id: string, waitForServer: boolean?)
 		awaitingStart = false
 		return
 	end
-	Hud.showMessage(hud, string.upper(name), "Hold to ride")
+	local tip = "Hold to ride"
+	if dailyTier then
+		for _, d in DailyLevels.on(DailyLevels.dayOf(serverTime())) do
+			if d.id == id then
+				tip = d.tip
+			end
+		end
+	end
+	Hud.showMessage(hud, string.upper(name), tip)
 	requestStart()
 end
 
@@ -429,7 +472,10 @@ local function onRunResult(id: unknown, r: unknown)
 		pressesAtEnd = InputController.pressCount()
 		return
 	end
-	local retryHint = if LevelRegistry.nextId(levelId) then `{tap} for next level` else `{tap} to ride again`
+	local retryHint = if otherDaily()
+		then `{tap} for today's other daily level`
+		elseif LevelRegistry.nextId(levelId) then `{tap} for next level`
+		else `{tap} to ride again`
 	if res.kind == "finish" and res.ticks then
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
 		local hint = if res.isBest then `Ghost saved  ·  {retryHint}` else retryHint
@@ -546,6 +592,7 @@ local function onProfile(data: unknown)
 		achieved = if typeof(d.achieved) == "table" then d.achieved else {},
 		stats = if typeof(d.stats) == "table" then d.stats else {},
 		stars = if typeof(d.stars) == "table" then d.stars else {},
+		dailyStars = if typeof(d.dailyStars) == "table" then d.dailyStars else {},
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		debug = d.debug == true,
 	}
@@ -562,6 +609,7 @@ local function onProfile(data: unknown)
 	ShopUi.refresh(view)
 	InventoryUi.refresh(view)
 	AchievementsUi.refresh(view)
+	MenuUi.refreshDaily()
 	DebugUi.setAllowed(view.debug)
 	local lv = levelView
 	if lv then
@@ -626,6 +674,16 @@ end
 
 local function maybeRetry()
 	local now = os.clock()
+	if (awaitingStart or endedAt) and dailyIsOver() and not MenuUi.isOpen() then
+		-- Midnight UTC passed: back to the menu, where the new pair is waiting.
+		if awaitingStart or result == nil or now - resultAt > 4 then
+			awaitingStart = false
+			endedAt = nil
+			openMenu()
+			Hud.showNotice(hud, "New daily levels are out!")
+		end
+		return
+	end
 	if awaitingStart then
 		if now - requestedAt > START_RETRY then
 			requestStart() -- the request or its answer was lost (or hit the server cooldown)
@@ -647,7 +705,7 @@ local function maybeRetry()
 			-- The first press shows the full score; the next one rides again.
 			pressesAtEnd = InputController.pressCount()
 		elseif pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel then
-			local nextId = LevelRegistry.nextId(levelId)
+			local nextId = otherDaily() or LevelRegistry.nextId(levelId)
 			if nextId then
 				loadLevel(nextId)
 			else
@@ -733,6 +791,7 @@ local function onRender(dt: number)
 		then "race"
 		elseif MenuUi.isOpen() then "menu"
 		elseif isInfinite() then "infinite"
+		elseif dailyTier then (if dailyTier == "hard" then "dailyHard" else "dailyEasy")
 		else MusicMix.levelMode(levelNumber)
 	Music.update(dt, musicMode, s)
 	local prof = profile
@@ -787,6 +846,7 @@ function RunController.start()
 		playWin = function(kind: WinFx.Kind)
 			playWin(kind)
 		end,
+		playDaily = playFromMenu,
 		testBox = function(reward: Progression.Reward)
 			BoxOpening.play(reward)
 		end,
@@ -852,10 +912,6 @@ function RunController.start()
 		table.insert(entries, { id = id, name = def.name })
 	end
 	table.insert(entries, { id = Infinite.ID, name = "INFINITE" })
-	for _, id in LevelRegistry.EXAMPLES do
-		local def = (LevelRegistry.get(id) :: Track.CompiledLevel).def
-		table.insert(entries, { id = id, name = `DAILY EXAMPLE: {def.name}` })
-	end
 	Hud.buildLevelSelect(hud, entries, playFromMenu)
 	MenuUi.build(hud, {
 		play = function()
@@ -865,6 +921,8 @@ function RunController.start()
 			playFromMenu(Infinite.ID)
 		end,
 		menu = openMenu,
+		daily = playFromMenu,
+		dailyStars = dailyStars,
 	})
 
 	openMenu()

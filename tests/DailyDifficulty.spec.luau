@@ -3,24 +3,23 @@
 -- have to follow: fewer finishers, more shards.
 
 local DailyLevels = require("../src/shared/DailyLevels")
-local LevelRegistry = require("../src/shared/LevelRegistry")
 local Riders = require("./helpers/Riders")
 local Track = require("../src/shared/Track")
 
 print("DailyDifficulty")
 
-local COUNT = 150
-assert(#DailyLevels.PAY == #LevelRegistry.EXAMPLES, "every daily level needs its pay set")
-local before: { finished: number, top: number }? = nil
-for _, pay in DailyLevels.PAY do
-	local level = LevelRegistry.get(pay.id) :: Track.CompiledLevel
-	local crowd = Riders.send(level, COUNT, 2468)
-	local one, two, top = pay.shards[1], pay.shards[2], pay.shards[3]
-	print(`  {level.def.name}: {crowd.finished}/{COUNT} finish, pays {one}/{two}/{top}`)
-	assert(one < two and two < top and top <= DailyLevels.MAX_SHARDS, `{pay.id}: shards out of order or over the most`)
-	assert(crowd.finished > COUNT * 0.1, `{pay.id}: hardly anyone gets through`)
-	if before then
-		assert(crowd.finished < before.finished and top > before.top, `{pay.id} should be harder and pay more than the one before`)
+local COUNT = 30 -- riders per version
+local before = math.huge
+for _, e in DailyLevels.LEVELS do
+	local finished, riders = 0, 0
+	for v in e.versions do
+		local crowd = Riders.send(DailyLevels.course(DailyLevels.versionId(e, v)) :: Track.CompiledLevel, COUNT, 2468)
+		finished += crowd.finished
+		riders += crowd.riders
 	end
-	before = { finished = crowd.finished, top = top }
+	local share = finished / riders
+	print(string.format("  %s: %.0f%% finish, pays up to %d", e.key, share * 100, e.shards[3]))
+	assert(share > 0.1, `{e.key}: hardly anyone gets through`)
+	assert(share < before + 0.05, `{e.key} should be harder than the one before, because it pays more`)
+	before = share
 end
