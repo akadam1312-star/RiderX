@@ -1,40 +1,30 @@
 --!strict
--- Player profile: which shards they've banked, which rides they own and which one is
--- equipped. Saved in a DataStore.
+-- Player profile: shards banked, rides and win animations owned, XP, loot boxes,
+-- achievements, levels cleared and settings. Saved in a DataStore so it follows the
+-- player between sessions and servers. What a profile holds and how two copies merge
+-- is in shared/ProfileData.
 --
 -- The shard balance is never stored as a number. It is worked out from what the
--- player has collected or bought (see Purchases) minus the price of what they own (plus any debug bonus). Saves
--- merge by union, so two servers writing at once can never lose a shard or a ride,
--- and nothing can be duplicated. A debug reset bumps `epoch`, which wins over older
--- data instead of merging with it.
+-- player has collected or bought (see Purchases) minus the price of what they own
+-- (plus any debug bonus).
+--
+-- When it saves: right after anything changes (in the background, coalesced), on an
+-- autosave every minute for anything not yet written, when the player leaves, and for
+-- everyone still in the server when it shuts down (BindToClose).
 
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
+local Settings = require(ReplicatedStorage.Shared.Settings)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
-export type Profile = {
-	v: number,
-	epoch: number,
-	collected: { [string]: { number } }, -- levelId -> banked shard indices
-	owned: { string }, -- vehicle ids (the starter is always owned)
-	equipped: string,
-	bonus: number, -- shards granted from the debug menu
-	bestInfinite: number, -- infinite mode high score
-	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
-	xp: number, -- total XP (sets the player level)
-	opened: number, -- loot boxes opened; what each held is worked out from the box number
-	ownedFx: { string }, -- win animations bought
-	equippedFx: string, -- win animation that plays when you win ("" = plain)
-	achieved: { string }, -- achievement ids unlocked
-	stats: { [string]: number }, -- achievement counters (Achievements.STORED_STATS), only ever grow
-	cleared: { string }, -- level ids finished at least once
-}
+export type Profile = ProfileData.Profile
 
 -- What the client is told.
 export type ProfileView = {
@@ -49,15 +39,22 @@ export type ProfileView = {
 	equippedFx: string,
 	achieved: { string },
 	stats: { [string]: number }, -- every achievement stat, stored and derived
+	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
 	levelCount: number,
+	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
 }
 
-local SCHEMA_VERSION = 1
 local STORE_NAME = "Profiles_v1"
 local MAX_ATTEMPTS = 4
-local MAX_BONUS = 100000
-local MAX_SCORE = 1e9
+local MAX_BONUS = ProfileData.MAX_BONUS
+local MAX_SCORE = ProfileData.MAX_SCORE
+local AUTOSAVE_SECONDS = 60
+local SHUTDOWN_SECONDS = 25 -- Roblox gives BindToClose 30
+
+local ACCESS_HELP = "Player data can't be saved here. In Studio: File > Game Settings > Security > "
+	.. "turn on 'Enable Studio Access to API Services' (the place must be published to Roblox first: "
+	.. "File > Publish to Roblox). Live servers save normally."
 
 local Profiles = {}
 
@@ -74,180 +71,40 @@ do
 end
 
 local profiles: { [Player]: Profile } = {}
+local synced: { [Player]: boolean } = {} -- true once the profile matches what's stored
+local unsaved: { [Player]: boolean } = {} -- changed (or a save failed) since the last good save
 local dirty: { [Player]: boolean } = {}
 local saving: { [Player]: boolean } = {}
 local pendingSaves = 0
+local accessDenied = false
+local closing = false
 
-local function newProfile(): Profile
-	return {
-		v = SCHEMA_VERSION,
-		epoch = 0,
-		collected = {},
-		owned = { Vehicles.STARTER_ID },
-		equipped = Vehicles.STARTER_ID,
-		bonus = 0,
-		bestInfinite = 0,
-		infiniteShards = 0,
-		xp = 0,
-		opened = 0,
-		ownedFx = {},
-		equippedFx = "",
-		achieved = {},
-		stats = {},
-		cleared = {},
-	}
-end
-
--- Rebuild a profile from stored data, keeping only what is valid today.
-local function sanitize(value: unknown): Profile
-	local p = newProfile()
-	if typeof(value) ~= "table" then
-		return p
+-- Says why saving doesn't work here, or nil if it does.
+function Profiles.problem(): string?
+	if not store or accessDenied then
+		return ACCESS_HELP
 	end
-	local t = value :: any
-	if typeof(t.epoch) == "number" then
-		p.epoch = math.floor(t.epoch)
-	end
-	if typeof(t.bonus) == "number" then
-		p.bonus = math.clamp(math.floor(t.bonus), 0, MAX_BONUS)
-	end
-	if typeof(t.xp) == "number" and t.xp == t.xp then
-		p.xp = math.clamp(math.floor(t.xp), 0, MAX_SCORE)
-	end
-	if typeof(t.opened) == "number" and t.opened == t.opened then
-		p.opened = math.clamp(math.floor(t.opened), 0, 10000)
-	end
-	if typeof(t.bestInfinite) == "number" and t.bestInfinite == t.bestInfinite then
-		p.bestInfinite = math.clamp(math.floor(t.bestInfinite), 0, MAX_SCORE)
-	end
-	if typeof(t.infiniteShards) == "number" and t.infiniteShards == t.infiniteShards then
-		p.infiniteShards = math.clamp(math.floor(t.infiniteShards), 0, MAX_SCORE)
-	end
-	if typeof(t.collected) == "table" then
-		for levelId, list in t.collected do
-			local level = typeof(levelId) == "string" and LevelRegistry.get(levelId)
-			if level and typeof(list) == "table" then
-				local count = #(level.def.shards or {})
-				local clean = {}
-				for _, i in list do
-					if typeof(i) == "number" and i % 1 == 0 and i >= 1 and i <= count and not table.find(clean, i) then
-						table.insert(clean, i)
-					end
-				end
-				p.collected[levelId] = clean
-			end
-		end
-	end
-	if typeof(t.owned) == "table" then
-		for _, id in t.owned do
-			if typeof(id) == "string" and Vehicles.get(id) and not table.find(p.owned, id) then
-				table.insert(p.owned, id)
-			end
-		end
-	end
-	if typeof(t.equipped) == "string" and table.find(p.owned, t.equipped) then
-		p.equipped = t.equipped
-	end
-	if typeof(t.ownedFx) == "table" then
-		for _, id in t.ownedFx do
-			if typeof(id) == "string" and WinAnims.get(id) and not table.find(p.ownedFx, id) then
-				table.insert(p.ownedFx, id)
-			end
-		end
-	end
-	if typeof(t.equippedFx) == "string" and table.find(p.ownedFx, t.equippedFx) then
-		p.equippedFx = t.equippedFx
-	end
-	if typeof(t.achieved) == "table" then
-		for _, id in t.achieved do
-			if typeof(id) == "string" and Achievements.get(id) and not table.find(p.achieved, id) then
-				table.insert(p.achieved, id)
-			end
-		end
-	end
-	if typeof(t.stats) == "table" then
-		for _, name in Achievements.STORED_STATS do
-			local n = t.stats[name]
-			if typeof(n) == "number" and n == n then
-				p.stats[name] = math.clamp(math.floor(n), 0, MAX_SCORE)
-			end
-		end
-	end
-	if typeof(t.cleared) == "table" then
-		for _, id in t.cleared do
-			if typeof(id) == "string" and LevelRegistry.get(id) and not table.find(p.cleared, id) then
-				table.insert(p.cleared, id)
-			end
-		end
-	end
-	return p
-end
-
--- Combine stored and in-memory data: newer epoch wins outright, else union.
-local function merge(stored: Profile, mine: Profile): Profile
-	if mine.epoch > stored.epoch then
-		return mine
-	elseif stored.epoch > mine.epoch then
-		return stored
-	end
-	local out = newProfile()
-	out.epoch = mine.epoch
-	out.bonus = math.max(stored.bonus, mine.bonus)
-	out.bestInfinite = math.max(stored.bestInfinite, mine.bestInfinite)
-	out.xp = math.max(stored.xp, mine.xp)
-	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
-	out.opened = math.max(stored.opened, mine.opened)
-	out.equipped = mine.equipped
-	out.equippedFx = mine.equippedFx
-	for _, name in Achievements.STORED_STATS do
-		local n = math.max(stored.stats[name] or 0, mine.stats[name] or 0)
-		if n > 0 then
-			out.stats[name] = n
-		end
-	end
-	for _, src in { stored, mine } do
-		for levelId, list in src.collected do
-			local dst = out.collected[levelId] or {}
-			out.collected[levelId] = dst
-			for _, i in list do
-				if not table.find(dst, i) then
-					table.insert(dst, i)
-				end
-			end
-		end
-		for _, id in src.owned do
-			if not table.find(out.owned, id) then
-				table.insert(out.owned, id)
-			end
-		end
-		for _, id in src.ownedFx do
-			if not table.find(out.ownedFx, id) then
-				table.insert(out.ownedFx, id)
-			end
-		end
-		for _, id in src.achieved do
-			if not table.find(out.achieved, id) then
-				table.insert(out.achieved, id)
-			end
-		end
-		for _, id in src.cleared do
-			if not table.find(out.cleared, id) then
-				table.insert(out.cleared, id)
-			end
-		end
-	end
-	return out
+	return nil
 end
 
 local function withRetries<T>(label: string, fn: () -> T): (boolean, T?)
 	for attempt = 1, MAX_ATTEMPTS do
+		if accessDenied then
+			return false, nil
+		end
 		local ok, result = pcall(fn)
 		if ok then
 			return true, result
 		end
+		if ProfileData.isAccessDenied(result) then
+			accessDenied = true
+			warn(`[Profiles] {label} failed: {result}`)
+			warn(`[Profiles] {ACCESS_HELP}`)
+			return false, nil
+		end
 		warn(`[Profiles] {label} failed (attempt {attempt}): {result}`)
 		if attempt < MAX_ATTEMPTS then
-			task.wait(2 ^ attempt)
+			task.wait(if closing then 1 else 2 ^ attempt)
 		end
 	end
 	return false, nil
@@ -328,20 +185,35 @@ function Profiles.openBox(player: Player): Progression.Reward?
 	return r
 end
 
--- Yields. Loads (or creates) the player's profile.
+-- Copy `from` into the live profile table (callers may hold a reference to it).
+local function adopt(p: Profile, from: Profile)
+	for k, v in from :: any do
+		(p :: any)[k] = v
+	end
+end
+
+-- Yields. Loads (or creates) the player's profile. If the store can't be read right now,
+-- the player starts with a blank profile that keeps whatever they earn; the next save
+-- merges it into their stored data (and autosave keeps trying until one works).
 function Profiles.load(player: Player): Profile
-	local p = newProfile()
+	local p = ProfileData.new()
+	local loaded = false
 	local activeStore = store
 	if activeStore then
 		local ok, value = withRetries("load", function(): unknown
 			return activeStore:GetAsync(key(player))
 		end)
 		if ok then
-			p = sanitize(value)
+			p = ProfileData.sanitize(value)
+			loaded = true
 		end
 	end
 	if player.Parent ~= nil then
 		profiles[player] = p
+		synced[player] = loaded
+		if not loaded and activeStore and not accessDenied then
+			warn(`[Profiles] couldn't load {player.Name}'s profile; will merge it on the next save`)
+		end
 	end
 	return p
 end
@@ -350,11 +222,23 @@ function Profiles.get(player: Player): Profile?
 	return profiles[player]
 end
 
+-- Mark a change to be written by the next save or autosave, without saving now.
+function Profiles.touch(player: Player)
+	if profiles[player] then
+		unsaved[player] = true
+	end
+end
+
 -- Save in the background. Changes made while a save is running are saved right after.
+-- After each write the live profile picks up anything another server saved meanwhile.
 function Profiles.save(player: Player)
 	local p = profiles[player]
 	local activeStore = store
-	if not p or not activeStore then
+	if not p then
+		return
+	end
+	unsaved[player] = true
+	if not activeStore or accessDenied then
 		return
 	end
 	dirty[player] = true
@@ -364,14 +248,29 @@ function Profiles.save(player: Player)
 	saving[player] = true
 	pendingSaves += 1
 	task.spawn(function()
-		while dirty[player] do
+		while dirty[player] and not accessDenied do
 			dirty[player] = nil
+			unsaved[player] = nil
 			local current = profiles[player] or p
-			withRetries("save", function()
-				return activeStore:UpdateAsync(key(player), function(old: unknown): Profile
-					return merge(sanitize(old), current)
+			local wasSynced = synced[player] ~= false
+			local written: Profile? = nil
+			local ok = withRetries("save", function()
+				return activeStore:UpdateAsync(key(player), function(old: unknown): { [string]: any }
+					local merged = ProfileData.merge(ProfileData.sanitize(old), current, wasSynced)
+					written = merged
+					return ProfileData.toStored(merged, old)
 				end)
 			end)
+			local live = profiles[player]
+			local result = written
+			if ok and result and live then
+				-- Anything changed during the write stays (union), and the other server's
+				-- progress (or a reset) comes in.
+				adopt(live, ProfileData.merge(result, live, true))
+				synced[player] = true
+			elseif not ok then
+				unsaved[player] = true -- autosave tries again
+			end
 		end
 		saving[player] = nil
 		pendingSaves -= 1
@@ -553,7 +452,7 @@ function Profiles.debugResetAll(player: Player)
 	if not p then
 		return
 	end
-	local fresh = newProfile()
+	local fresh = ProfileData.new()
 	fresh.epoch = p.epoch + 1
 	profiles[player] = fresh
 	Profiles.save(player)
@@ -581,6 +480,24 @@ function Profiles.bumpStat(player: Player, name: Achievements.Stat, value: numbe
 	local old = p.stats[name] or 0
 	local new = if mode == "add" then old + math.floor(value) else math.max(old, math.floor(value))
 	p.stats[name] = math.min(new, MAX_SCORE)
+	unsaved[player] = true
+end
+
+-- Change a setting (see shared/Settings). Returns false if it isn't a valid one.
+function Profiles.setSetting(player: Player, name: unknown, value: unknown): boolean
+	local p = profiles[player]
+	local clean = Settings.clean(name, value)
+	if not p or clean == nil then
+		return false
+	end
+	local n = name :: string
+	local stored = if clean == Settings.DEFAULTS[n] then nil else clean
+	if p.settings[n] == stored then
+		return true
+	end
+	p.settings[n] = stored
+	Profiles.save(player)
+	return true
 end
 
 -- Remember that a level was finished. Returns true the first time.
@@ -664,6 +581,14 @@ function Profiles.debugResetAchievements(player: Player)
 	Profiles.save(player)
 end
 
+local function settingsView(p: Profile): { [string]: Settings.Value }
+	local out: { [string]: Settings.Value } = {}
+	for name in Settings.DEFAULTS do
+		out[name] = Settings.get(p.settings, name) :: Settings.Value
+	end
+	return out
+end
+
 function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 	local p = profiles[player]
 	if not p then
@@ -682,7 +607,9 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		equippedFx = p.equippedFx,
 		achieved = table.clone(p.achieved),
 		stats = Profiles.stats(p),
+		settings = settingsView(p),
 		levelCount = #LevelRegistry.ORDER,
+		saving = Profiles.problem() == nil,
 		debug = isDebug,
 	}
 end
@@ -694,11 +621,33 @@ function Profiles.release(player: Player)
 			task.wait(0.5)
 		end
 		profiles[player] = nil
+		synced[player] = nil
+		unsaved[player] = nil
+		dirty[player] = nil
 	end)
 end
 
+-- Autosave: write anything not yet saved (stat counters, failed saves, a profile whose
+-- load failed) once a minute.
+task.spawn(function()
+	while true do
+		task.wait(AUTOSAVE_SECONDS)
+		for player in profiles do
+			if unsaved[player] or synced[player] == false then
+				Profiles.save(player)
+			end
+		end
+	end
+end)
+
+-- On shutdown, save everyone still here. PlayerRemoving can fire after this starts (it
+-- does when a Studio test stops), so don't wait for it to queue the saves.
 game:BindToClose(function()
-	local deadline = os.clock() + 25
+	closing = true
+	for player in profiles do
+		Profiles.save(player)
+	end
+	local deadline = os.clock() + SHUTDOWN_SECONDS
 	while pendingSaves > 0 and os.clock() < deadline do
 		task.wait(0.1)
 	end

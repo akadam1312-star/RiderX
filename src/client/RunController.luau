@@ -436,7 +436,12 @@ local function onProfile(data: unknown)
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		debug = d.debug == true,
 	}
+	local firstProfile = profile == nil
 	profile = view
+	if firstProfile and typeof(d.settings) == "table" then
+		-- Saved settings apply once on join; after that the client's own toggles lead.
+		Music.applySaved(d.settings)
+	end
 	Hud.setShards(hud, view.shards)
 	Hud.setXp(hud, view.xp)
 	ShopUi.refresh(view)
