@@ -795,7 +795,8 @@ end
 -- Pose the ride once at `cframe` without the per-frame machinery (shop previews).
 function BikeView.placeStatic(view: BikeView, cframe: CFrame)
 	for i, p in view.parts do
-		p.CFrame = cframe * view.offsets[i]
+		local o = view.offsets[i]
+		p.CFrame = cframe * (if view.scale == 1 then o else o - o.Position + o.Position * view.scale)
 	end
 end
 
