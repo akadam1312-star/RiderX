@@ -10,7 +10,8 @@ stuttered, reversed and re-pitched; how wild it gets follows the song's shape:
   bars  9-24  tune, full break, then wilder with guitars
   bars 25-28  dark: keys and a sub drone only, then a snare build
   bars 29-36  the drop: everything, wildest break, reese bass, guitars
-  bars 37-40  falls apart and sinks back to the muffled start, so it loops
+  bars 37-44  the original chords and tune return, everything rejoins, then sinks back to
+              the muffled start, so it loops
 
 No samples or soundfonts. Usage: python3 tools/compose_levels_21_30.py out.mp3 [stems_dir]
 (needs numpy, scipy, numba, ffmpeg; run from anywhere)
@@ -26,6 +27,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compose_menu as m  # noqa: E402
 
 m.SWING = .5  # straight: swung keys would fight the break
+# 4 bars longer than the tutorial: the ending gets a full pass of the original chords to resolve
+m.BARS = 44
+m.LOOP = round(m.BARS * 4 * m.BEAT * m.SR)
+m.PADS = {**m.PADS, **dict.fromkeys(range(37, 43), 1.0), 43: .7, 44: .5}
+m.TUNE = list(range(9, 25)) + list(range(29, 43))
+m.SLIDES = range(29, 43)
 SR, BEAT, LOOP, BARS, LUFS = m.SR, m.BEAT, m.LOOP, m.BARS, -13.5
 STEP = BEAT / 8  # a 16th at 180 BPM
 
@@ -34,14 +41,16 @@ STEP = BEAT / 8  # a 16th at 180 BPM
 # first tune (bars 1-16) so the song is recognisable, then get remixed:
 #   17-24  a few swapped for darker neighbours (tritone and flat-six substitutes)
 #   25-28  a minor pedal for the dark part
-#   29-36  the drop turns into a driving A-minor loop
+#   29-36  the drop turns into a driving A-minor loop, ending E7 A7 to lead home to D minor
+#   37-44  the ending: the whole original progression and tune again, everything rejoining
 # The tune is built from the chords (their 7th, then 5th or 3rd), so it follows the new chords,
 # and its rhythm is remixed too: pick-ups in 17-24, chopped syncopation in the drop.
 ORIGINAL = m.chord
 REMIX = {}
 for first, prog in ((17, [(50, "m7"), (49, "7"), (48, "maj7"), (53, "maj7"), (47, "m7b5"), (58, "maj7"), (57, "m7"), (52, "7")]),
                     (25, [(57, "m7"), (57, "m7"), (53, "maj7"), (52, "7")]),
-                    (29, [(57, "m7"), (53, "maj7"), (50, "m7"), (52, "7"), (57, "m7"), (53, "maj7"), (47, "m7b5"), (52, "7")])):
+                    (29, [(57, "m7"), (53, "maj7"), (50, "m7"), (52, "7"), (57, "m7"), (53, "maj7"), (52, "7"), (57, "7")]),
+                    (37, [(50, "m7"), (55, "7"), (48, "maj7"), (53, "maj7"), (47, "m7b5"), (52, "7"), (57, "m7"), (57, "7")])):
     for i, (r, q) in enumerate(prog):
         REMIX[first + i] = (r, [r + k for k in m.QUALITY[q]])
 
@@ -60,6 +69,8 @@ def remixed_tune_line(bars, down=0):
             hi = a + 12 if a + 12 <= 91 else a
             notes = [(0, 1.25, a), (1.5, .5, a), (2, .75, c), (2.75, .5, near), (3.25, .75, hi)] if b % 2 else \
                     [(0, .75, a), (.75, .75, near), (1.5, 1.5, c), (3, .5, near), (3.5, .5, c)]
+        elif b == 37:  # half riff, half the original
+            notes = [(0, 1.25, a), (1.5, .5, a), (2, 2, c)]
         elif 17 <= b <= 24:  # the original two notes with a pick-up between them
             notes = [(0, 1.5, a), (1.5, .5, near), (2, 2, c)]
         else:
@@ -156,8 +167,8 @@ def perform():
 
 WILD = {**dict.fromkeys(range(1, 5), .3), **dict.fromkeys(range(5, 9), .6), **dict.fromkeys(range(9, 17), 1.2),
         **dict.fromkeys(range(17, 25), 2.0), **dict.fromkeys(range(25, 29), 0), **dict.fromkeys(range(29, 37), 3.0),
-        37: 1.5, 38: 1.0, 39: .4, 40: .3}
-FILLS = (4, 8, 16, 24, 28, 36)
+        37: 1.6, 38: 1.3, 39: 1.0, 40: .8, 41: .6, 42: .4, 43: .3, 44: .3}
+FILLS = (4, 8, 16, 24, 28, 36, 40)
 SILENT = range(25, 28)  # bar 28 keeps only its build
 
 
@@ -219,11 +230,12 @@ def thump_stem():
     rng, x = np.random.default_rng(2132), np.zeros(LOOP)
     s = secs(.5)
     boom = np.sin(2 * np.pi * (44 * s + 3 * (1 - np.exp(-s / .025)))) * np.exp(-s / .2) * (1 - np.exp(-s / .001))
-    for b in list(range(9, 25)) + list(range(29, 38)):
+    for b in list(range(9, 25)) + list(range(29, 43)):
+        k = 1.0 if b < 41 else .7
         for half in (0, 1):
-            put(x, boom, at(b, 2 * half), 1.0)
-            if b >= 29 or half: put(x, boom, at(b, 2 * half + 1.25), .7)
-    for b in (9, 17, 29):
+            put(x, boom, at(b, 2 * half), k)
+            if 29 <= b <= 40 or half: put(x, boom, at(b, 2 * half + 1.25), .7 * k)
+    for b in (9, 17, 29, 37):
         put(x, boom * 1.4, at(b))
     return pan(x, 0)
 
@@ -267,14 +279,15 @@ def reese_stem():
             y = np.tanh(2.5 * sweep(r, cut)) * env
             put(out[side], .55 * y + sub, at(b) + step * STEP)
 
-    for b in list(range(9, 25)) + list(range(29, 38)):
+    for b in list(range(9, 25)) + list(range(29, 43)):
         r = root(b)
-        if b >= 29:
+        if 29 <= b <= 38:
             for i, (step, steps) in enumerate(drop * 2):
                 note(b, step + 16 * (i // 5), steps, r + (12 if i % 5 == 3 else 0), .9, 1.0)
         else:
-            note(b, 0, 14, r, .8, .35 if b < 17 else .6)
-            note(b, 14, 2, r + 12, .6, .6)
+            calm = b >= 39
+            note(b, 0, 14, r, .8 - .1 * max(0, b - 40), .35 if b < 17 or calm else .6)
+            note(b, 14, 2, r + 12, .6 - .1 * max(0, b - 40), .35 if calm else .6)
     for b in range(25, 29):  # the dark part: a long low drone that swells
         n = int(4 * BEAT * SR)
         t = np.arange(n) / SR
@@ -290,7 +303,11 @@ def guitar_stem():
     groove = "x.x.xx.x..x.xx.x"
     for side, where in enumerate((-.8, .8)):
         rng, x = np.random.default_rng(2134 + side), np.zeros(LOOP)
-        for b in list(range(17, 25)) + list(range(29, 37)):
+        for b in (39, 40):  # let the last chords ring
+            r = m.fit(chord(b)[0], 40)
+            for p in (r, r + 7, r + 12, r + 16 if chord(b)[1][1] - chord(b)[0] == 4 else r + 15):
+                put(x, m.pluck(p, 3.6 * BEAT, .45, rng, spot=.12, damp=.15, ring=1.4, count=24), at(b) + .012 * (p - r))
+        for b in list(range(17, 25)) + list(range(29, 39)):
             r = m.fit(chord(b)[0], 40)
             for half in (0, 1):
                 for i, c in enumerate(groove):
@@ -309,7 +326,7 @@ def guitar_stem():
 def fx_stem():
     """Noise risers into each big entry, a crash on it, and a sub hit."""
     rng, out = np.random.default_rng(2135), np.zeros((2, LOOP))
-    for target, beats in ((9, 8), (17, 4), (29, 8)):
+    for target, beats in ((9, 8), (17, 4), (29, 8), (37, 4)):
         n = int(beats * BEAT * SR)
         u = np.linspace(0, 1, n)
         x = rng.normal(0, 1, n)
@@ -323,10 +340,33 @@ def fx_stem():
         for side, z in enumerate(pan(y, 0)): put(out[side], z, at(target) - beats * BEAT)
         c = crash(rng)
         for side, z in enumerate(pan(c, (-.4, .4)[target % 2])): put(out[side], z, at(target), 1.2)
-    for b in (1, 5, 37):
+    n = int(8 * BEAT * SR)  # a reversed cymbal pulling the end back into the start
+    swell = crash(rng, 2.0)[:n][::-1]
+    swell *= np.linspace(0, 1, len(swell)) ** 2
+    for side, z in enumerate(pan(swell, 0)): put(out[side], z, at(1) - len(swell) / SR, .35)
+    for b in (1, 5, 41):
         c = crash(rng, .8)
         for side, z in enumerate(pan(c, .3)): put(out[side], z, at(b), .5)
     return out
+
+
+def outro_stem():
+    """Keys and harp for the ending, where the tutorial's own parts have already stopped."""
+    rng, keys, harp = np.random.default_rng(2136), np.zeros(LOOP), np.zeros((2, LOOP))
+    for b in range(39, 45):
+        v, k = m.voicing(b), .55 * (1 if b < 42 else .85 - .15 * (b - 42))
+        for i, p in enumerate(v): put(keys, m.tine(p, 1.9 * BEAT, k, rng), at(b, .012 * i))
+        if b < 44:
+            for p in v[1:]: put(keys, m.tine(p, .6 * BEAT, k * .75, rng), at(b, 2.5))
+    root_, tones = chord(44)  # a rising A7 arpeggio that hands over to the start
+    for i, p in enumerate([tones[0], tones[1], tones[2], tones[3], tones[1] + 12, tones[2] + 12]):
+        put(keys, m.tine(m.fit(p, 57), .5 * BEAT, .4 + .04 * i, rng), at(44, 2 + i / 3))
+    for b in range(37, 43):
+        r, tones = chord(b)
+        for i, p in enumerate([r, tones[1], tones[2], tones[3], tones[1] + 12, tones[2] + 12]):
+            y = m.pluck(p, 1.6 * BEAT, (.5 - .035 * i) * rng.uniform(.85, 1.1), rng, ring=1.1 * (260 / hz(p)) ** .4)
+            for side, z in enumerate(pan(y, -.5 + .2 * i)): put(harp[side], z, at(b, i / 3))
+    return np.stack([keys, keys]) * .7 + harp * .45
 
 
 # ============================================================ mix
@@ -334,7 +374,7 @@ def fx_stem():
 STEMS = {"pad": (m.pad_stem, -22.5, .42), "tune": (m.tune_stem, -21, .45), "slide": (m.slide_stem, -27, .75),
          "keys": (m.keys_stem, -25.5, .30), "harp": (m.harp_stem, -32, .40),
          "break": (break_stem, -16.5, .06), "thump": (thump_stem, -20, 0), "reese": (reese_stem, -20, .02),
-         "guitar": (guitar_stem, -24, .05), "fx": (fx_stem, -27, .3)}
+         "guitar": (guitar_stem, -24, .05), "outro": (outro_stem, -27, .3), "fx": (fx_stem, -27, .3)}
 
 
 def render(name):
@@ -348,14 +388,14 @@ def main():
     stems = {k: x * 10 ** (STEMS[k][1] / 20) / m.loud(x) for k, x in stems.items()}
 
     # the break is muffled and far off at the start and end, open in the middle
-    opened = bars_curve([(1, .1), (4.5, .25), (5, .4), (8.9, .75), (9, 1), (28, .35), (28.95, 1), (37, 1), (39, .35), (41, .1)])
+    opened = bars_curve([(1, .1), (4.5, .25), (5, .4), (8.9, .75), (9, 1), (28, .35), (28.95, 1), (39, 1), (42, .6), (43.5, .3), (45, .1)])
     muffled = m.shape2(stems["break"], lambda f: m.low(f, 550, 2) * m.high(f, 60))
     stems["break"] = stems["break"] * opened ** 2 + muffled * (1 - opened) * .75
 
     # melodic parts lean back on every 180-bar downbeat and backbeat
     duck = np.zeros(LOOP)
     s = secs(.3)
-    for b in list(range(9, 25)) + list(range(29, 38)):
+    for b in list(range(9, 25)) + list(range(29, 43)):
         for beat in (0, 1, 2, 3): put(duck, (1 - np.exp(-s / .006)) * np.exp(-s / .11), at(b, beat))
     dry, send = np.zeros((2, LOOP)), np.zeros((2, LOOP))
     for name, x in stems.items():
@@ -364,7 +404,7 @@ def main():
         dry += x
         send += STEMS[name][2] * x
     # the verses sit a step below the drop
-    lift = bars_curve([(1, 1), (8.9, 1), (9, .8), (16.9, .8), (17, .9), (24.9, .9), (25, 1), (41, 1)])
+    lift = bars_curve([(1, 1), (8.9, 1), (9, .8), (16.9, .8), (17, .9), (24.9, .9), (25, 1), (45, 1)])
     mix = (dry + m.room(send, 2.4, 5000, 3)) * 1.8 * lift
     mix = np.tanh(1.3 * mix) / 1.3
     mix = m.shape2(mix, lambda f: m.high(f, 30) * m.low(f, 15000, 2))
