@@ -14,14 +14,15 @@ local WorldSkins = require(ReplicatedStorage.Shared.WorldSkins)
 
 export type Colors = {
 	track: Color3,
-	trackHalo: Color3,
+	crest: Color3,
+	bed: Color3,
 	glow: Color3,
 	mover: Color3,
+	moverCrest: Color3,
 	moverHalo: Color3,
 	moverGlow: Color3,
 	crumble: Color3,
-	crumbleHalo: Color3,
-	crumbleGlow: Color3,
+	crumbleCrest: Color3,
 	spike: Color3,
 	hazardMoving: Color3,
 	spinBar: Color3,
@@ -34,6 +35,7 @@ export type Colors = {
 	skyTop: Color3,
 	skyMid: Color3,
 	skyLow: Color3,
+	haze: Color3,
 }
 
 local World = {}
@@ -47,14 +49,15 @@ local rgb = World.rgb
 local function colorsOf(p: WorldSkins.Palette): Colors
 	return {
 		track = rgb(p.track),
-		trackHalo = rgb(p.trackHalo),
+		crest = rgb(p.crest),
+		bed = rgb(p.bed),
 		glow = rgb(p.glow),
 		mover = rgb(p.mover),
+		moverCrest = rgb(p.moverCrest),
 		moverHalo = rgb(p.moverHalo),
 		moverGlow = rgb(p.moverGlow),
 		crumble = rgb(p.crumble),
-		crumbleHalo = rgb(p.crumbleHalo),
-		crumbleGlow = rgb(p.crumbleGlow),
+		crumbleCrest = rgb(p.crumbleCrest),
 		spike = rgb(p.spike),
 		hazardMoving = rgb(p.hazardMoving),
 		spinBar = rgb(p.spinBar),
@@ -67,6 +70,7 @@ local function colorsOf(p: WorldSkins.Palette): Colors
 		skyTop = rgb(p.skyTop),
 		skyMid = rgb(p.skyMid),
 		skyLow = rgb(p.skyLow),
+		haze = rgb(p.haze),
 	}
 end
 

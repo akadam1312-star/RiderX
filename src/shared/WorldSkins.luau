@@ -6,7 +6,8 @@
 --  * track you can ride, moving track, crumbling track, things that kill you, phase blocks
 --    and shards never look alike, also for colour-blind players. Hazards take the colour
 --    opposite the track, so they jump out.
---  * the track is dim enough to read a landing on, and the sky dark enough for white text.
+--  * the track is dim enough to read a landing on, with a bright line along the top that
+--    stands out from everything behind it, and the sky is dark enough for white text.
 -- Cosmetic only.
 
 local HudSkins = require("./HudSkins")
@@ -15,14 +16,15 @@ type Rgb = HudSkins.Rgb
 
 export type Palette = {
 	track: Rgb,
-	trackHalo: Rgb,
-	glow: Rgb, -- fading out under the track
+	crest: Rgb, -- the bright line along the top of the track, where the wheels go
+	bed: Rgb, -- the dark underside that cuts the track out from what's behind it
+	glow: Rgb, -- the track's colour, dimmed
 	mover: Rgb, -- moving ground
-	moverHalo: Rgb,
+	moverCrest: Rgb,
+	moverHalo: Rgb, -- spokes of spinning discs
 	moverGlow: Rgb,
 	crumble: Rgb, -- track that falls away
-	crumbleHalo: Rgb,
-	crumbleGlow: Rgb,
+	crumbleCrest: Rgb,
 	spike: Rgb,
 	hazardMoving: Rgb, -- spinning / moving spikes
 	spinBar: Rgb, -- spinning spiked bars
@@ -35,6 +37,7 @@ export type Palette = {
 	skyTop: Rgb,
 	skyMid: Rgb,
 	skyLow: Rgb,
+	haze: Rgb, -- mist in front of the distant scenery
 	far: Rgb, -- distant scenery
 	near: Rgb, -- closer scenery
 	detail: Rgb, -- small glowing touches on the scenery
@@ -90,18 +93,29 @@ local function dim(c: Rgb, k: number): Rgb
 	return { math.round(c[1] * k), math.round(c[2] * k), math.round(c[3] * k) }
 end
 
+local function blend(a: Rgb, b: Rgb, k: number): Rgb
+	return { math.round(a[1] + (b[1] - a[1]) * k), math.round(a[2] + (b[2] - a[2]) * k), math.round(a[3] + (b[3] - a[3]) * k) }
+end
+
+-- The colour of the line on top of a piece of track: the same colour, well on its way to
+-- white, so the road is the clearest line on screen and still says what kind it is.
+local function crest(c: Rgb): Rgb
+	return blend(c, { 235, 235, 235 }, 0.66)
+end
+
 local function palette(id: HudSkins.Id, p: Picks): Palette
 	local gui = (HudSkins.get(id) :: HudSkins.Skin).palette
 	return {
 		track = p.track,
-		trackHalo = dim(p.track, 0.8),
+		crest = crest(p.track),
+		bed = dim(p.track, 0.1),
 		glow = dim(p.track, 0.55),
 		mover = p.mover,
+		moverCrest = crest(p.mover),
 		moverHalo = dim(p.mover, 0.75),
 		moverGlow = dim(p.mover, 0.4),
 		crumble = p.crumble,
-		crumbleHalo = dim(p.crumble, 0.75),
-		crumbleGlow = dim(p.crumble, 0.35),
+		crumbleCrest = crest(p.crumble),
 		spike = p.spike,
 		hazardMoving = p.hazardMoving,
 		spinBar = p.spinBar,
@@ -114,6 +128,7 @@ local function palette(id: HudSkins.Id, p: Picks): Palette
 		skyTop = p.skyTop,
 		skyMid = p.skyMid,
 		skyLow = p.skyLow,
+		haze = blend(p.skyMid, p.skyLow, 0.35),
 		far = p.far,
 		near = p.near,
 		detail = p.detail,
@@ -127,14 +142,15 @@ local WORLDS: { [string]: World } = {
 	[""] = {
 		palette = {
 			track = { 0, 150, 170 },
-			trackHalo = { 0, 120, 140 },
+			crest = crest({ 0, 150, 170 }),
+			bed = { 0, 15, 17 },
 			glow = { 0, 90, 85 },
 			mover = { 185, 40, 150 },
+			moverCrest = crest({ 185, 40, 150 }),
 			moverHalo = { 140, 30, 115 },
 			moverGlow = { 70, 15, 60 },
 			crumble = { 200, 125, 40 },
-			crumbleHalo = { 150, 90, 25 },
-			crumbleGlow = { 70, 40, 10 },
+			crumbleCrest = crest({ 200, 125, 40 }),
 			spike = { 75, 45, 200 },
 			hazardMoving = { 240, 55, 95 },
 			spinBar = { 105, 70, 255 },
@@ -147,6 +163,7 @@ local WORLDS: { [string]: World } = {
 			skyTop = { 0, 0, 0 },
 			skyMid = { 0, 0, 0 },
 			skyLow = { 0, 90, 85 },
+			haze = { 0, 26, 28 },
 			far = { 0, 22, 26 },
 			near = { 0, 22, 26 },
 			detail = { 0, 90, 85 },
@@ -187,7 +204,7 @@ local WORLDS: { [string]: World } = {
 			far = { 16, 58, 40 },
 			near = { 7, 32, 17 },
 			detail = { 235, 120, 165 },
-			light = { 140, 155, 112 },
+			light = { 126, 140, 100 },
 			ambient = { 140, 150, 135 },
 		}),
 		motes = {
@@ -447,7 +464,7 @@ local WORLDS: { [string]: World } = {
 			far = { 58, 40, 104 },
 			near = { 26, 17, 54 },
 			detail = { 200, 175, 255 },
-			light = { 170, 100, 130 },
+			light = { 150, 88, 118 },
 			ambient = { 142, 138, 158 },
 		}),
 		motes = {

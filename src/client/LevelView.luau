@@ -25,6 +25,7 @@ type Builder = (Tile) -> ()
 export type LevelView = {
 	folder: Folder,
 	backdrop: BasePart,
+	haze: BasePart,
 	sky: Model, -- the big thing in the sky, pivoted on the middle of the view
 	skyMoving: { MovingPiece },
 	scenery: { [number]: { MovingPiece } }, -- moving background pieces, by tile
@@ -61,7 +62,13 @@ type CrumbleView = {
 
 local LevelView = {}
 
-local TRACK_THICKNESS = 0.5
+-- The road is a bright crest on a band of its colour on a dark bed, all below the line the
+-- wheels ride on.
+local TRACK_THICKNESS = 0.85 -- crest and band together
+local CREST = 0.24
+local BED = 1.1 -- how far the bed shows below the band
+local RIM_THICKNESS = 0.5 -- edges of spinning squares, triangles and discs
+local BEND = 0.05 -- radians; sharper corners than this get a round joint
 local TRACK_DEPTH = 3
 local HALF_PI = math.pi / 2
 
@@ -81,80 +88,88 @@ local function basePart(props: { name: string, size: Vector3, cframe: CFrame, co
 	return p
 end
 
-type TrackColors = { line: Color3, halo: Color3, glow: Color3 }
+type TrackColors = { crest: Color3, line: Color3 }
 local function staticColors(): TrackColors
 	local c = World.colors
-	return { line = c.track, halo = c.trackHalo, glow = c.glow }
+	return { crest = c.crest, line = c.track }
 end
 local function moverColors(): TrackColors
 	local c = World.colors
-	return { line = c.mover, halo = c.moverHalo, glow = c.moverGlow }
+	return { crest = c.moverCrest, line = c.mover }
 end
 local function crumbleColors(): TrackColors
 	local c = World.colors
-	return { line = c.crumble, halo = c.crumbleHalo, glow = c.crumbleGlow }
+	return { crest = c.crumbleCrest, line = c.crumble }
 end
 
--- `glowDepth` is how far the soft glow fades out behind the line (less on tight bends,
--- where neighbouring pieces would pile up).
+-- `before` is the piece this one carries on from, if any: a corner between them is rounded
+-- off so it reads as one line.
 local function buildSegment(
 	seg: Track.Segment,
 	i: number,
 	parent: Instance,
 	colors: TrackColors,
-	glowDepth: number?
+	before: Track.Segment?
 )
-	do
-		local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
-		local len = math.sqrt(dx * dx + dy * dy)
-		local mid = Vector3.new((seg.x0 + seg.x1) / 2, (seg.y0 + seg.y1) / 2, 0)
-		local rot = CFrame.new(mid) * CFrame.Angles(0, 0, seg.slope)
-		basePart({
-			name = `Track{i}`,
-			size = Vector3.new(len, TRACK_THICKNESS, TRACK_DEPTH),
-			cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, 0),
-			color = colors.line,
-			parent = parent,
-		})
-		-- Faint halo so the line reads as neon without blurring the landing surface.
-		local halo = basePart({
-			name = `Halo{i}`,
-			size = Vector3.new(len, 1.6, 0.2),
-			cframe = rot * CFrame.new(0, -TRACK_THICKNESS / 2, -TRACK_DEPTH / 2 - 0.2),
-			color = colors.halo,
-			parent = parent,
-		})
-		halo.Transparency = 0.9
-		-- Teal glow fading down under the line.
-		local depth = glowDepth or 10
-		local glow = basePart({
-			name = `Glow{i}`,
-			size = Vector3.new(len, depth, 0.2),
-			cframe = rot * CFrame.new(0, -0.5 - depth / 2, -TRACK_DEPTH / 2 - 0.4),
-			color = colors.glow,
-			parent = parent,
-		})
-		glow.Transparency = 0.94
-		-- Round joints so corners read as one continuous line.
-		local under = Vector3.new(-math.sin(seg.slope), math.cos(seg.slope), 0) * (TRACK_THICKNESS / 2)
-		for _, p in { Vector3.new(seg.x0, seg.y0, 0), Vector3.new(seg.x1, seg.y1, 0) } do
-			-- Cylinders run along X; turning 90 degrees about Y points them into the screen.
-			local joint = basePart({
-				name = "Joint",
-				size = Vector3.new(TRACK_DEPTH, TRACK_THICKNESS, TRACK_THICKNESS),
-				cframe = CFrame.new(p - under) * CFrame.Angles(0, math.pi / 2, 0),
-				color = colors.line,
-				parent = parent,
-			})
-			joint.Shape = Enum.PartType.Cylinder
-		end
+	local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
+	local len = math.sqrt(dx * dx + dy * dy)
+	local rot = CFrame.new((seg.x0 + seg.x1) / 2, (seg.y0 + seg.y1) / 2, 0) * CFrame.Angles(0, 0, seg.slope)
+	local band = TRACK_THICKNESS - CREST
+	local lap = len + 0.08 -- a hair over, so no gap shows where the track bends
+	basePart({
+		name = `Crest{i}`,
+		-- A hair deeper than the band, so it wins where two pieces overlap in a dip.
+		size = Vector3.new(len, CREST, TRACK_DEPTH + 0.1),
+		cframe = rot * CFrame.new(0, -CREST / 2, 0),
+		color = colors.crest,
+		parent = parent,
+	})
+	basePart({
+		name = `Track{i}`,
+		size = Vector3.new(lap, band, TRACK_DEPTH),
+		cframe = rot * CFrame.new(0, -CREST - band / 2, 0),
+		color = colors.line,
+		parent = parent,
+	})
+	-- Solid, so the track never has scenery right against it.
+	local bedZ = -TRACK_DEPTH / 2 - 0.2
+	local bed = basePart({
+		name = `Bed{i}`,
+		size = Vector3.new(lap, TRACK_THICKNESS + BED, 0.2),
+		cframe = rot * CFrame.new(0, -(TRACK_THICKNESS + BED) / 2, bedZ),
+		color = World.colors.bed,
+		parent = parent,
+	})
+	bed.Material = Enum.Material.SmoothPlastic
+	if not before or math.abs(before.x1 - seg.x0) + math.abs(before.y1 - seg.y0) > 0.01 then
+		return
 	end
+	local turn = math.abs((seg.slope - before.slope + math.pi) % (2 * math.pi) - math.pi)
+	if turn < BEND then
+		return
+	end
+	local mean = CFrame.new(seg.x0, seg.y0, 0) * CFrame.Angles(0, 0, before.slope)
+	local function joint(size: number, below: number, z: number, thick: number, color: Color3): Part
+		-- Cylinders run along X; turning 90 degrees about Y points them into the screen.
+		local j = basePart({
+			name = "Joint",
+			size = Vector3.new(thick, size, size),
+			cframe = mean * CFrame.new(0, -below - size / 2, z) * CFrame.Angles(0, HALF_PI, 0),
+			color = color,
+			parent = parent,
+		})
+		j.Shape = Enum.PartType.Cylinder
+		return j
+	end
+	joint(band, CREST, 0, TRACK_DEPTH, colors.line)
+	joint(TRACK_THICKNESS + BED, 0, bedZ, 0.2, World.colors.bed).Material = Enum.Material.SmoothPlastic
 end
 
 -- A loop-de-loop: a full circle of track standing on the ground at (x, y).
 local LOOP_STEPS = 28
 local function buildLoop(l: Types.LoopDef, parent: Instance)
 	local cx, cy = l.x, l.y + l.r
+	local before: Track.Segment? = nil
 	for i = 1, LOOP_STEPS do
 		local a0 = (i - 1) / LOOP_STEPS * 2 * math.pi
 		local a1 = i / LOOP_STEPS * 2 * math.pi
@@ -162,7 +177,8 @@ local function buildLoop(l: Types.LoopDef, parent: Instance)
 		local x0, y0 = cx + l.r * math.sin(a0), cy - l.r * math.cos(a0)
 		local x1, y1 = cx + l.r * math.sin(a1), cy - l.r * math.cos(a1)
 		local seg: Track.Segment = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, slope = math.atan2(y1 - y0, x1 - x0) }
-		buildSegment(seg, i, parent, staticColors())
+		buildSegment(seg, i, parent, staticColors(), before)
+		before = seg
 	end
 end
 
@@ -171,17 +187,19 @@ end
 local CURVE_STEP = 2.2
 local function buildCurve(c: Curve.CompiledCurve, parent: Instance)
 	local pts = Curve.sample(c, CURVE_STEP)
+	local before: Track.Segment? = nil
 	for i = 1, #pts - 1 do
 		local a, b = pts[i], pts[i + 1]
 		local seg: Track.Segment =
 			{ x0 = a.x, y0 = a.y, x1 = b.x, y1 = b.y, slope = math.atan2(b.y - a.y, b.x - a.x) }
-		buildSegment(seg, i, parent, staticColors(), 4)
+		buildSegment(seg, i, parent, staticColors(), before)
+		before = seg
 	end
 end
 
 local function buildTrack(segments: { Track.Segment }, parent: Instance, colors: TrackColors)
 	for i, seg in segments do
-		buildSegment(seg, i, parent, colors)
+		buildSegment(seg, i, parent, colors, segments[i - 1])
 	end
 end
 
@@ -248,11 +266,12 @@ local function buildFinish(level: Track.CompiledLevel, parent: Instance)
 	label.Parent = gui
 end
 
-local function buildBackdrop(parent: Instance): BasePart
+-- A big upright sheet behind everything with a top-to-bottom gradient on it.
+local function sheet(name: string, parent: Instance): BasePart
 	local p = basePart({
-		name = "Backdrop",
-		size = Vector3.new(900, 400, 1),
-		cframe = CFrame.new(0, 0, -60),
+		name = name,
+		size = Vector3.new(1400, 620, 1),
+		cframe = CFrame.new(0, 0, Scenery.BACKDROP),
 		color = Theme.background,
 		parent = parent,
 	})
@@ -275,7 +294,24 @@ local function buildBackdrop(parent: Instance): BasePart
 	return p
 end
 
-local function paintBackdrop(backdrop: BasePart)
+-- Mist between the distant scenery and the rest: thickest just below the middle of the
+-- view, so what's far away sinks into it.
+local function buildHaze(parent: Instance): BasePart
+	local p = sheet("Haze", parent)
+	p.Transparency = 1
+	local gradient = p:FindFirstChildWhichIsA("UIGradient", true)
+	if gradient then
+		(gradient :: UIGradient).Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(Scenery.HAZE_TOP, 1),
+			NumberSequenceKeypoint.new(Scenery.HAZE_FULL, 1 - Scenery.HAZE),
+			NumberSequenceKeypoint.new(1, 1 - Scenery.HAZE),
+		})
+	end
+	return p
+end
+
+local function paintBackdrop(backdrop: BasePart, haze: BasePart)
 	local c = World.colors
 	backdrop.Color = c.skyTop
 	local gradient = backdrop:FindFirstChildWhichIsA("UIGradient", true)
@@ -285,6 +321,10 @@ local function paintBackdrop(backdrop: BasePart)
 			ColorSequenceKeypoint.new(0.45, c.skyMid),
 			ColorSequenceKeypoint.new(1, c.skyLow),
 		})
+	end
+	local mist = haze:FindFirstChildWhichIsA("UIGradient", true)
+	if mist then
+		(mist :: UIGradient).Color = ColorSequence.new(c.haze)
 	end
 end
 
@@ -366,9 +406,14 @@ local function buildPieces(pieces: { Scenery.Piece }, parent: Instance): { Movin
 end
 
 -- Put moving pieces where they are at time `t`; `origin` is what they were placed about.
-local function poseScenery(moving: { MovingPiece }, t: number, origin: CFrame)
+-- With `eye`, the camera's position, the ones out of view are left alone.
+local function poseScenery(moving: { MovingPiece }, t: number, origin: CFrame, eye: Vector3?)
 	for _, m in moving do
 		local p = m.piece
+		-- Half the view is no wider than it is far away, even on the widest phone.
+		if eye and math.abs(p.x - eye.X) > eye.Z - p.z + math.max(p.w, p.h) then
+			continue
+		end
 		local dx, dy, turn, opacity = Scenery.pose(p, t)
 		local at = origin * CFrame.new(p.x + dx, p.y + dy, p.z) * CFrame.Angles(0, 0, p.rot + turn)
 		for i, part in m.parts do
@@ -659,12 +704,21 @@ local function buildRotor(r: Types.RotorDef, index: number, parent: Instance): M
 		local cf = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
 		basePart({
 			name = "Edge",
-			size = Vector3.new(d.Magnitude + 0.5, 0.5, TRACK_DEPTH),
+			size = Vector3.new(d.Magnitude + 0.5, RIM_THICKNESS, TRACK_DEPTH),
 			cframe = cf,
 			color = color,
 			parent = model,
 		})
-		if r.spiked then
+		if not r.spiked then
+			-- The outside is what you ride on (corners run counter-clockwise).
+			basePart({
+				name = "Crest",
+				size = Vector3.new(d.Magnitude + 0.5, CREST, TRACK_DEPTH + 0.1),
+				cframe = cf * CFrame.new(0, -(RIM_THICKNESS - CREST) / 2, 0),
+				color = World.colors.moverCrest,
+				parent = model,
+			})
+		else
 			local n = math.max(2, math.floor(d.Magnitude / 1.8))
 			for j = 1, n do
 				local u = (j - 0.5) / n
@@ -690,15 +744,23 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 		local a0 = (i - 1) / DISC_STEPS * 2 * math.pi
 		local a1 = i / DISC_STEPS * 2 * math.pi
 		-- The riding surface is the outside of the rim; the part sits just inside it.
-		local p0 = Vector2.new(math.cos(a0), math.sin(a0)) * (c.r - TRACK_THICKNESS / 2)
-		local p1 = Vector2.new(math.cos(a1), math.sin(a1)) * (c.r - TRACK_THICKNESS / 2)
+		local p0 = Vector2.new(math.cos(a0), math.sin(a0)) * (c.r - RIM_THICKNESS / 2)
+		local p1 = Vector2.new(math.cos(a1), math.sin(a1)) * (c.r - RIM_THICKNESS / 2)
 		local d = p1 - p0
 		local mid = (p0 + p1) / 2
+		local cf = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
 		basePart({
 			name = "Rim",
-			size = Vector3.new(d.Magnitude + 0.15, TRACK_THICKNESS, TRACK_DEPTH),
-			cframe = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X)),
+			size = Vector3.new(d.Magnitude + 0.15, RIM_THICKNESS, TRACK_DEPTH),
+			cframe = cf,
 			color = World.colors.mover,
+			parent = model,
+		})
+		basePart({
+			name = "Crest",
+			size = Vector3.new(d.Magnitude + 0.15, CREST, TRACK_DEPTH + 0.1),
+			cframe = cf * CFrame.new(0, -(RIM_THICKNESS - CREST) / 2, 0),
+			color = World.colors.moverCrest,
 			parent = model,
 		})
 	end
@@ -839,7 +901,7 @@ local function addBuilders(view: LevelView)
 
 	for i, seg in level.segments do
 		at((seg.x0 + seg.x1) / 2, function(tile)
-			buildSegment(seg, i, tile.folder, staticColors())
+			buildSegment(seg, i, tile.folder, staticColors(), level.segments[i - 1])
 		end)
 	end
 	for i, m in level.movers do
@@ -932,7 +994,8 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	folder.Name = "Level"
 	local view: LevelView = {
 		folder = folder,
-		backdrop = buildBackdrop(folder),
+		backdrop = sheet("Backdrop", folder),
+		haze = buildHaze(folder),
 		sky = Instance.new("Model"),
 		skyMoving = {},
 		scenery = {},
@@ -952,7 +1015,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		banked = {},
 	}
 	addBuilders(view)
-	paintBackdrop(view.backdrop)
+	paintBackdrop(view.backdrop, view.haze)
 	buildSky(view)
 	folder.Parent = workspace
 	return view
@@ -1012,7 +1075,7 @@ function LevelView.repaint(view: LevelView)
 		dropTile(view, t)
 	end
 	view.firstTile, view.lastTile = nil, nil
-	paintBackdrop(view.backdrop)
+	paintBackdrop(view.backdrop, view.haze)
 	view.sky:Destroy()
 	buildSky(view)
 end
@@ -1089,15 +1152,17 @@ function LevelView.update(
 		local g = level.def.givers[i]
 		part.CFrame = CFrame.new(g.x, g.y + math.sin(t * 3 + i) * 0.3, 0) * CFrame.Angles(t * 1.7, t * 2.3, math.pi / 4)
 	end
-	-- The backdrop is large but finite; keep it behind the camera.
-	view.backdrop.CFrame = CFrame.new(cameraX, cameraY, -60)
+	-- The sheets are large but finite; keep them in front of the camera.
+	view.backdrop.CFrame = CFrame.new(cameraX, cameraY, Scenery.BACKDROP)
+	view.haze.CFrame = CFrame.new(cameraX, cameraY, Scenery.HAZE_Z)
 	local middle = CFrame.new(cameraX, cameraY, 0)
 	view.sky:PivotTo(middle)
 	-- With Reduced Motion on the background stands still.
 	local still = GuiService.ReducedMotionEnabled
 	poseScenery(view.skyMoving, if still then 0 else t, middle)
+	local eye = workspace.CurrentCamera.CFrame.Position
 	for _, moving in view.scenery do
-		poseScenery(moving, if still then 0 else t, CFrame.identity)
+		poseScenery(moving, if still then 0 else t, CFrame.identity, eye)
 	end
 end
 
