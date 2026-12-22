@@ -2,16 +2,24 @@
 -- Main menu: the glowing title and a stack of neon cards down the left, over the start of a level with the
 -- bike parked. While it is open the in-game HUD is hidden and no run is going; the MENU
 -- button (top left, during play) brings it back.
+-- The whole screen is alive: it pulses with the music, light on the cards follows the
+-- cursor, title letters backflip when you touch them, and the card you pick shatters and
+-- blows the rest of the menu away. None of that holds up the run, which starts at once.
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local DebugUi = require("./DebugUi")
+local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
 local Motion = require("./Motion")
+local Music = require("./Music")
+local Sfx = require("./Sfx")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
@@ -70,13 +78,22 @@ local INDEX_TEXT = Color3.fromRGB(0, 170, 190)
 local EDGE_IDLE = 0.55 -- card border transparency at rest
 local QUICK = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-local TYPE_SPEED = 0.05 -- seconds per letter as the title writes itself
+local HALO = 0.84 -- transparency of the title's halo at rest
+local TYPE_SPEED = 0.05 -- seconds per letter as the title flips into place
+local FLIP_TIME = 0.55 -- seconds for a title letter's backflip
+local SWEEP_EVERY = 4.6 -- seconds between light sweeps over the title
+local SWEEP_TIME = 1.6
+local WAVE_TICKS = 30 -- bars of the live sound wave down the divider
+local SPOT = 0.3 -- brightness of the light under the cursor on a card
+local BLAST = 0.35 -- how far a launch throws the other cards, in screen sizes
 local FLICKER_EVERY = 9 -- seconds between flickers of the title's neon
 local MOTES = 22 -- drifting diamonds behind the cards
 local LEAN = 0.012 -- how far the menu leans away from the cursor, in screen widths
 
 type Card = {
 	button: TextButton,
+	spot: Frame, -- light that follows the cursor
+	spotShape: UIGradient,
 	reset: () -> (), -- back to its unlit, resting look
 }
 
@@ -89,7 +106,16 @@ type Mote = {
 	phase: number,
 }
 
-type Glow = { stroke: UIStroke, rest: number }
+type Letter = {
+	frame: Frame,
+	labels: { TextLabel },
+	glow: UIStroke,
+	stroke: UIStroke,
+	sweep: UIGradient,
+	x: number, -- place on the title line, in pixels
+	width: number,
+	flipAt: number, -- when its last backflip began
+}
 
 local hudRef: Hud.Hud
 local root: Frame? = nil -- shade and buttons
@@ -103,9 +129,15 @@ local columnShown = false
 local shadeFrame: Frame? = nil
 local dividerFrame: Frame? = nil
 local titleHolder: Frame? = nil
-local titleTexts: { TextLabel } = {} -- the title and its halo layers
-local titleStroke: UIStroke? = nil
-local glows: { Glow } = {}
+local titleArea: Frame? = nil
+local titleSize = 0 -- text size of the title, in pixels
+local letters: { Letter } = {}
+local letterUnder: Letter? = nil -- the one the pointer is on
+local waveTicks: { Frame } = {}
+local beat = UiMotion.newBeat()
+local touchPoint: Vector2? = nil -- where a finger is down
+local impact: Vector2? = nil -- where the card that launches a run broke, as a share of the screen
+local blastAt: number? = nil -- when the menu was blown away
 local motes: { Mote } = {}
 local animation: RBXScriptConnection? = nil
 local lean = Vector2.zero
@@ -176,6 +208,26 @@ local function card(
 		NumberSequenceKeypoint.new(1, 0.55),
 	})
 	glass.Parent = b
+
+	-- A soft patch of light that slides to wherever the cursor is (see animate).
+	local spot = Instance.new("Frame")
+	spot.Name = "Spot"
+	spot.Size = UDim2.fromScale(1, 1)
+	spot.BackgroundColor3 = Theme.outline
+	spot.BackgroundTransparency = 1
+	spot.BorderSizePixel = 0
+	spot.ZIndex = 3
+	spot.Parent = b
+	corner:Clone().Parent = spot
+	local spotShape = Instance.new("UIGradient")
+	spotShape.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.22, 1),
+		NumberSequenceKeypoint.new(0.5, 0),
+		NumberSequenceKeypoint.new(0.78, 1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	spotShape.Parent = spot
 
 	local bar = Instance.new("Frame")
 	bar.Name = "Bar"
@@ -255,14 +307,19 @@ local function card(
 	Motion.centre(b)
 	-- PLAY has its own repeating light sweep, which a hover sweep would stop.
 	local settle = Motion.button(b, { hover = 1.03, sheen = not hero })
+	local note = #cards + 1 -- each card down the list plays the next note up
 	b.MouseEnter:Connect(function()
 		hover(true)
+		if opened then
+			Sfx.note(note)
+		end
 	end)
 	b.MouseLeave:Connect(function()
 		hover(false)
 	end)
 	b.SelectionGained:Connect(function()
 		hover(true)
+		Sfx.note(note)
 	end)
 	b.SelectionLost:Connect(function()
 		hover(false)
@@ -276,6 +333,8 @@ local function card(
 
 	table.insert(cards, {
 		button = b,
+		spot = spot,
+		spotShape = spotShape,
 		reset = function()
 			settle()
 			hover(false)
@@ -284,77 +343,101 @@ local function card(
 	return b
 end
 
--- Big title with a soft cyan halo behind it and a slow light sweep across its outline.
-local function buildTitle(parent: Instance)
-	local size = UDim2.fromScale(0.42, 0.12)
-	local pos = UDim2.fromScale(0.045, 0.075)
-	local text = string.upper(Config.GAME_NAME)
-
-	-- Halo: invisible letters whose wide faint strokes add up to a glow.
-	for i, layer in { { 9, 0.88 }, { 5, 0.75 } } do
-		local glow = Instance.new("TextLabel")
-		glow.Name = `Glow{i}`
-		glow.Size = size
-		glow.Position = pos
-		glow.BackgroundTransparency = 1
-		glow.Font = FONT
-		glow.Text = text
-		glow.TextScaled = true
-		glow.TextTransparency = 1
-		glow.TextXAlignment = Enum.TextXAlignment.Left
-		glow.ZIndex = 3
-		glow.Parent = parent
-		local stroke = Instance.new("UIStroke")
-		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-		stroke.Color = Theme.outline
-		stroke.Thickness = layer[1]
-		stroke.Transparency = layer[2]
-		stroke.LineJoinMode = Enum.LineJoinMode.Round
-		stroke.Parent = glow
-		table.insert(titleTexts, glow)
-		table.insert(glows, { stroke = stroke, rest = layer[2] })
+-- Fit the title in its area and give each letter its place on the line.
+local function layoutTitle()
+	local area = titleArea
+	if not area or #letters == 0 then
+		return
 	end
+	local total = 0
+	local widths: { number } = {}
+	for i, l in letters do
+		widths[i] = TextService:GetTextSize(l.labels[1].Text, 100, FONT, Vector2.new(1000, 1000)).X / 100
+		total += widths[i]
+	end
+	local size = area.AbsoluteSize
+	titleSize = math.floor(math.min(size.Y * 0.95, size.X / total))
+	local x = 0
+	for i, l in letters do
+		l.width = widths[i] * titleSize
+		l.x = x + l.width / 2
+		x += l.width
+		-- Roomier than the letter, so its glow isn't cut.
+		l.frame.Size = UDim2.fromOffset(titleSize * 1.4, titleSize * 1.4)
+		l.frame.Position = UDim2.new(0, l.x, 0.5, 0)
+		for _, label in l.labels do
+			label.TextSize = titleSize
+		end
+	end
+end
 
-	local title = Instance.new("TextLabel")
-	title.Name = "GameName"
-	title.Size = size
-	title.Position = pos
-	title.BackgroundTransparency = 1
-	title.Font = FONT
-	title.Text = text
-	title.TextScaled = true
-	title.TextColor3 = Theme.text
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.ZIndex = 4
-	title.Parent = parent
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	stroke.Color = Color3.new(1, 1, 1)
-	stroke.Thickness = 2.5
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	stroke.Parent = title
-	table.insert(titleTexts, title)
-	titleStroke = stroke
-	-- Cyan outline with a narrow white band that sweeps across it now and then.
-	local sweep = Instance.new("UIGradient")
-	sweep.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Theme.outline),
-		ColorSequenceKeypoint.new(0.44, Theme.outline),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 255, 255)),
-		ColorSequenceKeypoint.new(0.56, Theme.outline),
-		ColorSequenceKeypoint.new(1, Theme.outline),
-	})
-	sweep.Rotation = 20
-	sweep.Offset = Vector2.new(-1, 0)
-	sweep.Parent = stroke
-	table.insert(
-		loops,
-		TweenService:Create(
-			sweep,
-			TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 3),
-			{ Offset = Vector2.new(1, 0) }
-		)
-	)
+-- Big title, one element per letter so each can backflip by itself: white with a cyan
+-- outline that light sweeps across, over a soft wide halo.
+local function buildTitle(parent: Instance)
+	local area = Instance.new("Frame")
+	area.Name = "GameName"
+	area.Size = UDim2.fromScale(0.42, 0.12)
+	area.Position = UDim2.fromScale(0.045, 0.075)
+	area.BackgroundTransparency = 1
+	area.ZIndex = 4
+	area.Parent = parent
+	titleArea = area
+
+	for i, char in string.split(string.upper(Config.GAME_NAME), "") do
+		local frame = Instance.new("Frame")
+		frame.Name = `Letter{i}`
+		frame.AnchorPoint = Vector2.new(0.5, 0.5)
+		frame.BackgroundTransparency = 1
+		frame.ZIndex = 4
+		frame.Parent = area
+		local function layer(name: string, thickness: number, transparency: number, z: number): (TextLabel, UIStroke)
+			local l = Instance.new("TextLabel")
+			l.Name = name
+			l.Size = UDim2.fromScale(1, 1)
+			l.BackgroundTransparency = 1
+			l.Font = FONT
+			l.Text = char
+			l.TextColor3 = Theme.text
+			l.ZIndex = z
+			local stroke = Instance.new("UIStroke")
+			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+			stroke.Color = Theme.outline
+			stroke.Thickness = thickness
+			stroke.Transparency = transparency
+			stroke.LineJoinMode = Enum.LineJoinMode.Round
+			stroke.Parent = l
+			l.Parent = frame
+			return l, stroke
+		end
+		local halo, glow = layer("Glow", 7, HALO, 3)
+		halo.TextTransparency = 1
+		local face, stroke = layer("Face", 2.5, 0, 4)
+		stroke.Color = Color3.new(1, 1, 1)
+		-- Cyan with a white band; animate() moves the band along the word.
+		local sweep = Instance.new("UIGradient")
+		sweep.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Theme.outline),
+			ColorSequenceKeypoint.new(0.3, Theme.outline),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 255, 255)),
+			ColorSequenceKeypoint.new(0.7, Theme.outline),
+			ColorSequenceKeypoint.new(1, Theme.outline),
+		})
+		sweep.Rotation = 20
+		sweep.Offset = Vector2.new(-1, 0)
+		sweep.Parent = stroke
+		table.insert(letters, {
+			frame = frame,
+			labels = { face, halo },
+			glow = glow,
+			stroke = stroke,
+			sweep = sweep,
+			x = 0,
+			width = 0,
+			flipAt = -math.huge,
+		})
+	end
+	area:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutTitle)
+	layoutTitle()
 
 	-- Neon rule under the title, fading out to the right.
 	local rule = Instance.new("Frame")
@@ -420,32 +503,116 @@ local function buildMotes(parent: Instance)
 	end
 end
 
+-- Where the cursor or finger is, in the same pixels as AbsolutePosition.
+local function pointer(): Vector2?
+	if touchPoint then
+		return touchPoint
+	end
+	if UserInputService.MouseEnabled then
+		return UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+	end
+	return nil
+end
+
+local function animateTitle(t: number, at: Vector2?)
+	local area = titleArea
+	if not area then
+		return
+	end
+	-- Touching a letter makes it do a backflip and play its note.
+	local under: Letter? = nil
+	if at and opened and columnShown then
+		local p = at - area.AbsolutePosition
+		if math.abs(p.Y - area.AbsoluteSize.Y / 2) < titleSize * 0.45 then
+			for _, l in letters do
+				if math.abs(p.X - l.x) < l.width / 2 then
+					under = l
+				end
+			end
+		end
+	end
+	if under and under ~= letterUnder and t - under.flipAt > FLIP_TIME then
+		under.flipAt = t
+		Sfx.note(table.find(letters, under) or 1, 0.3)
+	end
+	letterUnder = under
+
+	local typing = #letters * TYPE_SPEED
+	local flicker = UiMotion.flicker((t - typing) % FLICKER_EVERY)
+	-- The sweep's place on the line, in letters; it waits off the end between sweeps.
+	local band = math.min((t % SWEEP_EVERY) / SWEEP_TIME, 1) * (#letters + 4) - 2
+	local breath = 0.04 * math.sin(t * 1.7) + 0.22 * beat.glow
+	local blast = blastAt
+	for i, l in letters do
+		-- They flip into place one after another when the menu opens.
+		local arrive = math.clamp((t - i * TYPE_SPEED) / 0.35, 0, 1)
+		l.frame.Visible = arrive > 0
+		local turn, hop = UiMotion.letterFlip((t - l.flipAt) / FLIP_TIME)
+		local left = (1 - arrive) ^ 3
+		local x, y = l.x, -0.45 * titleSize * hop - 0.6 * titleSize * left
+		local rotation = turn - 180 * left
+		if blast then
+			-- Launching: scattered away from the card that broke.
+			local age = t - blast
+			local side = if i % 2 == 0 then 1 else -1
+			x += (i - #letters * 0.35) * titleSize * 2.2 * age
+			y -= titleSize * (9 + 3 * (i % 3)) * age
+			rotation += side * (300 + 120 * (i % 3)) * age
+		end
+		l.frame.Position = UDim2.new(0, x, 0.5, y)
+		l.frame.Rotation = rotation
+		l.sweep.Offset = Vector2.new(math.clamp(band - i, -1, 1), 0)
+		l.stroke.Transparency = 1 - flicker
+		l.glow.Transparency = 1 - (1 - HALO + breath + 0.2 * hop) * flicker
+	end
+end
+
+-- Light on the cards near the cursor, brightest right under it.
+local function animateCards(at: Vector2?)
+	for _, c in cards do
+		local light = 0
+		if at and opened then
+			local pos, size = c.button.AbsolutePosition, c.button.AbsoluteSize
+			local dx = math.max(pos.X - at.X, at.X - pos.X - size.X, 0)
+			local dy = math.max(pos.Y - at.Y, at.Y - pos.Y - size.Y, 0)
+			light = math.clamp(1 - math.sqrt(dx * dx + dy * dy) / (size.Y * 2), 0, 1)
+			if light > 0 and size.X > 0 then
+				c.spotShape.Offset = Vector2.new(math.clamp((at.X - pos.X) / size.X, 0, 1) - 0.5, 0)
+			end
+		end
+		c.spot.BackgroundTransparency = 1 - SPOT * light * light
+	end
+end
+
+-- The divider is a live sound wave: it swells with the music and bulges near the cursor.
+local function animateWave(t: number, at: Vector2?)
+	for i, f in waveTicks do
+		local place = (i - 0.5) / WAVE_TICKS
+		local ends = math.sin(place * math.pi) -- thin at the top and bottom
+		local wobble = 0.5 + 0.5 * math.sin(i * 1.9 + t * 5) * math.sin(i * 0.7 - t * 3.1)
+		local width = 4 + 30 * wobble * (0.15 + 0.55 * beat.level + 0.5 * beat.glow)
+		if at then
+			local off = (f.AbsolutePosition + f.AbsoluteSize / 2 - at) / 90
+			width += 24 * math.exp(-off:Dot(off))
+		end
+		f.Size = UDim2.fromOffset(width * ends, 2)
+	end
+end
+
 -- Everything on the menu that never stands still, `t` seconds after it opened.
 local function animate(t: number, dt: number)
-	-- The title writes itself, then its halo breathes and now and then the tube flickers.
-	local letters = math.floor(t / TYPE_SPEED)
-	local typed = letters >= #Config.GAME_NAME
-	for _, l in titleTexts do
-		l.MaxVisibleGraphemes = if typed then -1 else letters
-	end
-	local flicker = UiMotion.flicker((t - #Config.GAME_NAME * TYPE_SPEED) % FLICKER_EVERY)
-	if titleStroke then
-		titleStroke.Transparency = 1 - flicker
-	end
-	local breath = 0.05 * math.sin(t * 1.7)
-	for _, g in glows do
-		g.stroke.Transparency = 1 - (1 - g.rest + breath) * flicker
-	end
+	local at = pointer()
+	UiMotion.hear(beat, Music.loudness(), dt)
+	animateTitle(t, at)
+	animateCards(at)
+	animateWave(t, at)
 
 	-- Lean away from the cursor, the title a little further than the cards. With no
 	-- cursor it sways slowly by itself.
 	local target = Vector2.new(math.sin(t * 0.5), math.sin(t * 0.37)) * 0.25
-	if UserInputService.MouseEnabled then
-		local view = workspace.CurrentCamera.ViewportSize
-		local mouse = UserInputService:GetMouseLocation()
-		if view.X > 0 and view.Y > 0 then
-			target = Vector2.new(0.5 - mouse.X / view.X, 0.5 - mouse.Y / view.Y)
-		end
+	local view = workspace.CurrentCamera.ViewportSize
+	if at and view.X > 0 and view.Y > 0 then
+		target = Vector2.new(0.5 - at.X / view.X, 0.5 - at.Y / view.Y)
 	end
 	lean = lean:Lerp(target, 1 - math.exp(-5 * dt))
 	if column then
@@ -457,9 +624,19 @@ local function animate(t: number, dt: number)
 
 	for _, m in motes do
 		local y = (m.y - t * m.speed) % 1
-		m.frame.Position = UDim2.fromScale(m.x + math.sin(t * 0.6 + m.phase) * m.sway - lean.X * LEAN * 1.5, y)
+		local x = m.x + math.sin(t * 0.6 + m.phase) * m.sway - lean.X * LEAN * 1.5
 		-- Fade in from the bottom and out at the top.
-		local glow = math.sin(y * math.pi) * (0.3 + 0.15 * math.sin(t * 1.4 + m.phase))
+		local glow = math.sin(y * math.pi) * (0.3 + 0.15 * math.sin(t * 1.4 + m.phase) + 0.25 * beat.glow)
+		local pushX, pushY = 0, 0
+		if at and view.Y > 0 then
+			-- The cursor parts them like dust.
+			local away = Vector2.new(x * view.X, y * view.Y) - at
+			local near = math.exp(-away:Dot(away) / (view.Y * view.Y * 0.012))
+			local far = math.max(away.Magnitude, 1)
+			pushX, pushY = away.X / far * near * view.Y * 0.06, away.Y / far * near * view.Y * 0.06
+			glow += 0.35 * near
+		end
+		m.frame.Position = UDim2.new(x, pushX, y, pushY)
 		m.frame.BackgroundTransparency = 1 - (if opened then glow else 0)
 		m.frame.Rotation = 45 + t * 25 * m.speed / 0.03
 	end
@@ -471,15 +648,22 @@ local function startAnimation()
 		animation = nil
 	end
 	if Motion.reduced() then
-		for _, l in titleTexts do
-			l.MaxVisibleGraphemes = -1
-		end
-		return
+		return -- the title rests complete, as laid out
 	end
 	local t = 0
+	blastAt = nil
+	letterUnder = nil
+	for _, l in letters do
+		l.flipAt = -math.huge
+	end
 	animate(0, 0)
 	animation = RunService.RenderStepped:Connect(function(dt)
+		-- Loading the level stalls a frame; the launch should not skip ahead for it.
+		dt = math.min(dt, 1 / 20)
 		t += dt
+		if blastAt == nil and not opened and impact then
+			blastAt = t
+		end
 		animate(t, dt)
 	end)
 end
@@ -518,6 +702,24 @@ local function refreshPanels()
 		if anyOpen then
 			Motion.slideIn(b, UDim2.fromScale(0, 0.15), 0.12)
 		end
+	end
+end
+
+-- Break the card you picked and go. The run is asked for in the same frame; the pieces
+-- fly over it while it loads.
+local function launch(button: TextButton, input: InputObject, go: () -> ())
+	-- The cards can still be hit while the menu fades out.
+	if not opened then
+		return
+	end
+	impact = GlassFx.shatter(button, input)
+	go()
+end
+
+local function fadeWave(show: boolean)
+	for i, f in waveTicks do
+		local lit = 0.4 * math.sin((i - 0.5) / WAVE_TICKS * math.pi)
+		Motion.tween(f, Motion.QUICK, { BackgroundTransparency = if show then 1 - lit else 1 })
 	end
 end
 
@@ -569,6 +771,19 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	})
 	dividerFade.Parent = divider
 	dividerFrame = divider
+	for i = 1, WAVE_TICKS do
+		local tick = Instance.new("Frame")
+		tick.Name = `Wave{i}`
+		tick.AnchorPoint = Vector2.new(0.5, 0.5)
+		tick.Position = UDim2.fromScale(0.5, (i - 0.5) / WAVE_TICKS)
+		tick.Size = UDim2.fromOffset(0, 2)
+		tick.BackgroundColor3 = Theme.outline
+		tick.BackgroundTransparency = 1
+		tick.BorderSizePixel = 0
+		tick.ZIndex = 2
+		tick.Parent = divider
+		waveTicks[i] = tick
+	end
 
 	local col = Instance.new("CanvasGroup")
 	col.Name = "Column"
@@ -600,11 +815,9 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		UDim2.fromScale(x, 0.275),
 		true
 	)
-	-- `opened` is checked because the cards can still be hit while the menu fades out.
-	play.Activated:Connect(function()
-		if opened then
-			cb.play()
-		end
+	GlassFx.breakable(play)
+	play.Activated:Connect(function(input: InputObject)
+		launch(play, input, cb.play)
 	end)
 	table.insert(loops, Motion.sheenLoop(play, 2.6))
 	playSub = play:FindFirstChild("Sub", true) :: TextLabel?
@@ -621,13 +834,11 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	local function row(i: number): UDim2
 		return UDim2.fromScale(x, 0.41 + (i - 1) * 0.088)
 	end
-	card(col, "Infinite", "INFINITE", "Endless run, beat your best", "01", size, row(1), false).Activated:Connect(
-		function()
-			if opened then
-				cb.infinite()
-			end
-		end
-	)
+	local infinite = card(col, "Infinite", "INFINITE", "Endless run, beat your best", "01", size, row(1), false)
+	GlassFx.breakable(infinite)
+	infinite.Activated:Connect(function(input: InputObject)
+		launch(infinite, input, cb.infinite)
+	end)
 	for i, entry in PANEL_BUTTONS do
 		card(col, entry.panel, entry.text, entry.sub, string.format("%02d", i + 1), size, row(i + 1), false).Activated:Connect(
 			function()
@@ -641,7 +852,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 
 	local build = quietLabel(col, "Build", Config.BUILD, INDEX_TEXT)
 	build.Size = UDim2.fromScale(0.2, 0.024)
-	build.Position = UDim2.fromScale(x, 0.94)
+	build.Position = UDim2.fromScale(x, 0.962) -- clear of the XP bar
 
 	local b = card(frame, "Back", "BACK", nil, nil, UDim2.fromScale(0.16, 0.06), UDim2.fromScale(0.42, 0.9), false)
 	b.Visible = false
@@ -655,6 +866,20 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		label.Size = UDim2.fromScale(0.8, 0.56)
 		label.Position = UDim2.fromScale(0.1, 0.22)
 	end
+
+	-- A finger counts as the cursor while it is down.
+	local function touched(input: InputObject)
+		if opened and input.UserInputType == Enum.UserInputType.Touch then
+			touchPoint = Vector2.new(input.Position.X, input.Position.Y)
+		end
+	end
+	UserInputService.InputBegan:Connect(touched)
+	UserInputService.InputChanged:Connect(touched)
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			touchPoint = nil
+		end
+	end)
 
 	for _, p in Hud.panels(hud) do
 		p:GetAttributeChangedSignal("Open"):Connect(refreshPanels)
@@ -692,6 +917,7 @@ end
 -- `levelName` is what PLAY will ride.
 function MenuUi.open(levelName: string)
 	setOpen(true)
+	impact = nil
 	Hud.closePanels(hudRef)
 	setRideHud(false)
 	if playSub then
@@ -706,6 +932,9 @@ function MenuUi.open(levelName: string)
 	if dividerFrame then
 		Motion.tween(dividerFrame, Motion.SLIDE, { BackgroundTransparency = 0 })
 	end
+	if not Motion.reduced() then
+		fadeWave(true)
+	end
 	-- Fade the column in and slide the cards to their places one after another.
 	local col = column
 	if col then
@@ -718,6 +947,7 @@ function MenuUi.open(levelName: string)
 	for _, c in cards do
 		c.reset()
 		if c.button.Name ~= "Back" then
+			c.button.Visible = true -- the last one picked may still be in pieces
 			table.insert(sliding, c.button)
 		end
 	end
@@ -741,9 +971,21 @@ function MenuUi.close()
 	if back then
 		back.Visible = false
 	end
-	-- The cards shoot off to the left while the shade lifts off the track.
+	fadeWave(false)
+	-- The cards shoot off to the left while the shade lifts off the track. If one of them
+	-- just shattered, the rest are blown away from it instead, the nearest first.
+	local hit = impact
 	for i, c in cards do
-		if c.button.Name ~= "Back" then
+		if c.button.Name == "Back" then
+			continue
+		end
+		if hit then
+			local home = Motion.home(c.button)
+			local x, y = home.X.Scale - hit.X, home.Y.Scale - hit.Y
+			local distance = math.max(math.sqrt(x * x + y * y), 0.05)
+			local throw = UDim2.fromScale(x / distance * BLAST, y / distance * BLAST)
+			Motion.slideOut(c.button, throw, 0.08 * distance)
+		else
 			Motion.slideOut(c.button, UDim2.fromScale(-0.2, 0), 0.015 * (i - 1))
 		end
 	end

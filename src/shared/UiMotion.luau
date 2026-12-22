@@ -39,4 +39,32 @@ function UiMotion.flicker(t: number): number
 	return 1
 end
 
+-- Follows music by ear: feed it the loudness every frame. `level` is how loud it is
+-- compared with the loudest lately (0..1), and `glow` jumps to 1 on a beat and dies away.
+export type Beat = { peak: number, slow: number, level: number, glow: number }
+
+local QUIET = 5 -- below this it counts as silence
+local BEAT_JUMP = 0.12 -- how far above its recent average the level must leap
+
+function UiMotion.newBeat(): Beat
+	return { peak = 0, slow = 0, level = 0, glow = 0 }
+end
+
+function UiMotion.hear(b: Beat, loudness: number, dt: number)
+	b.peak = math.max(loudness, b.peak * math.exp(-0.15 * dt))
+	b.level = if b.peak > QUIET then loudness / b.peak else 0
+	b.glow *= math.exp(-5 * dt)
+	if b.level > b.slow + BEAT_JUMP and b.glow < 0.4 then
+		b.glow = 1
+	end
+	b.slow += (b.level - b.slow) * (1 - math.exp(-6 * dt))
+end
+
+-- One full backflip of a letter, `p` from 0 to 1: degrees turned and height of the hop (0..1).
+function UiMotion.letterFlip(p: number): (number, number)
+	p = math.clamp(p, 0, 1)
+	local eased = 1 - (1 - p) ^ 3
+	return if p >= 1 then 0 else -360 * eased, math.sin(math.pi * p)
+end
+
 return UiMotion
