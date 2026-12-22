@@ -31,6 +31,9 @@ local MAX_KICK = 3 -- studs/s, so a huge landing doesn't fling the head off
 local MAX_OFFSET = 0.22
 local MAX_TILT = 0.45
 local MAX_STEP = 1 / 60
+local WINDOW_GAIN = 1.8
+local WINDOW_NOD = 2.5 -- extra tilt per stud of bounce
+local WINDOW_TILT = 0.7
 
 function HeadWobble.new(): State
 	return { ox = 0, oy = 0, vx = 0, vy = 0, tilt = 0, tiltVel = 0, lastVx = 0, lastVy = 0, lastSpin = 0, primed = false }
@@ -87,6 +90,23 @@ function HeadWobble.step(s: State, velX: number, velY: number, spin: number, ang
 		s.ox, s.oy = s.ox / o * MAX_OFFSET, s.oy / o * MAX_OFFSET
 	end
 	s.tilt = math.clamp(s.tilt, -MAX_TILT, MAX_TILT)
+end
+
+-- The same wobble for a driver behind a window, where there is little room to move. The
+-- lag is bigger, bumps turn into nods, and the head stops at the edges of the window.
+-- Returns the offset and tilt to draw.
+function HeadWobble.inWindow(s: State, room: { back: number, front: number, up: number, down: number }): (number, number, number)
+	local ox = math.clamp(s.ox * WINDOW_GAIN, -room.back, room.front)
+	local oy = math.clamp(s.oy, -room.down, room.up)
+	local tilt = math.clamp(s.tilt * WINDOW_GAIN + s.oy * WINDOW_NOD, -WINDOW_TILT, WINDOW_TILT)
+	return ox, oy, tilt
+end
+
+-- Rock the head gently in place, `t` seconds in (shop previews). `amount` is 0..1.
+function HeadWobble.rock(s: State, t: number, amount: number)
+	s.ox = 0.09 * math.sin(t * 5) * amount
+	s.oy = 0.04 * math.sin(t * 10) * amount
+	s.tilt = 0.24 * math.sin(t * 5 - 0.7) * -amount
 end
 
 return HeadWobble
