@@ -13,6 +13,9 @@ local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
+-- A piece of a head: the neck it wobbles about, and for drivers how much room they have.
+type HeadPart = { neck: Vector2, room: Vehicles.Room? }
+
 -- One straight stroke of the ride's outline, in body space.
 type Edge = { cf: CFrame, len: number }
 
@@ -55,6 +58,7 @@ export type BikeView = {
 	wheelAxles: { Vector3 },
 	wheelSpokes: { BasePart },
 	spokeWheel: { number }, -- wheel index of each spoke
+	spokeAt: { Vector3 }, -- centre of each spoke
 	spokeAngle: { number }, -- resting angle of each spoke
 	speedX: number, -- smoothed horizontal speed, for which way flames stream
 	wheelSpin: number,
@@ -73,7 +77,8 @@ export type BikeView = {
 	cframes: { CFrame }, -- reused buffer for BulkMoveTo
 	scale: number, -- drawn size (win animations grow the ride); physics never sees it
 	baseSizes: { Vector3 },
-	headParts: { [number]: Vector2 }, -- part index -> neck point it wobbles about
+	headParts: { [number]: HeadPart },
+	outlineZ: number, -- flip outlines float just in front of the ride
 	head: HeadWobble.State,
 	lastY: number,
 	lastAngle: number,
@@ -92,7 +97,7 @@ local ECHO_EVERY = 0.06 -- seconds between afterimages
 local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
 local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
 local OUTLINE_WIDTH = 0.07 -- flip outline stroke: slim, clean lines
-local OUTLINE_Z = 0.8 -- in front of the ride
+local OUTLINE_GAP = 0.1 -- how far in front of the ride they float
 local FLAME_TONGUES = 6
 local FLAME_BAND = 9 -- pieces in the burning band round the rim
 local FLAME_EMBERS = 5
@@ -133,10 +138,10 @@ end
 local BODY_DEPTH = 1.1
 local RIDER_DEPTH = 1.25
 local WHEEL_DEPTH = 1.4
--- Rides are painted in layers (Shape.layer): each is this much deeper than the one before,
--- so details sit proud of the panel behind them, and all stay behind the wheels.
-local LAYER_DEPTH = 0.9
-local LAYER_STEP = 0.03
+-- Rides are painted in layers (Shape.layer, Vehicles.layerDepth), each a little deeper than
+-- the one before, and all behind the wheels.
+local TREAD_INSET = 0.06 -- white rim left showing at each side of a car's tyre
+local TYRE_WIDTH = 0.34 -- width of a car's tyre, as a share of the whole car's
 
 local DARK = Color3.fromRGB(18, 18, 22)
 local LIGHT = Color3.fromRGB(225, 235, 235)
@@ -144,6 +149,7 @@ local GLASS = Color3.fromRGB(40, 90, 110)
 local RIDER = Color3.fromRGB(150, 160, 165) -- dim: the rider shouldn't outshine the track
 local SUIT = Color3.fromRGB(95, 104, 112)
 local VISOR = Color3.fromRGB(25, 50, 62)
+local SCREEN = Color3.fromRGB(30, 58, 72)
 local TAIL = Color3.fromRGB(235, 45, 45)
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -168,10 +174,12 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		baseTransparency = {},
 		outlineParts = {},
 		outlineEdges = nil,
+		outlineZ = WHEEL_DEPTH * (spec.wide or 1) / 2 + OUTLINE_GAP,
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
 		spokeWheel = {},
+		spokeAt = {},
 		spokeAngle = {},
 		speedX = 0,
 		wheelSpin = 0,
@@ -208,11 +216,16 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		visor = VISOR,
 		shade = rgb(spec.body):Lerp(BLACK, 0.45),
 		shine = rgb(spec.body):Lerp(WHITE, 0.35),
+		top = rgb(spec.body):Lerp(WHITE, 0.14),
+		front = rgb(spec.body):Lerp(BLACK, 0.2),
+		screen = SCREEN,
 		shadeAccent = rgb(spec.accent):Lerp(BLACK, 0.3),
 		tail = TAIL,
 		glow = rgb(spec.accent):Lerp(BLACK, 0.35),
 	}
 
+	local wide = spec.wide or 1
+	local wheelDepth = WHEEL_DEPTH * wide
 	local seeThrough = spec.seeThrough or 0
 	for i, shape in spec.shapes do
 		local firstPart = #view.parts + 1
@@ -225,9 +238,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		-- Riders and their visors (never outlined) sit in front of the body.
 		local front = shape.outline == false or layer ~= nil
 		local depth = if layer
-			then LAYER_DEPTH + layer * LAYER_STEP
+			then Vehicles.layerDepth(layer)
 			elseif front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0)
 			else BODY_DEPTH
+		depth = (shape.d or depth) * wide
+		local z = (shape.z or 0) * wide
 		local part: BasePart
 		local offset: CFrame
 		if shape.kind == "bar" then
@@ -238,18 +253,18 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			local zt = if front then depth else t
 			part = newPart(model, `Bar{i}`, Vector3.new(math.max(d.Magnitude, 0.01), t, zt), color)
 			local mid = a + d / 2
-			offset = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
+			offset = CFrame.new(mid.X, mid.Y, z) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
 			-- Round ends, so frames and limbs join smoothly.
-			for _, e in { a, b } do
+			for _, e in if shape.flat then {} else { a, b } do
 				local cap = newPart(model, `Cap{i}`, Vector3.new(zt, t, t), color, Enum.PartType.Cylinder)
 				if shape.c == "dark" and not isGhost then
 					cap.Material = Enum.Material.SmoothPlastic
 				end
-				addPart(view, cap, CFrame.new(e.X, e.Y, 0) * WHEEL_TURN, outline)
+				addPart(view, cap, CFrame.new(e.X, e.Y, z) * WHEEL_TURN, outline)
 			end
 		elseif shape.kind == "box" then
 			part = newPart(model, `Box{i}`, Vector3.new(shape.w or 1, shape.h or 1, depth), color)
-			offset = CFrame.new(shape.x, shape.y, 0) * CFrame.Angles(0, 0, shape.rot or 0)
+			offset = CFrame.new(shape.x, shape.y, z) * CFrame.Angles(0, 0, shape.rot or 0)
 		elseif shape.kind == "tri" then
 			-- A WedgePart's right angle is at its back bottom (+Z, -Y). Turning it a
 			-- quarter about Y lays that corner at body +X or -X; a half turn about Z then
@@ -269,11 +284,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			local corner = shape.corner or "bl"
 			local turn = if corner == "br" or corner == "tl" then CFrame.Angles(0, HALF_PI, 0) else CFrame.Angles(0, -HALF_PI, 0)
 			local flip = if corner == "tl" or corner == "tr" then CFrame.Angles(0, 0, math.pi) else CFrame.identity
-			offset = CFrame.new(shape.x, shape.y, 0) * flip * turn
+			offset = CFrame.new(shape.x, shape.y, z) * flip * turn
 		else
 			local dia = shape.w or 1
 			part = newPart(model, `Disc{i}`, Vector3.new(if layer then depth else depth + 0.05, dia, dia), color, Enum.PartType.Cylinder)
-			offset = CFrame.new(shape.x, shape.y, 0) * WHEEL_TURN
+			offset = CFrame.new(shape.x, shape.y, z) * WHEEL_TURN
 		end
 		if shape.c == "dark" and not isGhost then
 			part.Material = Enum.Material.SmoothPlastic
@@ -281,7 +296,10 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		addPart(view, part, offset, outline)
 		local neck = shape.neck
 		if neck then
-			view.headParts[#view.parts] = Vector2.new(neck[1], neck[2])
+			local head: HeadPart = { neck = Vector2.new(neck[1], neck[2]), room = shape.room }
+			for j = firstPart, #view.parts do
+				view.headParts[j] = head
+			end
 		end
 		if shape.c == "glass" then
 			view.baseTransparency[#view.parts] = 0.45
@@ -305,34 +323,59 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		table.insert(view.wheelAxles, axle)
 		table.insert(view.wheelRadii, r)
 		local rimT = math.clamp(0.2 * r, 0.16, 0.32)
-		local rimR = r - rimT / 2
-		local segLen = TAU * rimR / RIM_SEGMENTS + 0.04
-		for k = 1, RIM_SEGMENTS do
-			local a = (k - 0.5) / RIM_SEGMENTS * TAU
-			local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, WHEEL_DEPTH), Theme.wheel)
-			local o = CFrame.new(axle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
-			addPart(view, seg, o, true)
-			if k == 1 then
-				table.insert(view.wheelParts, seg)
-			end
+		-- Where the wheel's faces are across the ride: bikes have one wide wheel, cars a
+		-- separate tyre on each side.
+		local width = wheelDepth
+		local sides = { 0 }
+		if solid and wide > 1 then
+			width = wheelDepth * TYRE_WIDTH
+			sides = { (wheelDepth - width) / 2, (width - wheelDepth) / 2 }
 		end
 		if solid then
-			local tyre = newPart(model, `Tyre{i}`, Vector3.new(WHEEL_DEPTH - 0.05, 2 * r - 0.1, 2 * r - 0.1), Theme.background, Enum.PartType.Cylinder)
-			tyre.Material = Enum.Material.SmoothPlastic
-			addPart(view, tyre, CFrame.new(axle) * WHEEL_TURN, false)
-			local cap = newPart(model, `Hubcap{i}`, Vector3.new(WHEEL_DEPTH + 0.05, r * 0.55, r * 0.55), spokeColor, Enum.PartType.Cylinder)
-			cap.Transparency = 0.5
-			addPart(view, cap, CFrame.new(axle) * WHEEL_TURN, false)
-			view.baseTransparency[#view.parts] = 0.5
+			for _, z in sides do
+				local at = CFrame.new(axle + Vector3.new(0, 0, z)) * WHEEL_TURN
+				-- Stacked discs: white rim, a dark tread round the outside (so from the front
+				-- it's a tyre, not a white drum), and the dark face inside the rim.
+				local function round(name: string, deep: number, size: number, color: Color3, rim: boolean): Part
+					local p = newPart(model, name, Vector3.new(deep, size, size), color, Enum.PartType.Cylinder)
+					addPart(view, p, at, rim)
+					return p
+				end
+				local rim = round(`Rim{i}`, width, 2 * r, Theme.wheel, true)
+				if z == sides[1] then
+					table.insert(view.wheelParts, rim)
+				end
+				round(`Tread{i}`, width - 2 * TREAD_INSET, 2 * r + 0.03, Theme.background, false).Material = Enum.Material.SmoothPlastic
+				round(`Tyre{i}`, width + 0.02, 2 * (r - rimT), Theme.background, false).Material = Enum.Material.SmoothPlastic
+				round(`Hubcap{i}`, width + 0.05, r * 0.55, spokeColor, false)
+				view.baseTransparency[#view.parts] = 0.5
+			end
+		else
+			local rimR = r - rimT / 2
+			local segLen = TAU * rimR / RIM_SEGMENTS + 0.04
+			for k = 1, RIM_SEGMENTS do
+				local a = (k - 0.5) / RIM_SEGMENTS * TAU
+				local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, wheelDepth), Theme.wheel)
+				local o = CFrame.new(axle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
+				addPart(view, seg, o, true)
+				if k == 1 then
+					table.insert(view.wheelParts, seg)
+				end
+			end
 		end
 		local spokes = 3
 		local spokeLen = 2 * (r - rimT)
-		for k = 1, spokes do
-			local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, WHEEL_DEPTH + 0.1), spokeColor)
-			addPart(view, spoke, CFrame.new(axle), false)
-			table.insert(view.wheelSpokes, spoke)
-			table.insert(view.spokeWheel, i)
-			table.insert(view.spokeAngle, (k - 1) / spokes * math.pi)
+		for _, z in sides do
+			for k = 1, spokes do
+				local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, width + 0.1), spokeColor)
+				local angle = (k - 1) / spokes * math.pi
+				local at = axle + Vector3.new(0, 0, z)
+				addPart(view, spoke, CFrame.new(at) * CFrame.Angles(0, 0, angle), false)
+				table.insert(view.wheelSpokes, spoke)
+				table.insert(view.spokeWheel, i)
+				table.insert(view.spokeAt, at)
+				table.insert(view.spokeAngle, angle)
+			end
 		end
 	end
 
@@ -518,7 +561,7 @@ local function outlineEdges(view: BikeView): { Edge }
 		for _, sg in Outline.of(spec, R) do
 			local dx, dy = sg.bx - sg.ax, sg.by - sg.ay
 			table.insert(list, {
-				cf = CFrame.new((sg.ax + sg.bx) / 2, (sg.ay + sg.by) / 2, OUTLINE_Z) * CFrame.Angles(0, 0, math.atan2(dy, dx)),
+				cf = CFrame.new((sg.ax + sg.bx) / 2, (sg.ay + sg.by) / 2, view.outlineZ) * CFrame.Angles(0, 0, math.atan2(dy, dx)),
 				len = math.sqrt(dx * dx + dy * dy),
 			})
 		end
@@ -652,7 +695,7 @@ local function updateEchoes(view: BikeView, phasing: boolean)
 			local e = (view.outlineEdges :: { Edge })[j]
 			local o = e.cf
 			-- Sit just behind the ride so the real one always reads on top.
-			local at = o.Position * view.scale - Vector3.new(0, 0, 2 * OUTLINE_Z)
+			local at = o.Position * view.scale - Vector3.new(0, 0, 2 * view.outlineZ)
 			p.Size = Vector3.new(e.len * view.scale + width, width, 0.05)
 			p.CFrame = echo.anchor * (o - o.Position + at)
 		end
@@ -734,6 +777,17 @@ local function updateHead(view: BikeView, dx: number, y: number, angle: number, 
 	HeadWobble.step(view.head, dx / dt, dy / dt, da / dt, angle, dt)
 end
 
+-- Swing a head about its neck, then let it lag off the neck.
+local function headOffset(head: HeadWobble.State, piece: HeadPart): CFrame
+	local ox, oy, tilt = head.ox, head.oy, head.tilt
+	local room = piece.room
+	if room then
+		ox, oy, tilt = HeadWobble.inWindow(head, room)
+	end
+	local n = CFrame.new(piece.neck.X, piece.neck.Y, 0)
+	return CFrame.new(ox, oy, 0) * n * CFrame.Angles(0, 0, tilt) * n:Inverse()
+end
+
 -- Place the bike. `chain` lights the wheel flames and `phasing` the shimmer (pass
 -- 0/false for the ghost).
 function BikeView.update(
@@ -763,8 +817,6 @@ function BikeView.update(
 		view.speedX += (dx / dt - view.speedX) * math.min(1, dt * 6)
 	end
 	updateHead(view, dx, y, angle, dt)
-	local head = view.head
-	local headShift = CFrame.new(head.ox, head.oy, 0)
 	local pivot = CFrame.new(x, y, 0) * CFrame.Angles(0, 0, angle)
 	view.pivot = pivot
 
@@ -777,13 +829,11 @@ function BikeView.update(
 			-- Smaller wheels turn faster for the same distance.
 			local w = view.spokeWheel[spokeIndex]
 			local turn = view.wheelSpin * R / view.wheelRadii[w]
-			o = CFrame.new(view.wheelAxles[w]) * CFrame.Angles(0, 0, view.spokeAngle[spokeIndex] - turn)
+			o = CFrame.new(view.spokeAt[spokeIndex]) * CFrame.Angles(0, 0, view.spokeAngle[spokeIndex] - turn)
 		else
-			local neck = view.headParts[i]
-			if neck then
-				-- Swing the head about its neck, then let it lag off the neck.
-				local n = CFrame.new(neck.X, neck.Y, 0)
-				o = headShift * n * CFrame.Angles(0, 0, head.tilt) * n:Inverse() * o
+			local piece = view.headParts[i]
+			if piece then
+				o = headOffset(view.head, piece) * o
 			end
 		end
 		cframes[i] = o
@@ -817,9 +867,17 @@ function BikeView.model(view: BikeView): Model
 end
 
 -- Pose the ride once at `cframe` without the per-frame machinery (shop previews).
-function BikeView.placeStatic(view: BikeView, cframe: CFrame)
+-- `bob` (0..1) rocks the head by that much, `t` seconds into the rocking.
+function BikeView.placeStatic(view: BikeView, cframe: CFrame, bob: number?, t: number?)
+	if bob then
+		HeadWobble.rock(view.head, t or 0, bob)
+	end
 	for i, p in view.parts do
 		local o = view.offsets[i]
+		local piece = view.headParts[i]
+		if piece and bob then
+			o = headOffset(view.head, piece) * o
+		end
 		p.CFrame = cframe * (if view.scale == 1 then o else o - o.Position + o.Position * view.scale)
 	end
 end

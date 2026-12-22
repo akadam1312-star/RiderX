@@ -34,5 +34,33 @@ for _, v in Vehicles.LIST do
 		assert(v.price > 0, `{v.id}: needs a price`)
 	end
 end
+
+-- Cars have a proper front, lights in pairs, and a driver whose head can wobble.
+for _, v in Vehicles.LIST do
+	if not v.wide then
+		continue
+	end
+	local head, left, right, screen = false, 0, 0, false
+	for _, sh in v.shapes do
+		local z, d = sh.z or 0, sh.d or 0
+		assert(math.abs(z) + d / 2 < 0.7, `{v.id}: a {sh.c} {sh.kind} reaches past the wheels`)
+		screen = screen or sh.c == "screen"
+		if sh.x > 0 and z < 0 then
+			left += 1
+		elseif sh.x > 0 and z > 0 then
+			right += 1
+		end
+		local room = sh.room
+		if sh.neck and room then
+			head = true
+			assert(room.back >= 0.06 and room.front >= 0.06, `{v.id}: the driver has no room to wobble`)
+		end
+	end
+	assert(head, `{v.id}: no wobbly driver`)
+	assert(screen, `{v.id}: no windscreen`)
+	assert(left > 0 and left == right, `{v.id}: front is lopsided ({left} left, {right} right)`)
+end
+print("  ok  car fronts and drivers")
+
 assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 3 and counts.Secret == 7, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)

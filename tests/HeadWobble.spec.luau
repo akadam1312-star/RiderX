@@ -60,3 +60,18 @@ assert(math.abs(s.ox) <= 0.22 + 1e-6 and math.abs(s.oy) <= 0.22 + 1e-6 and math.
 HeadWobble.reset(s)
 assert(s.ox == 0 and s.tilt == 0, "reset")
 print("  ok  bounded")
+
+-- A driver's head moves more than a rider's but stays inside its window.
+local room = { back = 0.2, front = 0.1, up = 0.05, down = 0.08 }
+s = HeadWobble.new()
+run(s, 10, 30, -60, 0, 0)
+local lowest, nod, far = 0, 0, 0
+for i = 1, 90 do
+	HeadWobble.step(s, if i > 45 then 60 else 30, 0, 0, 0, DT)
+	local ox, oy, tilt = HeadWobble.inWindow(s, room)
+	assert(ox >= -room.back and ox <= room.front and oy >= -room.down and oy <= room.up, "stays in the window")
+	lowest, nod, far = math.min(lowest, oy), math.min(nod, tilt), math.min(far, ox)
+end
+assert(lowest < -0.05 and nod < -0.2, `a landing dips and nods the driver ({lowest}, {nod})`)
+assert(far < -0.1, `speeding up throws the driver back ({far})`)
+print("  ok  drivers")
