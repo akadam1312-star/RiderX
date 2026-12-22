@@ -12,6 +12,7 @@ local Theme = require("./Theme")
 local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
 
 -- One straight stroke of the ride's outline, in body space.
 type Edge = { cf: CFrame, len: number }
@@ -35,7 +36,9 @@ type Debris = {
 }
 
 -- Wheel fire, per wheel: a burning band hugging the back of the rim, flame tongues
--- streaming back off it (an outer soft layer and a bright core), and embers.
+-- streaming back off it (an outer soft layer and a bright core), embers, and a
+-- short trail of puffs left behind. shared/WheelFire says which way the air blows
+-- them; this file draws it.
 type Flame = { wheel: number, index: number, left: WedgePart, right: WedgePart, core: boolean, tip: boolean }
 type Band = { wheel: number, index: number, part: BasePart }
 type Ember = { wheel: number, index: number, part: BasePart }
@@ -56,7 +59,8 @@ export type BikeView = {
 	wheelSpokes: { BasePart },
 	spokeWheel: { number }, -- wheel index of each spoke
 	spokeAngle: { number }, -- resting angle of each spoke
-	speedX: number, -- smoothed horizontal speed, for which way flames stream
+	speedX: number, -- smoothed world velocity, for which way flames stream
+	speedY: number,
 	wheelSpin: number,
 	lastX: number,
 	flames: { Flame },
@@ -64,6 +68,9 @@ export type BikeView = {
 	embers: { Ember },
 	flameParts: { BasePart },
 	flamesLit: boolean,
+	fire: WheelFire.State,
+	trailParts: { BasePart }, -- WheelFire puffs, wheel by wheel
+	trailShown: boolean,
 	shells: { Shell },
 	echoes: { Echo }, -- phase afterimages (made on first phase)
 	nextEcho: number,
@@ -174,6 +181,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		spokeWheel = {},
 		spokeAngle = {},
 		speedX = 0,
+		speedY = 0,
 		wheelSpin = 0,
 		wheelRadii = {},
 		lastX = 0,
@@ -182,6 +190,9 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		embers = {},
 		flameParts = {},
 		flamesLit = false,
+		fire = WheelFire.new(0),
+		trailParts = {},
+		trailShown = false,
 		shells = {},
 		echoes = {},
 		nextEcho = 1,
@@ -375,6 +386,16 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 				table.insert(view.embers, { wheel = w, index = k, part = firePart(`Ember{w}_{k}`, false) })
 			end
 		end
+		-- The trail outlives the flames by a moment, so it isn't in flameParts.
+		view.fire = WheelFire.new(#view.wheelAxles)
+		for w = 1, #view.wheelAxles do
+			for k = 1, WheelFire.PUFFS_PER_WHEEL do
+				local p = firePart(`Trail{w}_{k}`, false) :: Part
+				table.remove(view.flameParts)
+				p.Shape = Enum.PartType.Ball
+				table.insert(view.trailParts, p)
+			end
+		end
 	end
 
 	for i, p in view.parts do
@@ -413,11 +434,15 @@ local function updateFlames(view: BikeView, pivot: CFrame)
 		return
 	end
 	local t = os.clock()
-	-- Which way is "behind": opposite the way you're going, leaning up. Standing still
-	-- the flames just rise.
-	local back = -math.clamp(view.speedX / 40, -1, 1)
-	local trail = Vector3.new(back * 0.85, 0.75, 0).Unit
-	local backAngle = math.atan2(trail.Y, trail.X)
+	-- Which way the air blows the fire (WheelFire): the base and the lagging tips,
+	-- how long the flames are stretched and how far spin drags them round the rim.
+	local fire = view.fire
+	local bx, by = WheelFire.direction(fire)
+	local tx, ty = WheelFire.tipDirection(fire)
+	local trail = Vector3.new(bx, by, 0)
+	local tipTrail = Vector3.new(tx, ty, 0)
+	local stretch = fire.stretch
+	local backAngle = math.atan2(by, bx) + fire.swirl
 	local cframes = table.create(#view.flameParts) :: { CFrame }
 	local centres = table.create(#view.wheelAxles) :: { Vector3 }
 	for w, axle in view.wheelAxles do
@@ -453,13 +478,14 @@ local function updateFlames(view: BikeView, pivot: CFrame)
 		local dir1 = (radial * 0.55 + trail * 0.6).Unit
 		local middle = 1 - math.abs(u - 0.5) * 1.4
 		local flick = 0.55 + 0.45 * (math.noise(t * 11, seed, f.wheel) + 0.5)
-		local len = r * (0.8 + 1.0 * middle) * flick * (if f.core then 0.55 else 1)
+		local len = r * (0.8 + 1.0 * middle) * flick * stretch * (if f.core then 0.55 else 1)
 		local halfW = r * (if f.core then 0.15 else 0.28) * (0.8 + 0.4 * middle)
 		local dir = dir1
 		if f.tip then
-			-- The tip starts partway up the base and leans further up and back.
+			-- The tip starts partway up the base and follows the lagging tip direction
+			-- (so a swing curls it), still lifting a little with the heat.
 			root += dir1 * (len * 0.45)
-			dir = (dir1 * 0.4 + up * 0.4 + trail * 0.5).Unit
+			dir = (dir1 * 0.35 + up * 0.25 + tipTrail * 0.7).Unit
 			halfW *= 0.55
 		end
 		local segLen = len * 0.6
@@ -485,13 +511,69 @@ local function updateFlames(view: BikeView, pivot: CFrame)
 		local age = phase - cycle
 		local a = backAngle + (hash(cycle, e.index + e.wheel * 7) - 0.5) * math.rad(160)
 		local start = centres[e.wheel] + Vector3.new(math.cos(a), math.sin(a), 0) * r
-		local drift = trail * (age * r * 3.2) + Vector3.new(0, age * age * r * 1.5, 0)
+		local drift = tipTrail * (age * r * 3.2 * stretch) + Vector3.new(0, age * age * r * 1.5, 0)
 		local size = (0.22 * (1 - age) + 0.04) * view.scale
 		e.part.Size = Vector3.new(size, size, size)
 		e.part.Transparency = 0.1 + 0.9 * age
 		table.insert(cframes, CFrame.new(start + drift + Vector3.new(0, 0, 0.5)) * CFrame.Angles(0, 0, age * 4 + e.index))
 	end
 	workspace:BulkMoveTo(view.flameParts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+-- Feed the ride's motion into the fire and draw the trail of puffs: each starts as a
+-- soft ball at the back of the rim, drifts and lifts, shrinks and burns out fast.
+-- Kept faint so the track behind and below stays readable.
+local TRAIL_Z = 0.25 -- just behind the flames
+local function updateFire(view: BikeView, pivot: CFrame, dt: number)
+	local fire = view.fire
+	local wheels = #view.wheelAxles
+	if #fire.puffs ~= wheels then
+		return -- the ghost has no fire
+	end
+	local centres = table.create(wheels * 2) :: { number }
+	local radii = table.create(wheels) :: { number }
+	for w, axle in view.wheelAxles do
+		local c = (pivot * CFrame.new(axle * view.scale)).Position
+		centres[w * 2 - 1] = c.X
+		centres[w * 2] = c.Y
+		radii[w] = view.wheelRadii[w] * view.scale
+	end
+	-- The wheels roll at the ride's speed; anticlockwise is +.
+	local spin = -view.speedX / R
+	WheelFire.step(fire, view.speedX, view.speedY, spin, centres, radii, view.flamesLit, dt)
+
+	local any = false
+	local cframes = table.create(#view.trailParts) :: { CFrame }
+	for w, ring in fire.puffs do
+		for k, puff in ring do
+			local p = view.trailParts[(w - 1) * WheelFire.PUFFS_PER_WHEEL + k]
+			local fade = WheelFire.puffFade(puff)
+			if fade < 1 then
+				any = true
+				local size = math.max(0.05, puff.size * (1 - fade * 0.85))
+				p.Size = Vector3.new(size, size, size)
+				p.Transparency = 0.45 + 0.55 * fade * fade
+				table.insert(cframes, CFrame.new(puff.x, puff.y, TRAIL_Z))
+			else
+				if p.Transparency < 1 then
+					p.Transparency = 1
+				end
+				table.insert(cframes, p.CFrame)
+			end
+		end
+	end
+	if any or view.trailShown then
+		workspace:BulkMoveTo(view.trailParts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	view.trailShown = any
+end
+
+local function hideTrail(view: BikeView)
+	WheelFire.reset(view.fire)
+	for _, p in view.trailParts do
+		p.Transparency = 1
+	end
+	view.trailShown = false
 end
 
 local function setPhasing(view: BikeView, phasing: boolean)
@@ -688,6 +770,7 @@ function BikeView.explode(view: BikeView)
 	end
 	view.debris = debris
 	setFlames(view, false)
+	hideTrail(view)
 	hideEchoes(view)
 end
 
@@ -704,6 +787,7 @@ function BikeView.reset(view: BikeView)
 	table.clear(view.shells)
 	hideEchoes(view)
 	setFlames(view, false)
+	hideTrail(view)
 	setPhasing(view, false)
 	view.model.Parent = view.home
 end
@@ -760,7 +844,12 @@ function BikeView.update(
 	view.wheelSpin += dx / R
 	view.lastX = x
 	if dt > 0 and math.abs(dx) < 50 then
-		view.speedX += (dx / dt - view.speedX) * math.min(1, dt * 6)
+		local k = math.min(1, dt * 6)
+		view.speedX += (dx / dt - view.speedX) * k
+		local dy = y - view.lastY
+		if math.abs(dy) < 50 then
+			view.speedY += (dy / dt - view.speedY) * k
+		end
 	end
 	updateHead(view, dx, y, angle, dt)
 	local head = view.head
@@ -795,6 +884,7 @@ function BikeView.update(
 	workspace:BulkMoveTo(view.parts, world, Enum.BulkMoveMode.FireCFrameChanged)
 
 	setFlames(view, chain >= Config.Score.flameChain)
+	updateFire(view, pivot, dt)
 	updateFlames(view, pivot)
 	setPhasing(view, phasing)
 	if not view.isGhost then
