@@ -9,7 +9,7 @@ LevelKit.flat(k, 210)
 LevelKit.hint(k, -170, "OVERDRIVE: everything, back to back")
 LevelKit.shard(k, -130)
 -- Five triangles, one more than anywhere before.
-LevelKit.triangleJumps(k, 5)
+LevelKit.triangleJumps(k, 5, { turn = 1.47 })
 LevelKit.flat(k, 150)
 LevelKit.shard(k, -50)
 -- Crumbling ramps.

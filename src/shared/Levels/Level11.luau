@@ -1,8 +1,8 @@
 --!strict
 -- Level 11 "Gauntlet": a bit of everything. Saws to phase through, a sliding
--- platform, spiked square bridges, pop-up spikes to time and triangle jumps.
--- Every phase section ends on safe ground, and each spiked bridge has only one
--- spiked square, so one phase always covers it.
+-- platform, spiked cube jumps, pop-up spikes to time and triangle jumps.
+-- Every phase section ends on safe ground, and each spiked run has only one
+-- spiked cube, so one phase always covers it.
 
 local LevelKit = require("../LevelKit")
 
@@ -34,7 +34,7 @@ LevelKit.platform(k, 60, -4, 80, 20, 0, 4)
 LevelKit.gap(k, 175, -16)
 LevelKit.flat(k, 100)
 LevelKit.giver(k, -25)
-LevelKit.rotorBridge(k, 6, { spiked = { 3 }, spin = 0.5 })
+LevelKit.cubeJumps(k, 5, { spiked = { 3 } })
 LevelKit.flat(k, 150)
 LevelKit.shard(k, -75)
 LevelKit.waves(k, 280, 2, 8)
@@ -47,10 +47,10 @@ LevelKit.hill(k, 120, -30)
 -- Long flat run-out after the slope: room to ease off and time the first triangle.
 LevelKit.flat(k, 170)
 LevelKit.hint(k, -110, "Ease off here, then hop triangle to triangle")
-LevelKit.triangleJumps(k, 4)
+LevelKit.triangleJumps(k, 4, { turn = 1.05 })
 LevelKit.flat(k, 110)
 LevelKit.giver(k, -25)
-LevelKit.rotorBridge(k, 6, { spiked = { 4 }, spin = 0.5 })
+LevelKit.cubeJumps(k, 5, { spiked = { 3 }, turn = 0.63 })
 LevelKit.flat(k, 160)
 LevelKit.kicker(k, 45, 14)
 LevelKit.gap(k, 65, -10)

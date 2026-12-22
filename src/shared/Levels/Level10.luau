@@ -1,6 +1,7 @@
 --!strict
--- Level 10 "Turning Cubes": bridges of rotating squares with no spikes at all. Just
--- ride across their tops as they turn, getting faster and longer as you go.
+-- Level 10 "Turning Cubes": runs of spaced-out turning cubes with no spikes at all.
+-- Hop from one to the next, with longer runs and bigger cubes as you go. Each run
+-- starts after a long flat so you can time the first cube.
 
 local LevelKit = require("../LevelKit")
 
@@ -8,24 +9,24 @@ local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 80)
 LevelKit.shard(k, -40)
 LevelKit.waves(k, 280, 2, 8)
-LevelKit.flat(k, 60)
-LevelKit.shard(k, -30)
-LevelKit.hint(k, -60, "No spikes here: just ride the turning cubes")
-LevelKit.rotorBridge(k, 4, { spin = 0.4 })
+LevelKit.flat(k, 170)
+LevelKit.shard(k, -140)
+LevelKit.hint(k, -110, "No spikes here: just hop cube to cube")
+LevelKit.cubeJumps(k, 3)
 LevelKit.flat(k, 120)
 LevelKit.shard(k, -60)
 LevelKit.hill(k, 120, -30)
-LevelKit.flat(k, 60)
-LevelKit.rotorBridge(k, 6, { spin = 0.5 })
+LevelKit.flat(k, 170)
+LevelKit.cubeJumps(k, 4, { turn = 0.16 })
 LevelKit.flat(k, 120)
 LevelKit.shard(k, -60)
 LevelKit.waves(k, 280, 2, 8)
-LevelKit.flat(k, 60)
-LevelKit.rotorBridge(k, 5, { spin = 0.6, radius = 10, gap = 14 })
+LevelKit.flat(k, 170)
+LevelKit.cubeJumps(k, 4, { radius = 8, turn = 0.16 })
 LevelKit.flat(k, 120)
 LevelKit.hill(k, 120, -30)
-LevelKit.flat(k, 60)
-LevelKit.rotorBridge(k, 8, { spin = 0.5 })
+LevelKit.flat(k, 170)
+LevelKit.cubeJumps(k, 6)
 LevelKit.flat(k, 140)
 LevelKit.shard(k, -70)
 LevelKit.kicker(k, 45, 14)
