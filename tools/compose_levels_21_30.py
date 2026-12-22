@@ -8,7 +8,7 @@ stuttered, reversed and re-pitched; how wild it gets follows the song's shape:
   bars  1-4   the break alone, muffled and far off
   bars  5-8   strings bloom, the break opens up
   bars  9-24  tune, full break, then wilder with guitars
-  bars 25-28  dark: keys and a sub drone only, then a snare build
+  bars 25-28  dark: keys and a sub drone only (the tutorial's chords), then a snare build
   bars 29-36  the drop: everything, wildest break, reese bass, guitars
   bars 37-44  the original chords and tune return, everything rejoins, then sinks back to
               the muffled start, so it loops
@@ -40,7 +40,7 @@ STEP = BEAT / 8  # a 16th at 180 BPM
 # The tutorial's chords (Dm7 G7 Cmaj7 Fmaj7 Bm7b5 E7 Am7 A7) stay as they are in the intro and
 # first tune (bars 1-16) so the song is recognisable, then get remixed:
 #   17-24  a few swapped for darker neighbours (tritone and flat-six substitutes)
-#   25-28  a minor pedal for the dark part
+#   25-28  the tutorial's chords as they were, in this track's dark sound (adam's ask)
 #   29-36  the drop turns into a driving A-minor loop, ending E7 A7 to lead home to D minor
 #   37-44  the ending: the whole original progression and tune again, everything rejoining
 # The tune is built from the chords (their 7th, then 5th or 3rd), so it follows the new chords,
@@ -48,7 +48,6 @@ STEP = BEAT / 8  # a 16th at 180 BPM
 ORIGINAL = m.chord
 REMIX = {}
 for first, prog in ((17, [(50, "m7"), (49, "7"), (48, "maj7"), (53, "maj7"), (47, "m7b5"), (58, "maj7"), (57, "m7"), (52, "7")]),
-                    (25, [(57, "m7"), (57, "m7"), (53, "maj7"), (52, "7")]),
                     (29, [(57, "m7"), (53, "maj7"), (50, "m7"), (52, "7"), (57, "m7"), (53, "maj7"), (52, "7"), (57, "7")]),
                     (37, [(50, "m7"), (55, "7"), (48, "maj7"), (53, "maj7"), (47, "m7b5"), (52, "7"), (57, "m7"), (57, "7")])):
     for i, (r, q) in enumerate(prog):
@@ -414,10 +413,11 @@ def main():
     text = subprocess.run(["ffmpeg", "-i", raw, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
     got = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", text)[-1])
     gain = min(10 ** ((LUFS - got) / 20) * .5, .89 / np.abs(mix).max())
-    m.save(raw, mix * gain)
+    mix = mix * gain
+    m.save(raw, mix)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-c:a", "libmp3lame", "-b:a", "192k", out], check=True)
     os.remove(raw)
-    print(f"wrote {out}: {LOOP / SR:.2f}s, peak {np.abs(mix * gain).max():.2f}, gain {gain:.2f}")
+    print(f"wrote {out}: {LOOP / SR:.2f}s, peak {np.abs(mix).max():.2f}, gain {gain:.2f}")
     if folder:
         os.makedirs(folder, exist_ok=True)
         for name, x in stems.items(): m.save(os.path.join(folder, name + ".wav"), x * 2)
