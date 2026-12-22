@@ -141,7 +141,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)
 		Remotes.RunResult:FireClient(player, run.id, result)
-		if (isBest or gained > 0) and xpGained == 0 then
+		if isBest or gained > 0 then -- the one sent with the XP was before these
 			ShopService.sendProfile(player)
 		end
 		runAchievements(player, run, invalidReason)
@@ -184,7 +184,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			timeBonus = rate.timeBonus,
 			rating = rate.rating,
 		}
-		if gained > 0 and xpGained == 0 then
+		if gained > 0 then -- the one sent with the XP was before these
 			ShopService.sendProfile(player)
 		end
 	else
