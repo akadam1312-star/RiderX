@@ -474,7 +474,8 @@ function Profiles.debugResetShards(player: Player)
 	if not p then
 		return
 	end
-	local spent = math.max(0, ProfileData.spent(p) - p.boxShards - Purchases.total(player.UserId))
+	local kept = p.boxShards + ProfileData.achievementTotal(p) + Purchases.total(player.UserId)
+	local spent = math.max(0, ProfileData.spent(p) - kept)
 	p.epoch += 1
 	p.collected = {}
 	p.stars = {}
@@ -560,8 +561,18 @@ function Profiles.markCleared(player: Player, levelId: string): boolean
 	return true
 end
 
--- Unlock every achievement whose goal is now met, give any secret rides that come
--- with them, and save. Returns what was unlocked.
+-- Pay for achievements unlocked before they gave shards. Returns the shards paid.
+function Profiles.payOldAchievements(player: Player): number
+	local p = profiles[player]
+	local paid = if p then ProfileData.payAchievements(p) else 0
+	if paid > 0 then
+		Profiles.save(player)
+	end
+	return paid
+end
+
+-- Unlock every achievement whose goal is now met, give any secret rides and shards that
+-- come with them, and save. Returns what was unlocked.
 function Profiles.unlockMet(player: Player): { Achievements.Achievement }
 	local p = profiles[player]
 	if not p then
@@ -575,6 +586,7 @@ function Profiles.unlockMet(player: Player): { Achievements.Achievement }
 			table.insert(p.owned, ride)
 		end
 	end
+	ProfileData.payAchievements(p)
 	-- A new ride can complete a collection achievement in turn.
 	if #met > 0 then
 		for _, a in Profiles.unlockMet(player) do
@@ -601,12 +613,13 @@ function Profiles.debugAchieve(player: Player, id: string): Achievements.Achieve
 	if ride and Vehicles.get(ride) and not table.find(p.owned, ride) then
 		table.insert(p.owned, ride)
 	end
+	ProfileData.payAchievements(p)
 	Profiles.save(player)
 	return a
 end
 
--- Debug: forget achievements, their counters, levels cleared, menu secrets and the secret rides they
--- gave (bumps the epoch so other servers' saves don't merge them back).
+-- Debug: forget achievements, their counters, levels cleared, menu secrets and the secret
+-- rides and shards they gave (bumps the epoch so other servers' saves don't merge them back).
 function Profiles.debugResetAchievements(player: Player)
 	local p = profiles[player]
 	if not p then
@@ -625,6 +638,9 @@ function Profiles.debugResetAchievements(player: Player)
 	end
 	p.epoch += 1
 	p.achieved = {}
+	p.achievementShards = {}
+	-- Anything bought with those shards stays paid for.
+	p.bonus = math.min(MAX_BONUS, p.bonus + math.max(0, -Profiles.balance(p, player.UserId)))
 	p.stats = {}
 	p.cleared = {}
 	p.eggs = {}

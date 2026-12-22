@@ -7,7 +7,7 @@
 -- panel and progress bars.
 --
 -- Some achievements give a secret ride (`reward`), which can't be bought or won from
--- a loot box.
+-- a loot box. The hard ones pay `shards`, once per player (ProfileData.payAchievements).
 
 local Achievements = {}
 
@@ -36,6 +36,7 @@ export type Achievement = {
 	stat: Stat,
 	goal: number,
 	reward: string?, -- secret ride id unlocked with it
+	shards: number?, -- shards paid when it unlocks; only for the hard ones
 }
 
 export type Stats = { [string]: number }
@@ -50,39 +51,42 @@ Achievements.CATEGORY_ORDER = { "Flips", "Landings", "Phase", "Levels", "Infinit
 -- LevelRegistry, which this module doesn't load so the client panel stays light).
 Achievements.ALL_LEVELS = -1
 
+-- What `shards` is measured against: a level pays up to 15 (its shards and 3 stars), win
+-- animations cost 40 to 600 and a legendary starts at 250. An achievement most players
+-- get just by playing for a while pays nothing.
 local LIST: { Achievement } = {
 	-- Flips in one jump
 	{ id = "flip1", name = "First Flip", desc = "Land a flip", category = "Flips", stat = "bestJump", goal = 1 },
 	{ id = "flip2", name = "Double Up", desc = "Land a double flip in one jump", category = "Flips", stat = "bestJump", goal = 2 },
 	{ id = "flip3", name = "Hat Trick", desc = "Land a triple flip in one jump", category = "Flips", stat = "bestJump", goal = 3 },
-	{ id = "flip4", name = "Quad Squad", desc = "Land a quad flip in one jump", category = "Flips", stat = "bestJump", goal = 4, reward = "gyro" },
-	{ id = "flip5", name = "High Five", desc = "Land a quintuple flip in one jump", category = "Flips", stat = "bestJump", goal = 5, reward = "nova" },
+	{ id = "flip4", name = "Quad Squad", desc = "Land a quad flip in one jump", category = "Flips", stat = "bestJump", goal = 4, reward = "gyro", shards = 25 },
+	{ id = "flip5", name = "High Five", desc = "Land a quintuple flip in one jump", category = "Flips", stat = "bestJump", goal = 5, reward = "nova", shards = 60 },
 	{ id = "chain10", name = "Chain Reaction", desc = "Build a 10 flip chain", category = "Flips", stat = "bestChain", goal = 10 },
-	{ id = "chain25", name = "Unbroken", desc = "Build a 25 flip chain", category = "Flips", stat = "bestChain", goal = 25 },
+	{ id = "chain25", name = "Unbroken", desc = "Build a 25 flip chain", category = "Flips", stat = "bestChain", goal = 25, shards = 40 },
 	{ id = "flips100", name = "Flip Fan", desc = "Land 100 flips", category = "Flips", stat = "flips", goal = 100 },
-	{ id = "flips1000", name = "Spin Cycle", desc = "Land 1,000 flips", category = "Flips", stat = "flips", goal = 1000 },
+	{ id = "flips1000", name = "Spin Cycle", desc = "Land 1,000 flips", category = "Flips", stat = "flips", goal = 1000, shards = 40 },
 	-- Landings
 	{ id = "perfect1", name = "Bullseye", desc = "Land a perfect landing", category = "Landings", stat = "perfects", goal = 1 },
-	{ id = "perfect50", name = "Smooth Operator", desc = "Land 50 perfect landings", category = "Landings", stat = "perfects", goal = 50, reward = "halo" },
-	{ id = "perfect250", name = "Featherweight", desc = "Land 250 perfect landings", category = "Landings", stat = "perfects", goal = 250 },
+	{ id = "perfect50", name = "Smooth Operator", desc = "Land 50 perfect landings", category = "Landings", stat = "perfects", goal = 50, reward = "halo", shards = 15 },
+	{ id = "perfect250", name = "Featherweight", desc = "Land 250 perfect landings", category = "Landings", stat = "perfects", goal = 250, shards = 50 },
 	-- Phase
 	{ id = "phase1", name = "Ghosted", desc = "Phase through a hazard", category = "Phase", stat = "phased", goal = 1 },
-	{ id = "phase100", name = "Spectral", desc = "Phase through 100 hazards", category = "Phase", stat = "phased", goal = 100, reward = "specter" },
-	{ id = "phaseRun10", name = "Untouchable", desc = "Phase through 10 hazards in one run", category = "Phase", stat = "phaseRun", goal = 10 },
+	{ id = "phase100", name = "Spectral", desc = "Phase through 100 hazards", category = "Phase", stat = "phased", goal = 100, reward = "specter", shards = 15 },
+	{ id = "phaseRun10", name = "Untouchable", desc = "Phase through 10 hazards in one run", category = "Phase", stat = "phaseRun", goal = 10, shards = 15 },
 	-- Levels
 	{ id = "clear1", name = "Off The Line", desc = "Finish a level", category = "Levels", stat = "cleared", goal = 1 },
 	{ id = "clear5", name = "Halfway There", desc = "Finish 5 different levels", category = "Levels", stat = "cleared", goal = 5 },
-	{ id = "clearAll", name = "Road Royalty", desc = "Finish every level", category = "Levels", stat = "cleared", goal = Achievements.ALL_LEVELS, reward = "monarch" },
+	{ id = "clearAll", name = "Road Royalty", desc = "Finish every level", category = "Levels", stat = "cleared", goal = Achievements.ALL_LEVELS, reward = "monarch", shards = 100 },
 	-- Infinite
 	{ id = "inf25", name = "Warming Up", desc = "Score 25 in infinite", category = "Infinite", stat = "infinite", goal = 25 },
-	{ id = "inf50", name = "In The Zone", desc = "Score 50 in infinite", category = "Infinite", stat = "infinite", goal = 50 },
-	{ id = "inf100", name = "Endless", desc = "Score 100 in infinite", category = "Infinite", stat = "infinite", goal = 100, reward = "rift" },
+	{ id = "inf50", name = "In The Zone", desc = "Score 50 in infinite", category = "Infinite", stat = "infinite", goal = 50, shards = 20 },
+	{ id = "inf100", name = "Endless", desc = "Score 100 in infinite", category = "Infinite", stat = "infinite", goal = 100, reward = "rift", shards = 60 },
 	-- Races
 	{ id = "race1", name = "First Place", desc = "Win a race", category = "Races", stat = "raceWins", goal = 1 },
-	{ id = "race10", name = "Champion", desc = "Win 10 races", category = "Races", stat = "raceWins", goal = 10, reward = "trophy" },
+	{ id = "race10", name = "Champion", desc = "Win 10 races", category = "Races", stat = "raceWins", goal = 10, reward = "trophy", shards = 40 },
 	-- Collection
 	{ id = "level10", name = "Rising Star", desc = "Reach player level 10", category = "Collection", stat = "level", goal = 10 },
-	{ id = "level25", name = "Veteran", desc = "Reach player level 25", category = "Collection", stat = "level", goal = 25 },
+	{ id = "level25", name = "Veteran", desc = "Reach player level 25", category = "Collection", stat = "level", goal = 25, shards = 40 },
 	{ id = "rides10", name = "Collector", desc = "Own 10 rides", category = "Collection", stat = "rides", goal = 10 },
 	-- Secrets (menu Easter eggs, see shared/EasterEggs)
 	{ id = "egg1", name = "Nosy", desc = "Find a secret on the main menu", category = "Secrets", stat = "eggs", goal = 1 },
