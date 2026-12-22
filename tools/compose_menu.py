@@ -6,7 +6,10 @@ simulated electric piano, and the drums are built from tones and noise.
 Everything is written into a circular buffer and every effect wraps around, so it loops
 without a seam.
 
-Usage: python3 tools/compose_menu.py out.mp3 [stems_dir]      (needs numpy, scipy, numba, ffmpeg)
+The tutorial track is the same recording with stronger drums and a walking bass. Both have the
+same length and shape, so the game can fade from one to the other in time.
+
+Usage: python3 tools/compose_menu.py menu.mp3 tutorial.mp3 [stems_dir]      (needs numpy, scipy, numba, ffmpeg)
 """
 import os, re, subprocess, sys, wave
 from concurrent.futures import ProcessPoolExecutor
@@ -273,7 +276,8 @@ def tine(pitch, length, vel, rng):
     y *= vel * (1 - np.exp(-t / .0025)) * np.where(t < length, 1, np.exp(-(t - length) / .16))
     fade = int(.05 * SR)
     y[-fade:] *= np.linspace(1, 0, fade)
-    return y - .275 * vel * vel * np.exp(-2 * t / ring) * np.where(t < length, 1, np.exp(-(t - length) / .16)) * .56
+    # take out the pickup's constant push, easing in with the note so it doesn't click
+    return y - (1 - np.exp(-t / .0025)) * .275 * vel * vel * np.exp(-2 * t / ring) * np.where(t < length, 1, np.exp(-(t - length) / .16)) * .56
 
 
 def keys_stem():
@@ -348,7 +352,29 @@ def bass_stem():
     return pan(x, 0)
 
 
-# ============================================================ drums and dust
+def drive_bass_stem():
+    """Tutorial: the bass walks, one note a beat, with swung pick-ups. It plays from the start."""
+    rng, x = np.random.default_rng(17), np.zeros(LOOP)
+
+    def deep(b):
+        r = chord(b)[0]
+        return (r - 12 if r >= 52 else r) - 12
+
+    def hit(b, beat, beats, p, vel):
+        put(x, pluck(p, beats * BEAT, vel, rng, spot=.18, damp=.34, ring=1.7, count=20), at(b, beat) + abs(rng.normal(0, .005)))
+
+    for b in range(3, BARS + 1):
+        (_, third, fifth, seventh), r = QUALITY[PROG[(b - 1) % 8][1]], deep(b)
+        k = .75 if b < 5 or b in SPARSE or b > 38 else 1.0
+        walk = [r, r + third, r + fifth, deep(b + 1) - 1] if b % 2 else [r, r + fifth, r + seventh, deep(b + 1) + 1]
+        for beat, p in enumerate(walk):
+            hit(b, beat, .9, p, k * (1 if beat == 0 else .8))
+        hit(b, 0 + SWING, .28, r, .5 * k)
+        hit(b, 2 + SWING, .28, walk[2], .45 * k)
+    return pan(x, 0)
+
+
+# ============================================================ drums
 def noise(n, lo, hi, rng):
     return signal.lfilter(*signal.butter(2, [lo, hi], "band", fs=SR), rng.normal(0, 1, n))
 
@@ -401,22 +427,55 @@ def drum_stem():
     return out
 
 
-def dust_stem():
-    """Quiet record crackle and hiss."""
-    rng, out = np.random.default_rng(9), np.zeros((2, LOOP))
-    for side in range(2):
-        clicks = np.zeros(LOOP)
-        where = rng.integers(0, LOOP, 900)
-        clicks[where] = rng.exponential(.5, 900) * rng.choice([-1, 1], 900)
-        out[side] = shape(clicks, lambda f: high(f, 900) * low(f, 5500)) * 3 + .010 * shape(rng.normal(0, 1, LOOP), lambda f: high(f, 400, 1) * low(f, 5000))
-    return .6 * out + .4 * out.mean(0)
+def drive_drum_stem():
+    """Tutorial: a swung beat with a real kick and snare, playing from the first bar."""
+    rng, out = np.random.default_rng(18), np.zeros((2, LOOP))
+
+    def hit(b, beat, x, where, vel):
+        for side, y in enumerate(pan(x, where)):
+            put(out[side], y, at(b, beat) + rng.normal(.003, .003), vel * rng.uniform(.9, 1.08))
+
+    def t(seconds): return np.arange(int(seconds * SR)) / SR
+
+    def kick():
+        s = t(.4)
+        x = np.sin(2 * np.pi * (58 * s + 2.4 * (1 - np.exp(-s / .025)))) * np.exp(-s / .12) * (1 - np.exp(-s / .001))
+        return (x + .10 * noise(len(s), 1500, 5000, rng) * np.exp(-s / .006)) * np.linspace(1, 0, len(s))
+
+    def snare():
+        s = t(.3)
+        x = .6 * np.sin(2 * np.pi * (185 * s + .5 * (1 - np.exp(-s / .02)))) * np.exp(-s / .05)
+        return (x + .9 * noise(len(s), 900, 7500, rng) * np.exp(-s / .06)) * (1 - np.exp(-s / .001)) * np.linspace(1, 0, len(s))
+
+    def hat(ring=.024):
+        s = t(ring * 7)
+        return noise(len(s), 5500, 12000, rng) * np.exp(-s / ring) * np.linspace(1, 0, len(s))
+
+    for b in range(1, BARS + 1):
+        thin = b in SPARSE or b > 38
+        full = b >= 5 and not thin
+        for beat in range(4):
+            hit(b, beat, hat(), .3, .30 if beat % 2 else .24); hit(b, beat + SWING, hat(.018), .3, .19)
+            if full and beat in (1, 3): hit(b, beat + 1 / 3, hat(.014), .35, .09)
+        hit(b, 0, kick(), 0, .9); hit(b, 2, kick(), 0, .7)
+        if full: hit(b, 1 + SWING, kick(), 0, .55)
+        if full and b % 2 == 0: hit(b, 3 + SWING, kick(), 0, .5)
+        for beat in (1, 3): hit(b, beat, snare(), .05, .30 if thin else .42)
+        if full: hit(b, 2 + SWING, snare(), -.1, .07)
+        if b % 2 == 0 and full: hit(b, 3 + SWING, hat(.11), .35, .17)
+        if b in (4, 8, 16, 24, 28, 36):  # a small fill into the next part
+            for i in range(4): hit(b, 2 + SWING + i / 3, snare(), -.2 + .12 * i, .14 + .06 * i)
+    return out
 
 
 # ============================================================ mix
 #          level (dB RMS while playing), hall send
 STEMS = {"pad": (pad_stem, -22, .42), "tune": (tune_stem, -21.5, .50), "slide": (slide_stem, -28.5, .80),
          "keys": (keys_stem, -26.5, .22), "harp": (harp_stem, -31, .40), "bass": (bass_stem, -23.5, .03),
-         "drums": (drum_stem, -21, .10), "dust": (dust_stem, -47, 0)}
+         "drums": (drum_stem, -21, .10),
+         "drive_bass": (drive_bass_stem, -21.5, .03), "drive_drums": (drive_drum_stem, -18.5, .08)}
+CALM = ("pad", "tune", "slide", "keys", "harp", "bass", "drums")
+DRIVE = ("pad", "tune", "slide", "keys", "harp", "drive_bass", "drive_drums")
 
 
 def render(name):
@@ -442,44 +501,46 @@ def tape(x):
     return shape2(x, lambda f: high(f, 28) * bell(f, 220, .8, 1.0) * (.6 + .4 * low(f, 3600, 1)) * low(f, 11000, 2))
 
 
-def main():
-    out, folder = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None
-    with ProcessPoolExecutor(4) as pool:
-        stems = dict(pool.map(render, STEMS))
+def save(path, x):
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((np.clip(x, -1, 1).T * 32767).astype("<i2").tobytes())
+
+
+def mixdown(stems, names, out, lift):
     dry, send = np.zeros((2, LOOP)), np.zeros((2, LOOP))
     # everything but the drums leans back a little when the kick lands
     duck = np.zeros(LOOP)
     s = np.arange(int(.4 * SR)) / SR
     for b in range(5, 38):
         for beat in (0, 2): put(duck, (1 - np.exp(-s / .008)) * np.exp(-s / .13), at(b, beat))
-    for name, x in stems.items():
-        _, db, wet = STEMS[name]
-        x = x * 10 ** (db / 20) / loud(x)
-        if name not in ("drums", "dust"): x = x * (1 - (.30 if name == "bass" else .16) * duck)
-        stems[name] = x
+    for name in names:
+        x, wet = stems[name], STEMS[name][2]
+        if "drums" not in name: x = x * (1 - (.30 if "bass" in name else .16) * duck)
         dry += x
         send += wet * x
     mix = tape((dry + room(send, 2.6, 4200, 3)) * 1.9)
     raw = out + ".wav"
-
-    def save(path, x):
-        with wave.open(path, "wb") as w:
-            w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
-            w.writeframes((np.clip(x, -1, 1).T * 32767).astype("<i2").tobytes())
-
     save(raw, mix * .5)
     text = subprocess.run(["ffmpeg", "-i", raw, "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True).stderr
     got = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", text)[-1])
-    gain = min(10 ** ((LUFS - got) / 20) * .5, .89 / np.abs(mix).max())
+    gain = min(10 ** ((LUFS + lift - got) / 20) * .5, .89 / np.abs(mix).max())
     save(raw, mix * gain)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-c:a", "libmp3lame", "-b:a", "192k", out], check=True)
+    os.remove(raw)
+    print(f"wrote {out}: {LOOP / SR:.2f}s, peak {np.abs(mix * gain).max():.2f}")
+
+
+def main():
+    menu, tutorial, folder = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
+    with ProcessPoolExecutor(4) as pool:
+        stems = dict(pool.map(render, STEMS))
+        stems = {name: x * 10 ** (STEMS[name][1] / 20) / loud(x) for name, x in stems.items()}
+        for job in [pool.submit(mixdown, stems, CALM, menu, 0), pool.submit(mixdown, stems, DRIVE, tutorial, 1)]:
+            job.result()
     if folder:
         os.makedirs(folder, exist_ok=True)
         for name, x in stems.items(): save(os.path.join(folder, name + ".wav"), x * 2)
-        os.replace(raw, os.path.join(folder, "mix.wav"))
-    else:
-        os.remove(raw)
-    print(f"wrote {out}: {LOOP / SR:.2f}s, was {got} LUFS, peak {np.abs(mix * gain).max():.2f}")
 
 
 if __name__ == "__main__":
