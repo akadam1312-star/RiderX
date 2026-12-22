@@ -4,7 +4,7 @@
 -- 1. Makeable: whatever turn the cubes are in when you arrive, easing off by some amount
 --    on the flat run-out gets the bot across, and most choices work.
 -- 2. Real jumps: an open gap between every pair of cubes, and you hop across on them.
--- 3. Level 8 uses them (and no packed cube bridges), each after a flat run-out.
+-- 3. Levels 8 and 10 use them (and no packed cube bridges), each after a flat run-out.
 
 local Bot = require("./helpers/Bot")
 local LevelKit = require("../src/shared/LevelKit")
@@ -65,40 +65,45 @@ if made * 2 < total then
 end
 print(`  makeable whenever you arrive: {made}/{total} rides across`)
 
--- Level 8: every square is part of a spaced jump run with a flat run-out before it.
-local def: Types.LevelDef = (LevelRegistry.get("level08") :: Track.CompiledLevel).def
-local level = Track.compile(def)
-local runs: { { Types.RotorDef } } = {}
-local cur: { Types.RotorDef }? = nil
-local last: Types.RotorDef? = nil
-for _, r in def.rotors or {} do
-	if r.sides ~= 4 then
-		cur = nil
-	elseif cur and last and r.x - last.x < 40 then
-		table.insert(cur, r)
-	else
-		cur = { r }
-		table.insert(runs, cur :: { Types.RotorDef })
+-- Levels 8 and 10 (cubes without spikes): every cube is part of a spaced jump run with a
+-- flat run-out before it.
+local function checkLevel(id: string)
+	local def: Types.LevelDef = (LevelRegistry.get(id) :: Track.CompiledLevel).def
+	local level = Track.compile(def)
+	local runs: { { Types.RotorDef } } = {}
+	local cur: { Types.RotorDef }? = nil
+	local last: Types.RotorDef? = nil
+	for _, r in def.rotors or {} do
+		if r.sides ~= 4 then
+			cur = nil
+		elseif cur and last and r.x - last.x < 50 then
+			table.insert(cur, r)
+		else
+			cur = { r }
+			table.insert(runs, cur :: { Types.RotorDef })
+		end
+		last = r
 	end
-	last = r
-end
-if #runs < 2 then
-	error(`level08: expected at least 2 cube jump runs, found {#runs}`, 0)
-end
-for _, g in runs do
-	for i = 2, #g do
-		local gap = (g[i].x - g[i - 1].x) - g[i].radius - g[i - 1].radius
-		if gap < 6 then
-			error(`level08: cubes at x={g[i - 1].x} and x={g[i].x} are packed ({gap} studs apart), not jumps`, 0)
+	if #runs < 2 then
+		error(`{id}: expected at least 2 cube jump runs, found {#runs}`, 0)
+	end
+	for _, g in runs do
+		for i = 2, #g do
+			local gap = (g[i].x - g[i - 1].x) - g[i].radius - g[i - 1].radius
+			if gap < 13.9 then
+				error(`{id}: cubes at x={g[i - 1].x} and x={g[i].x} are too close ({gap} studs apart)`, 0)
+			end
+		end
+		local edge = g[1].x - g[1].radius - 8
+		local y0 = Track.heightAt(level, edge, 0)
+		for x = edge - RUN_OUT, edge, 2 do
+			local y = Track.heightAt(level, x, 0)
+			if y == nil or y0 == nil or math.abs(y - y0) > 0.5 then
+				error(`{id}: no flat run-out before the cubes at x={g[1].x} (ground changes at x={x})`, 0)
+			end
 		end
 	end
-	local edge = g[1].x - g[1].radius - 6
-	local y0 = Track.heightAt(level, edge, 0)
-	for x = edge - RUN_OUT, edge, 2 do
-		local y = Track.heightAt(level, x, 0)
-		if y == nil or y0 == nil or math.abs(y - y0) > 0.5 then
-			error(`level08: no flat run-out before the cubes at x={g[1].x} (ground changes at x={x})`, 0)
-		end
-	end
+	print(`  {id}: {#runs} cube jump runs, open gaps, flat run-outs: ok`)
 end
-print(`  level08: {#runs} cube jump runs, open gaps, flat run-outs: ok`)
+checkLevel("level08")
+checkLevel("level10")

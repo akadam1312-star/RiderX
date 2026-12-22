@@ -432,81 +432,63 @@ function LevelKit.rotor(
 	})
 end
 
-type BridgeOpts = { sides: number?, spin: number?, spiked: { number }?, radius: number?, gap: number? }
-
--- A bridge of rotating squares (or triangles) packed side by side over a spike pit,
--- like a moving, bumpy floor. Squares listed in `spiked` are deadly: phase through
--- them. Neighbours turn opposite ways. The far side is a little lower than the start.
-function LevelKit.rotorBridge(
-	k: Kit,
-	count: number,
-	opts: BridgeOpts?
-)
-	local o: BridgeOpts = opts or {}
-	local rad = o.radius or 9
-	local step = o.gap or 13
-	local spin = o.spin or 0.5
-	local spiked = o.spiked or {}
-	for i = 1, count do
-		local x = rad + 2 + (i - 1) * step
-		local dy = -rad * 0.85 - 1 - (i - 1) * 0.8
-		local turn = if i % 2 == 0 then spin else -spin
-		local isSpiked = table.find(spiked, i) ~= nil
-		-- Spiked ones are a little bigger so they stick up into the riding line.
-		LevelKit.rotor(k, x, dy, if isSpiked then rad + 2 else rad, o.sides or 4, turn, { angle = i * 0.4, spiked = isSpiked })
-	end
-	LevelKit.pit(k, rad + 2 + (count - 1) * step + rad + 4, 40, -rad * 0.3 - (count - 1) * 0.8 - 6)
-end
-
 type JumpOpts = {
 	radius: number?,
 	spin: number?,
-	gapIn: number?,
-	gapOut: number?,
-	drop: number?,
+	gap: number?, -- open air between one and the next, whatever way they're turned
+	drop: number?, -- how much lower each one is
 	speed: number?,
-	sides: number?,
+	spiked: { number }?,
+	turn: number?, -- turns the whole run by this many radians, to suit when riders get there
 }
 
--- Triangle jumps: turning triangles spaced apart over a spike pit, each a little
--- lower than the last, so you hop from one to the next. They all turn the same way
--- (top moving forward) and each is a step behind the one before, timed for a rider
--- going `speed`: catch the first one right and the rest line up too, at any steady
--- pace. Ride in on flat ground so the speed and timing are yours to pick.
-function LevelKit.triangleJumps(k: Kit, count: number, opts: JumpOpts?)
-	local o: JumpOpts = opts or {}
+local SPIKED_LIFT = 6 -- how much higher spiked ones sit in a run of jumps
+
+-- Turning shapes spaced well apart over a spike pit, each lower than the last, so you hop
+-- from one to the next and never touch two at once. They all turn the same way (top
+-- moving forward) and each is a step behind the one before, timed for a rider going
+-- `speed`: catch the first one right and the rest line up too, at any steady pace. Ride
+-- in on flat ground so the speed and timing are yours to pick. Ones listed in `spiked`
+-- are deadly: phase through them.
+local function spacedJumps(k: Kit, count: number, sides: number, o: JumpOpts)
 	local rad = o.radius or 7
+	local gap = o.gap or 10
 	local spin = o.spin or -1.1
-	local gapIn = o.gapIn or 3
-	local gapOut = o.gapOut or 3
-	local drop = o.drop or 4
+	local drop = o.drop or 12
 	local speed = o.speed or 60
-	local sides = o.sides or 3
+	local turn = o.turn or 0
+	local spiked = o.spiked or {}
 	-- Centre sits so a flat face, when it's on top, is just under the run-in height.
 	local inner = rad * math.cos(math.pi / sides)
-	local step = gapIn + 2 * rad + gapOut
+	local step = 2 * rad + gap
 	for i = 1, count do
-		local x = gapIn + rad + (i - 1) * step
+		local x = gap / 2 + rad + (i - 1) * step
 		local dy = -inner - 0.5 - drop * (i - 1)
-		LevelKit.rotor(k, x, dy, rad, sides, spin, { angle = -spin * x / speed })
+		local isSpiked = table.find(spiked, i) ~= nil
+		-- Spiked ones are a little bigger and sit higher, so they stick up into the line of
+		-- a hop over them.
+		LevelKit.rotor(k, x, if isSpiked then dy + SPIKED_LIFT else dy, if isSpiked then rad + 2 else rad, sides, spin, {
+			angle = turn - spin * x / speed,
+			spiked = isSpiked,
+		})
 	end
-	LevelKit.pit(k, count * step, 40, -drop * count)
+	LevelKit.pit(k, count * step, drop * count + 25, -drop * count)
 end
 
--- Cube jumps: the same idea as triangle jumps with turning squares. Spaced out over a
--- spike pit with an open gap between each, stepping down, all turning top-forward and
--- phase-locked so catching the first one right lines up the rest. A rising corner
--- under you pops you up into the next hop.
+function LevelKit.triangleJumps(k: Kit, count: number, opts: JumpOpts?)
+	spacedJumps(k, count, 3, opts or {})
+end
+
 function LevelKit.cubeJumps(k: Kit, count: number, opts: JumpOpts?)
 	local o: JumpOpts = opts or {}
-	LevelKit.triangleJumps(k, count, {
+	spacedJumps(k, count, 4, {
 		radius = o.radius or 6,
-		spin = o.spin or -1.1,
-		gapIn = o.gapIn or 5,
-		gapOut = o.gapOut or 5,
-		drop = o.drop or 6,
-		speed = o.speed,
-		sides = 4,
+		gap = o.gap or 14,
+		spin = o.spin or -0.6,
+		drop = o.drop or 14,
+		speed = o.speed or 75,
+		spiked = o.spiked,
+		turn = o.turn,
 	})
 end
 

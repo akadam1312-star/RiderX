@@ -1,6 +1,6 @@
 --!strict
--- Level 9 "Spiked Squares": rotating square bridges where some squares carry spikes.
--- Grab the phase block before each bridge and phase through the spiked ones.
+-- Level 9 "Spiked Squares": spaced-out turning cubes where some carry spikes.
+-- Grab the phase block before each run and phase through the spiked ones.
 
 local LevelKit = require("../LevelKit")
 
@@ -12,25 +12,25 @@ LevelKit.flat(k, 70)
 LevelKit.shard(k, -60)
 LevelKit.hint(k, -60, "Spiked squares: grab the block and phase through them")
 LevelKit.giver(k, -25)
-LevelKit.rotorBridge(k, 6, { spiked = { 3 } })
+LevelKit.cubeJumps(k, 5, { spiked = { 3 } })
 LevelKit.flat(k, 140)
 LevelKit.shard(k, -70)
 LevelKit.hill(k, 120, -30)
 LevelKit.flat(k, 70)
 LevelKit.shard(k, -50)
 LevelKit.giver(k, -25)
-LevelKit.rotorBridge(k, 7, { spiked = { 3, 4 }, spin = 0.6 })
+LevelKit.cubeJumps(k, 6, { spiked = { 3, 4 }, turn = 0.16 })
 LevelKit.flat(k, 140)
 LevelKit.waves(k, 280, 2, 8)
 LevelKit.flat(k, 170)
 LevelKit.hint(k, -110, "No block for this one: time the triangle jumps")
-LevelKit.triangleJumps(k, 4)
+LevelKit.triangleJumps(k, 4, { turn = 1.26 })
 LevelKit.flat(k, 150)
 LevelKit.shard(k, -70)
 LevelKit.hill(k, 120, -30)
 LevelKit.flat(k, 70)
 LevelKit.giver(k, -25)
-LevelKit.rotorBridge(k, 7, { spiked = { 2, 5 }, spin = 0.5 })
+LevelKit.cubeJumps(k, 6, { spiked = { 2, 4 }, turn = 0.79 })
 LevelKit.flat(k, 140)
 LevelKit.kicker(k, 45, 14)
 LevelKit.gap(k, 65, -10)

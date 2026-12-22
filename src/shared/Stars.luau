@@ -36,10 +36,10 @@ Stars.LEVELS = {
 	level05 = { par = 34, two = 11, three = 14 }, -- bot: 8 pts in 23.1s
 	level06 = { par = 35, two = 11, three = 17 }, -- bot: 12 pts in 24.1s
 	level07 = { par = 27, two = 11, three = 12 }, -- bot: 4 pts in 16.2s
-	level08 = { par = 39, two = 11, three = 15 }, -- bot: 9 pts in 28.3s
-	level09 = { par = 42, two = 11, three = 15 }, -- bot: 9 pts in 31.4s
-	level10 = { par = 39, two = 11, three = 16 }, -- bot: 11 pts in 28.1s
-	level11 = { par = 39, two = 11, three = 20 }, -- bot: 16 pts in 28.6s
+	level08 = { par = 37, two = 11, three = 13 }, -- bot: 7 pts in 26.5s
+	level09 = { par = 41, two = 11, three = 16 }, -- bot: 11 pts in 30.2s
+	level10 = { par = 43, two = 11, three = 19 }, -- bot: 14 pts in 32.3s
+	level11 = { par = 41, two = 13, three = 22 }, -- bot: 18 pts in 30.2s
 	level12 = { par = 36, two = 11, three = 20 }, -- bot: 16 pts in 25.7s
 	level13 = { par = 44, two = 12, three = 21 }, -- bot: 17 pts in 33.8s
 	level14 = { par = 38, two = 11, three = 14 }, -- bot: 8 pts in 27.7s
@@ -51,14 +51,14 @@ Stars.LEVELS = {
 	level20 = { par = 37, two = 14, three = 24 }, -- bot: 21 pts in 26.2s
 	level21 = { par = 37, two = 11, three = 16 }, -- bot: 11 pts in 26.5s
 	level22 = { par = 41, two = 13, three = 22 }, -- bot: 18 pts in 31.0s
-	level23 = { par = 43, two = 14, three = 24 }, -- bot: 20 pts in 32.9s
+	level23 = { par = 44, two = 14, three = 25 }, -- bot: 22 pts in 33.0s
 	level24 = { par = 34, two = 13, three = 22 }, -- bot: 18 pts in 23.8s
 	level25 = { par = 43, two = 11, three = 19 }, -- bot: 14 pts in 32.6s
 	level26 = { par = 39, two = 11, three = 15 }, -- bot: 9 pts in 28.4s
-	level27 = { par = 36, two = 11, three = 20 }, -- bot: 15 pts in 25.8s
+	level27 = { par = 37, two = 11, three = 16 }, -- bot: 10 pts in 26.9s
 	level28 = { par = 59, two = 13, three = 23 }, -- bot: 19 pts in 48.8s
-	level29 = { par = 48, two = 11, three = 16 }, -- bot: 10 pts in 37.0s
-	level30 = { par = 58, two = 13, three = 22 }, -- bot: 18 pts in 48.0s
+	level29 = { par = 46, two = 11, three = 16 }, -- bot: 10 pts in 35.8s
+	level30 = { par = 58, two = 14, three = 24 }, -- bot: 20 pts in 47.3s
 } :: { [string]: Thresholds }
 
 function Stars.thresholds(levelId: string): Thresholds
