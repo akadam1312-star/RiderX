@@ -23,6 +23,12 @@ export type Rig = {
 	spins: { number },
 	bar: { BasePart }, -- three stacked pieces so it can break
 	flames: { BasePart },
+	ring: BasePart, -- ground shockwave
+	shellParts: { { BasePart } }, -- per firework: the rocket head, then its sparks
+	hole: BasePart, -- black hole: the dark core
+	holeRing: BasePart, -- and its glowing rim
+	orbit: { BasePart }, -- bits spiralling into it
+	exhaust: { BasePart }, -- rocket flames out of the back of the ride
 	flash: Frame,
 	won: TextLabel,
 }
@@ -34,6 +40,16 @@ local BAR_PIECES = 3
 local FIRE = Color3.fromRGB(255, 120, 30)
 local FIRE_HOT = Color3.fromRGB(255, 210, 90)
 local CAMERA_AT = Vector3.new(0.5, 2.2, 0)
+local SPARKS = 12 -- per firework
+-- Firework colours (WinPreview.Shell.color indexes this).
+local SHELL_COLORS = {
+	Color3.fromRGB(0, 230, 255),
+	Color3.fromRGB(255, 214, 110),
+	Color3.fromRGB(240, 90, 200),
+}
+local VOID = Color3.fromRGB(4, 0, 10)
+local RIM = Color3.fromRGB(150, 110, 255)
+local ORBIT = 10
 local CAMERA_DISTANCE = 21
 local rng = Random.new(7)
 
@@ -116,6 +132,33 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		table.insert(flames, neon("Flame" .. i, FIRE, world))
 	end
 
+	local ring = neon("Ring", Theme.outline, world)
+	local shellParts: { { BasePart } } = {}
+	for i = 1, 3 do
+		local set: { BasePart } = {}
+		for j = 0, SPARKS do
+			local sp = neon(`Shell{i}_{j}`, WHITE, world)
+			sp.Shape = Enum.PartType.Ball
+			table.insert(set, sp)
+		end
+		table.insert(shellParts, set)
+	end
+	local hole = neon("Hole", VOID, world)
+	hole.Material = Enum.Material.SmoothPlastic
+	hole.Shape = Enum.PartType.Ball
+	local holeRing = neon("HoleRim", RIM, world)
+	holeRing.Shape = Enum.PartType.Cylinder
+	local orbit: { BasePart } = {}
+	for i = 1, ORBIT do
+		table.insert(orbit, neon("Orbit" .. i, RIM:Lerp(WHITE, (i % 3) / 3), world))
+	end
+	local exhaust: { BasePart } = {}
+	for i = 1, 4 do
+		local e = neon("Exhaust" .. i, FIRE_HOT, world)
+		e.Shape = Enum.PartType.Ball
+		table.insert(exhaust, e)
+	end
+
 	local flash = Instance.new("Frame")
 	flash.Name = "Flash"
 	flash.Size = UDim2.fromScale(1, 1)
@@ -155,6 +198,12 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		spins = {},
 		bar = bar,
 		flames = flames,
+		ring = ring,
+		shellParts = shellParts,
+		hole = hole,
+		holeRing = holeRing,
+		orbit = orbit,
+		exhaust = exhaust,
 		flash = flash,
 		won = won,
 	}
@@ -213,6 +262,81 @@ function WinPreviewView.show(rig: Rig, t: number)
 		f.CFrame = CFrame.new(p.x - (i - 1) * 0.9 * p.sx, h / 2, 0.1 * (i % 2))
 		f.Color = FIRE:Lerp(FIRE_HOT, flicker)
 		f.Transparency = 1 - p.fire * (1 - p.hide) * (1 - (i - 1) / 8)
+	end
+
+	-- Shockwave: a band of light on the ground that shoots out both ways and fades.
+	if p.ring > 0 and p.ring < 1 then
+		local d = 1 + 11 * (1 - (1 - p.ring) ^ 2)
+		rig.ring.Size = Vector3.new(d, 0.14 * (1 - p.ring) + 0.04, 0.7)
+		rig.ring.CFrame = CFrame.new(p.x, 0.06, 0)
+		rig.ring.Transparency = 0.2 + 0.8 * p.ring
+	else
+		rig.ring.Transparency = 1
+	end
+
+	-- Fireworks: a rocket head climbing, then a ring of sparks that spreads, sags and fades.
+	local shells = WinPreview.shells(p.fw)
+	for i, set in rig.shellParts do
+		local s = shells[i]
+		for j, part in set do
+			if not s or (s.burst == 0 and j > 1) or (s.burst > 0 and j == 1) then
+				part.Transparency = 1
+				continue
+			end
+			local color = SHELL_COLORS[s.color] or WHITE
+			if s.burst == 0 then
+				part.Size = Vector3.new(0.3, 0.3, 0.3)
+				part.CFrame = CFrame.new(s.x, s.y, -1)
+				part.Color = WHITE
+				part.Transparency = 0
+			else
+				local b = s.burst
+				local a = (j - 1) / SPARKS * 2 * math.pi + i
+				local r = 2.6 * (1 - (1 - b) ^ 3)
+				part.Size = Vector3.new(0.26, 0.26, 0.26) * (1 - 0.6 * b)
+				part.CFrame = CFrame.new(s.x + math.cos(a) * r, s.y + math.sin(a) * r - 1.6 * b * b, -1)
+				part.Color = WHITE:Lerp(color, math.min(1, b * 4))
+				part.Transparency = b ^ 1.5
+			end
+		end
+	end
+
+	-- Black hole: a dark core with a bright rim and bits spiralling in.
+	local hx, hy = WinPreview.HOLE_X, WinPreview.HOLE_Y
+	local v = p.vortex
+	if v > 0.01 then
+		local size = 2.4 * v
+		rig.hole.Size = Vector3.one * size
+		rig.hole.CFrame = CFrame.new(hx, hy, -0.6)
+		rig.hole.Transparency = 0
+		rig.holeRing.Size = Vector3.new(0.05, size * 1.5, size * 1.5)
+		rig.holeRing.CFrame = CFrame.new(hx, hy, -0.7) * CFrame.Angles(0, math.pi / 2, 0)
+		rig.holeRing.Transparency = 0.35 + 0.15 * math.sin(now * 9)
+		for i, o in rig.orbit do
+			local life = (now * 0.9 + i / ORBIT) % 1
+			local a = i * 2.4 + life * 9
+			local r = size * (1.6 - 1.1 * life)
+			o.Size = Vector3.new(0.18, 0.18, 0.18)
+			o.CFrame = CFrame.new(hx + math.cos(a) * r, hy + math.sin(a) * r, -0.5)
+			o.Transparency = 1 - v * math.sin(life * math.pi)
+		end
+	else
+		rig.hole.Transparency = 1
+		rig.holeRing.Transparency = 1
+		for _, o in rig.orbit do
+			o.Transparency = 1
+		end
+	end
+
+	-- Rocket flame: blobs streaming back out of the ride's tail.
+	for i, e in rig.exhaust do
+		local k = (i - 1) / #rig.exhaust
+		local flicker = 0.75 + 0.25 * math.sin(now * 31 + i * 2.3)
+		local size = (0.9 - 0.5 * k) * flicker * p.thrust * p.sx
+		e.Size = Vector3.one * math.max(0.05, size)
+		e.CFrame = pivot * CFrame.new(-(1.7 + 0.75 * i * flicker) * p.sx, -0.2 * p.sy, 0.1)
+		e.Color = FIRE_HOT:Lerp(FIRE, k)
+		e.Transparency = 1 - p.thrust * (1 - p.hide) * (1 - 0.7 * k)
 	end
 
 	rig.flash.BackgroundTransparency = 1 - p.flash * 0.85
