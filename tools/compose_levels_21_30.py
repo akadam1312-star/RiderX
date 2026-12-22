@@ -1,7 +1,7 @@
-"""Levels 21-30 music: a breakcore version of the tutorial track (tools/compose_menu.py).
+"""Levels 21-30 music: a breakcore remix of the tutorial track (tools/compose_menu.py).
 
-Same chords, tune, strings and 40-bar shape as the tutorial, played straight instead of swung,
-over chopped drum breaks at double time (180 BPM against the strings' 90). The break is
+The tutorial's strings and 40-bar shape, with its chords and tune remixed in places (see
+"the remix" below), played straight instead of swung, over chopped drum breaks at double time (180 BPM against the strings' 90). The break is
 performed here from synthesised drums, cut into eighth-note slices, then reordered,
 stuttered, reversed and re-pitched; how wild it gets follows the song's shape:
 
@@ -28,6 +28,47 @@ import compose_menu as m  # noqa: E402
 m.SWING = .5  # straight: swung keys would fight the break
 SR, BEAT, LOOP, BARS, LUFS = m.SR, m.BEAT, m.LOOP, m.BARS, -13.5
 STEP = BEAT / 8  # a 16th at 180 BPM
+
+# ============================================================ the remix
+# The tutorial's chords (Dm7 G7 Cmaj7 Fmaj7 Bm7b5 E7 Am7 A7) stay as they are in the intro and
+# first tune (bars 1-16) so the song is recognisable, then get remixed:
+#   17-24  a few swapped for darker neighbours (tritone and flat-six substitutes)
+#   25-28  a minor pedal for the dark part
+#   29-36  the drop turns into a driving A-minor loop
+# The tune is built from the chords (their 7th, then 5th or 3rd), so it follows the new chords,
+# and its rhythm is remixed too: pick-ups in 17-24, chopped syncopation in the drop.
+ORIGINAL = m.chord
+REMIX = {}
+for first, prog in ((17, [(50, "m7"), (49, "7"), (48, "maj7"), (53, "maj7"), (47, "m7b5"), (58, "maj7"), (57, "m7"), (52, "7")]),
+                    (25, [(57, "m7"), (57, "m7"), (53, "maj7"), (52, "7")]),
+                    (29, [(57, "m7"), (53, "maj7"), (50, "m7"), (52, "7"), (57, "m7"), (53, "maj7"), (47, "m7b5"), (52, "7")])):
+    for i, (r, q) in enumerate(prog):
+        REMIX[first + i] = (r, [r + k for k in m.QUALITY[q]])
+
+
+def remixed_chord(bar):
+    return REMIX.get((bar - 1) % BARS + 1) or ORIGINAL(bar)
+
+
+def remixed_tune_line(bars, down=0):
+    line = []
+    for b in bars:
+        a, c = m.melody(b)
+        tones = sorted(m.fit(t, 64) + 12 for t in m.chord(b)[1])
+        near = min((t for t in tones if t != a and t != c), key=lambda t: abs(t - (a + c) / 2))
+        if 29 <= b <= 36:  # chopped: hits on the 180-bar's offbeats, an octave leap, a fall back
+            hi = a + 12 if a + 12 <= 91 else a
+            notes = [(0, 1.25, a), (1.5, .5, a), (2, .75, c), (2.75, .5, near), (3.25, .75, hi)] if b % 2 else \
+                    [(0, .75, a), (.75, .75, near), (1.5, 1.5, c), (3, .5, near), (3.5, .5, c)]
+        elif 17 <= b <= 24:  # the original two notes with a pick-up between them
+            notes = [(0, 1.5, a), (1.5, .5, near), (2, 2, c)]
+        else:
+            notes = [(0, 2, a), (2, 2, c)]
+        line += [(m.at(b, beat), n * BEAT, p - down, .9 if i == 0 else .82, .05 if n < 1 else None) for i, (beat, n, p) in enumerate(notes)]
+    return line
+
+
+m.chord, m.tune_line = remixed_chord, remixed_tune_line
 at, put, pan, chord, hz = m.at, m.put, m.pan, m.chord, m.hz
 
 
