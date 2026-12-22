@@ -47,16 +47,18 @@ local RIDE_HUD = {
 	"DebugButton",
 	"MusicButton",
 	"AchievementsButton",
+	"InventoryButton",
 	"MenuButton",
 }
 -- These sweep in one after another when a ride starts.
-local TOP_BUTTONS = { "LevelsButton", "ShopButton", "RaceButton", "DebugButton", "MusicButton", "AchievementsButton" }
+local TOP_BUTTONS = { "LevelsButton", "ShopButton", "RaceButton", "DebugButton", "MusicButton", "AchievementsButton", "InventoryButton" }
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Menu entries that just open an existing panel, by the panel's name.
 local PANEL_BUTTONS = {
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel" },
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel" },
 	{ text = "SHOP", sub = "Rides and win animations", panel = "ShopPanel" },
+	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel" },
 	{ text = "ACHIEVEMENTS", sub = "Unlock the secret rides", panel = "AchievementsPanel" },
 }
 

@@ -3,6 +3,7 @@
 --   RIDES           every ride with a live 3D preview. The stock rotates every 10 minutes
 --                   (same for everyone): rides in stock come first, highlighted indigo,
 --                   and can be bought with shards; owned rides can always be ridden.
+--                   Secret rides you haven't unlocked show as a "?" (shared/Inventory).
 --                   Loot boxes from player levels are opened here too.
 --   WIN ANIMATIONS  big cards, each with a preview window that plays the animation on
 --                   your own ride while the cursor is over the card (tap the window on
@@ -18,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
+local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local ShardsUi = require("./ShardsUi")
@@ -45,6 +47,9 @@ type Card = {
 	slot: Frame, -- what the grid places; the card moves inside it
 	button: TextButton,
 	view: BikeView.BikeView,
+	preview: ViewportFrame,
+	mystery: TextLabel, -- the big "?" over a locked secret ride
+	nameLabel: TextLabel,
 	sway: number, -- 0..1, how much the ride is turning in its window
 	edge: UIStroke,
 	pill: Frame,
@@ -310,7 +315,12 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	corner(strip, UDim.new(1, 0))
 
 	local view = ridePreview(b, v.id)
-	text(b, "Name", string.upper(v.name), UDim2.fromScale(0.86, 0.1), UDim2.fromScale(0.07, 0.6))
+	local preview = b:FindFirstChild("Preview") :: ViewportFrame
+	-- A locked secret ride hides behind a big glowing "?" until it's unlocked.
+	local mystery = text(b, "Mystery", "?", UDim2.fromScale(0.5, 0.46), UDim2.fromScale(0.25, 0.08), color)
+	mystery.TextXAlignment = Enum.TextXAlignment.Center
+	mystery.Visible = false
+	local nameLabel = text(b, "Name", string.upper(v.name), UDim2.fromScale(0.86, 0.1), UDim2.fromScale(0.07, 0.6))
 	quiet(b, "Rarity", string.upper(v.rarity), UDim2.fromScale(0.86, 0.07), UDim2.fromScale(0.07, 0.715), color)
 
 	local pill = Instance.new("Frame")
@@ -331,6 +341,9 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		slot = slot,
 		button = b,
 		view = view,
+		preview = preview,
+		mystery = mystery,
+		nameLabel = nameLabel,
 		sway = 0,
 		edge = stroke,
 		pill = pill,
@@ -766,6 +779,10 @@ function ShopUi.refresh(view: View)
 	for _, c in cards do
 		local owned = table.find(view.owned, c.vehicle.id) ~= nil
 		local secret = c.vehicle.rarity == "Secret"
+		local hidden = Inventory.isMystery(c.vehicle, view.owned)
+		c.preview.Visible = not hidden
+		c.mystery.Visible = hidden
+		c.nameLabel.Text = if hidden then "???" else string.upper(c.vehicle.name)
 		local inStock = not secret and table.find(stock, c.vehicle.id) ~= nil
 		local rarityColor = rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
 		local b = c.button
