@@ -473,7 +473,7 @@ local function stepCurve(s: BikeState, hold: boolean, cap: number, level: Compil
 		return
 	end
 	-- Off an end: onto the ground there, or into the air once the last wheel is off.
-	local restY, restAngle = Track.restPose(level, s.x, wrapAngle(s.angle), timeOf(s))
+	local restY, restAngle = Track.restPose(level, s.x, wrapAngle(s.angle), timeOf(s), s.crumbled)
 	if restY and math.abs(restY - s.y) < 1 and math.abs(wrapAngle(restAngle - s.angle)) < 0.5 then
 		s.curve = nil
 		s.y, s.angle = restY, restAngle

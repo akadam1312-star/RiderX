@@ -55,11 +55,27 @@ function MusicMix.playlist(mode: MusicConfig.Mode): { number }
 	return MusicConfig.tracks.levels or {}
 end
 
+-- A level's number, from the digits in its id ("level07" = 7, "level18" = 18), so
+-- levels can be added out of order or with gaps. The tutorial is 0. An id without a
+-- number falls back to `index`, its place in play order after the tutorial.
+function MusicMix.levelNumber(id: string, index: number?): number?
+	if id == "tutorial" then
+		return 0
+	end
+	local digits = string.match(id, "(%d+)$")
+	if digits then
+		return tonumber(digits)
+	end
+	return index
+end
+
 -- Which soundtrack a level plays, from its number (1 = first level after the tutorial).
--- The tutorial (0) and anything unnumbered play the main `levels` list.
+-- The tutorial (0) has its own; anything unnumbered plays the main `levels` list.
 function MusicMix.levelMode(levelNumber: number?): MusicConfig.Mode
-	if levelNumber == nil or levelNumber < 1 then
+	if levelNumber == nil or levelNumber < 0 then
 		return "levels"
+	elseif levelNumber == 0 then
+		return "tutorial"
 	elseif levelNumber <= 10 then
 		return "levels1"
 	elseif levelNumber <= 15 then

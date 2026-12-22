@@ -1,6 +1,6 @@
 --!strict
--- Background music. Plays a shuffled playlist per mode (levels, infinite, race),
--- crossfades between tracks and modes, and shapes the mix from the ride: muffled while
+-- Background music. Plays a shuffled playlist per mode (menu, tutorial, level groups,
+-- infinite, race), crossfades between tracks and modes, and shapes the mix from the ride: muffled while
 -- not riding, a little louder with each flip in a chain, brighter while phasing.
 -- In races (when MusicConfig.race has both ids) two synced versions of the race track
 -- play at once: first place hears one, everyone behind hears the other, and an overtake
