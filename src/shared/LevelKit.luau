@@ -24,6 +24,7 @@ export type Kit = {
 	circles: { Types.CircleDef },
 	curves: { Types.CurveDef },
 	zones: { Types.ZoneDef },
+	crumbles: { Types.CrumbleDef },
 }
 
 local CURVE_STEPS = 12
@@ -51,6 +52,7 @@ function LevelKit.new(x: number, y: number): Kit
 		circles = {},
 		curves = {},
 		zones = {},
+		crumbles = {},
 	}
 end
 
@@ -515,6 +517,27 @@ function LevelKit.updraft(k: Kit, gap: number?, rise: number?)
 	LevelKit.flat(k, 60)
 end
 
+type CrumbleOpts = { plank: number?, depth: number? }
+
+-- Crumbling track: `len` of planks over a spike pit, rising or falling by `dy`
+-- (straight), with the ground carrying on at that height. Each plank falls a moment
+-- after you touch it and grows back a few seconds later, so keep moving.
+function LevelKit.crumbleBridge(k: Kit, len: number, dy: number?, opts: CrumbleOpts?)
+	local o: CrumbleOpts = opts or {}
+	local rise = dy or 0
+	local count = math.max(1, math.floor(len / (o.plank or 8) + 0.5))
+	for i = 0, count - 1 do
+		local a, b = i / count, (i + 1) / count
+		table.insert(k.crumbles, {
+			x0 = k.x + len * a,
+			y0 = k.y + rise * a,
+			x1 = k.x + len * b,
+			y1 = k.y + rise * b,
+		})
+	end
+	LevelKit.pit(k, len, (o.depth or 40) + math.max(0, -rise), rise)
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -536,6 +559,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		circles = if #k.circles > 0 then k.circles else nil,
 		curves = if #k.curves > 0 then k.curves else nil,
 		zones = if #k.zones > 0 then k.zones else nil,
+		crumbles = if #k.crumbles > 0 then k.crumbles else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

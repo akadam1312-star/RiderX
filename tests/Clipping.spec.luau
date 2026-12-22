@@ -27,7 +27,7 @@ local RESTING = 0.2
 local function depthInside(level: Track.CompiledLevel, s: Types.BikeState): number
 	local worst = 0
 	for u = -1, 1, 0.1 do
-		local g = Track.heightAt(level, s.x + math.cos(s.angle) * H * u, s.tick * Config.DT)
+		local g = Track.heightAt(level, s.x + math.cos(s.angle) * H * u, s.tick * Config.DT, s.crumbled)
 		local d = if g then g - (s.y + math.sin(s.angle) * H * u) else 0
 		if d < UNDER or s.grounded then
 			worst = math.max(worst, d)

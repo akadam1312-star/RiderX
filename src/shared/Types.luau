@@ -118,6 +118,16 @@ export type ZoneDef = {
 	flips: number?,
 }
 
+-- A plank of track that crumbles a moment after a wheel touches it, falls away, and
+-- grows back a few seconds later (Config.Crumble). Keep moving and it holds; stop on
+-- it and you drop. Planks sit in gaps of the static ground, usually over a spike pit.
+export type CrumbleDef = {
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -149,6 +159,7 @@ export type LevelDef = {
 	-- Stretches where the camera pulls back to `distance` (default view is 80) and looks
 	-- `lower` studs below the bike, to show off height. Eased in and out at the edges.
 	cameraZones: { CameraZone }?,
+	crumbles: { CrumbleDef }?,
 }
 
 export type CameraZone = { x0: number, x1: number, distance: number, lower: number? }
@@ -190,6 +201,9 @@ export type BikeState = {
 	-- One entry per flip that counted inside a zone, holding that zone's index (a flat
 	-- list so it survives being sent over the network).
 	zoneFlips: { number },
+	-- Crumbling planks touched and not grown back yet, as flat pairs: plank index, tick
+	-- it was first touched. A flat array so it survives being sent in a snapshot.
+	crumbled: { number },
 	finishTick: number?,
 }
 

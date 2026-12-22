@@ -67,6 +67,13 @@ Config.Zone = {
 	maxRise = 38, -- a lifting zone can't throw you upward faster than this
 }
 
+-- Crumbling track: a plank falls this long after a wheel first touches it, and grows
+-- back this long after falling. Riding at normal speed you're always off it in time.
+Config.Crumble = {
+	delay = 0.35, -- seconds from first touch to falling
+	down = 3.0, -- seconds it stays gone
+}
+
 Config.Score = {
 	flipPoints = 1, -- per flip: a single is 1 point, a double 2, a triple 3...
 	perfectMultiplier = 2, -- a perfect landing doubles that jump's flip points
