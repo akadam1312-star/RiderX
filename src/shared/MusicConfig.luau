@@ -39,8 +39,8 @@ MusicConfig.tracks = {
 -- Whoever is in first place hears `leader`; everyone behind hears `chaser`. On an overtake
 -- the music crossfades on the beat. Set both to use it (0 = off, falls back to tracks.race).
 MusicConfig.race = {
-	leader = 103242416181498, -- hard rock guitar version (race-guitar-hardrock.mp3)
-	chaser = 117068736077965, -- roots rock guitar version (race-guitar-rootsrock.mp3)
+	leader = 80819471807445, -- hard rock version (race-hardrock-v2.mp3, tools/compose_race_v2.py)
+	chaser = 72707156265937, -- roots rock version (race-rootsrock-v2.mp3)
 	overtakeFade = 0.6, -- seconds
 	leadMargin = 2, -- studs you must be clear by to take (or lose) first place, so it doesn't flicker
 }
