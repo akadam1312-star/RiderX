@@ -41,6 +41,7 @@ do
 			local v = Vehicles.get(r.id) :: Vehicles.Vehicle
 			assert(v and r.id ~= Vehicles.STARTER_ID, "bad ride reward")
 			assert(v.rarity ~= "Secret", "secret rides never come from loot boxes")
+			assert(v.rarity ~= "Mythic", "mythic rides never come from loot boxes")
 			assert(not v.noBox, `{r.id} is only sold, never in a box`)
 			if v.rarity == "Legendary" then
 				legend += 1

@@ -8,7 +8,7 @@
 -- wheel of radius r is drawn centred at y = r - 1 so it still touches the ground.
 
 -- Secret rides can't be bought or won from loot boxes: each comes with an achievement.
-export type Rarity = "Common" | "Rare" | "Epic" | "Legendary" | "Secret"
+export type Rarity = "Common" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Secret"
 export type ColorKey =
 	"body"
 	| "accent"
@@ -93,7 +93,7 @@ local Vehicles = {}
 
 Vehicles.STARTER_ID = "phaser"
 
-Vehicles.RARITY_ORDER = { "Common", "Rare", "Epic", "Legendary" } :: { Rarity }
+Vehicles.RARITY_ORDER = { "Common", "Rare", "Epic", "Legendary", "Mythic" } :: { Rarity }
 
 -- Shop colours per rarity.
 Vehicles.RARITY_COLORS = {
@@ -101,6 +101,7 @@ Vehicles.RARITY_COLORS = {
 	Rare = { 60, 150, 255 },
 	Epic = { 170, 80, 255 },
 	Legendary = { 255, 190, 40 },
+	Mythic = { 255, 60, 70 },
 	Secret = { 255, 110, 220 },
 } :: { [Rarity]: RGB }
 
@@ -151,8 +152,9 @@ end
 
 -- Price per rarity. Each level holds 5 shards (the tutorial too) and each shard can
 -- only be banked once; stars, infinite runs and loot boxes add more. A legendary's price
--- is only where it starts each hour: it climbs with every sale (shared/Market).
-local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 120 }
+-- is only where it starts each hour: it climbs with every sale (shared/Market). Mythics are the top of
+-- the shop, at a fixed price.
+local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 120, Mythic = 400 }
 
 local function bar(x: number, y: number, x2: number, y2: number, t: number, c: ColorKey): Shape
 	return { kind = "bar", x = x, y = y, x2 = x2, y2 = y2, t = t, c = c }
@@ -330,18 +332,19 @@ local function star(c: ColorKey, x: number, y: number, r: number): { Shape }
 end
 
 -- Two narrow copies of each shape, one on each side of the ride, in place of one that
--- runs right across it: headlights, struts, tubes. `car` moves them out to their layer.
+-- runs right across it: headlights, struts, tubes. `car` moves them out to their layer,
+-- or only the share `out` of the way there (horns, teeth).
 local PAIR_LEFT, PAIR_RIGHT = -1, 1
-local function pair(list: { Shape }, d: number): { Shape }
-	local out: { Shape } = {}
+local function pair(list: { Shape }, d: number, out: number?): { Shape }
+	local both: { Shape } = {}
 	for _, side in { PAIR_LEFT, PAIR_RIGHT } do
 		for _, sh in list do
 			local copy = table.clone(sh)
-			copy.z, copy.d = side, d
-			table.insert(out, copy)
+			copy.z, copy.d = side * (out or 1), d
+			table.insert(both, copy)
 		end
 	end
-	return out
+	return both
 end
 
 -- The same shapes, only `d` wide, down the middle of the ride.
@@ -675,6 +678,8 @@ local GT_WHEELS = wheels({ x = -1.9, r = 0.78 }, { x = 1.9, r = 0.78 })
 local SHADOW_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.85 })
 local DUNE_WHEELS = wheels({ x = -2.1, r = 1.2 }, { x = 2.1, r = 1.2 })
 local REGENT_WHEELS = wheels({ x = -2.1, r = 0.82 }, { x = 2.1, r = 0.82 })
+local DREAD_WHEELS = wheels({ x = -1.9, r = 0.95 }, { x = 1.9, r = 0.8 })
+local WYRM_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
 local NOVA_WHEELS = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 })
 local RIFT_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
 local KART_WHEELS = wheels({ x = -1.9, r = 0.6 }, { x = 1.9, r = 0.6 })
@@ -1923,6 +1928,173 @@ local LIST: { Vehicle } = {
 				{ c = "accent", on = { 2.5, 0.68, 2.9, 0.38, 3.05, 0.05 }, from = 0.18, to = 0.95, z = 0.14, d = 0.04, lift = 0.045 },
 				{ c = "light", on = { 2.5, 0.68, 2.9, 0.38 }, from = 0.3, to = 0.95, z = 0.38, d = 0.2, lift = 0.05 }, -- headlights
 				{ c = "shine", on = { 3.05, -0.08, 3.05, -0.15, 2.8, -0.42 }, to = 0.5, d = 0.92, lift = 0.06 }, -- bumper
+			},
+		}),
+	},
+	-- Mythic --------------------------------------------------------------------------
+	{
+		id = "dreadwake",
+		name = "Dreadwake",
+		rarity = "Mythic",
+		price = PRICE.Mythic,
+		body = { 36, 34, 44 },
+		accent = { 255, 25, 60 },
+		wheels = DREAD_WHEELS,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- An original night prowler, shaped like something from the deep sea: a very long
+		-- hood, the cab pushed back against a burning jet, one tall fin down the spine,
+		-- slashed gills and a jaw full of teeth.
+		shapes = car(DREAD_WHEELS, {
+			under = {
+				slim(hull("shade", { -3.72, 0.98, -2.7, 1.08 }, { -3.72, 0.12, -2.7, 0 }), 0.42), -- jet nozzle
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.2, 0.72, -2.95, 1.02, -2.3, 1.16, -1.7, 1.16, -1.35, 1.42, -0.8, 1.48, -0.1, 1.08, 1.2, 0.86, 1.9, 0.9, 2.5, 0.74, 3.2, 0.36, 3.65, -0.02 },
+					{ -3.2, 0.3, -2.85, -0.4, 2.8, -0.42, 3.4, -0.36, 3.65, -0.1 }
+				),
+				-- One shark's fin on the spine: bowed in front, hollow behind.
+				slim(
+					hull(
+						"body",
+						{ -2.95, 2.34, -2.7, 2.28, -2.35, 2.1, -2.0, 1.84, -1.65, 1.52, -1.4, 1.3 },
+						{ -2.95, 2.3, -2.68, 1.95, -2.55, 1.6, -2.5, 1.1, -1.4, 1.1 }
+					),
+					0.06
+				),
+			},
+			panels = {
+				hull("shade", { -2.95, 0, 0, 0.02, 3.4, -0.14 }, { -2.95, -0.16, -2.85, -0.4, 2.8, -0.42, 3.4, -0.3 }), -- lower armour
+				hull("shine", { -2.9, 0.92, -2.3, 1.04, -1.6, 0.98, -0.1, 0.84, 1.2, 0.74, 1.9, 0.79, 2.5, 0.62, 3.2, 0.26 }, { -2.9, 0.86, -2.3, 0.95, -1.6, 0.9, -0.1, 0.77, 1.2, 0.67, 1.9, 0.72, 2.5, 0.55, 3.2, 0.21 }), -- shoulder edge
+			},
+			cabin = { top = { -1.6, 1.12, -1.3, 1.32, -0.85, 1.36, -0.25, 1.06 }, bottom = { -1.6, 1.0, -0.25, 0.92 } },
+			driver = -0.92,
+			trim = add(add({
+				-- Gills: three slashes, each shorter than the last.
+				bar(0.98, 0.56, 0.62, -0.08, 0.1, "accent"),
+				bar(0.66, 0.52, 0.36, 0, 0.09, "accent"),
+				bar(0.36, 0.48, 0.12, 0.08, 0.08, "accent"),
+				bar(-0.95, -0.31, 1.05, -0.31, 0.07, "accent"), -- glow strip
+				bar(-0.85, 0.72, 0.02, 0.62, 0.05, "accent"), -- door seam
+			}, pair({
+				bar(2.62, 0.52, 3.22, 0.24, 0.1, "accent"), -- eyes
+				bar(-3.1, 0.7, -2.94, 0.42, 0.11, "tail"),
+			}, 0.26)), add(slim({
+				bar(-2.88, 2.3, -2.7, 2.26, 0.07, "accent"), -- fin edge
+				bar(-2.7, 2.26, -2.35, 2.08, 0.07, "accent"),
+				bar(-2.35, 2.08, -2.0, 1.82, 0.07, "accent"),
+				bar(-2.0, 1.82, -1.62, 1.48, 0.07, "accent"),
+			}, 0.1), add(slim({
+				bar(-3.74, 0.86, -3.74, 0.24, 0.12, "accent"), -- jet fire: two plates make it round
+			}, 0.2), slim({
+				bar(-3.74, 0.73, -3.74, 0.37, 0.12, "accent"),
+			}, 0.32)))),
+			badge = {
+				add(slim({ bar(-3.79, 0.71, -3.79, 0.39, 0.12, "light") }, 0.09), slim({ bar(-3.79, 0.62, -3.79, 0.48, 0.12, "light") }, 0.16)), -- its white-hot heart
+			},
+			plates = {
+				{ c = "top", on = { -1.35, 1.42, -0.8, 1.48 } }, -- roof
+				{ c = "screen", on = { -0.8, 1.48, -0.1, 1.08 }, from = 0.05, to = 0.97, d = 0.72 }, -- windscreen
+				{ c = "top", on = { -0.1, 1.08, 1.2, 0.86, 1.9, 0.9, 2.5, 0.74, 3.2, 0.36 }, from = 0.03, d = 0.3, lift = 0.05 }, -- hood ridge
+				{ c = "dark", on = { -0.1, 1.08, 1.2, 0.86, 1.9, 0.9 }, from = 0.2, to = 0.85, z = 0.27, d = 0.13, lift = 0.03 }, -- hood vents
+				{ c = "accent", on = { -0.1, 1.08, 1.2, 0.86, 1.9, 0.9, 2.5, 0.74, 3.2, 0.36 }, from = 0.05, to = 0.98, d = 0.035, lift = 0.065 }, -- vein down the ridge
+				{ c = "front", on = { 2.5, 0.74, 3.2, 0.36, 3.65, -0.02, 3.65, -0.1, 3.4, -0.36 } }, -- nose
+				{ c = "accent", on = { 2.5, 0.74, 3.2, 0.36, 3.65, -0.02 }, from = 0.3, to = 0.62, z = 0.42, d = 0.24, lift = 0.05 }, -- eyes, slanting inwards
+				{ c = "accent", on = { 2.5, 0.74, 3.2, 0.36, 3.65, -0.02 }, from = 0.5, to = 0.66, z = 0.24, d = 0.16, lift = 0.05 },
+				{ c = "dark", on = { 3.2, 0.36, 3.65, -0.02, 3.65, -0.1, 3.4, -0.36 }, from = 0.42, to = 1, d = 0.74, lift = 0.035 }, -- jaw
+				{ c = "light", on = { 3.2, 0.36, 3.65, -0.02, 3.65, -0.1, 3.4, -0.36 }, from = 0.42, to = 0.72, z = 0.3, d = 0.05, lift = 0.05 }, -- teeth
+				{ c = "light", on = { 3.2, 0.36, 3.65, -0.02, 3.65, -0.1, 3.4, -0.36 }, from = 0.42, to = 0.64, z = 0.18, d = 0.05, lift = 0.05 },
+				{ c = "light", on = { 3.2, 0.36, 3.65, -0.02, 3.65, -0.1, 3.4, -0.36 }, from = 0.42, to = 0.6, z = 0.07, d = 0.05, lift = 0.05 },
+			},
+		}),
+	},
+	{
+		id = "jadewyrm",
+		name = "Jade Wyrm",
+		rarity = "Mythic",
+		price = PRICE.Mythic,
+		body = { 14, 135, 88 },
+		accent = { 255, 196, 60 },
+		wheels = WYRM_WHEELS,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- A dragon that became a car: horns, folded wings, a spiked back, a barbed tail
+		-- and fire glowing in an open mouth.
+		shapes = car(WYRM_WHEELS, {
+			under = {
+				slim(line("body", 0.3, { -2.7, 0.72, -3.3, 0.86, -3.68, 1.25, -3.72, 1.7 }), 0.13), -- tail
+				slim(hull("accent", { -4.02, 1.66, -3.72, 2.3, -3.42, 1.66 }, { -4.02, 1.6, -3.72, 1.74, -3.42, 1.6 }), 0.08), -- barb
+				hull("body", { 1.9, 0, 3.1, -0.16, 3.34, -0.12 }, { 1.9, -0.42, 2.9, -0.42, 3.34, -0.24 }), -- lower jaw
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.0, 0.62, -2.6, 0.94, -1.9, 1.06, -1.3, 1.18, -0.8, 1.36, -0.25, 1.36, 0.55, 0.98, 1.2, 0.84, 1.9, 0.92, 2.4, 0.84, 2.9, 0.52, 3.3, 0.5, 3.55, 0.26 },
+					{ -3.0, 0.3, -2.7, -0.4, 2.2, -0.42, 2.45, 0.1, 3.5, 0.08, 3.55, 0.14 }
+				),
+				slim({ -- spikes down the back
+					tri(-2.75, 0.85, -2.4, 1.28, "br", "accent"),
+					tri(-2.25, 0.95, -1.88, 1.46, "br", "accent"),
+					tri(-1.72, 1.02, -1.32, 1.62, "br", "accent"),
+					tri(-1.15, 1.2, -0.75, 1.74, "br", "accent"),
+				}, 0.05),
+				pair(hull("accent", { 0.95, 1.72, 1.35, 1.42, 1.9, 1.08, 2.35, 0.86 }, { 0.95, 1.7, 1.35, 1.28, 1.8, 0.86, 2.35, 0.7 }), 0.06, 0.6), -- horns
+				-- Folded wings, swept back over the rear wheels.
+				pair(hull("shade", { -2.75, 1.86, -1.9, 1.42, -0.75, 0.82 }, { -2.75, 1.8, -2.5, 1.36, -2.2, 1.24, -1.85, 0.94, -1.5, 0.88, -0.75, 0.62 }), 0.05),
+				pair({
+					bar(-2.75, 1.84, -1.9, 1.42, 0.09, "accent"), -- wing bones
+					bar(-1.9, 1.42, -0.75, 0.76, 0.09, "accent"),
+					bar(-1.55, 1.2, -2.22, 1.24, 0.05, "accent"),
+					bar(-1.1, 0.95, -1.8, 0.94, 0.05, "accent"),
+				}, 0.06, 1.03),
+			},
+			panels = {
+				hull("accent", { -1.3, -0.18, 1.4, -0.18 }, { -1.3, -0.41, 1.4, -0.42 }), -- belly plates
+				-- Scales: overlapping rows of points along the flank.
+				{
+					tri(-0.95, 0.42, -0.6, 0.66, "tr", "shade"),
+					tri(-0.6, 0.42, -0.25, 0.66, "tr", "shade"),
+					tri(-0.25, 0.42, 0.1, 0.66, "tr", "shade"),
+					tri(0.1, 0.42, 0.45, 0.66, "tr", "shade"),
+					tri(0.45, 0.42, 0.8, 0.66, "tr", "shade"),
+					tri(-0.75, 0.16, -0.4, 0.4, "tr", "shine"),
+					tri(-0.4, 0.16, -0.05, 0.4, "tr", "shine"),
+					tri(-0.05, 0.16, 0.3, 0.4, "tr", "shine"),
+					tri(0.3, 0.16, 0.65, 0.4, "tr", "shine"),
+					tri(0.65, 0.16, 1.0, 0.4, "tr", "shine"),
+					tri(-0.6, -0.1, -0.25, 0.14, "tr", "shade"),
+					tri(-0.25, -0.1, 0.1, 0.14, "tr", "shade"),
+					tri(0.1, -0.1, 0.45, 0.14, "tr", "shade"),
+					tri(0.45, -0.1, 0.8, 0.14, "tr", "shade"),
+				},
+			},
+			cabin = { top = { -1.05, 1.04, -0.75, 1.22, -0.25, 1.24, 0.42, 0.94 }, bottom = { -1.05, 0.84, 0.42, 0.8 } },
+			driver = -0.35,
+			trim = add({
+				bar(-0.5, -0.18, -0.5, -0.38, 0.04, "shadeAccent"), -- gaps between belly plates
+				bar(0, -0.18, 0, -0.38, 0.04, "shadeAccent"),
+				bar(0.5, -0.18, 0.5, -0.38, 0.04, "shadeAccent"),
+			}, pair({
+				bar(2.5, 0.7, 2.8, 0.51, 0.11, "light"), -- eyes
+				bar(-2.94, 0.6, -2.84, 0.3, 0.12, "tail"),
+			}, 0.26)),
+			plates = {
+				{ c = "top", on = { -0.8, 1.36, -0.25, 1.36 } }, -- roof
+				{ c = "screen", on = { -0.25, 1.36, 0.55, 0.98 }, from = 0.05, to = 0.97, d = 0.74 }, -- windscreen
+				{ c = "top", on = { 0.55, 0.98, 1.2, 0.84, 1.9, 0.92, 2.4, 0.84 }, d = 0.4 }, -- brow
+				{ c = "accent", on = { 0.55, 0.98, 1.2, 0.84, 1.9, 0.92, 2.4, 0.84, 2.9, 0.52, 3.3, 0.5 }, from = 0.05, d = 0.08, lift = 0.04 }, -- ridge to the snout
+				{ c = "front", on = { 2.4, 0.84, 2.9, 0.52, 3.3, 0.5, 3.55, 0.26, 3.55, 0.14 } }, -- snout
+				{ c = "light", on = { 2.4, 0.84, 2.9, 0.52 }, from = 0.2, to = 0.9, z = 0.34, d = 0.2, lift = 0.05 }, -- eyes
+				{ c = "accent", on = { 1.9, 0.92, 2.4, 0.84, 2.9, 0.52 }, from = 0.36, to = 0.56, z = 0.33, d = 0.24, lift = 0.07 }, -- heavy brows
+				{ c = "dark", on = { 3.3, 0.5, 3.55, 0.26 }, from = 0.15, to = 0.7, z = 0.14, d = 0.1, lift = 0.05 }, -- nostrils
+				{ c = "accent", on = { 2.36, 0.1, 2.36, -0.3 }, d = 0.7, lift = 0.1 }, -- fire in the throat
+				{ c = "light", on = { 3.5, 0.12, 3.44, -0.08 }, z = 0.34, d = 0.06, lift = 0.04 }, -- fangs
+				{ c = "light", on = { 3.4, 0.1, 3.36, -0.04 }, z = 0.16, d = 0.05, lift = 0.04 },
+				{ c = "accent", on = { 3.34, -0.12, 3.34, -0.24, 2.9, -0.42 }, d = 0.6, lift = 0.03 }, -- chin
 			},
 		}),
 	},

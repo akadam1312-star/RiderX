@@ -52,7 +52,8 @@ function Progression.runXp(flips: number, finished: boolean, distance: number, i
 	return math.clamp(xp, 0, Progression.MAX_RUN_XP)
 end
 
--- Box odds: mostly shards, sometimes a ride. Rarer rides are rarer.
+-- Box odds: mostly shards, sometimes a ride. Rarer rides are rarer. A rarity that isn't
+-- listed (Mythic, Secret) never comes from a box.
 Progression.RIDE_CHANCE = 0.3
 Progression.RIDE_ODDS = { Common = 60, Rare = 28, Epic = 10, Legendary = 2 } :: { [Vehicles.Rarity]: number }
 Progression.SHARDS_MIN = 3
@@ -102,7 +103,7 @@ function Progression.reward(userId: number, box: number): Reward
 		local odds = Progression.RIDE_ODDS[rarity]
 		local ids: { string } = {}
 		for _, v in Vehicles.LIST do
-			if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID and not v.noBox then -- never "Secret": not in RARITY_ORDER
+			if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID and not v.noBox then -- never "Mythic" or "Secret": no odds
 				table.insert(ids, v.id)
 			end
 		end
