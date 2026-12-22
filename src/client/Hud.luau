@@ -18,6 +18,7 @@ local PhaseBar = require("./PhaseBar")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
+local WorldSkins = require(ReplicatedStorage.Shared.WorldSkins)
 
 -- The two running totals, bottom left.
 export type Counter = "shards" | "xp"
@@ -589,6 +590,7 @@ function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running:
 		end
 		if current then
 			text = if hud.isTouch and current.touchText then current.touchText else current.text
+			text = WorldSkins.hint(Skin.id(), text)
 		end
 	end
 	if hud.hint.Text ~= text then

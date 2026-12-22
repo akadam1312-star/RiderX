@@ -23,7 +23,7 @@ LevelKit.curl(k)
 LevelKit.flat(k, 100)
 
 -- Act 2: the climb.
-LevelKit.hint(k, -40, "Up. Don't stop on the amber track")
+LevelKit.hint(k, -40, "Up. Don't stop on the [crumble] track")
 local climbX = k.x
 LevelKit.updraft(k, 115, 20)
 LevelKit.crumbleBridge(k, 96, 20)

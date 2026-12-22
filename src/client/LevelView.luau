@@ -1,15 +1,21 @@
 --!strict
--- Draws a level on the client from its data: glowing cyan track, indigo neon
--- spikes, teal phase blocks, a finish gate and a teal glow backdrop over black.
+-- Draws a level on the client from its data: glowing track, neon spikes, phase blocks, a
+-- finish gate, and the scenery and sky behind it. Colours come from client/World and the
+-- background from shared/Scenery, so both follow the GUI skin that's on; after a change of
+-- skin call LevelView.repaint.
 -- The simulation never reads these parts; they are visuals only.
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require("./Theme")
 local Curve = require(ReplicatedStorage.Shared.Curve)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Scenery = require(ReplicatedStorage.Shared.Scenery)
+local Skin = require("./Skin")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
+local World = require("./World")
 
 -- A tile is a strip of the level built while the camera is near it, so long courses
 -- (infinite mode) never have more than a screen or two of parts at once.
@@ -19,6 +25,9 @@ type Builder = (Tile) -> ()
 export type LevelView = {
 	folder: Folder,
 	backdrop: BasePart,
+	sky: Model, -- the big thing in the sky, pivoted on the middle of the view
+	skyMoving: { MovingPiece },
+	scenery: { [number]: { MovingPiece } }, -- moving background pieces, by tile
 	level: Track.CompiledLevel,
 	builders: { [number]: { Builder } }, -- tile index -> what to build there
 	tiles: { [number]: Tile }, -- tiles currently built
@@ -37,6 +46,9 @@ export type LevelView = {
 	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
 
+-- A background piece that moves: its parts, and where they rest.
+type MovingPiece = { piece: Scenery.Piece, parts: { BasePart }, rest: { CFrame } }
+
 -- A crumbling plank as built: its parts and how see-through each one normally is.
 type CrumbleView = {
 	model: Model,
@@ -51,6 +63,7 @@ local LevelView = {}
 
 local TRACK_THICKNESS = 0.5
 local TRACK_DEPTH = 3
+local HALF_PI = math.pi / 2
 
 local function basePart(props: { name: string, size: Vector3, cframe: CFrame, color: Color3, parent: Instance }): Part
 	local p = Instance.new("Part")
@@ -69,8 +82,18 @@ local function basePart(props: { name: string, size: Vector3, cframe: CFrame, co
 end
 
 type TrackColors = { line: Color3, halo: Color3, glow: Color3 }
-local STATIC_COLORS: TrackColors = { line = Theme.track, halo = Theme.trackHalo, glow = Theme.glow }
-local MOVER_COLORS: TrackColors = { line = Theme.mover, halo = Theme.moverHalo, glow = Theme.moverGlow }
+local function staticColors(): TrackColors
+	local c = World.colors
+	return { line = c.track, halo = c.trackHalo, glow = c.glow }
+end
+local function moverColors(): TrackColors
+	local c = World.colors
+	return { line = c.mover, halo = c.moverHalo, glow = c.moverGlow }
+end
+local function crumbleColors(): TrackColors
+	local c = World.colors
+	return { line = c.crumble, halo = c.crumbleHalo, glow = c.crumbleGlow }
+end
 
 -- `glowDepth` is how far the soft glow fades out behind the line (less on tight bends,
 -- where neighbouring pieces would pile up).
@@ -139,7 +162,7 @@ local function buildLoop(l: Types.LoopDef, parent: Instance)
 		local x0, y0 = cx + l.r * math.sin(a0), cy - l.r * math.cos(a0)
 		local x1, y1 = cx + l.r * math.sin(a1), cy - l.r * math.cos(a1)
 		local seg: Track.Segment = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, slope = math.atan2(y1 - y0, x1 - x0) }
-		buildSegment(seg, i, parent, STATIC_COLORS)
+		buildSegment(seg, i, parent, staticColors())
 	end
 end
 
@@ -152,7 +175,7 @@ local function buildCurve(c: Curve.CompiledCurve, parent: Instance)
 		local a, b = pts[i], pts[i + 1]
 		local seg: Track.Segment =
 			{ x0 = a.x, y0 = a.y, x1 = b.x, y1 = b.y, slope = math.atan2(b.y - a.y, b.x - a.x) }
-		buildSegment(seg, i, parent, STATIC_COLORS, 4)
+		buildSegment(seg, i, parent, staticColors(), 4)
 	end
 end
 
@@ -176,7 +199,7 @@ local function buildSpike(sp: Types.SpikeDef, index: number, parent: Instance)
 		w.CanTouch = false
 		w.CastShadow = false
 		w.Material = Enum.Material.Neon
-		w.Color = Theme.spike
+		w.Color = World.colors.spike
 		w.Size = size
 		-- side -1: left half rises to the right; side 1: mirrored.
 		w.CFrame = CFrame.new(sp.x + side * halfW / 2, cy, 0) * CFrame.Angles(0, -side * math.pi / 2, 0)
@@ -189,11 +212,11 @@ local function buildGiver(g: Types.Vec2, index: number, parent: Instance): BaseP
 		name = `PhaseBlock{index}`,
 		size = Vector3.new(1.8, 1.8, 1.8),
 		cframe = CFrame.new(g.x, g.y, 0),
-		color = Theme.giver,
+		color = World.colors.giver,
 		parent = parent,
 	})
 	local light = Instance.new("PointLight")
-	light.Color = Theme.giver
+	light.Color = World.colors.giver
 	light.Range = 10
 	light.Brightness = 2
 	light.Parent = p
@@ -248,17 +271,25 @@ local function buildBackdrop(parent: Instance): BasePart
 	frame.Parent = gui
 	local gradient = Instance.new("UIGradient")
 	gradient.Rotation = 90 -- top to bottom
-	gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Theme.background),
-		ColorSequenceKeypoint.new(0.45, Theme.background),
-		ColorSequenceKeypoint.new(1, Theme.glow),
-	})
 	gradient.Parent = frame
 	return p
 end
 
--- Ground height near x (over a gap, the closest ground within reach), so background
--- peaks sit behind the track.
+local function paintBackdrop(backdrop: BasePart)
+	local c = World.colors
+	backdrop.Color = c.skyTop
+	local gradient = backdrop:FindFirstChildWhichIsA("UIGradient", true)
+	if gradient then
+		(gradient :: UIGradient).Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, c.skyTop),
+			ColorSequenceKeypoint.new(0.45, c.skyMid),
+			ColorSequenceKeypoint.new(1, c.skyLow),
+		})
+	end
+end
+
+-- Ground height near x (over a gap, the closest ground within reach), so the
+-- scenery sits behind the track.
 local function groundNear(level: Track.CompiledLevel, x: number): number
 	for d = 0, 200, 20 do
 		local y = Track.heightAt(level, x - d) or Track.heightAt(level, x + d)
@@ -269,24 +300,94 @@ local function groundNear(level: Track.CompiledLevel, x: number): number
 	return 0
 end
 
--- Dark mountain silhouettes between the track and the backdrop, for depth. Each tile
--- gets its own fixed-seed skyline, so it looks the same every time it's rebuilt.
-local function buildSilhouettes(level: Track.CompiledLevel, x0: number, x1: number, seed: number, parent: Instance)
-	local rng = Random.new(seed)
-	local x = x0 + rng:NextNumber(0, 20)
-	while x < x1 do
-		local w = rng:NextNumber(30, 70)
-		local h = rng:NextNumber(25, 60)
-		local peak = basePart({
-			name = "Silhouette",
-			size = Vector3.new(w, h, 1),
-			cframe = CFrame.new(x, groundNear(level, x) - 35 + h / 2, -45) * CFrame.Angles(0, 0, math.rad(rng:NextNumber(-20, 20))),
-			color = Theme.silhouette,
-			parent = parent,
-		})
-		peak.Material = Enum.Material.SmoothPlastic
-		x += w * 0.7
+local FACE_CAMERA = CFrame.Angles(0, HALF_PI, 0) -- cylinder axis X -> Z
+
+-- One piece of the background. Returns it if it moves.
+local function buildPiece(p: Scenery.Piece, parent: Instance): MovingPiece?
+	local at = CFrame.new(p.x, p.y, p.z) * CFrame.Angles(0, 0, p.rot)
+	local parts: { BasePart } = {}
+	local rest: { CFrame } = {}
+	local function piece(size: Vector3, offset: CFrame, wedge: boolean): BasePart
+		local part: BasePart
+		if wedge then
+			part = Instance.new("WedgePart")
+			part.Anchored = true
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.CastShadow = false
+			part.Name = "Scenery"
+			part.Color = World.rgb(p.color)
+			part.Size = size
+			part.CFrame = at * offset
+		else
+			part = basePart({
+				name = "Scenery",
+				size = size,
+				cframe = at * offset,
+				color = World.rgb(p.color),
+				parent = parent,
+			})
+		end
+		part.Material = if p.neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		part.Transparency = 1 - p.opacity
+		part.Parent = parent
+		table.insert(parts, part)
+		table.insert(rest, offset)
+		return part
 	end
+	if p.shape == "disc" then
+		local disc = piece(Vector3.new(0.05, p.w, p.w), FACE_CAMERA, false) :: Part
+		disc.Shape = Enum.PartType.Cylinder
+	elseif p.shape == "peak" then
+		-- Two wedges back to back make a triangle in the side view.
+		for side = -1, 1, 2 do
+			piece(
+				Vector3.new(0.05, p.h, p.w / 2),
+				CFrame.new(side * p.w / 4, 0, 0) * CFrame.Angles(0, -side * HALF_PI, 0),
+				true
+			)
+		end
+	else
+		piece(Vector3.new(p.w, p.h, 0.05), CFrame.identity, false)
+	end
+	return if p.move then { piece = p, parts = parts, rest = rest } else nil
+end
+
+local function buildPieces(pieces: { Scenery.Piece }, parent: Instance): { MovingPiece }
+	local moving: { MovingPiece } = {}
+	for _, p in pieces do
+		local m = buildPiece(p, parent)
+		if m then
+			table.insert(moving, m)
+		end
+	end
+	return moving
+end
+
+-- Put moving pieces where they are at time `t`; `origin` is what they were placed about.
+local function poseScenery(moving: { MovingPiece }, t: number, origin: CFrame)
+	for _, m in moving do
+		local p = m.piece
+		local dx, dy, turn, opacity = Scenery.pose(p, t)
+		local at = origin * CFrame.new(p.x + dx, p.y + dy, p.z) * CFrame.Angles(0, 0, p.rot + turn)
+		for i, part in m.parts do
+			part.CFrame = at * m.rest[i]
+			local see = 1 - opacity
+			if math.abs(part.Transparency - see) > 0.01 then
+				part.Transparency = see
+			end
+		end
+	end
+end
+
+local function buildSky(view: LevelView)
+	local model = Instance.new("Model")
+	model.Name = "Sky"
+	view.skyMoving = buildPieces(Scenery.sky(Skin.id()), model)
+	model.WorldPivot = CFrame.new()
+	model.Parent = view.folder
+	view.sky = model
 end
 
 -- Moving ground: its track pieces in a model whose pivot sits at the world origin, so
@@ -294,13 +395,12 @@ end
 local function buildMover(mover: Track.CompiledMover, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Mover{index}`
-	buildTrack(mover.segments, model, MOVER_COLORS)
+	buildTrack(mover.segments, model, moverColors())
 	model.WorldPivot = CFrame.new()
 	model.Parent = parent
 	return model
 end
 
-local CRUMBLE_COLORS: TrackColors = { line = Theme.crumble, halo = Theme.crumbleHalo, glow = Theme.crumbleGlow }
 local CRUMBLE_SEAM = 0.25 -- gap drawn at each end so the planks read as separate pieces
 
 local function buildCrumble(c: Types.CrumbleDef, index: number, parent: Instance): CrumbleView
@@ -316,7 +416,7 @@ local function buildCrumble(c: Types.CrumbleDef, index: number, parent: Instance
 		y1 = c.y1 - dy * k,
 		slope = math.atan2(dy, dx),
 	}
-	buildSegment(seg, index, model, CRUMBLE_COLORS)
+	buildSegment(seg, index, model, crumbleColors())
 	local mid = Vector3.new((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, 0)
 	model.WorldPivot = CFrame.new(mid)
 	local parts: { BasePart } = {}
@@ -403,7 +503,7 @@ end
 local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Hazard{index}`
-	local color = if o.kind == "bar" then Theme.spinBar elseif o.spin or o.motion then Theme.hazardMoving else Theme.spike
+	local color = if o.kind == "bar" then World.colors.spinBar elseif o.spin or o.motion then World.colors.hazardMoving else World.colors.spike
 	if o.kind == "bar" then
 		-- Pivot hub the bar turns on.
 		local hub = basePart({
@@ -494,7 +594,7 @@ local function buildOrbit(o: Types.ObstacleDef, orbit: Types.Orbit, parent: Inst
 		name = "OrbitPoint",
 		size = Vector3.new(0.6, 1.2, 1.2),
 		cframe = CFrame.new(o.x, o.y, 0.8) * CFrame.Angles(0, math.pi / 2, 0),
-		color = Theme.spinBar,
+		color = World.colors.spinBar,
 		parent = parent,
 	})
 	hub.Shape = Enum.PartType.Cylinder
@@ -506,7 +606,7 @@ local function buildOrbit(o: Types.ObstacleDef, orbit: Types.Orbit, parent: Inst
 			name = "OrbitDot",
 			size = Vector3.new(0.3, 0.3, 0.3),
 			cframe = CFrame.new(o.x + orbit.r * math.cos(a), o.y + orbit.r * math.sin(a), 0.8),
-			color = Theme.spinBar,
+			color = World.colors.spinBar,
 			parent = parent,
 		})
 		dot.Transparency = 0.55
@@ -523,7 +623,7 @@ local function buildBoostMark(level: Track.CompiledLevel, x: number, parent: Ins
 				name = "PhaseJumpMark",
 				size = Vector3.new(1.3, 0.3, 0.3),
 				cframe = CFrame.new(cx, gy + side * 0.4, 0.5) * CFrame.Angles(0, 0, -side * math.rad(45)),
-				color = Theme.giver,
+				color = World.colors.giver,
 				parent = parent,
 			})
 			bar.Transparency = 0.2
@@ -536,7 +636,7 @@ local function buildShard(sh: Types.Vec2, index: number, parent: Instance): Base
 		name = `Shard{index}`,
 		size = Vector3.new(0.9, 1.5, 0.4),
 		cframe = CFrame.new(sh.x, sh.y, 0),
-		color = Theme.shard,
+		color = World.colors.shard,
 		parent = parent,
 	})
 end
@@ -546,7 +646,7 @@ end
 local function buildRotor(r: Types.RotorDef, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Rotor{index}`
-	local color = if r.spiked then Theme.hazardMoving else Theme.mover
+	local color = if r.spiked then World.colors.hazardMoving else World.colors.mover
 	local corners: { Vector2 } = {}
 	for i = 0, r.sides - 1 do
 		local a = math.pi * 2 * i / r.sides
@@ -598,7 +698,7 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 			name = "Rim",
 			size = Vector3.new(d.Magnitude + 0.15, TRACK_THICKNESS, TRACK_DEPTH),
 			cframe = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X)),
-			color = Theme.mover,
+			color = World.colors.mover,
 			parent = model,
 		})
 	end
@@ -608,7 +708,7 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 			name = "Spoke",
 			size = Vector3.new(c.r * 2 - 1, 0.3, 0.3),
 			cframe = CFrame.Angles(0, 0, a) * CFrame.new(0, 0, -0.5),
-			color = Theme.moverHalo,
+			color = World.colors.moverHalo,
 			parent = model,
 		})
 		spoke.Transparency = 0.4
@@ -617,7 +717,7 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 		name = "Fill",
 		size = Vector3.new(0.2, c.r * 2 - 0.4, c.r * 2 - 0.4),
 		cframe = CFrame.new(0, 0, -TRACK_DEPTH / 2 - 0.3) * CFrame.Angles(0, math.pi / 2, 0),
-		color = Theme.moverGlow,
+		color = World.colors.moverGlow,
 		parent = model,
 	})
 	fill.Shape = Enum.PartType.Cylinder
@@ -639,7 +739,7 @@ local function buildZone(z: Types.ZoneDef, parent: Instance)
 		name = "ZoneFill",
 		size = Vector3.new(w, h, 0.1),
 		cframe = CFrame.new(cx, cy, back - 0.2),
-		color = Theme.zoneGlow,
+		color = World.colors.zoneGlow,
 		parent = parent,
 	})
 	fill.Material = Enum.Material.SmoothPlastic
@@ -654,7 +754,7 @@ local function buildZone(z: Types.ZoneDef, parent: Instance)
 			name = "ZoneEdge",
 			size = Vector3.new(e[3], e[4], 0.1),
 			cframe = CFrame.new(e[1], e[2], back),
-			color = Theme.zone,
+			color = World.colors.zone,
 			parent = parent,
 		})
 		line.Transparency = 0.45
@@ -670,7 +770,7 @@ local function buildZone(z: Types.ZoneDef, parent: Instance)
 							name = "ZoneMark",
 							size = Vector3.new(2.2, ZONE_LINE, 0.1),
 							cframe = CFrame.new(x + side * 0.85, gy, back) * CFrame.Angles(0, 0, -side * math.rad(40)),
-							color = Theme.zone,
+							color = World.colors.zone,
 							parent = parent,
 						})
 						arm.Transparency = 0.6
@@ -680,7 +780,7 @@ local function buildZone(z: Types.ZoneDef, parent: Instance)
 						name = "ZoneMark",
 						size = Vector3.new(2.4, ZONE_LINE, 0.1),
 						cframe = CFrame.new(x, gy, back),
-						color = Theme.zone,
+						color = World.colors.zone,
 						parent = parent,
 					})
 					dash.Transparency = 0.7
@@ -696,12 +796,12 @@ local function buildPit(pit: { x0: number, x1: number, y: number }, parent: Inst
 		name = "PitFloor",
 		size = Vector3.new(pit.x1 - pit.x0, 0.6, TRACK_DEPTH),
 		cframe = CFrame.new((pit.x0 + pit.x1) / 2, pit.y - 0.3, 0),
-		color = Theme.spike,
+		color = World.colors.spike,
 		parent = parent,
 	})
 	local x = pit.x0 + 1.5
 	while x < pit.x1 - 1 do
-		tooth(parent, CFrame.new(x, pit.y + 0.2, 0), 1.7, Theme.spike)
+		tooth(parent, CFrame.new(x, pit.y + 0.2, 0), 1.7, World.colors.spike)
 		x += 3
 	end
 end
@@ -739,7 +839,7 @@ local function addBuilders(view: LevelView)
 
 	for i, seg in level.segments do
 		at((seg.x0 + seg.x1) / 2, function(tile)
-			buildSegment(seg, i, tile.folder, STATIC_COLORS)
+			buildSegment(seg, i, tile.folder, staticColors())
 		end)
 	end
 	for i, m in level.movers do
@@ -815,11 +915,14 @@ local function addBuilders(view: LevelView)
 			buildFinish(level, tile.folder)
 		end)
 	end
-	-- Background peaks along the whole course, a tile at a time.
+	-- Scenery along the whole course, a tile at a time.
 	local segs = level.segments
 	for t = tileOf(segs[1].x0 - 200), tileOf(segs[#segs].x1 + 200) do
 		at(t * TILE, function(tile)
-			buildSilhouettes(level, t * TILE, (t + 1) * TILE, t, tile.folder)
+			local pieces = Scenery.tile(Skin.id(), t, t * TILE, (t + 1) * TILE, function(x)
+				return groundNear(level, x)
+			end)
+			track(tile, view.scenery, t, buildPieces(pieces, tile.folder))
 		end)
 	end
 end
@@ -830,6 +933,9 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	local view: LevelView = {
 		folder = folder,
 		backdrop = buildBackdrop(folder),
+		sky = Instance.new("Model"),
+		skyMoving = {},
+		scenery = {},
 		level = level,
 		builders = {},
 		tiles = {},
@@ -846,6 +952,8 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		banked = {},
 	}
 	addBuilders(view)
+	paintBackdrop(view.backdrop)
+	buildSky(view)
 	folder.Parent = workspace
 	return view
 end
@@ -895,6 +1003,18 @@ function LevelView.refresh(view: LevelView, level: Track.CompiledLevel)
 		end
 	end
 	view.firstTile, view.lastTile = nil, nil -- the next update builds them again
+end
+
+-- The skin changed: paint the sky and build everything again in its colours. The tiles
+-- come back on the next update.
+function LevelView.repaint(view: LevelView)
+	for t in view.tiles do
+		dropTile(view, t)
+	end
+	view.firstTile, view.lastTile = nil, nil
+	paintBackdrop(view.backdrop)
+	view.sky:Destroy()
+	buildSky(view)
 end
 
 -- Build the tiles around the camera and drop the ones it has left behind.
@@ -971,6 +1091,14 @@ function LevelView.update(
 	end
 	-- The backdrop is large but finite; keep it behind the camera.
 	view.backdrop.CFrame = CFrame.new(cameraX, cameraY, -60)
+	local middle = CFrame.new(cameraX, cameraY, 0)
+	view.sky:PivotTo(middle)
+	-- With Reduced Motion on the background stands still.
+	local still = GuiService.ReducedMotionEnabled
+	poseScenery(view.skyMoving, if still then 0 else t, middle)
+	for _, moving in view.scenery do
+		poseScenery(moving, if still then 0 else t, CFrame.identity)
+	end
 end
 
 return LevelView

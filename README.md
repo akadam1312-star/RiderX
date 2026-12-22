@@ -58,6 +58,7 @@ Saving personal bests needs a published place with **Enable Studio Access to API
 - **Impact.** Every hit in a run (landing, crash, phase start) is sized once by `shared/Impact` and that one recipe drives the camera shake, kick and zoom snap (`shared/Shake`, `client/CameraController`), the sparks, shock rings (`shared/Rings`) and picture flash (`client/Fx`), and how far the body sinks on its wheels. Tune oomph there. Flashes are capped and at least half a second apart; Reduced Motion turns off the flash and camera hits.
 - **Glass GUI.** PLAY, INFINITE and the level buttons crack under your finger and shatter when you let go: 3D pieces and loose letters fly past while the rest of the menu is blown away and the camera rushes in. The run is requested in the same frame, so none of it adds waiting. The break itself is `shared/Shatter` (pure, tested), drawn by `client/GlassFx`; use `GlassFx.breakable` and `GlassFx.shatter` for buttons that send you somewhere, and leave everyday buttons with the small spark ring that `Motion.button` adds by itself. The main menu also pulses with the music (`Music.loudness`, `UiMotion.hear`), lights the cards near the cursor, plays a note per card, and its title letters backflip when touched.
 - **GUI skins.** The shop's GUI SKINS tab sells looks for the phase bar and the rest of the GUI (text outlines, buttons, panel edges, menu cards): Overgrown 20, Tidal 25, Laser Sight 30, Molten 30, Dark Goop 35, Thunder 35, 8-Bit 40, Cosmos 50 shards, always in stock. Hover a card to watch its bar charge, fill and go off; equip owned ones there or in the inventory. shared/HudSkins holds names, prices and colours, shared/BarArt draws the bars (tests/BarArt.spec checks each one stays readable and clear of the text). To add a skin: an entry in HudSkins and a painter in BarArt.
+- **Worlds.** The GUI skin that's on also changes the game world: track, obstacles, sky, background scenery, the specks in the air, sparks and lighting. Overgrown is a forest at night, Tidal is under the sea, Laser Sight a blacked-out city, Molten a volcano, Dark Goop a cave with things in it, Thunder a storm, 8-Bit a pixel sunset, Cosmos deep space; Classic keeps the original look. shared/WorldSkins holds the colours, shared/Scenery says what stands where, client/World hands out the colours that are on. tests/WorldSkins.spec checks that hazards, track, moving track, crumbling track, phase blocks and shards can't be mixed up (also colour-blind) and that white text stays readable. Level hints write `[giver]` and `[crumble]` instead of naming a colour. To add a world: an entry in WorldSkins and a painter in Scenery.
 - **Debug menu.** A DEBUG button for the user ids in `Config.DEBUG_USER_IDS` (and anyone in Studio): +100 shards, +500 XP (loot boxes), unlock all rides, unlock all win animations or GUI skins, reset picked-up shards, reset profile, plus client-only buttons: TRY WIN (play any win animation), TRY SKIN (wear any GUI skin) and TEST LOOT BOX (play the opening for a shards/common/rare/epic/legendary prize without granting it). The server checks the id on every action.
 - **Profiles are safe to save from two servers at once.** The shard balance isn't stored; it's worked out from banked shards minus prices of owned rides, and saves merge by union, so nothing is lost or duplicated.
 - **Moving pieces are part of the simulation.** Platforms and hazards move as a function of run time, so the client and server agree on exactly where they are.
@@ -89,6 +90,8 @@ src/server
   WinAnims       win animations for sale (ids, names, prices)
   HudSkins       GUI skins for sale (ids, names, prices, colours)
   BarArt         draws the phase bar for each GUI skin (pure, tested)
+  WorldSkins     colours of the game world for each GUI skin (tested)
+  Scenery        background and sky of each world, and how they move (pure, tested)
   Purchases      shard packs bought with Robux: ProcessReceipt and the purchase DataStore
   Receipts       the rules for handing out a purchase exactly once (pure, tested)
   ShopService    profile on join, shop and debug requests (all validated here)
@@ -97,7 +100,7 @@ src/server
 src/client
   RunController  input -> prediction -> HUD/effects; rewinds on server mismatch
   BikeView, LevelView, Hud, FinishUi, ShopUi, ShardsUi, BoxOpening, DebugUi, RaceUi, RaceView, CameraController,
-  InputController, Theme
+  InputController, Theme, Skin, World
   (LevelView builds the level in 100-stud tiles around the camera and drops the ones
   behind it, so long courses never hold more than a screen or two of parts)
 ```
