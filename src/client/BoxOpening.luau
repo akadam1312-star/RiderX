@@ -629,7 +629,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local function burst()
 		burstT = 0
 		tint = color
-		-- Legendary goes fully white for an instant before the gold.
+		-- Legendary and up go fully white for an instant before their colour.
 		flashScreen(if tier >= 4 then WHITE else color:Lerp(WHITE, 0.4), 0.4 + 0.5 * power)
 		jolt(0.45 + 0.5 * power)
 		distance = 17
@@ -645,9 +645,9 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 				paper(0, 0, math.cos(a) * v, math.sin(a) * v)
 			end
 		end
-		-- Legendary: confetti keeps falling for a while.
+		-- Legendary and up: confetti keeps falling for a while.
 		confettiLeft = if tier >= 4 then 2.5 else 0
-		Sfx.play(`land{math.max(1, tier)}`, 1, 1)
+		Sfx.play(`land{math.clamp(tier, 1, 4)}`, 1, 1) -- land4 is the biggest there is
 		if tier >= 2 then
 			Sfx.play("perfect", 1, 0.5 + 0.5 * power)
 		end

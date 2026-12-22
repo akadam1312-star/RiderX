@@ -7,7 +7,7 @@
 -- bit wider, the last tap winds it up (lift, spin, squeeze), then the walls blow open
 -- and the prize rises out as a shape of light that cools into its real colours.
 --
--- Tier 0 = shards, 1 = common, 2 = rare, 3 = epic, 4 = legendary.
+-- Tier 0 = shards, 1 = common, 2 = rare, 3 = epic, 4 = legendary, 5 = mythic.
 
 local BoxShow = {}
 
@@ -34,16 +34,16 @@ export type Prize = {
 	light: number, -- 1 = pure white light, 0 = its own colours
 }
 
-BoxShow.TAPS = { [0] = 2, 2, 3, 4, 5 } :: { [number]: number }
-BoxShow.CHARGE = { [0] = 0.45, 0.5, 0.65, 0.9, 1.3 } :: { [number]: number } -- seconds of wind-up
-BoxShow.SETTLE = { [0] = 1.2, 0.9, 1.0, 1.2, 1.5 } :: { [number]: number } -- until you can close it
+BoxShow.TAPS = { [0] = 2, 2, 3, 4, 5, 6 } :: { [number]: number }
+BoxShow.CHARGE = { [0] = 0.45, 0.5, 0.65, 0.9, 1.3, 1.7 } :: { [number]: number } -- seconds of wind-up
+BoxShow.SETTLE = { [0] = 1.2, 0.9, 1.0, 1.2, 1.5, 1.8 } :: { [number]: number } -- until you can close it
 
 BoxShow.DROP = 0.4 -- seconds the crate falls
 BoxShow.PIECES_GONE = 0.75 -- seconds after the burst until walls and lid have faded
 BoxShow.REST_YAW = 0.5 -- the crate stands at an angle, so you see two sides
 local DROP_HEIGHT = 11
 local SQUEEZE_AT = 0.82 -- part of the wind-up where the crate stops growing and clenches
-local TURNS = { [0] = 0, 1, 1, 2, 3 } :: { [number]: number } -- whole turns, so it ends facing you
+local TURNS = { [0] = 0, 1, 1, 2, 3, 4 } :: { [number]: number } -- whole turns, so it ends facing you
 local TAU = 2 * math.pi
 
 local function smooth(u: number): number

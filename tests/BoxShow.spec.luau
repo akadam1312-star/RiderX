@@ -9,7 +9,7 @@ print("BoxShow")
 
 local DT = 1 / 60
 
-for tier = 0, 4 do
+for tier = 0, 5 do
 	local taps = BoxShow.tapsFor(tier)
 	assert(taps >= 2 and taps <= 6, "a few taps, never a chore")
 

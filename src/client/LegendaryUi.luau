@@ -1,6 +1,7 @@
 --!strict
--- The shop's LEGENDARY tab. The three legendaries on sale this hour stand up front on
+-- The shop's LEGENDARY tab. The three rides on sale this hour stand up front on
 -- big cards, each with its price, how many were sold and what the next one will cost.
+-- Once a day a mythic takes one of the three places, in red.
 -- The rest wait in a row underneath; ones you own can be ridden from either place.
 -- The rules are in shared/Market. The server decides on buying; this only asks, and sends
 -- along the price it was showing so nobody pays more than they clicked on.
@@ -43,6 +44,11 @@ local FONT = Enum.Font.GothamBlack
 local GOLD = Color3.fromRGB(255, 190, 40)
 local GOLD_CARD = Color3.fromRGB(34, 23, 3)
 local GOLD_BUTTON = Color3.fromRGB(92, 62, 4)
+local RED = Color3.fromRGB(255, 60, 70) -- mythics
+local RED_CARD = Color3.fromRGB(38, 6, 10)
+local RED_BUTTON = Color3.fromRGB(110, 14, 24)
+local PITCH = "3 LEGENDARIES EVERY HOUR. EACH ONE SOLD MAKES THE NEXT 10% DEARER."
+local MYTHIC_PITCH = "A MYTHIC IS IN, FOR THIS HOUR ONLY!"
 local RISE = Color3.fromRGB(255, 120, 90) -- the price went up
 local SUB_TEXT = Color3.fromRGB(225, 205, 165)
 local DIM_TEXT = Color3.fromRGB(150, 140, 120)
@@ -56,6 +62,7 @@ local PREVIEW_FOV = 7.5 -- closer in than the RIDES tab: these windows are wider
 
 local cards: { Card } = {}
 local timer: TextLabel? = nil
+local pitch: TextLabel? = nil
 local state: Market.State = { window = -1, sold = {} }
 local lastView: View? = nil
 local shownWindow = -1
@@ -98,6 +105,10 @@ local function text(parent: Instance, name: string, value: string, size: UDim2, 
 	s.Thickness = 1
 	s.Parent = l
 	return l
+end
+
+local function isMythic(v: Vehicles.Vehicle): boolean
+	return v.rarity == "Mythic"
 end
 
 local function currentWindow(): number
@@ -143,7 +154,7 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	f.Name = "Card"
 	f.Text = ""
 	f.AutoButtonColor = false
-	f.BackgroundColor3 = GOLD_CARD
+	f.BackgroundColor3 = if isMythic(v) then RED_CARD else GOLD_CARD
 	f.BackgroundTransparency = 0.1
 	f.ZIndex = 7
 	Motion.fill(f, slot)
@@ -232,6 +243,12 @@ end
 -- Put this hour's three up front and the others in the row below.
 local function arrange()
 	local stock = Market.stock(shownWindow)
+	local label = pitch
+	if label then
+		local mythic = Market.mythic(shownWindow) ~= nil
+		label.Text = if mythic then MYTHIC_PITCH else PITCH
+		label.TextColor3 = if mythic then RED else SUB_TEXT
+	end
 	local waiting = #cards - #stock
 	local at = 0
 	for _, c in cards do
@@ -246,14 +263,18 @@ local function arrange()
 			c.preview.Position = UDim2.fromScale(0.03, 0.03)
 			c.name.Size = UDim2.fromScale(0.88, 0.1)
 			c.name.Position = UDim2.fromScale(0.06, 0.57)
+			c.name.Text = string.upper(c.vehicle.name)
 		else
 			local w = (1 - GAP * (waiting - 1)) / math.max(1, waiting)
 			c.slot.Size = UDim2.fromScale(w, SMALL_HEIGHT)
 			c.slot.Position = UDim2.fromScale(at * (w + GAP), SMALL_TOP)
-			c.preview.Size = UDim2.fromScale(0.94, 0.58)
+			c.preview.Size = UDim2.fromScale(0.94, 0.54)
 			c.preview.Position = UDim2.fromScale(0.03, 0.02)
-			c.name.Size = UDim2.fromScale(0.9, 0.17)
-			c.name.Position = UDim2.fromScale(0.05, 0.6)
+			c.name.Size = UDim2.fromScale(0.92, 0.22)
+			c.name.Position = UDim2.fromScale(0.04, 0.56)
+			-- These cards are narrow: a long name goes on two lines.
+			local name = string.upper(c.vehicle.name)
+			c.name.Text = if #name > 12 then (string.gsub(name, " ", "\n")) else name
 			at += 1
 		end
 		for _, part in { c.sold, c.next, c.action } :: { GuiObject } do
@@ -271,12 +292,14 @@ local function draw()
 	for _, c in cards do
 		local id = c.vehicle.id
 		local owned, riding = owns(id), view.equipped == id
+		local mythic = isMythic(c.vehicle)
+		local color = if mythic then RED else GOLD
 		c.frame.BackgroundTransparency = if c.big or owned then 0.1 else 0.5
-		c.edge.Color = if riding then Theme.giver else GOLD
+		c.edge.Color = if riding then Theme.giver else color
 		c.edge.Thickness = if c.big then 2.5 else 1.5
 		c.edge.Transparency = if c.big or riding then 0 elseif owned then 0.35 else 0.75
 		c.preview.ImageTransparency = if c.big or owned then 0 else 0.45
-		c.status.Text = if riding then "RIDING ✓" elseif owned then "RIDE" else "NOT THIS HOUR"
+		c.status.Text = if riding then "RIDING ✓" elseif owned then "RIDE" elseif mythic then "VERY RARE" else "NOT THIS HOUR"
 		c.status.TextColor3 = if owned then Theme.text else DIM_TEXT
 
 		local sold = soldOf(id)
@@ -297,8 +320,8 @@ local function draw()
 			action.TextTransparency = 0
 		else
 			action.Text = `{price} SHARDS`
-			action.BackgroundColor3 = GOLD_BUTTON
-			c.actionEdge.Color = GOLD
+			action.BackgroundColor3 = if mythic then RED_BUTTON else GOLD_BUTTON
+			c.actionEdge.Color = color
 			action.TextTransparency = if view.shards >= price then 0 else 0.35
 		end
 		if c.big and sold > c.shownSold and not owned then
@@ -320,15 +343,16 @@ function LegendaryUi.build(hud: Hud.Hud, panel: Frame): Frame
 	p.Position = UDim2.fromScale(0.03, 0.225)
 	p.ZIndex = 6
 	p.Parent = panel
-	local pitch = text(
+	local top = text(
 		p,
 		"Pitch",
-		"3 LEGENDARIES EVERY HOUR. EACH ONE SOLD MAKES THE NEXT 10% DEARER.",
+		PITCH,
 		UDim2.fromScale(0.68, 0.048),
 		UDim2.fromScale(0, 0.028),
 		SUB_TEXT
 	)
-	pitch.TextXAlignment = Enum.TextXAlignment.Left
+	top.TextXAlignment = Enum.TextXAlignment.Left
+	pitch = top
 	local left = text(p, "Timer", "", UDim2.fromScale(0.3, 0.06), UDim2.fromScale(0.7, 0.022), GOLD)
 	left.TextXAlignment = Enum.TextXAlignment.Right
 	timer = left

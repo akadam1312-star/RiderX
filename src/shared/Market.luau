@@ -6,6 +6,9 @@
 -- Which three is worked out from the time alone, so no server has to tell another. How
 -- many have been sold is shared by server/LegendaryMarket. Everything here is pure.
 --
+-- Once a day, at a random hour, a mythic takes one of the three places. That is
+-- the only time mythics are sold; the climb works the same for them.
+--
 -- Every other ride (except secret ones) is always on sale at its own price.
 
 local Vehicles = require("./Vehicles")
@@ -14,6 +17,8 @@ local Market = {}
 
 Market.ROTATE_SECONDS = 3600
 Market.SLOTS = 3
+Market.MYTHIC_EVERY = 24 -- a mythic is in for one hour out of this many
+Market.MYTHIC_SLOT = 2 -- the place it takes: the middle one
 Market.STEP = 1.1 -- how much dearer each sale makes the next one
 -- The climb stops at this many times the starting price (reached after 17 sales).
 -- Without a ceiling a busy hour would price a ride out of everyone's reach: 100 sales
@@ -27,7 +32,7 @@ export type State = { window: number, sold: Sold }
 
 -- Is this ride sold in the market (and only there)?
 function Market.isTraded(v: Vehicles.Vehicle): boolean
-	return v.rarity == "Legendary"
+	return v.rarity == "Legendary" or v.rarity == "Mythic"
 end
 
 -- Is this ride always on sale at its own price?
@@ -45,23 +50,25 @@ function Market.secondsLeft(time: number): number
 	return Market.ROTATE_SECONDS - (time % Market.ROTATE_SECONDS)
 end
 
-local function traded(): { string }
+local function ofRarity(rarity: Vehicles.Rarity): { string }
 	local ids: { string } = {}
 	for _, v in Vehicles.LIST do
-		if Market.isTraded(v) then
+		if v.rarity == rarity then
 			table.insert(ids, v.id)
 		end
 	end
 	return ids
 end
 
--- Every traded ride, shuffled for one round of the market.
+local function seeded(n: number): number
+	local state = n % 2147483647
+	return if state <= 0 then state + 2147483646 else state
+end
+
+-- Every legendary, shuffled for one round of the market.
 local function shuffled(round: number): { string }
-	local ids = traded()
-	local state = (round * 7919 + 104729) % 2147483647
-	if state <= 0 then
-		state += 2147483646
-	end
+	local ids = ofRarity("Legendary")
+	local state = seeded(round * 7919 + 104729)
 	for i = #ids, 2, -1 do
 		state = (state * 48271) % 2147483647
 		local j = 1 + state % i
@@ -70,10 +77,26 @@ local function shuffled(round: number): { string }
 	return ids
 end
 
--- Ride ids on sale in an hour. They are dealt from a shuffled deck, so nothing comes back
--- before every other ride has had a turn, and never two hours in a row.
+-- The mythic on sale in an hour, or nil (nearly always). Each day has one mythic hour at
+-- random, and the mythics take turns by the day.
+function Market.mythic(window: number): string?
+	local ids = ofRarity("Mythic")
+	if #ids == 0 then
+		return nil
+	end
+	local day, hour = window // Market.MYTHIC_EVERY, window % Market.MYTHIC_EVERY
+	local state = seeded(day * 6151 + 15485863)
+	for _ = 1, 3 do -- stir: days in a row start from nearly the same number
+		state = (state * 48271) % 2147483647
+	end
+	return if hour == state % Market.MYTHIC_EVERY then ids[1 + day % #ids] else nil
+end
+
+-- Ride ids on sale in an hour. Legendaries are dealt from a shuffled deck, so none comes
+-- back before every other one has had a turn, and never two hours in a row. When a mythic is in,
+-- the legendary whose place it takes sits that turn out.
 function Market.stock(window: number): { string }
-	local hours = math.max(1, #traded() // Market.SLOTS) -- how many hours one deck lasts
+	local hours = math.max(1, #ofRarity("Legendary") // Market.SLOTS) -- how many hours one deck lasts
 	local round, hour = window // hours, window % hours
 	local deck = shuffled(round)
 	if hours >= 3 then
@@ -96,7 +119,12 @@ function Market.stock(window: number): { string }
 			end
 		end
 	end
-	return table.move(deck, hour * Market.SLOTS + 1, math.min(#deck, (hour + 1) * Market.SLOTS), 1, {})
+	local stock = table.move(deck, hour * Market.SLOTS + 1, math.min(#deck, (hour + 1) * Market.SLOTS), 1, {})
+	local mythic = Market.mythic(window)
+	if mythic then
+		stock[Market.MYTHIC_SLOT] = mythic
+	end
+	return stock
 end
 
 -- What a traded ride costs after `sold` of them went this hour.
