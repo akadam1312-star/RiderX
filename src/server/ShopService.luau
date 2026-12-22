@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local AchievementService = require("./AchievementService")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Config = require(ReplicatedStorage.Shared.Config)
+local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local Profiles = require("./Profiles")
 local Purchases = require("./Purchases")
 local Remotes = require("./Remotes")
@@ -64,6 +65,16 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		-- Not throttled (quick toggles must all land; saves coalesce anyway), and no
 		-- profile resend: the client already shows the new value.
 		Profiles.setSetting(player, vehicleId, value)
+		return
+	end
+	if action == "egg" then
+		-- A menu secret. Only the first find of each does anything, so no throttle.
+		local found = typeof(vehicleId) == "string" and Profiles.findEgg(player, vehicleId)
+		local egg = found and EasterEggs.get(vehicleId :: string)
+		if found and egg then
+			notice(player, `Secret found: {egg.name}  ({found}/{EasterEggs.COUNT})`)
+			ShopService.sendProfile(player) -- unlocks the egg achievements and their ride
+		end
 		return
 	end
 	if throttled(player) then

@@ -11,6 +11,7 @@
 -- (say, during a rolling update) never wipes a field a newer one saved.
 
 local Achievements = require("./Achievements")
+local EasterEggs = require("./EasterEggs")
 local LevelRegistry = require("./LevelRegistry")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
@@ -35,6 +36,7 @@ export type Profile = {
 	cleared: { string }, -- level ids finished at least once
 	settings: { [string]: Settings.Value }, -- see shared/Settings; only non-default values
 	stars: { [string]: number }, -- levelId -> best star rating (1-3), only ever grows
+	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 }
 
 local ProfileData = {}
@@ -65,6 +67,7 @@ function ProfileData.new(): Profile
 		cleared = {},
 		settings = {},
 		stars = {},
+		eggs = {},
 	}
 end
 
@@ -148,6 +151,9 @@ function ProfileData.sanitize(value: unknown): Profile
 	idList(t.cleared, p.cleared, function(id)
 		return LevelRegistry.get(id) ~= nil
 	end)
+	idList(t.eggs, p.eggs, function(id)
+		return EasterEggs.get(id) ~= nil
+	end)
 	p.settings = Settings.sanitize(t.settings)
 	if typeof(t.stars) == "table" then
 		for id, value in t.stars do
@@ -209,6 +215,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		union(out.ownedFx, src.ownedFx)
 		union(out.achieved, src.achieved)
 		union(out.cleared, src.cleared)
+		union(out.eggs, src.eggs)
 		for levelId, n in src.stars do
 			out.stars[levelId] = math.max(out.stars[levelId] or 0, n)
 		end

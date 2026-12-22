@@ -3,6 +3,7 @@
 --   RIDES           every ride with a live 3D preview. The stock rotates every 10 minutes
 --                   (same for everyone): rides in stock come first, highlighted indigo,
 --                   and can be bought with shards; owned rides can always be ridden.
+--                   Secret rides you haven't unlocked show as a "?" (shared/Inventory).
 --                   Loot boxes from player levels are opened here too.
 --   WIN ANIMATIONS  big cards, each with a preview window that plays the animation on
 --                   your own ride while the cursor is over the card (tap the window on
@@ -18,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
+local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local ShardsUi = require("./ShardsUi")
@@ -45,6 +47,9 @@ type Card = {
 	slot: Frame, -- what the grid places; the card moves inside it
 	button: TextButton,
 	view: BikeView.BikeView,
+	preview: ViewportFrame,
+	mystery: TextLabel, -- the big "?" over a locked secret ride
+	nameLabel: TextLabel,
 	sway: number, -- 0..1, how much the ride is turning in its window
 	edge: UIStroke,
 	pill: Frame,
@@ -310,7 +315,12 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	corner(strip, UDim.new(1, 0))
 
 	local view = ridePreview(b, v.id)
-	text(b, "Name", string.upper(v.name), UDim2.fromScale(0.86, 0.1), UDim2.fromScale(0.07, 0.6))
+	local preview = b:FindFirstChild("Preview") :: ViewportFrame
+	-- A locked secret ride hides behind a big glowing "?" until it's unlocked.
+	local mystery = text(b, "Mystery", "?", UDim2.fromScale(0.5, 0.46), UDim2.fromScale(0.25, 0.08), color)
+	mystery.TextXAlignment = Enum.TextXAlignment.Center
+	mystery.Visible = false
+	local nameLabel = text(b, "Name", string.upper(v.name), UDim2.fromScale(0.86, 0.1), UDim2.fromScale(0.07, 0.6))
 	quiet(b, "Rarity", string.upper(v.rarity), UDim2.fromScale(0.86, 0.07), UDim2.fromScale(0.07, 0.715), color)
 
 	local pill = Instance.new("Frame")
@@ -331,6 +341,9 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		slot = slot,
 		button = b,
 		view = view,
+		preview = preview,
+		mystery = mystery,
+		nameLabel = nameLabel,
 		sway = 0,
 		edge = stroke,
 		pill = pill,
@@ -358,7 +371,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	end)
 end
 
-local function buildFxCard(grid: Frame, a: WinAnims.WinAnim, i: number)
+local function buildFxCard(grid: GuiObject, a: WinAnims.WinAnim, i: number)
 	local f = Instance.new("Frame")
 	f.Name = "Card"
 	f.BackgroundColor3 = FX_CARD
@@ -588,28 +601,50 @@ function ShopUi.build(hud: Hud.Hud)
 	end
 	tabPages.rides = { restock :: TextLabel, open, scroll }
 
-	-- WIN ANIMATIONS: a hint and a 2 x 2 grid of big preview cards.
+	-- WIN ANIMATIONS: a hint and a scrolling grid of big preview cards, two a row with
+	-- two rows in view.
 	local hint = quiet(
 		panel,
 		"Hint",
-		"HOVER A CARD TO WATCH IT  ·  TAP THE WINDOW ON TOUCH",
+		"HOVER A CARD TO WATCH IT  ·  TAP ON TOUCH  ·  SCROLL FOR MORE",
 		UDim2.fromScale(0.44, 0.03),
 		UDim2.fromScale(0.535, 0.141),
 		SUB_TEXT
 	)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
-	local fxGrid = Instance.new("Frame")
+	local fxGrid = Instance.new("ScrollingFrame")
 	fxGrid.Name = "WinAnimations"
 	fxGrid.BackgroundTransparency = 1
-	fxGrid.Size = UDim2.fromScale(0.94, 0.75)
-	fxGrid.Position = UDim2.fromScale(0.03, 0.23)
+	fxGrid.BorderSizePixel = 0
+	fxGrid.ScrollBarThickness = 4
+	fxGrid.ScrollBarImageColor3 = FX_STROKE
+	fxGrid.ScrollingDirection = Enum.ScrollingDirection.Y
+	fxGrid.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	fxGrid.CanvasSize = UDim2.new()
+	fxGrid.Size = UDim2.fromScale(0.96, 0.76)
+	fxGrid.Position = UDim2.fromScale(0.02, 0.225)
 	fxGrid.ZIndex = 6
 	fxGrid.Parent = panel
+	local fxPad = Instance.new("UIPadding")
+	fxPad.PaddingTop = UDim.new(0, 6)
+	fxPad.PaddingLeft = UDim.new(0, 6) -- room for a card to swell without being cut off
+	fxPad.PaddingRight = UDim.new(0.02, 0)
+	fxPad.PaddingBottom = UDim.new(0, 8)
+	fxPad.Parent = fxGrid
 	local fxLayout = Instance.new("UIGridLayout")
-	fxLayout.CellSize = UDim2.fromScale(0.49, 0.48)
-	fxLayout.CellPadding = UDim2.fromScale(0.02, 0.04)
+	fxLayout.CellSize = UDim2.new(0.485, 0, 0, 160)
+	fxLayout.CellPadding = UDim2.new(0.02, 0, 0, 10)
 	fxLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	fxLayout.Parent = fxGrid
+	-- Cell height in pixels (a 0 height would collapse the cards): two rows fill the view.
+	local function sizeFxCells()
+		local h = fxGrid.AbsoluteSize.Y
+		if h > 0 then
+			fxLayout.CellSize = UDim2.new(0.485, 0, 0, math.floor((h - 6 - 8 - 10) / 2))
+		end
+	end
+	fxGrid:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeFxCells)
+	sizeFxCells()
 	for i, a in WinAnims.LIST do
 		buildFxCard(fxGrid, a, i)
 	end
@@ -665,7 +700,7 @@ function ShopUi.build(hud: Hud.Hud)
 				if c.sway ~= want or want > 0 then
 					c.sway = UiMotion.approach(c.sway, want, 8, dt)
 					local turn = CFrame.Angles(0, math.sin(clock * 1.8) * 0.55 * c.sway, 0)
-					BikeView.placeStatic(c.view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn)
+					BikeView.placeStatic(c.view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
 				end
 			end
 			-- An unopened loot box rattles every couple of seconds.
@@ -766,6 +801,10 @@ function ShopUi.refresh(view: View)
 	for _, c in cards do
 		local owned = table.find(view.owned, c.vehicle.id) ~= nil
 		local secret = c.vehicle.rarity == "Secret"
+		local hidden = Inventory.isMystery(c.vehicle, view.owned)
+		c.preview.Visible = not hidden
+		c.mystery.Visible = hidden
+		c.nameLabel.Text = if hidden then "???" else string.upper(c.vehicle.name)
 		local inStock = not secret and table.find(stock, c.vehicle.id) ~= nil
 		local rarityColor = rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
 		local b = c.button

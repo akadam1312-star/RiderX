@@ -11,6 +11,12 @@
 --                 YOU WON rises out of the squished ride
 --   breakthrough  you smash through the bar, the pieces burst round you, and you ride
 --                 on with fire on the ground and your wheels until you leave the screen
+--   fireworks     you pop a wheelie and hold it while shells go up and burst overhead
+--   liftoff       you tip up onto the back wheel, engines fire, and you blast off out of
+--                 the top of the screen; a starburst goes off where you left
+--   slam          crouch, leap, three backflips, then slam down: shockwave, cracks, dust
+--   blackhole     a black hole opens past the bar, swallows the bar and then you (in
+--                 stretched pieces), snaps shut and spits you back out onto the track
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,7 +27,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "basic"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "basic"
 
 export type Context = {
 	bike: BikeView.BikeView,
@@ -569,6 +575,398 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 end
 
 ---------------------------------------------------------------------------------------
+-- Shared bits for the newer animations.
+
+local FIREWORK_COLORS = {
+	Theme.outline,
+	Theme.star,
+	Color3.fromRGB(240, 90, 200),
+	Theme.zone,
+	WHITE,
+}
+
+type Spark = { part: BasePart, vel: Vector3, born: number, life: number, drag: number, fall: number }
+
+-- Loose glowing bits that fly, sag and fade; step them every frame.
+local function stepSparks(sparks: { Spark }, t: number, dt: number)
+	for i = #sparks, 1, -1 do
+		local s = sparks[i]
+		local age = t - s.born
+		if age >= s.life then
+			s.part:Destroy()
+			table.remove(sparks, i)
+		else
+			s.vel -= Vector3.new(0, s.fall * dt, 0)
+			s.vel *= math.exp(-s.drag * dt)
+			s.part.CFrame = CFrame.new(s.part.Position + s.vel * dt)
+			s.part.Transparency = (age / s.life) ^ 1.5
+		end
+	end
+end
+
+-- A ring of sparks bursting out from `at` (a firework, a starburst).
+local function burstAt(fx: Player_, sparks: { Spark }, at: Vector3, t: number, color: Color3, count: number, speed: number)
+	for i = 1, count do
+		local a = i / count * 2 * math.pi + rng:NextNumber(-0.1, 0.1)
+		local sp = neon("Spark", Vector3.new(0.7, 0.7, 0.7), CFrame.new(at), color:Lerp(WHITE, rng:NextNumber(0, 0.4)), fx.folder, Enum.PartType.Ball)
+		local v = speed * rng:NextNumber(0.8, 1.1)
+		table.insert(sparks, {
+			part = sp,
+			vel = Vector3.new(math.cos(a) * v, math.sin(a) * v, rng:NextNumber(-4, 4)),
+			born = t,
+			life = rng:NextNumber(1.1, 1.6),
+			drag = 2.2,
+			fall = 14,
+		})
+	end
+	-- A quick white core.
+	local core = neon("Core", Vector3.one * 3, CFrame.new(at), WHITE, fx.folder, Enum.PartType.Ball)
+	table.insert(sparks, { part = core, vel = Vector3.zero, born = t, life = 0.25, drag = 0, fall = 0 })
+end
+
+-- A band of light on the ground that shoots out both ways from x and fades.
+type Wave = { part: BasePart, born: number, x: number, y: number, width: number }
+local function stepWave(w: Wave?, t: number)
+	if not w then
+		return
+	end
+	local u = clamp01((t - w.born) / 0.7)
+	local d = 2 + w.width * (1 - (1 - u) ^ 2)
+	w.part.Size = Vector3.new(d, 0.5 * (1 - u) + 0.1, 3)
+	w.part.CFrame = CFrame.new(w.x, w.y + 0.1, 0)
+	w.part.Transparency = 0.1 + 0.9 * u
+end
+
+-- Rear-wheel pivot height for a wheelie of `angle` (back wheel stays on the ground).
+local REAR = 1.6
+local function wheelieY(ground: number, angle: number): number
+	return ground + R + REAR * math.sin(angle)
+end
+
+---------------------------------------------------------------------------------------
+-- Fireworks: hold a wheelie while shells go up and burst overhead.
+
+local function fireworks(fx: Player_, ctx: Context): Step
+	local bike = fx.bike
+	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
+	type Rocket = { part: BasePart, from: Vector3, to: Vector3, at: number, color: Color3, burst: boolean }
+	local rockets: { Rocket } = {}
+	for i = 1, 7 do
+		local x = ctx.x + rng:NextNumber(-26, 34)
+		local launch = 0.25 + (i - 1) * 0.32 + rng:NextNumber(-0.05, 0.05)
+		table.insert(rockets, {
+			part = neon("Rocket", Vector3.new(0.5, 1.6, 0.5), CFrame.new(x, ground, -6), WHITE, fx.folder),
+			from = Vector3.new(x, ground, -6),
+			to = Vector3.new(x + rng:NextNumber(-4, 4), ground + rng:NextNumber(28, 44), -6),
+			at = launch,
+			color = FIREWORK_COLORS[(i - 1) % #FIREWORK_COLORS + 1],
+			burst = false,
+		})
+		rockets[i].part.Transparency = 1
+	end
+	local sparks: { Spark } = {}
+	local CLIMB = 0.55
+	return function(t, dt)
+		-- Wheelie up, then hold it with a little bob.
+		local angle = ctx.angle + (0.45 - ctx.angle) * clamp01(t / 0.35) + 0.05 * math.sin(math.max(0, t - 0.35) * 5)
+		BikeView.update(bike, ctx.x, wheelieY(ground, angle), angle, 0, false, dt)
+		for _, r in rockets do
+			local u = (t - r.at) / CLIMB
+			if u < 0 or r.burst then
+				continue
+			end
+			if u < 1 then
+				local e = 1 - (1 - u) ^ 2
+				r.part.Transparency = 0
+				r.part.CFrame = CFrame.new(r.from:Lerp(r.to, e))
+				-- A short fading trail behind the head.
+				local tr = neon("Trail", Vector3.new(0.35, 0.35, 0.35), r.part.CFrame, r.color, fx.folder, Enum.PartType.Ball)
+				table.insert(sparks, { part = tr, vel = Vector3.zero, born = t, life = 0.3, drag = 0, fall = 4 })
+			else
+				r.burst = true
+				r.part:Destroy()
+				burstAt(fx, sparks, r.to, t, r.color, 26, 30)
+				BikeView.popPerfect(bike)
+				if not fx.wonAt then
+					showWon(fx)
+				end
+			end
+		end
+		stepSparks(sparks, t, dt)
+		fx.focus = Vector3.new(ctx.x + 4, ground + 18, 0)
+		fx.distance = 105
+	end
+end
+
+---------------------------------------------------------------------------------------
+-- Liftoff: tip up, fire the engines, blast off out of the top of the screen.
+
+local function liftoff(fx: Player_, ctx: Context): Step
+	local bike = fx.bike
+	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
+	local LAUNCH = 0.8
+	local TIP = 1.15
+	local sparks: { Spark } = {}
+	local wave: Wave? = nil
+	local x: number = ctx.x
+	local y: number = ctx.y
+	local speed = 0
+	local lastPuff = 0
+	local starburst = false
+	local camY = ground + 8
+	return function(t, dt)
+		local angle = ctx.angle + (TIP - ctx.angle) * (1 - (1 - clamp01(t / 0.5)) ^ 2)
+		local pivot: CFrame
+		if t < LAUNCH then
+			local rumble = if t > 0.3 then 0.12 * math.sin(t * 90) else 0
+			x = ctx.x + rumble
+			y = wheelieY(ground, angle)
+		else
+			if not wave then
+				shake(fx, 0.35)
+				local w: Wave = { part = neon("Wave", Vector3.one, CFrame.new(ctx.x, ground, 0), Theme.outline, fx.folder), born = t, x = ctx.x, y = ground, width = 46 }
+				wave = w
+				for i = 1, 14 do
+					local side = if i % 2 == 0 then 1 else -1
+					local d = neon("Dust", Vector3.new(1.4, 1.4, 1.4), CFrame.new(ctx.x, ground + 0.6, 0), Theme.finish, fx.folder, Enum.PartType.Ball)
+					table.insert(sparks, { part = d, vel = Vector3.new(side * rng:NextNumber(12, 34), rng:NextNumber(2, 9), rng:NextNumber(-3, 3)), born = t, life = 1.0, drag = 2.5, fall = 6 })
+				end
+			end
+			speed += 75 * dt
+			x += math.cos(angle) * speed * dt
+			y += math.sin(angle) * speed * dt
+		end
+		pivot = CFrame.new(x, y, 0) * CFrame.Angles(0, 0, angle)
+		BikeView.update(bike, x, y, angle, 0, false, dt)
+		-- Engine flame out of the tail, and puffs of smoke left behind once it's moving.
+		if t > 0.3 and t - lastPuff > 0.03 then
+			lastPuff = t
+			local tail = (pivot * CFrame.new(-2.3, -0.3, 0)).Position
+			local back = -pivot.RightVector
+			local hot = neon("Flame", Vector3.one * rng:NextNumber(1.2, 1.9), CFrame.new(tail), Color3.fromRGB(255, 200, 90), fx.folder, Enum.PartType.Ball)
+			table.insert(sparks, { part = hot, vel = back * rng:NextNumber(25, 40) + Vector3.new(0, 0, rng:NextNumber(-2, 2)), born = t, life = 0.25, drag = 4, fall = 0 })
+			if t > LAUNCH then
+				local puff = neon("Smoke", Vector3.one * rng:NextNumber(2, 3.5), CFrame.new(tail), Color3.fromRGB(70, 80, 90), fx.folder, Enum.PartType.Ball)
+				puff.Material = Enum.Material.SmoothPlastic
+				table.insert(sparks, { part = puff, vel = Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-2, 2), 0), born = t, life = 1.2, drag = 1, fall = -2 })
+			end
+		end
+		stepSparks(sparks, t, dt)
+		stepWave(wave, t)
+		-- The camera follows a little way up, then lets you go.
+		camY = math.min(ground + 40, math.max(camY, y - 10))
+		if y > camY + 60 and not starburst then
+			starburst = true
+			BikeView.setVisible(bike, false)
+			burstAt(fx, sparks, Vector3.new(x - 4, camY + 26, -4), t, Theme.star, 30, 34)
+		end
+		if t > 1.3 and not fx.wonAt then
+			showWon(fx)
+		end
+		fx.focus = Vector3.new(ctx.x + 8, camY, 0)
+		fx.distance = 95
+	end
+end
+
+---------------------------------------------------------------------------------------
+-- Stunt slam: crouch, leap, three backflips, slam the ground.
+
+local function slam(fx: Player_, ctx: Context): Step
+	local bike = fx.bike
+	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
+	local JUMP, LAND = 0.25, 1.45
+	local HEIGHT = 26
+	local flips = 0
+	local landed = false
+	local sparks: { Spark } = {}
+	local wave: Wave? = nil
+	type Crack = { part: BasePart, len: number, a: number }
+	local cracks: { Crack } = {}
+	return function(t, dt)
+		local x, y, angle = ctx.x, ground + R, 0
+		local s = 1
+		if t < JUMP then
+			-- Crouch down into the jump.
+			s = 1 - 0.18 * math.sin(math.pi * t / JUMP)
+			angle = ctx.angle * (1 - t / JUMP)
+			y = ground + R * s
+		elseif t < LAND then
+			local u = (t - JUMP) / (LAND - JUMP)
+			y = ground + R + HEIGHT * 4 * u * (1 - u)
+			x = ctx.x + 6 * u
+			local e = u * u * (3 - 2 * u)
+			angle = 3 * 2 * math.pi * e
+			-- An outline pops off you at each full turn.
+			while flips < 3 and angle >= (flips + 1) * 2 * math.pi - 0.2 do
+				flips += 1
+				BikeView.popOutline(bike, flips)
+			end
+		else
+			x = ctx.x + 6
+			local d = t - LAND
+			if not landed then
+				landed = true
+				shake(fx, 0.5)
+				if not fx.wonAt then
+					showWon(fx)
+				end
+				BikeView.popPerfect(bike)
+				local w: Wave = { part = neon("Wave", Vector3.one, CFrame.new(x, ground, 0), Theme.outline, fx.folder), born = t, x = x, y = ground, width = 60 }
+				wave = w
+				for i = 1, 18 do
+					local side = if i % 2 == 0 then 1 else -1
+					local dust = neon("Dust", Vector3.new(1.2, 1.2, 1.2), CFrame.new(x, ground + 0.6, 0), Theme.finish, fx.folder, Enum.PartType.Ball)
+					table.insert(sparks, { part = dust, vel = Vector3.new(side * rng:NextNumber(14, 40), rng:NextNumber(4, 18), rng:NextNumber(-4, 4)), born = t, life = 1.1, drag = 2.2, fall = 30 })
+				end
+				-- Cracks splitting out along the ground.
+				for i = 1, 6 do
+					local a = (if i % 2 == 0 then 0 else math.pi) + rng:NextNumber(-0.25, 0.25)
+					local c = neon("Crack", Vector3.new(0.3, 0.3, 0.3), CFrame.new(x, ground, 0.5), Theme.outline, fx.folder)
+					table.insert(cracks, { part = c, len = rng:NextNumber(6, 16), a = a })
+				end
+			end
+			impactFrame(fx, t, LAND)
+			-- Squash and wobble back up (drawn as a size pulse).
+			local wobble = math.exp(-d * 7) * math.cos(d * 24)
+			s = 1 + 0.25 * wobble
+			y = ground + R * math.max(0.6, 1 - 0.4 * wobble)
+			for _, c in cracks do
+				local u = clamp01(d / 0.25)
+				local len = c.len * u
+				c.part.Size = Vector3.new(len, 0.25, 0.3)
+				local dir = Vector3.new(math.cos(c.a), 0, 0)
+				c.part.CFrame = CFrame.new(Vector3.new(x, ground + 0.05, 0.5) + dir * len / 2) * CFrame.Angles(0, 0, if dir.X > 0 then c.a else c.a - math.pi)
+				c.part.Transparency = clamp01((d - 0.8) / 1.2)
+			end
+		end
+		BikeView.setScale(bike, s)
+		BikeView.update(bike, x, y, angle, if t > JUMP and t < LAND then 99 else 0, false, dt)
+		stepSparks(sparks, t, dt)
+		stepWave(wave, t)
+		fx.focus = Vector3.new(ctx.x + 4, ground + 12, 0)
+		fx.distance = 90
+	end
+end
+
+---------------------------------------------------------------------------------------
+-- Black hole: swallows the bar, then you, snaps shut and spits you back out.
+
+local function blackhole(fx: Player_, ctx: Context): Step
+	local bike = fx.bike
+	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
+	local hole = Vector3.new(ctx.x + 20, ground + 9, -1)
+	local bar = makeBar(fx, ctx.x + 4, ground)
+	local barStart = bar.CFrame
+	local core = neon("Core", Vector3.one, CFrame.new(hole), Color3.fromRGB(4, 0, 10), fx.folder, Enum.PartType.Ball)
+	core.Material = Enum.Material.SmoothPlastic
+	local rim = neon("Rim", Vector3.one, CFrame.new(hole), Theme.zone, fx.folder, Enum.PartType.Cylinder)
+	local glow = neon("Glow", Vector3.one, CFrame.new(hole), Theme.zoneGlow, fx.folder, Enum.PartType.Cylinder)
+	type Bit = { part: BasePart, a: number, r: number, speed: number }
+	local bits: { Bit } = {}
+	for i = 1, 26 do
+		local b = neon("Bit", Vector3.new(0.5, 0.5, 0.5), CFrame.new(hole), Theme.zone:Lerp(WHITE, rng:NextNumber(0, 0.7)), fx.folder)
+		table.insert(bits, { part = b, a = rng:NextNumber(0, 2 * math.pi), r = rng:NextNumber(0, 1), speed = rng:NextNumber(0.6, 1.2) })
+	end
+	local start = CFrame.new(ctx.x, ctx.y, 0) * CFrame.Angles(0, 0, ctx.angle)
+	local pieces: { Piece }? = nil
+	local delays: { number } = {}
+	local SWALLOW, SHUT, SPIT, LANDED = 0.55, 1.6, 1.85, 2.5
+	local spat, landed = false, false
+	local sparks: { Spark } = {}
+	return function(t, dt)
+		-- The hole: opens, holds, snaps shut, gone.
+		local size = if t < SHUT then 12 * (1 - (1 - clamp01(t / 0.5)) ^ 3) else 12 * (1 - clamp01((t - SHUT) / (SPIT - SHUT)) ^ 2)
+		local open = size > 0.05
+		core.Transparency = if open then 0 else 1
+		rim.Transparency = if open then 0.25 + 0.15 * math.sin(t * 10) else 1
+		glow.Transparency = if open then 0.6 else 1
+		core.Size = Vector3.one * math.max(0.05, size)
+		rim.Size = Vector3.new(0.2, size * 1.45, size * 1.45)
+		rim.CFrame = CFrame.new(hole + Vector3.new(0, 0, -0.3)) * CFrame.Angles(0, math.pi / 2, 0)
+		glow.Size = Vector3.new(0.1, size * 2.2, size * 2.2)
+		glow.CFrame = CFrame.new(hole + Vector3.new(0, 0, -0.6)) * CFrame.Angles(0, math.pi / 2, 0)
+		for _, b in bits do
+			b.r -= dt * b.speed
+			if b.r <= 0 then
+				b.r += 1
+			end
+			b.a += dt * (2 + 6 * (1 - b.r))
+			local rad = size * (0.55 + 1.3 * b.r)
+			b.part.CFrame = CFrame.new(hole + Vector3.new(math.cos(b.a) * rad, math.sin(b.a) * rad, 0.4)) * CFrame.Angles(0, 0, b.a)
+			b.part.Transparency = if open then 1 - math.sin(b.r * math.pi) * 0.9 else 1
+		end
+
+		-- The bar gets pulled in first, spinning and shrinking.
+		if bar.Parent then
+			local u = clamp01((t - 0.15) / 0.6)
+			local e = u * u * u
+			local cf = barStart:Lerp(CFrame.new(hole), e) * CFrame.Angles(0, 0, -8 * e)
+			bar.CFrame = cf
+			bar.Size = Vector3.new(0.6, BAR_HEIGHT * (1 - 0.95 * e), 0.6)
+			if u >= 1 then
+				bar:Destroy()
+			end
+		end
+
+		-- Then you: pulled in as stretched pieces, the nearest ones first.
+		if t >= SWALLOW and t < SPIT then
+			if not pieces then
+				local ps = copyBike(fx)
+				for i, pc in ps do
+					local p = (start * pc.rel).Position
+					delays[i] = 0.25 * clamp01(1 - (hole - p).Magnitude / 30)
+				end
+				pieces = ps
+			end
+			for i, pc in pieces :: { Piece } do
+				local u = clamp01((t - SWALLOW - 0.25 + delays[i]) / (SHUT - SWALLOW - 0.3))
+				local e = u ^ 2.4
+				local from = start * pc.rel
+				local spin = CFrame.Angles(0, 0, -10 * e)
+				pc.part.CFrame = from:Lerp(CFrame.new(hole), e) * spin
+				-- Stretched toward the hole as it goes in.
+				local k = 1 - e
+				pc.part.Size = Vector3.new(pc.size.X * (1 + 2.5 * e) * math.max(0.05, k), pc.size.Y * math.max(0.05, k), pc.size.Z * math.max(0.05, k))
+				pc.part.Transparency = if u >= 1 then 1 else 0
+			end
+		end
+		-- Snaps shut, a flash, and you come flying back out.
+		if t >= SPIT then
+			if not spat then
+				spat = true
+				if pieces then
+					for _, pc in pieces do
+						pc.part:Destroy()
+					end
+				end
+				shake(fx, 0.4)
+				burstAt(fx, sparks, hole, t, Theme.zone, 28, 40)
+				BikeView.setVisible(bike, true)
+			end
+			impactFrame(fx, t, SPIT)
+			local u = clamp01((t - SPIT) / (LANDED - SPIT))
+			local x = hole.X + (ctx.x - hole.X) * u
+			local gy = groundAt(ctx.level, x, ground)
+			local y = hole.Y + (gy + R - hole.Y) * u + 14 * 4 * u * (1 - u)
+			local s = 0.2 + 0.8 * easeOutBack(math.min(1, u * 1.2))
+			BikeView.setScale(bike, s)
+			BikeView.update(bike, x, y, 2 * math.pi * (1 - u) ^ 2, 0, false, dt)
+			if u >= 1 and not landed then
+				landed = true
+				BikeView.popPerfect(bike)
+				if not fx.wonAt then
+					showWon(fx)
+				end
+				shake(fx, 0.2)
+			end
+		end
+		stepSparks(sparks, t, dt)
+		fx.focus = Vector3.new(ctx.x + 10, ground + 9, 0)
+		fx.distance = 85
+	end
+end
+
+---------------------------------------------------------------------------------------
 -- Plain (no win animation equipped): a white outline swells off you and YOU WON lands.
 
 local function basic(fx: Player_, ctx: Context): Step
@@ -593,6 +991,10 @@ local BUILDERS: { [Kind]: (Player_, Context) -> Step } = {
 	reassemble = reassemble,
 	squish = squish,
 	breakthrough = breakthrough,
+	fireworks = fireworks,
+	liftoff = liftoff,
+	slam = slam,
+	blackhole = blackhole,
 	basic = basic,
 }
 
@@ -616,6 +1018,7 @@ function WinFx.stop()
 	end
 	fx.folder:Destroy()
 	fx.gui:Destroy()
+	BikeView.setScale(fx.bike, 1)
 	BikeView.setVisible(fx.bike, true)
 end
 

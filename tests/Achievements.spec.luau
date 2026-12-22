@@ -60,8 +60,25 @@ do
 end
 
 -- Every stat an achievement uses is stored or worked out from the profile.
-local derived = { cleared = true, infinite = true, level = true, rides = true }
+local derived = { cleared = true, infinite = true, level = true, rides = true, eggs = true }
 for _, a in Achievements.LIST do
 	assert(derived[a.stat] or table.find(Achievements.STORED_STATS, a.stat), `{a.id}: stat {a.stat} is never tracked`)
 end
 ok("every stat is tracked", true)
+
+-- Menu secrets: enough of them give the Oddball, and "every secret" means all of them.
+do
+	local EasterEggs = require("../src/shared/EasterEggs")
+	local ids = {}
+	for _, a in Achievements.newlyMet({ eggs = 5 }, {}, LEVELS) do
+		table.insert(ids, a.id)
+	end
+	ok("5 secrets unlock Nosy and Egg Hunter", table.concat(ids, ",") == "egg1,egg5")
+	ok("Egg Hunter gives the Oddball", (Achievements.get("egg5") :: Achievements.Achievement).reward == "oddball")
+	ok("every secret = every egg", (Achievements.get("eggAll") :: Achievements.Achievement).goal == EasterEggs.COUNT)
+	local touch = 0
+	for _, e in EasterEggs.LIST do
+		touch += if e.keyboard then 0 else 1
+	end
+	ok("the ride can be earned without a keyboard", touch >= (Achievements.get("egg5") :: Achievements.Achievement).goal)
+end

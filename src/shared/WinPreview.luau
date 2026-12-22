@@ -10,7 +10,7 @@
 
 local WinPreview = {}
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole"
 
 export type Pose = {
 	x: number, -- ride pivot
@@ -28,6 +28,18 @@ export type Pose = {
 	fire: number, -- ground and wheel flames, 0..1
 	won: number, -- the YOU WON caption, 0..1
 	hide: number, -- 0 = ride shown, 1 = ride hidden (it fades back in at the start of a loop)
+	ring: number, -- shockwave on the ground at the ride: 0 = none, grows and fades out by 1
+	fw: number, -- fireworks show, 0 = none .. 1 = over (see WinPreview.shells)
+	vortex: number, -- black hole size at HOLE_X/HOLE_Y, 0..1
+	thrust: number, -- rocket flame out of the back of the ride, 0..1
+}
+
+-- One firework: a rocket climbing to (x, y) and then bursting there.
+export type Shell = {
+	x: number,
+	y: number, -- where the head is now (climbing) or where it burst
+	burst: number, -- 0 = still climbing, then 0..1 through the burst (1 = faded)
+	color: number, -- index into the view's palette
 }
 
 WinPreview.PERIOD = 3.4 -- seconds per loop
@@ -37,6 +49,9 @@ WinPreview.START_X = -1.5
 WinPreview.BAR_X = 2.2
 -- Frame shown while the card is not hovered: the ride parked at the bar.
 WinPreview.POSTER_T = 0
+-- Where the black hole opens.
+WinPreview.HOLE_X = 3.2
+WinPreview.HOLE_Y = 2.6
 
 local W = WinPreview.WHEEL
 local FADE_OUT = 0.3 -- last part of the loop: everything eases back to the start frame
@@ -81,6 +96,10 @@ local function rest(): Pose
 		fire = 0,
 		won = 0,
 		hide = 0,
+		ring = 0,
+		fw = 0,
+		vortex = 0,
+		thrust = 0,
 	}
 end
 
@@ -95,11 +114,11 @@ local function towardsRest(p: Pose, u: number): Pose
 	end
 	local r = rest()
 	-- A ride that has left the window comes back by fading in at the start, not by sliding.
-	local far = math.abs(p.x - r.x) > 6
+	local far = math.abs(p.x - r.x) > 6 or p.y - r.y > 7
 	return {
 		x = if far then r.x else lerp(p.x, r.x, u),
-		y = lerp(p.y, r.y, u),
-		angle = lerp(p.angle, r.angle, u),
+		y = if far then r.y else lerp(p.y, r.y, u),
+		angle = if far then r.angle else lerp(p.angle, r.angle, u),
 		sx = lerp(p.sx, r.sx, u),
 		sy = lerp(p.sy, r.sy, u),
 		burst = lerp(p.burst, r.burst, u),
@@ -113,6 +132,11 @@ local function towardsRest(p: Pose, u: number): Pose
 		fire = lerp(p.fire, r.fire, u),
 		won = lerp(p.won, r.won, u),
 		hide = if far then 1 - u else lerp(p.hide, r.hide, u),
+		-- A finished shockwave (1) is invisible, so it can drop straight back to none.
+		ring = if p.ring >= 1 then 0 else lerp(p.ring, 0, u),
+		fw = if p.fw >= 1 then 0 else lerp(p.fw, 0, u),
+		vortex = lerp(p.vortex, 0, u),
+		thrust = lerp(p.thrust, 0, u),
 	}
 end
 
@@ -204,11 +228,168 @@ local function monster(t: number): Pose
 	return p
 end
 
+-- A wheelie: the nose comes up by `angle` while the back wheel stays on the ground.
+local REAR = 1.5 -- roughly how far behind the pivot the back wheel sits
+local function wheelie(p: Pose, angle: number)
+	p.angle = angle
+	p.y = W + REAR * math.sin(angle)
+end
+
+-- Pop a wheelie and hold it while fireworks go off overhead.
+local FW_START, FW_LENGTH = 0.3, 2.6
+local function fireworks(t: number): Pose
+	local p = rest()
+	wheelie(p, 0.45 * smooth(t / 0.35) + 0.05 * math.sin(math.max(0, t - 0.35) * 5))
+	p.fw = clamp01((t - FW_START) / FW_LENGTH)
+	-- A soft flash as each shell bursts.
+	local f = 0
+	for _, s in WinPreview.shells(p.fw) do
+		if s.burst > 0 then
+			f = math.max(f, 0.45 * (1 - s.burst / 0.12))
+		end
+	end
+	p.flash = clamp01(f)
+	p.won = smooth((t - 0.8) / 0.3)
+	return p
+end
+
+-- Three shells, launched one after another; where each is `fw` (0..1) into the show.
+local SHELLS = {
+	{ start = 0.0, x = -3.6, y = 5.2, color = 1 },
+	{ start = 0.18, x = 3.8, y = 5.6, color = 2 },
+	{ start = 0.36, x = 0.2, y = 6.0, color = 3 },
+}
+local CLIMB = 0.12 -- share of the show a rocket spends climbing
+local BURST = 0.45 -- and bursting
+function WinPreview.shells(fw: number): { Shell }
+	local out: { Shell } = {}
+	if fw <= 0 or fw >= 1 then
+		return out
+	end
+	for _, s in SHELLS do
+		local u = fw - s.start
+		if u >= 0 and u < CLIMB + BURST then
+			if u < CLIMB then
+				local c = u / CLIMB
+				table.insert(out, { x = s.x - 0.6 * (1 - c), y = s.y * (1 - (1 - c) ^ 2), burst = 0, color = s.color })
+			else
+				table.insert(out, { x = s.x, y = s.y, burst = math.max(1e-3, (u - CLIMB) / BURST), color = s.color })
+			end
+		end
+	end
+	return out
+end
+
+-- Tip up onto the back wheel, fire the engines, then blast off out of the top.
+local function liftoff(t: number): Pose
+	local p = rest()
+	local launch = 0.75
+	local tip = 1.15 * smooth(t / 0.5)
+	wheelie(p, tip)
+	p.thrust = smooth((t - 0.3) / 0.35)
+	if t > 0.3 and t < launch then
+		p.x += 0.06 * math.sin(t * 90) -- rumbling on the pad
+	end
+	if t >= launch then
+		local d = t - launch
+		local up = 22 * d * d
+		p.y += up
+		p.x += up * math.cos(tip) / math.sin(tip)
+		p.ring = if d < 0.5 then d / 0.5 else 0
+	end
+	p.flash = 0.55 * pulse(t, launch, 0.15)
+	p.won = smooth((t - 1.2) / 0.3)
+	return p
+end
+
+-- Crouch, leap, three backflips, and slam down with a shockwave.
+local function slam(t: number): Pose
+	local p = rest()
+	local jump, land = 0.2, 1.25
+	if t < jump then
+		local c = math.sin(math.pi * t / jump)
+		p.sy = 1 - 0.25 * c
+		p.sx = 1 + 0.12 * c
+		p.y = W * p.sy
+	elseif t < land then
+		local u = (t - jump) / (land - jump)
+		p.y = W + 4.6 * 4 * u * (1 - u) + 0.6 * math.sin(math.pi * u)
+		p.angle = 3 * 2 * math.pi * smooth(u)
+	else
+		local d = t - land
+		local wobble = math.exp(-d * 7) * math.cos(d * 24)
+		p.sy = 1 - 0.4 * wobble
+		p.sx = 1 + 0.25 * wobble
+		p.y = W * p.sy
+		p.angle = 0 -- three full turns: the same as upright
+		p.ring = if d < 0.6 then d / 0.6 else 0
+	end
+	p.flash = 0.75 * pulse(t, land, 0.16)
+	p.won = smooth((t - 1.35) / 0.3)
+	return p
+end
+
+-- A black hole opens past the bar, swallows it and you, then spits you back out.
+local function blackhole(t: number): Pose
+	local p = rest()
+	local hx, hy = WinPreview.HOLE_X, WinPreview.HOLE_Y
+	local swallowed, spit = 1.2, 1.65
+	-- The hole: opens, holds, then snaps shut as it spits you out.
+	if t < spit - 0.15 then
+		p.vortex = smooth(t / 0.5)
+	else
+		p.vortex = 1 - smooth((t - (spit - 0.15)) / 0.15)
+	end
+	-- The bar is pulled in first, spinning.
+	local b = smooth((t - 0.15) / 0.55)
+	p.barTilt = 2.6 * b * b
+	p.barFade = smooth((t - 0.3) / 0.4)
+	if t >= 0.4 and t < swallowed then
+		local u = (t - 0.4) / (swallowed - 0.4)
+		local e = u ^ 2.2
+		local s = 1 - 0.85 * e
+		p.x = lerp(WinPreview.START_X, hx, e)
+		p.sx, p.sy = s, s
+		p.y = math.max(W * s, lerp(W, hy, e))
+		p.angle = -9 * e
+		p.tint = 0.6 * e
+		p.hide = smooth((t - (swallowed - 0.1)) / 0.1)
+	elseif t >= swallowed and t < spit then
+		p.x, p.y = hx, hy
+		p.sx, p.sy = 0.15, 0.15
+		p.hide = 1
+	elseif t >= spit then
+		local d = t - spit
+		local u = clamp01(d / 0.6)
+		local s = 0.3 + 0.7 * easeOutBack(u)
+		p.sx, p.sy = s, s
+		p.x = lerp(hx, WinPreview.START_X, u)
+		p.y = math.max(W * s, lerp(hy, W, u) + 2.4 * 4 * u * (1 - u))
+		p.angle = 2 * math.pi * (1 - u) ^ 2
+		p.tint = 0.6 * (1 - u)
+		if d > 0.6 then
+			-- Lands with a little squash.
+			local l = d - 0.6
+			local wobble = math.exp(-l * 8) * math.cos(l * 22)
+			p.sy = 1 - 0.2 * wobble
+			p.sx = 1 + 0.12 * wobble
+			p.y = W * p.sy
+		end
+	end
+	p.flash = pulse(t, spit, 0.2)
+	p.won = smooth((t - 2.3) / 0.3)
+	return p
+end
+
 local POSES: { [string]: (number) -> Pose } = {
 	squish = squish,
 	breakthrough = breakthrough,
 	reassemble = reassemble,
 	monster = monster,
+	fireworks = fireworks,
+	liftoff = liftoff,
+	slam = slam,
+	blackhole = blackhole,
 }
 
 function WinPreview.isKind(kind: string): boolean
