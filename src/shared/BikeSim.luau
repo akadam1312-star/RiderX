@@ -23,6 +23,7 @@ local S = Config.Score
 local Ph = Config.Phase
 local Ci = Config.Circle
 local Cu = Config.Curve
+local Z = Config.Zone
 
 local MIN_AIR_TICKS = 4
 local LIP_GRAZE = 0.3
@@ -91,6 +92,7 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		usedGivers = {},
 		shards = {},
 		passedSpikes = {},
+		zoneFlips = {},
 		finishTick = nil,
 	}
 end
@@ -100,6 +102,7 @@ function BikeSim.clone(s: BikeState): BikeState
 	c.usedGivers = table.clone(s.usedGivers)
 	c.shards = table.clone(s.shards)
 	c.passedSpikes = table.clone(s.passedSpikes)
+	c.zoneFlips = table.clone(s.zoneFlips)
 	return c
 end
 
@@ -585,6 +588,22 @@ local function catchCurve(
 	return false
 end
 
+-- Flips zone `i` has already counted this run.
+local function zoneCount(s: BikeState, i: number): number
+	local n = 0
+	for _, z in s.zoneFlips do
+		if z == i then
+			n += 1
+		end
+	end
+	return n
+end
+BikeSim.zoneCount = zoneCount
+
+local function zoneAllowance(z: Types.ZoneDef): number
+	return z.flips or Z.maxFlips
+end
+
 local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
 	local dt = Config.DT
 	local fromX, fromY, fromAngle = s.x, s.y, s.angle
@@ -593,17 +612,44 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	else
 		s.angVel *= math.exp(-P.spinDamping * dt)
 	end
-	s.vy -= P.gravity * dt
+
+	-- Anti-gravity zone: lighter (or upside-down) gravity, always drifting forward so you
+	-- can't hang in one, and a cap on how many flips it counts.
+	local zi = Track.zoneAt(level, s.x, s.y)
+	local zone = if zi then (level.def.zones :: { Types.ZoneDef })[zi] else nil
+	local counting = true
+	if zone and zi then
+		s.vy -= P.gravity * zone.gravity * dt
+		if zone.gravity < 0 then
+			s.vy = math.min(s.vy, Z.maxRise)
+		end
+		if s.vx < Z.minDrift then
+			s.vx = math.min(Z.minDrift, s.vx + Z.driftAccel * dt)
+		end
+		counting = zoneCount(s, zi) < zoneAllowance(zone)
+	else
+		s.vy -= P.gravity * dt
+	end
 	s.x += s.vx * dt
 	s.y += s.vy * dt
 	s.angle += s.angVel * dt
-	s.airRotation += s.angVel * dt
+	-- Once a zone's flips are used up, spinning inside it doesn't add to the flip count
+	-- (it picks up again where it left off once you're out).
+	if counting then
+		s.airRotation += s.angVel * dt
+	end
 	s.airTicks += 1
 
 	local completed = math.floor((math.abs(s.airRotation) + S.flipGrace) / TAU)
 	while s.jumpFlips < completed do
 		s.jumpFlips += 1
 		emit(events, { kind = "Flip", count = s.chain + s.jumpFlips })
+		if zone and zi then
+			table.insert(s.zoneFlips, zi)
+			if zoneCount(s, zi) >= zoneAllowance(zone) then
+				emit(events, { kind = "ZoneFull", index = zi })
+			end
+		end
 	end
 
 	local ca, sa = math.cos(s.angle), math.sin(s.angle)
@@ -930,6 +976,7 @@ function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 		or a.jumpFlips ~= b.jumpFlips
 		or #a.usedGivers ~= #b.usedGivers
 		or #a.shards ~= #b.shards
+		or #a.zoneFlips ~= #b.zoneFlips
 		or a.loop ~= b.loop
 		or a.circle ~= b.circle
 		or a.curve ~= b.curve

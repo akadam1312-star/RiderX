@@ -503,6 +503,68 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 	return model
 end
 
+-- Anti-gravity zone: a faint violet box with a thin outline, behind the track. Lifting
+-- zones get rows of up chevrons, floaty ones rows of short dashes.
+local ZONE_LINE = 0.12
+local function buildZone(z: Types.ZoneDef, parent: Instance)
+	local w, h = z.x1 - z.x0, z.y1 - z.y0
+	local cx, cy = (z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2
+	local back = -TRACK_DEPTH / 2 - 1
+	local fill = basePart({
+		name = "ZoneFill",
+		size = Vector3.new(w, h, 0.1),
+		cframe = CFrame.new(cx, cy, back - 0.2),
+		color = Theme.zoneGlow,
+		parent = parent,
+	})
+	fill.Material = Enum.Material.SmoothPlastic
+	fill.Transparency = 0.9
+	for _, e in {
+		{ cx, z.y0, w, ZONE_LINE },
+		{ cx, z.y1, w, ZONE_LINE },
+		{ z.x0, cy, ZONE_LINE, h },
+		{ z.x1, cy, ZONE_LINE, h },
+	} do
+		local line = basePart({
+			name = "ZoneEdge",
+			size = Vector3.new(e[3], e[4], 0.1),
+			cframe = CFrame.new(e[1], e[2], back),
+			color = Theme.zone,
+			parent = parent,
+		})
+		line.Transparency = 0.45
+	end
+	local lift = z.gravity < 0
+	for gy = z.y0 + 8, z.y1 - 6, 14 do
+		for gx = z.x0 + 10, z.x1 - 8, 18 do
+			local x = gx + (if math.floor((gy - z.y0) / 14) % 2 == 0 then 0 else 9)
+			if x < z.x1 - 6 then
+				if lift then
+					for side = -1, 1, 2 do
+						local arm = basePart({
+							name = "ZoneMark",
+							size = Vector3.new(2.2, ZONE_LINE, 0.1),
+							cframe = CFrame.new(x + side * 0.85, gy, back) * CFrame.Angles(0, 0, -side * math.rad(40)),
+							color = Theme.zone,
+							parent = parent,
+						})
+						arm.Transparency = 0.6
+					end
+				else
+					local dash = basePart({
+						name = "ZoneMark",
+						size = Vector3.new(2.4, ZONE_LINE, 0.1),
+						cframe = CFrame.new(x, gy, back),
+						color = Theme.zone,
+						parent = parent,
+					})
+					dash.Transparency = 0.7
+				end
+			end
+		end
+	end
+end
+
 -- Spike floor along the bottom of a pit.
 local function buildPit(pit: { x0: number, x1: number, y: number }, parent: Instance)
 	basePart({
@@ -593,6 +655,11 @@ local function addBuilders(view: LevelView)
 	for _, pit in def.pits or {} do
 		at((pit.x0 + pit.x1) / 2, function(tile)
 			buildPit(pit, tile.folder)
+		end)
+	end
+	for _, z in def.zones or {} do
+		at((z.x0 + z.x1) / 2, function(tile)
+			buildZone(z, tile.folder)
 		end)
 	end
 	for _, l in def.loops or {} do

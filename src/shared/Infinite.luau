@@ -574,6 +574,15 @@ Infinite.CHUNKS = {
 		end,
 	},
 	{
+		name = "float",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 50)
+			LevelKit.floatJump(k)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
 		name = "curl",
 		tier = 3,
 		fussy = true,
@@ -613,6 +622,16 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 30)
 			LevelKit.undercut(k, 19, 135)
 			LevelKit.flat(k, 90)
+		end,
+	},
+	{
+		name = "updraft",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.updraft(k)
+			LevelKit.flat(k, 30)
 		end,
 	},
 } :: { Chunk }
@@ -744,6 +763,7 @@ function Infinite.newGenerator(seed: number): Generator
 		loops = k.loops,
 		circles = k.circles,
 		curves = k.curves,
+		zones = k.zones,
 	}
 	return {
 		rand = rng(seed),

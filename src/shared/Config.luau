@@ -58,6 +58,15 @@ Config.Curve = {
 	landTolerance = math.rad(60),
 }
 
+-- Anti-gravity zones (LevelDef.zones). Tuned so they're fun for a big floaty jump but
+-- useless for farming flips.
+Config.Zone = {
+	maxFlips = 2, -- flips a zone counts per run unless the zone says otherwise
+	minDrift = 32, -- in a zone you always drift forward at least this fast, studs/s
+	driftAccel = 70, -- how hard the zone pushes you up to that drift
+	maxRise = 38, -- a lifting zone can't throw you upward faster than this
+}
+
 Config.Score = {
 	flipPoints = 1, -- per flip: a single is 1 point, a double 2, a triple 3...
 	perfectMultiplier = 2, -- a perfect landing doubles that jump's flip points
