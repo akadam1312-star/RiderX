@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.43"
+Config.BUILD = "v0.48"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -47,6 +47,15 @@ Config.Circle = {
 	accel = 30, -- throttle on a disc (less bite than on the ground)
 	maxSpeed = 45, -- speed relative to the rim
 	landTolerance = math.rad(60), -- a bit kinder than ground landings
+}
+
+-- Anti-gravity zones (LevelDef.zones). Tuned so they're fun for a big floaty jump but
+-- useless for farming flips.
+Config.Zone = {
+	maxFlips = 2, -- flips a zone counts per run unless the zone says otherwise
+	minDrift = 32, -- in a zone you always drift forward at least this fast, studs/s
+	driftAccel = 70, -- how hard the zone pushes you up to that drift
+	maxRise = 38, -- a lifting zone can't throw you upward faster than this
 }
 
 Config.Score = {

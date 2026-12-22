@@ -272,6 +272,8 @@ local function handleEvent(e: Types.SimEvent)
 		local x, y = bikePose()
 		Fx.pickup(x, y, "teal")
 		Hud.popPoints(hud, "PHASE READY")
+	elseif e.kind == "ZoneFull" then
+		Hud.popPoints(hud, "ZONE MAXED")
 	elseif e.kind == "Finish" then
 		local go = RaceUi.goTime()
 		local ticks = if go then math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE)) else e.ticks

@@ -21,6 +21,7 @@ export type Kit = {
 	obstacles: { Types.ObstacleDef },
 	loops: { Types.LoopDef },
 	circles: { Types.CircleDef },
+	zones: { Types.ZoneDef },
 }
 
 local CURVE_STEPS = 12
@@ -46,6 +47,7 @@ function LevelKit.new(x: number, y: number): Kit
 		obstacles = {},
 		loops = {},
 		circles = {},
+		zones = {},
 	}
 end
 
@@ -365,6 +367,41 @@ function LevelKit.triangleJumps(k: Kit, count: number, opts: JumpOpts?)
 	LevelKit.pit(k, count * step, 40, -drop * count)
 end
 
+-- An anti-gravity zone from `offset` to `offset + len` ahead of the cursor, from `bottom`
+-- to `top` above it. gravity multiplies normal gravity (0.35 floats, negative lifts).
+-- Only acts in the air; put it over a gap or a jump, not along the ground.
+function LevelKit.zone(k: Kit, offset: number, len: number, bottom: number, top: number, gravity: number, flips: number?)
+	table.insert(k.zones, {
+		x0 = k.x + offset,
+		x1 = k.x + offset + len,
+		y0 = k.y + bottom,
+		y1 = k.y + top,
+		gravity = gravity,
+		flips = flips,
+	})
+end
+
+-- Float jump: a kicker into a long gap with a low-gravity zone over it, so you sail
+-- through in slow motion, then a long landing. `gravity` 0.35 by default.
+function LevelKit.floatJump(k: Kit, gap: number?, gravity: number?)
+	local g = gap or 150
+	LevelKit.kicker(k, 45, 12)
+	LevelKit.zone(k, 6, g - 30, -30, 70, gravity or 0.35)
+	LevelKit.pit(k, g, 40, -20)
+	LevelKit.landing(k, 70, 30)
+end
+
+-- Updraft: a drop into a gap where a lifting zone pushes you back up and over a spike
+-- row onto a higher ledge. No throttle in the air, so it's all about the lift.
+function LevelKit.updraft(k: Kit, gap: number?, rise: number?)
+	local g = gap or 110
+	local r = rise or 16
+	LevelKit.kicker(k, 30, 4)
+	LevelKit.zone(k, 10, g - 35, -40, r + 6, -0.45)
+	LevelKit.pit(k, g, 40, r)
+	LevelKit.flat(k, 60)
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -384,6 +421,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		pits = if #k.pits > 0 then k.pits else nil,
 		loops = if #k.loops > 0 then k.loops else nil,
 		circles = if #k.circles > 0 then k.circles else nil,
+		zones = if #k.zones > 0 then k.zones else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

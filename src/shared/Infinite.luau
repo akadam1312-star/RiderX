@@ -540,6 +540,25 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 50)
 		end,
 	},
+	{
+		name = "float",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 50)
+			LevelKit.floatJump(k)
+			LevelKit.flat(k, 50)
+		end,
+	},
+	{
+		name = "updraft",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.updraft(k)
+			LevelKit.flat(k, 30)
+		end,
+	},
 } :: { Chunk }
 
 -- Tiny deterministic RNG (same numbers on client and server, no Roblox Random needed).
@@ -668,6 +687,7 @@ function Infinite.newGenerator(seed: number): Generator
 		pits = k.pits,
 		loops = k.loops,
 		circles = k.circles,
+		zones = k.zones,
 	}
 	return {
 		rand = rng(seed),

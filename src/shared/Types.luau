@@ -81,6 +81,20 @@ export type CircleDef = {
 	motion: Motion?,
 }
 
+-- An anti-gravity zone: a box of low (or reversed) gravity that only acts on a bike in
+-- the air. gravity is a multiplier on normal gravity: 0.35 floats, a negative value
+-- lifts you up. To stop flip farming, a zone pushes you forward (no hovering in place)
+-- and only counts `flips` flips per run (Config.Zone.maxFlips if unset); spinning past
+-- that inside the zone scores nothing until you leave it.
+export type ZoneDef = {
+	x0: number,
+	x1: number,
+	y0: number,
+	y1: number,
+	gravity: number,
+	flips: number?,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -107,6 +121,7 @@ export type LevelDef = {
 	pits: { { x0: number, x1: number, y: number } }?,
 	loops: { LoopDef }?,
 	circles: { CircleDef }?,
+	zones: { ZoneDef }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"
@@ -141,6 +156,9 @@ export type BikeState = {
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
+	-- One entry per flip that counted inside a zone, holding that zone's index (a flat
+	-- list so it survives being sent over the network).
+	zoneFlips: { number },
 	finishTick: number?,
 }
 
@@ -153,6 +171,7 @@ export type SimEvent =
 	| { kind: "PhaseRefill", index: number }
 	| { kind: "ShardPickup", index: number }
 	| { kind: "SpikePass", index: number }
+	| { kind: "ZoneFull", index: number } -- a zone's flip allowance is used up
 	| { kind: "ChainEnd", chain: number }
 	| { kind: "Finish", ticks: number }
 

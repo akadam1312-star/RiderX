@@ -21,7 +21,7 @@ export type CompiledMover = {
 	maxX: number,
 }
 
-export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops" | "circles"
+export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops" | "circles" | "zones"
 
 export type CompiledLevel = {
 	def: Types.LevelDef,
@@ -63,7 +63,11 @@ local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Ki
 		pits = {},
 		loops = {},
 		circles = {},
+		zones = {},
 	}
+	for i, z in def.zones or {} do
+		addRange(cells.zones, z.x0 - pad, z.x1 + pad, i)
+	end
 	for i, l in def.loops or {} do
 		addRange(cells.loops, l.x - pad, l.x + pad, i)
 	end
@@ -97,6 +101,21 @@ local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Ki
 		addRange(cells.pits, pit.x0, pit.x1, i)
 	end
 	return cells
+end
+
+-- Index of the anti-gravity zone the point (x, y) is in, if any.
+function Track.zoneAt(level: CompiledLevel, x: number, y: number): number?
+	local zones = level.def.zones
+	if not zones then
+		return nil
+	end
+	for _, i in level.cells.zones[math.floor(x / CELL)] or NONE do
+		local z = zones[i]
+		if x >= z.x0 and x <= z.x1 and y >= z.y0 and y <= z.y1 then
+			return i
+		end
+	end
+	return nil
 end
 
 -- Indices (into the level's list of `kind`) of things that can matter at x.
