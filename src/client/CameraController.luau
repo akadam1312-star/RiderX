@@ -3,6 +3,8 @@
 -- Effects: a small shake on hard landings and crashes (shared/Shake), and a gentle
 -- field-of-view widen while you're going faster than normal top speed, so phase
 -- feels fast without hiding the track ahead.
+-- Big heights: the caller passes a wider distance and a downward look (from
+-- shared/CameraFrame) and the camera eases out to it, then slowly back in.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -18,10 +20,14 @@ local SMOOTHING = 8
 local FOV = 45
 local FOV_BOOST = 4 -- extra degrees at full phase speed
 local FOV_SMOOTHING = 3
+local ZOOM_OUT_RATE = 2.5 -- easing toward a wider view (per second)
+local ZOOM_IN_RATE = 1.2 -- and back to normal, slower so it doesn't snap in on landing
 
 local focus: Vector3? = nil
 local shake = Shake.new()
 local fov = FOV
+local distance = DISTANCE
+local lower = 0
 
 -- Jolt the camera (0.1 nudge, 0.3 hard landing, 0.6 crash).
 function CameraController.shake(amount: number)
@@ -29,7 +35,15 @@ function CameraController.shake(amount: number)
 end
 
 -- `speed` is the bike's speed; above the normal cap the view widens a little.
-function CameraController.update(x: number, y: number, dt: number, speed: number?)
+-- `wantDistance` / `wantLower` pull the view back and look below the bike.
+function CameraController.update(
+	x: number,
+	y: number,
+	dt: number,
+	speed: number?,
+	wantDistance: number?,
+	wantLower: number?
+)
 	local camera = workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Scriptable
 	local over = math.clamp(
@@ -39,7 +53,12 @@ function CameraController.update(x: number, y: number, dt: number, speed: number
 	)
 	fov += (FOV + FOV_BOOST * over - fov) * (1 - math.exp(-FOV_SMOOTHING * dt))
 	camera.FieldOfView = fov
-	local target = Vector3.new(x + LOOK_AHEAD, y + HEIGHT, 0)
+	local wantD = wantDistance or DISTANCE
+	local rate = if wantD > distance then ZOOM_OUT_RATE else ZOOM_IN_RATE
+	local k = 1 - math.exp(-rate * dt)
+	distance += (wantD - distance) * k
+	lower += ((wantLower or 0) - lower) * k
+	local target = Vector3.new(x + LOOK_AHEAD, y + HEIGHT - lower, 0)
 	local current = focus
 	if current == nil or (current - target).Magnitude > 80 then
 		current = target
@@ -48,18 +67,25 @@ function CameraController.update(x: number, y: number, dt: number, speed: number
 	end
 	focus = current
 	local sx, sy, roll = Shake.step(shake, dt)
-	local eye = current + Vector3.new(sx, 2 + sy, DISTANCE)
+	local eye = current + Vector3.new(sx, 2 + sy, distance)
 	camera.CFrame = CFrame.lookAt(eye, current + Vector3.new(sx, sy, 0)) * CFrame.Angles(0, 0, roll)
 end
 
 function CameraController.snap()
 	focus = nil
+	distance = DISTANCE
+	lower = 0
 	Shake.reset(shake)
 end
 
 function CameraController.focusX(): number
 	local f = focus
 	return if f then f.X else 0
+end
+
+function CameraController.focusY(): number
+	local f = focus
+	return if f then f.Y else 0
 end
 
 return CameraController

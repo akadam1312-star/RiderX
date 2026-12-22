@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
+local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
 local Fx = require("./Fx")
@@ -556,7 +557,8 @@ local function onRender(dt: number)
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
 		if not WinFx.isPlaying() then -- a win animation has the bike and camera
 			BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
-			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy))
+			local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, s.tick * Config.DT)
+			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy), wantDistance, wantLower)
 		end
 		Fx.update(dt, x, y, s.vx, s.vy, s.status == "running", CameraController.focusX(), y)
 		RaceView.render(dt)
@@ -579,7 +581,7 @@ local function onRender(dt: number)
 			else s.tick * Config.DT + (os.clock() - (endedAt or os.clock()))
 		local view = levelView
 		if view then
-			LevelView.update(view, s, level, CameraController.focusX(), y, simTime)
+			LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), simTime)
 		end
 	end
 	Music.update(dt, if RaceUi.isRacing() then "race" elseif isInfinite() then "infinite" else "levels", s)

@@ -45,7 +45,13 @@ end
 
 local function dropIn(level: Track.CompiledLevel, x: number, tick: number, speed: number): Types.BikeState?
 	local s = BikeSim.newState(level)
-	local y, angle = Track.restPose(level, x, 0, tick * Config.DT)
+	local t = tick * Config.DT
+	-- Not with a wheel hanging off a lip: a bike set down there level, on the end of a
+	-- steep kicker, starts half inside it, which no real ride does.
+	if not Track.heightAt(level, x - H, t) or not Track.heightAt(level, x + H, t) then
+		return nil
+	end
+	local y, angle = Track.restPose(level, x, 0, t)
 	if not y then
 		return nil
 	end
@@ -55,6 +61,12 @@ local function dropIn(level: Track.CompiledLevel, x: number, tick: number, speed
 end
 
 local function rideAll(name: string, level: Track.CompiledLevel, runs: number)
+	-- Each course gets its own fixed sequence, so adding a level doesn't reshuffle the
+	-- riders on every course after it.
+	seed = 7
+	for i = 1, #name do
+		seed = (seed * 31 + string.byte(name, i)) % 2147483648
+	end
 	for _ = 1, runs do
 		local cruise = nextNumber(25, 90)
 		local x = nextNumber(0, level.def.finishX * 0.95)
