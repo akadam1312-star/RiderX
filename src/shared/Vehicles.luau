@@ -9,7 +9,20 @@
 
 -- Secret rides can't be bought or won from loot boxes: each comes with an achievement.
 export type Rarity = "Common" | "Rare" | "Epic" | "Legendary" | "Secret"
-export type ColorKey = "body" | "accent" | "dark" | "light" | "glass" | "rider"
+export type ColorKey =
+	"body"
+	| "accent"
+	| "dark"
+	| "light"
+	| "glass"
+	| "rider"
+	-- Car paint, worked out from the ride's colours: a darker and a lighter body tone, a
+	-- darker accent, tail lights and a dim under-car glow.
+	| "shade"
+	| "shine"
+	| "shadeAccent"
+	| "tail"
+	| "glow"
 export type RGB = { number }
 -- Which corner of a "tri" holds the right angle (body space: r = forward, t = up).
 export type Corner = "bl" | "br" | "tl" | "tr"
@@ -32,6 +45,7 @@ export type Shape = {
 	c: ColorKey,
 	outline: boolean?, -- copied into flip outlines (default true for body/accent)
 	neck: { number }?, -- part of a rider's or driver's head: {x, y} it wobbles about
+	layer: number?, -- cars: paint order, higher is nearer the camera (see `car`)
 }
 
 export type Wheel = { x: number, r: number }
@@ -46,6 +60,7 @@ export type Vehicle = {
 	wheels: { Wheel },
 	shapes: { Shape },
 	solidWheels: boolean?, -- cars: a dark tyre behind the rim (bikes are see-through)
+	hub: ColorKey?, -- colour of the wheel spokes (default body)
 	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
 }
 
@@ -147,6 +162,176 @@ local function bicycleFrame(): { Shape }
 	}, rider(-0.45, 1.55, 1.2, 1.9, 0.3, -0.1))
 end
 
+-- Car building -----------------------------------------------------------------------
+-- Cars are painted in layers. Layers 1 and 2 are the silhouette (what flip outlines and
+-- ghosts show); every later layer is a detail drawn on top, a little nearer the camera,
+-- so nothing flickers against the panel behind it.
+
+-- A filled side profile between a `top` and a `bottom` line, each {x, y, x, y, ...} from
+-- back to front over the same x range. Built from boxes and right triangles.
+local function hull(c: ColorKey, top: { number }, bottom: { number }): { Shape }
+	local function at(line: { number }, x: number): number
+		for i = 3, #line, 2 do
+			if x <= line[i] then
+				local x0, y0 = line[i - 2], line[i - 1]
+				return y0 + (line[i + 1] - y0) * (x - x0) / (line[i] - x0)
+			end
+		end
+		return line[#line]
+	end
+	local xs: { number } = {}
+	for _, line in { top, bottom } do
+		for i = 1, #line, 2 do
+			if not table.find(xs, line[i]) then
+				table.insert(xs, line[i])
+			end
+		end
+	end
+	table.sort(xs)
+	local list: { Shape } = {}
+	for i = 2, #xs do
+		local x0, x1 = xs[i - 1], xs[i]
+		local t0, t1 = at(top, x0), at(top, x1)
+		local b0, b1 = at(bottom, x0), at(bottom, x1)
+		-- The slice is a box with a triangle above and below. Where the profile is too
+		-- thin and slanted for that, it is cut at the middle of the thin part.
+		local low, high = math.max(b0, b1), math.min(t0, t1)
+		if high < low then
+			local mid = (low + high) / 2
+			low, high = mid, mid
+		end
+		if high - low > 0.001 then
+			table.insert(list, box((x0 + x1) / 2, (low + high) / 2, x1 - x0, high - low, c))
+		end
+		local peak, dip = math.max(t0, t1), math.min(b0, b1)
+		if peak - high > 0.005 then
+			table.insert(list, tri(x0, high, x1, peak, if t0 > t1 then "bl" else "br", c))
+		end
+		if low - dip > 0.005 then
+			table.insert(list, tri(x0, dip, x1, low, if b0 < b1 then "tl" else "tr", c))
+		end
+	end
+	return list
+end
+
+-- Joined bars through {x, y, x, y, ...}.
+local function line(c: ColorKey, t: number, points: { number }): { Shape }
+	local list: { Shape } = {}
+	for i = 3, #points, 2 do
+		table.insert(list, bar(points[i - 2], points[i - 1], points[i], points[i + 1], t, c))
+	end
+	return list
+end
+
+-- A curved bar round (x, y), from angle a0 to a1 in degrees.
+local function arc(c: ColorKey, t: number, x: number, y: number, r: number, a0: number, a1: number, pieces: number): { Shape }
+	local points: { number } = {}
+	for i = 0, pieces do
+		local a = math.rad(a0 + (a1 - a0) * i / pieces)
+		table.insert(points, x + r * math.cos(a))
+		table.insert(points, y + r * math.sin(a))
+	end
+	return line(c, t, points)
+end
+
+-- A four-point star reaching r from its centre.
+local function star(c: ColorKey, x: number, y: number, r: number): { Shape }
+	local w = r * 0.32
+	local list: { Shape } = {}
+	for _, leg in { { r, w }, { w, r } } do
+		local a, b = leg[1], leg[2]
+		add(list, {
+			tri(x, y, x + a, y + b, "bl", c),
+			tri(x - a, y, x, y + b, "br", c),
+			tri(x, y - b, x + a, y, "tl", c),
+			tri(x - a, y - b, x, y, "tr", c),
+		})
+	end
+	return list
+end
+
+type CarDef = {
+	noArches: boolean?, -- wheels stand clear of the body
+	under: { { Shape } }?, -- silhouette parts behind the body
+	hull: { { Shape } },
+	panels: { { Shape } }, -- each list is its own layer
+	cabin: { top: { number }, bottom: { number } }?, -- window opening
+	driver: { number }?, -- centre of the driver's helmet
+	trim: { Shape }, -- pillars, seams and lights
+	badge: { { Shape } }?,
+}
+
+local MAX_LAYER = 14 -- BikeView keeps this many in front of the body and behind the wheels
+
+local function car(wheelList: { Wheel }, def: CarDef): { Shape }
+	local shapes: { Shape } = {}
+	local layer = 0
+	local function paint(list: { Shape })
+		layer += 1
+		assert(layer <= MAX_LAYER, "too many layers")
+		for _, sh in list do
+			sh.layer = layer
+			sh.outline = layer <= 2
+			table.insert(shapes, sh)
+		end
+	end
+	local function merge(lists: { { Shape } }?): { Shape }
+		local all: { Shape } = {}
+		for _, l in lists or {} do
+			add(all, l)
+		end
+		return all
+	end
+
+	paint(merge(def.under))
+	paint(merge(def.hull))
+	for _, panel in def.panels do
+		paint(panel)
+	end
+	if not def.noArches then
+		-- Dark wheel wells, showing as a gap over the top of each tyre.
+		local wells: { Shape } = {}
+		for _, w in wheelList do
+			table.insert(wells, disc(w.x, w.r - 1 + 0.07, 2 * w.r + 0.14, "dark"))
+		end
+		paint(wells)
+	end
+	local cabin = def.cabin
+	if cabin then
+		paint(hull("dark", cabin.top, cabin.bottom))
+		local d = def.driver
+		if d then
+			local x, y = d[1], d[2]
+			local helmet = disc(x, y, 0.4, "rider")
+			local visor = box(x + 0.12, y + 0.02, 0.18, 0.13, "accent")
+			helmet.neck = { x, y - 0.2 }
+			visor.neck = helmet.neck
+			paint({ helmet, box(x - 0.06, (y + cabin.bottom[2]) / 2, 0.3, math.max(0.05, y - cabin.bottom[2]), "rider") })
+			paint({ visor })
+		end
+		paint(hull("glass", cabin.top, cabin.bottom))
+	end
+	paint(def.trim)
+	for _, l in def.badge or {} do
+		paint(l)
+	end
+	return shapes
+end
+
+local TRACTOR_WHEELS = wheels({ x = -1.55, r = 1.45 }, { x = 1.9, r = 0.7 })
+local HATCH_WHEELS = wheels({ x = -1.9, r = 0.75 }, { x = 1.9, r = 0.75 })
+local COUPE_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
+local LIMO_WHEELS = wheels({ x = -3.0, r = 0.75 }, { x = 3.0, r = 0.75 })
+local PICKUP_WHEELS = wheels({ x = -1.9, r = 0.9 }, { x = 1.9, r = 0.9 })
+local MONSTER_WHEELS = wheels({ x = -2.0, r = 1.6 }, { x = 2.0, r = 1.6 })
+local CARGO_WHEELS = wheels({ x = -2.7, r = 0.75 }, { x = -1.7, r = 0.75 }, { x = 2.3, r = 0.75 })
+local SUPER_WHEELS = wheels({ x = -1.9, r = 0.75 }, { x = 1.9, r = 0.75 })
+local GT_WHEELS = wheels({ x = -1.9, r = 0.78 }, { x = 1.9, r = 0.78 })
+local SHADOW_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.85 })
+local NOVA_WHEELS = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 })
+local RIFT_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
+local KART_WHEELS = wheels({ x = -1.9, r = 0.6 }, { x = 1.9, r = 0.6 })
+
 local LIST: { Vehicle } = {
 	-- Common ---------------------------------------------------------------------------
 	{
@@ -245,22 +430,34 @@ local LIST: { Vehicle } = {
 		price = PRICE.Common,
 		body = { 40, 150, 40 },
 		accent = { 210, 170, 0 },
-		wheels = wheels({ x = -1.55, r = 1.45 }, { x = 1.9, r = 0.7 }),
+		wheels = TRACTOR_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(0.85, 0.35, 2.2, 0.95, "body"), -- hood
-			tri(1.95, -0.12, 2.45, 0.82, "tl", "body"), -- grille slope
-			box(-1.15, 0.4, 1.4, 1.1, "body"), -- cab base
-			bar(-2.75, 1.2, -0.75, 1.2, 0.3, "body"), -- rear fender
-			bar(-1.85, 0.95, -1.85, 2.3, 0.13, "accent"), -- cab frame
-			bar(-0.45, 0.95, -0.45, 2.3, 0.13, "accent"),
-			box(-1.15, 2.35, 1.7, 0.16, "accent"), -- roof
-			box(-1.15, 1.65, 1.2, 1.1, "glass"),
-			driver(-1.0, 1.7),
-			bar(1.3, 0.8, 1.3, 1.9, 0.18, "dark"), -- exhaust
-			box(1.3, 1.95, 0.3, 0.12, "dark"),
-			box(2.35, 0.55, 0.15, 0.25, "light"),
-		},
+		hub = "accent",
+		shapes = car(TRACTOR_WHEELS, {
+			noArches = true,
+			hull = {
+				-- Rounded hood.
+				hull("body", { -0.5, 0.85, 1.5, 0.82, 2.1, 0.72, 2.45, 0.5, 2.55, 0.2 }, { -0.5, -0.1, 2.3, -0.1, 2.55, 0.1 }),
+				-- Cab, with a roof that overhangs.
+				hull("body", { -1.9, 2.3, -0.5, 2.3, -0.25, 0.85 }, { -1.9, 0.1, -0.25, 0.1 }),
+				hull("accent", { -2.25, 2.4, -2.05, 2.52, -0.4, 2.52, -0.1, 2.4 }, { -2.25, 2.3, -0.1, 2.3 }),
+				{ bar(1.35, 0.8, 1.35, 1.85, 0.17, "accent"), bar(1.35, 1.85, 1.22, 2.05, 0.15, "accent") }, -- exhaust stack
+				arc("body", 0.24, -1.55, 0.45, 1.6, 25, 160, 7), -- rear fender
+			},
+			panels = {
+				hull("shade", { -0.3, 0.12, 2.5, 0.12 }, { -0.3, -0.1, 2.3, -0.1, 2.5, 0.08 }),
+				{ bar(-0.2, 0.72, 2.0, 0.66, 0.07, "shine") },
+			},
+			cabin = { top = { -1.75, 2.18, -0.6, 2.18, -0.4, 1.0 }, bottom = { -1.75, 1.0, -0.4, 1.0 } },
+			driver = { -0.95, 1.85 },
+			trim = {
+				bar(0.6, 0.5, 1.7, 0.47, 0.08, "dark"), -- hood vents
+				bar(0.6, 0.32, 1.7, 0.3, 0.08, "dark"),
+				bar(-0.2, 0.12, 2.3, 0.12, 0.07, "accent"),
+				box(2.36, 0.4, 0.2, 0.2, "light"),
+				box(-0.25, 2.2, 0.2, 0.14, "light"), -- work light
+			},
+		}),
 	},
 	{
 		id = "hatchback",
@@ -269,22 +466,40 @@ local LIST: { Vehicle } = {
 		price = PRICE.Common,
 		body = { 40, 90, 200 },
 		accent = { 170, 180, 190 },
-		wheels = wheels({ x = -1.9, r = 0.75 }, { x = 1.9, r = 0.75 }),
+		wheels = HATCH_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(0, 0.25, 4.7, 0.85, "body"), -- lower body
-			disc(-1.9, 0.0, 1.9, "body"), -- wheel arches
-			disc(1.9, 0.0, 1.9, "body"),
-			box(-0.7, 1.05, 2.3, 0.8, "body"), -- cabin
-			tri(0.45, 0.65, 1.6, 1.45, "bl", "body"), -- windscreen slope
-			tri(0.5, 0.72, 1.4, 1.32, "bl", "glass"),
-			box(-0.75, 1.05, 1.9, 0.55, "glass"),
-			bar(-0.4, 0.78, -0.4, 1.32, 0.1, "body"), -- door pillar
-			driver(0.1, 1.08),
-			bar(-2.35, 0.65, 2.35, 0.65, 0.07, "accent"), -- trim line
-			box(2.3, 0.45, 0.2, 0.25, "light"), -- headlight
-			box(-2.35, 0.5, 0.15, 0.25, "accent"), -- tail light
-		},
+		hub = "accent",
+		-- A chunky little city car: tall round roof, short nose, roof spoiler.
+		shapes = car(HATCH_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -2.85, 0.3, -2.77, 0.72, -2.4, 0.98, -1.95, 1.4, -1.6, 1.54, -0.7, 1.6, 0.1, 1.54, 0.55, 1.38, 1.3, 0.86, 2, 0.74, 2.67, 0.54, 2.9, 0.2 },
+					{ -2.85, 0, -2.64, -0.4, 2.67, -0.4, 2.9, -0.1 }
+				),
+				{ bar(-2.64, 1.55, -1.7, 1.55, 0.12, "body") }, -- roof spoiler
+			},
+			panels = {
+				hull("shade", { -2.8, -0.08, 2.86, -0.08 }, { -2.8, -0.15, -2.64, -0.4, 2.67, -0.4, 2.86, -0.15 }),
+				{ bar(-2.48, 0.72, 1.3, 0.72, 0.06, "shine"), bar(1.3, 0.72, 2.48, 0.5, 0.06, "shine") },
+			},
+			cabin = {
+				top = { -2.08, 0.9, -1.75, 1.34, -1.5, 1.42, -0.7, 1.46, 0.05, 1.41, 0.45, 1.27, 1.05, 0.86 },
+				bottom = { -2.08, 0.84, 1.05, 0.82 },
+			},
+			driver = { 0.05, 1.1 },
+			trim = {
+				bar(-0.55, 0.84, -0.6, 1.46, 0.12, "body"), -- pillars
+				bar(-1.5, 0.84, -1.6, 1.4, 0.1, "body"),
+				bar(-0.55, 0.65, -0.5, -0.05, 0.04, "shade"), -- door
+				bar(0.75, 0.65, 0.7, -0.05, 0.04, "shade"),
+				bar(-0.4, 0.5, -0.15, 0.5, 0.07, "accent"), -- handle
+				box(0.85, 0.88, 0.2, 0.14, "body"), -- mirror
+				bar(-0.95, -0.3, 0.95, -0.3, 0.07, "accent"), -- glow strip
+				bar(2.35, 0.46, 2.7, 0.34, 0.13, "light"),
+				bar(-2.7, 0.62, -2.75, 0.38, 0.11, "tail"),
+			},
+		}),
 	},
 	-- Rare -----------------------------------------------------------------------------
 	{
@@ -294,26 +509,44 @@ local LIST: { Vehicle } = {
 		price = PRICE.Rare,
 		body = { 150, 20, 60 },
 		accent = { 255, 210, 90 },
-		wheels = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 }),
+		wheels = COUPE_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(0, 0.2, 5, 0.75, "body"),
-			disc(-1.9, 0.0, 2.0, "body"),
-			disc(1.9, 0.0, 2.0, "body"),
-			box(-0.6, 0.9, 1.9, 0.65, "body"),
-			tri(0.35, 0.57, 1.7, 1.22, "bl", "body"), -- raked windscreen
-			tri(-2.2, 0.57, -1.55, 1.22, "br", "body"), -- fastback
-			tri(0.4, 0.63, 1.4, 1.12, "bl", "glass"),
-			box(-0.55, 0.92, 1.5, 0.45, "glass"),
-			driver(0.0, 0.95),
+		hub = "accent",
+		-- A classic long-nosed coupe: round haunches, a sweeping fastback and chrome.
+		shapes = car(COUPE_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -3.05, 0.3, -2.97, 0.6, -2.6, 0.8, -1.9, 0.98, -1.4, 1.2, -0.9, 1.34, -0.4, 1.37, 0.05, 1.27, 0.65, 0.88, 1.2, 0.86, 1.9, 0.84, 2.68, 0.68, 3.05, 0.42, 3.13, 0.15 },
+					{ -3.05, 0.05, -2.85, -0.35, 2.85, -0.35, 3.13, 0 }
+				),
+			},
+			panels = {
+				hull("shade", { -2.95, -0.02, 3.05, -0.02 }, { -2.95, -0.12, -2.85, -0.35, 2.85, -0.35, 3.05, -0.1 }),
+				line("shine", 0.06, { -2.77, 0.62, -1.9, 0.78, -1.2, 0.72, 1.2, 0.72, 1.9, 0.74, 2.77, 0.56 }),
+			},
+			cabin = {
+				top = { -1.75, 0.92, -1.3, 1.12, -0.85, 1.22, -0.4, 1.25, 0, 1.15, 0.45, 0.86 },
+				bottom = { -1.75, 0.86, 0.45, 0.82 },
+			},
+			driver = { -0.35, 1.0 },
+			trim = {
+				bar(-0.95, 0.84, -1, 1.24, 0.1, "body"), -- pillar
+				bar(-1.05, 0.05, 1.05, 0.05, 0.07, "accent"), -- chrome spear
+				bar(-2.95, 0.02, -3.07, 0.12, 0.14, "accent"), -- bumpers
+				bar(2.97, 0.0, 3.13, 0.12, 0.14, "accent"),
+				bar(1, 0.5, 1, 0.25, 0.07, "dark"), -- side vents
+				bar(0.82, 0.5, 0.82, 0.25, 0.07, "dark"),
+				disc(2.85, 0.42, 0.24, "light"),
+				disc(-2.87, 0.46, 0.18, "tail"),
+			},
 			-- The symbol on the door: a four-point star in a ring.
-			disc(-0.2, 0.2, 0.75, "accent"),
-			box(-0.2, 0.2, 0.42, 0.42, "dark", math.rad(45)),
-			box(-0.2, 0.2, 0.2, 0.62, "accent"),
-			box(-0.2, 0.2, 0.62, 0.2, "accent"),
-			box(2.45, 0.35, 0.15, 0.2, "light"),
-			box(-2.45, 0.4, 0.12, 0.2, "accent"),
-		},
+			badge = {
+				{ disc(-0.2, 0.36, 0.62, "accent") },
+				{ disc(-0.2, 0.36, 0.5, "dark") },
+				star("accent", -0.2, 0.36, 0.26),
+			},
+		}),
 	},
 	{
 		id = "stretchbike",
@@ -342,25 +575,45 @@ local LIST: { Vehicle } = {
 		name = "Grand Stretch",
 		rarity = "Rare",
 		price = PRICE.Rare,
-		body = { 30, 30, 40 },
+		body = { 46, 43, 66 },
 		accent = { 200, 200, 210 },
-		wheels = wheels({ x = -3.0, r = 0.75 }, { x = 3.0, r = 0.75 }),
+		wheels = LIMO_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(0, 0.25, 7.4, 0.85, "body"),
-			disc(-3.0, 0.0, 1.9, "body"),
-			disc(3.0, 0.0, 1.9, "body"),
-			box(-0.7, 1.05, 5.0, 0.75, "body"),
-			tri(1.8, 0.67, 2.9, 1.42, "bl", "body"),
-			tri(-3.7, 0.67, -3.2, 1.42, "br", "body"),
-			box(-2.2, 1.05, 1.0, 0.45, "glass"),
-			box(-1.0, 1.05, 1.0, 0.45, "glass"),
-			box(0.2, 1.05, 1.0, 0.45, "glass"),
-			tri(1.15, 0.82, 2.65, 1.28, "bl", "glass"),
-			driver(1.25, 1.05),
-			bar(-3.7, 0.35, 3.7, 0.35, 0.08, "accent"), -- chrome line
-			box(3.65, 0.4, 0.15, 0.25, "light"),
-		},
+		hub = "accent",
+		shapes = car(LIMO_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -4.0, 0.3, -3.92, 0.62, -3.5, 0.78, -3.15, 0.9, -2.8, 1.28, -2.45, 1.4, 1.1, 1.42, 1.5, 1.32, 2.15, 0.88, 3.1, 0.8, 3.65, 0.66, 3.95, 0.4, 4.02, 0.1 },
+					{ -4.0, 0.0, -3.85, -0.4, 3.8, -0.4, 4.02, -0.05 }
+				),
+				{ bar(-3.55, 0.75, -3.8, 1.25, 0.06, "accent") }, -- aerial
+			},
+			panels = {
+				hull("shade", { -3.92, -0.08, 3.95, -0.08 }, { -3.92, -0.2, -3.85, -0.4, 3.8, -0.4, 3.95, -0.15 }),
+				line("shine", 0.06, { -3.7, 0.66, -3.0, 0.72, 2.2, 0.72, 3.0, 0.68, 3.7, 0.52 }),
+			},
+			cabin = {
+				top = { -2.95, 0.92, -2.65, 1.2, -2.4, 1.28, 1.05, 1.3, 1.4, 1.2, 1.9, 0.88 },
+				bottom = { -2.95, 0.84, 1.9, 0.84 },
+			},
+			driver = { 1.0, 1.05 },
+			trim = {
+				bar(-2.0, 0.84, -2.0, 1.3, 0.13, "body"), -- pillars
+				bar(-1.1, 0.84, -1.1, 1.3, 0.13, "body"),
+				bar(-0.2, 0.84, -0.2, 1.3, 0.13, "body"),
+				bar(0.65, 0.84, 0.65, 1.3, 0.13, "body"),
+				bar(-1.1, 0.6, -1.1, 0.0, 0.04, "shade"), -- doors
+				bar(-0.2, 0.6, -0.2, 0.0, 0.04, "shade"),
+				bar(0.65, 0.6, 0.65, 0.0, 0.04, "shade"),
+				bar(-2.05, 0.2, 2.05, 0.2, 0.08, "accent"), -- chrome line
+				bar(-2.05, -0.3, 2.05, -0.3, 0.08, "glow"), -- light under the sills
+				bar(-3.84, 0.05, -3.98, 0.12, 0.13, "accent"), -- bumpers
+				bar(3.86, 0.0, 4.0, 0.08, 0.13, "accent"),
+				bar(3.62, 0.5, 3.86, 0.38, 0.13, "light"),
+				bar(-3.84, 0.52, -3.9, 0.32, 0.12, "tail"),
+			},
+		}),
 	},
 	{
 		id = "pickup",
@@ -369,21 +622,37 @@ local LIST: { Vehicle } = {
 		price = PRICE.Rare,
 		body = { 160, 90, 20 },
 		accent = { 170, 175, 180 },
-		wheels = wheels({ x = -1.9, r = 0.9 }, { x = 1.9, r = 0.9 }),
+		wheels = PICKUP_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(0.1, 0.45, 5.2, 0.9, "body"),
-			disc(-1.9, 0.1, 2.2, "body"),
-			disc(1.9, 0.1, 2.2, "body"),
-			box(0.65, 1.35, 1.5, 0.9, "body"), -- cab
-			tri(1.4, 0.9, 2.0, 1.8, "bl", "body"), -- windscreen slope
-			box(0.75, 1.4, 1.1, 0.55, "glass"),
-			driver(0.95, 1.4),
-			bar(-2.5, 0.9, -2.5, 1.35, 0.14, "accent"), -- bed walls
-			bar(-2.5, 1.35, -0.1, 1.35, 0.14, "accent"),
-			box(2.65, 0.6, 0.15, 0.3, "light"),
-			box(2.75, 0.15, 0.2, 0.3, "accent"), -- bumper
-		},
+		hub = "accent",
+		-- A lifted off-roader: open bed, roll bar with lamps, bull bar.
+		shapes = car(PICKUP_WHEELS, {
+			hull = {
+				hull("body", { -3.05, 1.05, 1.3, 1.05, 2.48, 1, 2.9, 0.85, 3, 0.5 }, { -3.05, 0.1, -2.9, -0.1, 2.9, -0.1, 3, 0.1 }),
+				hull("body", { -0.55, 1.75, -0.35, 1.92, 0.55, 1.92, 0.8, 1.8, 1.4, 1.05 }, { -0.55, 1, 1.4, 1 }),
+				line("accent", 0.14, { -1.6, 1.05, -0.95, 1.85, -0.6, 1.85 }), -- roll bar
+				line("accent", 0.13, { 2.95, 0.05, 3.2, 0.15, 3.2, 0.75, 2.95, 0.85 }), -- bull bar
+			},
+			panels = {
+				hull("shade", { -3, 0.2, 2.98, 0.2 }, { -3, 0.05, -2.9, -0.1, 2.9, -0.1, 2.98, 0.1 }),
+				{ bar(-3, 0.98, -0.6, 0.98, 0.1, "shade"), bar(1.3, 0.88, 2.64, 0.84, 0.06, "shine") }, -- bed rail, hood edge
+			},
+			cabin = {
+				top = { -0.4, 1.68, -0.28, 1.78, 0.5, 1.78, 0.72, 1.68, 1.18, 1.1 },
+				bottom = { -0.4, 1.08, 1.18, 1.08 },
+			},
+			driver = { 0.35, 1.42 },
+			trim = {
+				bar(0.02, 1.08, 0.02, 1.8, 0.1, "body"), -- pillar
+				bar(0.02, 0.9, 0.02, 0.25, 0.04, "shade"), -- door
+				bar(1.05, 0.9, 1, 0.25, 0.04, "shade"),
+				bar(0.15, 0.8, 0.4, 0.8, 0.08, "accent"), -- handle
+				bar(-0.95, 0.0, 0.95, 0.0, 0.13, "accent"), -- side step
+				disc(-0.82, 1.98, 0.24, "light"), -- lamps
+				box(2.8, 0.68, 0.18, 0.24, "light"),
+				box(-2.98, 0.72, 0.12, 0.3, "tail"),
+			},
+		}),
 	},
 	-- Epic -----------------------------------------------------------------------------
 	{
@@ -393,21 +662,44 @@ local LIST: { Vehicle } = {
 		price = PRICE.Epic,
 		body = { 200, 40, 160 },
 		accent = { 230, 230, 60 },
-		wheels = wheels({ x = -2.0, r = 1.8 }, { x = 2.0, r = 1.8 }),
-		shapes = {
-			box(0, 1.65, 4.6, 0.85, "body"),
-			box(-0.35, 2.45, 1.9, 0.8, "body"),
-			tri(0.6, 2.05, 1.3, 2.85, "bl", "body"),
-			box(-0.3, 2.45, 1.5, 0.5, "glass"),
-			driver(0.1, 2.45),
-			bar(-2.0, 0.8, -0.6, 1.25, 0.25, "accent"), -- suspension
-			bar(2.0, 0.8, 0.6, 1.25, 0.25, "accent"),
-			bar(-2.0, 0.8, -1.2, 1.3, 0.12, "dark"),
-			bar(2.0, 0.8, 1.2, 1.3, 0.12, "dark"),
-			box(0, 1.05, 2.0, 0.2, "dark"),
-			bar(-1.0, 2.9, 0.4, 2.9, 0.12, "accent"), -- roof lights
-			box(2.35, 1.8, 0.15, 0.3, "light"),
-		},
+		wheels = MONSTER_WHEELS,
+		solidWheels = true,
+		hub = "accent",
+		-- A pickup body jacked up over huge tyres on a tube frame with coil shocks.
+		shapes = car(MONSTER_WHEELS, {
+			noArches = true,
+			under = {
+				line("accent", 0.2, { -2.0, 0.6, -0.8, 1.0, 0.8, 1.0, 2.0, 0.6 }), -- frame
+				line("accent", 0.14, { -2.0, 0.6, -0.55, 1.7, 0, 1.0, 0.55, 1.7, 2.0, 0.6 }),
+			},
+			hull = {
+				hull(
+					"body",
+					{ -2.95, 2.5, -2.8, 2.75, 1.0, 2.72, 2.2, 2.62, 2.75, 2.4, 2.9, 2.0 },
+					{ -2.95, 2.1, -2.5, 1.8, -0.9, 1.55, 0.9, 1.55, 2.5, 1.8, 2.9, 1.9 }
+				),
+				hull("body", { -1.2, 2.75, -0.95, 3.4, -0.7, 3.5, 0.2, 3.5, 0.5, 3.36, 1.1, 2.72 }, { -1.2, 2.6, 1.1, 2.6 }),
+				{ bar(-0.8, 3.62, 0.25, 3.62, 0.14, "accent") }, -- lamp rail
+			},
+			panels = {
+				hull("shade", { -2.7, 2.0, -0.9, 1.78, 0.9, 1.78, 2.7, 2.0 }, { -2.7, 1.9, -0.9, 1.55, 0.9, 1.55, 2.7, 1.86 }),
+				-- Lightning slash down the side.
+				line("accent", 0.13, { -2.6, 2.45, -1.2, 2.2, -1.0, 2.42, 0.3, 2.1, 0.5, 2.36, 2.5, 2.12 }),
+			},
+			cabin = {
+				top = { -1.0, 2.85, -0.82, 3.28, -0.62, 3.36, 0.15, 3.36, 0.4, 3.26, 0.88, 2.78 },
+				bottom = { -1.0, 2.76, 0.88, 2.74 },
+			},
+			driver = { 0.05, 3.03 },
+			trim = {
+				bar(-0.35, 2.75, -0.35, 3.38, 0.11, "body"), -- pillar
+				box(-0.65, 3.66, 0.2, 0.2, "light"), -- lamps
+				box(-0.28, 3.66, 0.2, 0.2, "light"),
+				box(0.1, 3.66, 0.2, 0.2, "light"),
+				box(2.68, 2.2, 0.16, 0.26, "light"),
+				box(-2.85, 2.4, 0.12, 0.26, "tail"),
+			},
+		}),
 	},
 	{
 		id = "cargo",
@@ -416,23 +708,44 @@ local LIST: { Vehicle } = {
 		price = PRICE.Epic,
 		body = { 200, 60, 30 },
 		accent = { 60, 120, 200 },
-		wheels = wheels({ x = -2.7, r = 0.75 }, { x = -1.7, r = 0.75 }, { x = 2.3, r = 0.75 }),
+		wheels = CARGO_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(-1.1, 1.4, 4.6, 2.1, "accent"), -- container
-			bar(-3.4, 0.9, -3.4, 2.45, 0.1, "dark"),
-			bar(-2.2, 0.35, -2.2, 2.45, 0.08, "dark"),
-			bar(-1.0, 0.35, -1.0, 2.45, 0.08, "dark"),
-			bar(0.2, 0.35, 0.2, 2.45, 0.08, "dark"),
-			box(-0.5, 0.15, 6.0, 0.3, "dark"), -- chassis
-			box(2.05, 0.9, 1.3, 1.7, "body"), -- cab
-			tri(2.7, 0.9, 3.1, 1.75, "bl", "body"), -- sloped nose
-			box(2.05, 1.95, 1.3, 0.35, "body"), -- roof fairing
-			box(2.3, 1.25, 0.8, 0.6, "glass"),
-			driver(2.3, 1.25),
-			disc(2.3, 0.0, 1.8, "body"), -- arch
-			box(3.05, 0.45, 0.15, 0.3, "light"),
-		},
+		-- A long-haul truck: ribbed container, sleeper cab with a wind deflector.
+		shapes = car(CARGO_WHEELS, {
+			hull = {
+				hull("accent", { -3.5, 2.5, 0.85, 2.5 }, { -3.5, 0.4, 0.85, 0.4 }), -- container
+				hull("body", { 1.05, 2.3, 1.4, 2.32, 2.0, 2.0, 2.4, 1.85, 2.85, 1.0, 3.15, 0.85, 3.25, 0.5 }, { 1.05, -0.1, 3.1, -0.35, 3.25, -0.2 }),
+				{ bar(-3.4, 0.2, 1.2, 0.2, 0.3, "body") }, -- chassis
+				{ bar(0.96, 0.6, 0.96, 2.35, 0.1, "accent") }, -- exhaust stack
+			},
+			panels = {
+				{
+					bar(-3.45, 2.38, 0.8, 2.38, 0.1, "shadeAccent"), -- container rails
+					box(-1.325, 0.5, 4.35, 0.2, "shadeAccent"),
+				},
+				-- Ribs.
+				{
+					box(-2.95, 1.45, 0.08, 1.7, "shadeAccent"),
+					box(-2.4, 1.45, 0.08, 1.7, "shadeAccent"),
+					box(-1.85, 1.45, 0.08, 1.7, "shadeAccent"),
+					box(-1.3, 1.45, 0.08, 1.7, "shadeAccent"),
+					box(-0.75, 1.45, 0.08, 1.7, "shadeAccent"),
+					box(-0.2, 1.45, 0.08, 1.7, "shadeAccent"),
+					box(0.35, 1.45, 0.08, 1.7, "shadeAccent"),
+				},
+			},
+			cabin = { top = { 1.7, 1.78, 2.28, 1.76, 2.62, 1.12 }, bottom = { 1.7, 1.1, 2.62, 1.1 } },
+			driver = { 2.05, 1.42 },
+			trim = {
+				bar(1.55, 1.85, 1.55, 0.65, 0.04, "shade"), -- door
+				bar(1.7, 0.9, 1.95, 0.9, 0.08, "light"), -- handle
+				bar(1.15, 2.1, 1.8, 1.95, 0.07, "shine"),
+				bar(-1.1, -0.02, 1.2, -0.02, 0.08, "accent"), -- side guard
+				box(3.12, 0.55, 0.16, 0.24, "light"),
+				box(-3.44, 0.3, 0.12, 0.24, "tail"),
+				box(1.3, 2.36, 0.2, 0.1, "light"), -- marker lamp
+			},
+		}),
 	},
 	{
 		id = "train",
@@ -471,22 +784,39 @@ local LIST: { Vehicle } = {
 		price = PRICE.Legendary,
 		body = { 220, 30, 30 },
 		accent = { 255, 200, 60 },
-		wheels = wheels({ x = -1.9, r = 0.75 }, { x = 1.9, r = 0.75 }),
+		wheels = SUPER_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(-0.4, 0.15, 4.2, 0.6, "body"),
-			tri(1.7, -0.15, 2.7, 0.45, "bl", "body"), -- wedge nose
-			disc(-1.9, -0.05, 1.8, "body"),
-			disc(1.9, -0.05, 1.8, "body"),
-			tri(0.0, 0.45, 1.7, 0.95, "bl", "body"), -- windscreen
-			tri(-2.4, 0.45, 0.0, 0.95, "br", "body"), -- fastback
-			tri(0.1, 0.5, 1.3, 0.85, "bl", "glass"),
-			driver(-0.15, 0.75),
-			bar(-2.75, 1.1, -1.9, 1.1, 0.12, "accent"), -- wing
-			bar(-2.4, 1.1, -2.2, 0.55, 0.1, "accent"),
-			bar(-2.5, -0.05, 2.4, -0.05, 0.07, "accent"), -- side stripe
-			box(2.4, 0.25, 0.3, 0.1, "light"),
-		},
+		hub = "accent",
+		-- An original mid-engined wedge: cab far forward, open side duct that spirals
+		-- back to the engine, tall wing on swept struts.
+		shapes = car(SUPER_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -2.95, 0.5, -2.85, 0.72, -1.9, 0.82, -1.1, 0.98, -0.5, 1.1, 0, 1.08, 0.5, 0.95, 1.2, 0.72, 1.9, 0.66, 2.56, 0.42, 3.05, 0.08, 3.25, -0.18 },
+					{ -2.95, 0.1, -2.64, -0.3, -2, -0.45, 3, -0.45, 3.25, -0.25 }
+				),
+				hull("accent", { -3.3, 1.42, -3.05, 1.42, -1.9, 1.32 }, { -3.3, 1.32, -1.9, 1.24 }), -- wing
+				{ bar(-2.56, 0.7, -2.9, 1.3, 0.11, "accent"), bar(-2, 0.75, -2.32, 1.28, 0.11, "accent") },
+			},
+			panels = {
+				hull("shade", { -2.72, -0.15, 0.4, -0.2, 3.2, -0.24 }, { -2.72, -0.25, -2, -0.45, 3, -0.45, 3.2, -0.28 }),
+				line("shine", 0.06, { -2.8, 0.62, -1.9, 0.72, -1.3, 0.7, 0.8, 0.62, 1.9, 0.56, 2.56, 0.3 }),
+				hull("dark", { -1.05, 0.58, 0, 0.32, 0.35, 0.02 }, { -1.05, 0.1, -0.4, -0.02, 0.35, 0 }), -- side duct
+			},
+			cabin = { top = { -0.75, 0.86, -0.45, 1, 0, 0.98, 0.45, 0.86, 1.05, 0.68 }, bottom = { -0.75, 0.74, 1.05, 0.64 } },
+			driver = { 0.0, 0.8 },
+			trim = {
+				bar(-0.95, 0.42, -0.25, 0.28, 0.07, "accent"), -- blades in the duct
+				bar(-0.95, 0.24, 0, 0.13, 0.07, "accent"),
+				bar(-1.65, 0.88, -1.25, 0.8, 0.06, "dark"), -- engine louvres
+				bar(-1.45, 0.94, -1.05, 0.87, 0.06, "dark"),
+				bar(-1, -0.36, 1, -0.36, 0.08, "accent"), -- glow strip
+				bar(2.4, 0.36, 2.9, 0.12, 0.09, "light"),
+				bar(-2.88, 0.6, -2.88, 0.36, 0.12, "tail"),
+				bar(-2.8, 0.08, -2.92, 0.08, 0.16, "accent"), -- exhaust
+			},
+		}),
 	},
 	{
 		id = "aurora",
@@ -495,46 +825,74 @@ local LIST: { Vehicle } = {
 		price = PRICE.Legendary,
 		body = { 230, 230, 235 },
 		accent = { 0, 190, 255 },
-		wheels = wheels({ x = -1.9, r = 0.78 }, { x = 1.9, r = 0.78 }),
+		wheels = GT_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(0, 0.2, 5.0, 0.7, "body"),
-			disc(-1.9, 0.3, 1.9, "body"), -- rounded haunches
-			disc(1.9, 0.25, 1.8, "body"),
-			box(-0.6, 0.75, 1.6, 0.55, "body"),
-			tri(0.2, 0.47, 1.4, 1.02, "bl", "body"),
-			tri(-2.4, 0.47, -1.4, 1.02, "br", "body"),
-			tri(0.25, 0.52, 1.15, 0.92, "bl", "glass"),
-			box(-0.6, 0.78, 1.3, 0.35, "glass"),
-			driver(-0.1, 0.8),
-			bar(-2.5, 0.05, 2.5, 0.05, 0.1, "accent"),
-			bar(1.2, 0.4, 2.3, 0.4, 0.08, "accent"), -- hood vent
-			box(2.5, 0.35, 0.12, 0.2, "light"),
-		},
+		hub = "accent",
+		-- A flowing grand tourer: one unbroken curve nose to tail, a glass teardrop and a
+		-- ribbon of light that runs the whole side.
+		shapes = car(GT_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -3.15, 0.42, -2.9, 0.62, -2.4, 0.8, -1.8, 0.88, -1.3, 1, -0.8, 1.14, -0.3, 1.18, 0.15, 1.1, 0.8, 0.82, 1.4, 0.8, 1.9, 0.78, 2.48, 0.64, 2.95, 0.36, 3.15, 0.02 },
+					{ -3.15, 0.32, -2.9, -0.1, -2.48, -0.42, 2.85, -0.42, 3.15, -0.12 }
+				),
+			},
+			panels = {
+				hull("shade", { -2.85, -0.12, 0, -0.22, 3.08, -0.14 }, { -2.85, -0.16, -2.48, -0.42, 2.85, -0.42, 3.08, -0.18 }),
+				line("accent", 0.09, { -2.9, 0.45, -2.16, 0.7, -1.6, 0.68, -1.1, 0.45, -0.4, 0.2, 0.4, 0.16, 1, 0.42, 1.5, 0.66, 2, 0.66, 2.72, 0.42 }),
+			},
+			cabin = {
+				top = { -1.65, 0.82, -1.2, 0.93, -0.75, 1.04, -0.3, 1.07, 0.1, 1, 0.65, 0.76 },
+				bottom = { -1.65, 0.76, -0.8, 0.66, 0.65, 0.72 },
+			},
+			driver = { -0.2, 0.86 },
+			trim = {
+				bar(-0.7, 0.68, -0.85, 1.04, 0.08, "body"), -- pillar
+				bar(-1, -0.33, 1, -0.33, 0.07, "accent"), -- glow strip
+				bar(2.56, 0.5, 2.96, 0.24, 0.08, "light"),
+				bar(-3.1, 0.4, -2.85, 0.52, 0.1, "tail"),
+				bar(-2.56, -0.22, -2.8, -0.18, 0.12, "accent"), -- exhaust
+			},
+		}),
 	},
 	{
 		id = "shadow",
 		name = "Shadow Interceptor",
 		rarity = "Legendary",
 		price = PRICE.Legendary,
-		body = { 25, 25, 35 },
+		body = { 42, 40, 58 },
 		accent = { 255, 90, 20 },
-		wheels = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.85 }),
+		wheels = SHADOW_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(-0.3, 0.3, 4.6, 0.8, "body"),
-			tri(1.9, -0.1, 2.9, 0.7, "bl", "body"), -- long armoured nose
-			bar(-2.2, 0.0, 2.6, 0.0, 0.5, "body"), -- skirt
-			box(-0.5, 1.0, 1.4, 0.6, "body"),
-			tri(0.2, 0.7, 1.6, 1.3, "bl", "body"),
-			tri(0.25, 0.75, 1.3, 1.2, "bl", "glass"),
-			driver(-0.2, 1.05),
-			tri(-2.8, 0.7, -1.4, 1.75, "bl", "body"), -- tail fin
-			bar(-2.75, 1.7, -2.75, 0.75, 0.12, "accent"),
-			box(-2.7, 0.35, 0.3, 0.4, "accent"), -- jet exhaust glow
-			bar(-2.6, -0.05, 2.6, -0.05, 0.08, "accent"),
-			box(2.6, 0.45, 0.3, 0.1, "accent"), -- headlight strip
-		},
+		hub = "accent",
+		-- An original stealth coupe: flat facets, a chopped tail and hot orange seams.
+		shapes = car(SHADOW_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -3.05, 0.85, -2.9, 1, -1.2, 1.32, -0.2, 1.38, 0.95, 0.9, 2.32, 0.76, 3.05, 0.4, 3.2, 0.1 },
+					{ -3.05, 0.45, -2.72, -0.4, 2.72, -0.4, 3.2, 0 }
+				),
+			},
+			panels = {
+				hull("shade", { -2.85, 0, 0, 0.12, 3.12, 0 }, { -2.85, -0.1, -2.72, -0.4, 2.72, -0.4, 3.12, -0.06 }), -- lower armour
+				hull("shine", { -2.85, 0.9, -1.9, 1.02, -1.1, 0.78, 0.95, 0.74, 2.24, 0.7 }, { -2.85, 0.86, -1.1, 0.7, 2.24, 0.64 }), -- shoulder facet
+			},
+			cabin = { top = { -1.35, 1, -1.1, 1.2, -0.25, 1.25, 0.6, 0.9 }, bottom = { -1.35, 0.9, 0.6, 0.86 } },
+			driver = { -0.25, 1.02 },
+			trim = {
+				bar(-0.75, 0.88, -0.85, 1.22, 0.12, "body"), -- pillar
+				bar(-1, 0.2, -0.3, 0.42, 0.07, "accent"), -- glowing seams
+				bar(-0.3, 0.42, 0.6, 0.42, 0.07, "accent"),
+				bar(0.6, 0.42, 1, 0.26, 0.07, "accent"),
+				bar(-1, -0.3, 1, -0.3, 0.08, "accent"),
+				bar(1.2, 0.78, 2.16, 0.68, 0.05, "accent"),
+				bar(-2.96, 0.86, -2.92, 0.4, 0.12, "accent"), -- tail light bar
+				bar(2.64, 0.52, 3.02, 0.3, 0.09, "accent"), -- headlight strip
+				bar(-2.48, 0.62, -1.7, 0.74, 0.05, "dark"), -- louvres
+			},
+		}),
 	},
 	-- Secret (unlocked by achievements; never sold or in loot boxes) -------------------
 	{
@@ -569,22 +927,43 @@ local LIST: { Vehicle } = {
 		body = { 255, 110, 30 },
 		accent = { 255, 225, 120 },
 		-- A rocket dragster: giant back wheel, tiny front wheel, glowing exhaust.
-		wheels = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 }),
+		wheels = NOVA_WHEELS,
 		solidWheels = true,
-		shapes = {
-			bar(-1.9, 0.3, 2.9, -0.45, 0.32, "body"), -- long low chassis
-			tri(1.6, -0.6, 3.1, -0.15, "bl", "body"), -- needle nose
-			box(-1.5, 1.95, 2.2, 0.6, "body"), -- rocket riding over the back wheel
-			tri(-0.4, 1.65, 0.4, 2.25, "bl", "body"), -- rocket cone
-			box(-2.75, 1.95, 0.3, 0.5, "light"), -- exhaust glow
-			bar(-3.05, 1.95, -3.6, 1.95, 0.3, "accent"), -- flame
-			bar(-1.0, 1.65, -0.5, 0.25, 0.14, "accent"), -- struts
-			bar(-2.0, 1.65, -1.9, 0.9, 0.14, "accent"),
-			box(0.1, 0.45, 1.0, 0.45, "dark"), -- cockpit
-			tri(0.6, 0.25, 1.4, 0.8, "bl", "glass"),
-			driver(0.1, 0.7),
-			box(2.95, -0.35, 0.2, 0.1, "light"),
-		},
+		hub = "accent",
+		shapes = car(NOVA_WHEELS, {
+			noArches = true,
+			under = {
+				{ bar(-1.2, 1.7, -0.6, 0.3, 0.15, "accent"), bar(-0.3, 1.7, 0.1, 0.5, 0.13, "accent") }, -- rocket struts
+				-- Flame: three tongues, longest in the middle.
+				{
+					tri(-3.75, 1.98, -2.85, 2.2, "br", "accent"),
+					tri(-3.75, 1.76, -2.85, 1.98, "tr", "accent"),
+				},
+			},
+			hull = {
+				-- Long low chassis that tapers to a needle.
+				hull("body", { -1.9, 0.55, -0.6, 0.6, 0.6, 0.42, 1.9, -0.05, 2.7, -0.35, 3.2, -0.55 }, { -1.9, 0.1, 0.5, -0.45, 3.2, -0.62 }),
+				-- Rocket riding over the back wheel.
+				hull("body", { -2.7, 2.22, -2.4, 2.32, -0.9, 2.34, -0.3, 2.24, 0.3, 2.08, 0.6, 1.98 }, { -2.7, 1.74, -2.4, 1.64, -0.9, 1.62, -0.3, 1.72, 0.3, 1.88, 0.6, 1.98 }),
+				{ tri(-2.75, 2.28, -1.9, 2.85, "br", "body") }, -- fin
+				{ box(-2.78, 1.98, 0.2, 0.42, "accent") }, -- nozzle
+			},
+			panels = {
+				hull("shade", { -2.6, 1.82, -0.9, 1.8, 0.2, 1.88 }, { -2.6, 1.7, -2.4, 1.66, -0.9, 1.64, 0.2, 1.86 }),
+				{
+					bar(-2.35, 2.2, -0.6, 2.2, 0.06, "shine"),
+					box(-0.55, 1.98, 0.14, 0.6, "accent"), -- bands
+					box(-2.0, 1.98, 0.14, 0.66, "accent"),
+					bar(0.6, 0.25, 2.6, -0.42, 0.07, "accent"),
+				},
+			},
+			cabin = { top = { -0.45, 0.62, -0.3, 1.02, 0.1, 1.08, 0.5, 0.88, 1.1, 0.3 }, bottom = { -0.45, 0.4, 1.1, 0.2 } },
+			driver = { 0.05, 0.74 },
+			trim = {
+				bar(-2.9, 1.98, -3.15, 1.98, 0.18, "light"), -- white-hot core
+				bar(2.75, -0.45, 2.95, -0.52, 0.08, "light"),
+			},
+		}),
 	},
 	{
 		id = "specter",
@@ -667,22 +1046,43 @@ local LIST: { Vehicle } = {
 		body = { 0, 220, 255 },
 		accent = { 255, 40, 200 },
 		-- An angular car that looks split, its magenta copy sliding out from the cyan.
-		wheels = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 }),
+		wheels = RIFT_WHEELS,
 		solidWheels = true,
-		shapes = {
-			box(-0.25, 0.45, 4.4, 0.35, "accent"), -- the glitch copy, offset
-			tri(1.85, 0.3, 2.85, 0.7, "bl", "accent"),
-			box(-0.4, 0.2, 4.4, 0.5, "body"),
-			tri(1.8, -0.05, 2.8, 0.45, "bl", "body"), -- wedge nose
-			tri(-0.1, 0.45, 1.6, 1.05, "bl", "body"), -- screen
-			tri(-2.6, 0.45, -0.1, 1.05, "br", "body"), -- fastback
-			tri(0.0, 0.5, 1.25, 0.95, "bl", "glass"),
-			driver(-0.25, 0.8),
-			bar(-1.4, 1.2, -0.2, 1.2, 0.1, "accent"), -- roof glitch slivers
-			bar(-2.9, 0.75, -2.1, 0.75, 0.12, "accent"),
-			bar(-2.7, 1.15, -2.1, 1.15, 0.12, "body"), -- split wing
-			box(2.6, 0.3, 0.25, 0.1, "light"),
-		},
+		hub = "accent",
+		shapes = car(RIFT_WHEELS, {
+			-- The glitch copy, slipped up and back.
+			under = {
+				hull(
+					"accent",
+					{ -3.2, 0.72, -2.95, 0.98, -0.6, 1.34, 0, 1.32, 1.4, 0.95, 2.9, 0.45 },
+					{ -3.2, 0.5, -2.85, 0.2, 2.9, 0.2 }
+				),
+			},
+			hull = {
+				hull(
+					"body",
+					{ -2.85, 0.55, -2.6, 0.82, -0.4, 1.18, 0.15, 1.16, 1.2, 0.8, 2, 0.7, 2.85, 0.32, 3.2, -0.1 },
+					{ -2.85, 0.2, -2.45, -0.42, 2.85, -0.42, 3.2, -0.2 }
+				),
+			},
+			panels = {
+				hull("shade", { -2.75, -0.1, 0, 0, 3.13, -0.16 }, { -2.75, -0.12, -2.45, -0.42, 2.85, -0.42, 3.13, -0.22 }),
+				-- The rift: a jagged magenta tear right through the car.
+				line("accent", 0.13, { -0.95, 1.05, -0.6, 0.55, -0.95, 0.3, -0.5, -0.4 }),
+				{
+					bar(-3, 0.62, -2.22, 0.62, 0.09, "accent"), -- slices out of place
+					bar(1.75, 0.55, 2.53, 0.4, 0.07, "accent"),
+				},
+			},
+			cabin = { top = { -0.6, 0.98, -0.35, 1.08, 0.12, 1.06, 0.95, 0.78 }, bottom = { -0.45, 0.72, 0.95, 0.7 } },
+			driver = { 0.05, 0.88 },
+			trim = {
+				bar(0.1, 0.35, 1, 0.25, 0.05, "shine"),
+				bar(-0.2, -0.32, 1.05, -0.32, 0.08, "accent"),
+				bar(2.53, 0.38, 2.91, 0.14, 0.09, "light"),
+				bar(-2.75, 0.55, -2.75, 0.28, 0.11, "tail"),
+			},
+		}),
 	},
 	{
 		id = "trophy",
@@ -692,22 +1092,39 @@ local LIST: { Vehicle } = {
 		body = { 255, 195, 40 },
 		accent = { 230, 60, 60 },
 		-- A go-kart built round a giant trophy cup.
-		wheels = wheels({ x = -1.9, r = 0.6 }, { x = 1.9, r = 0.6 }),
+		wheels = KART_WHEELS,
 		solidWheels = true,
-		shapes = add({
-			bar(-2.3, -0.3, 2.5, -0.3, 0.3, "accent"), -- low frame
-			tri(1.6, -0.45, 2.7, 0.15, "bl", "accent"), -- nose
-			box(-1.7, 0.05, 1.1, 0.35, "body"), -- trophy base
-			bar(-1.7, 0.2, -1.7, 0.75, 0.22, "body"), -- stem
-			box(-1.7, 1.45, 1.3, 1.0, "body"), -- cup
-			tri(-2.35, 0.75, -1.7, 0.95, "tr", "body"),
-			tri(-1.7, 0.75, -1.05, 0.95, "tl", "body"),
-			bar(-2.35, 1.7, -2.6, 1.3, 0.12, "body"), -- handles
-			bar(-1.05, 1.7, -0.8, 1.3, 0.12, "body"),
-			bar(-2.35, 1.95, -1.05, 1.95, 0.1, "accent"), -- rim stripe
-			bar(0.9, 0.0, 1.2, 0.75, 0.1, "dark"), -- steering column
-			bar(1.05, 0.75, 1.35, 0.65, 0.12, "dark"),
-		}, rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15)),
+		shapes = add(car(KART_WHEELS, {
+			noArches = true,
+			hull = {
+				-- Low tub with a kicked-up nose.
+				hull(
+					"accent",
+					{ -2.5, 0.0, -2.3, 0.12, 0.2, 0.0, 1.1, 0.05, 1.7, 0.42, 2.3, 0.25, 2.85, -0.2 },
+					{ -2.5, -0.2, -2.3, -0.45, 2.6, -0.45, 2.85, -0.3 }
+				),
+				-- The cup: flared bowl, stem and stepped base.
+				hull("body", { -2.5, 2.05, -0.9, 2.05 }, { -2.5, 1.9, -2.3, 1.2, -2.0, 0.85, -1.7, 0.78, -1.4, 0.85, -1.1, 1.2, -0.9, 1.9 }),
+				{ bar(-1.7, 0.4, -1.7, 0.85, 0.24, "body"), box(-1.7, 0.42, 0.75, 0.16, "body"), box(-1.7, 0.24, 1.15, 0.24, "body") },
+				line("body", 0.12, { -2.4, 1.85, -2.85, 1.75, -2.8, 1.4, -2.3, 1.2 }), -- handles
+				line("body", 0.12, { -1.0, 1.85, -0.55, 1.75, -0.6, 1.4, -1.1, 1.2 }),
+				line("accent", 0.13, { 0.75, 0.1, 1.15, 0.72, 1.35, 0.66 }), -- steering
+			},
+			panels = {
+				hull("shadeAccent", { -2.4, -0.25, 2.75, -0.25 }, { -2.4, -0.35, -2.3, -0.45, 2.6, -0.45, 2.75, -0.36 }),
+				{
+					bar(-2.2, 1.9, -2.0, 1.15, 0.12, "light"), -- gleam
+					bar(-2.42, 2.0, -0.98, 2.0, 0.1, "shine"),
+					bar(1.75, 0.28, 2.5, 0.0, 0.08, "body"),
+				},
+				star("accent", -1.6, 1.45, 0.38),
+			},
+			trim = {
+				bar(-1.2, -0.33, 1.3, -0.33, 0.07, "body"),
+				box(2.6, -0.1, 0.16, 0.12, "light"),
+				bar(-0.75, 0.1, -0.95, 0.75, 0.2, "dark"), -- seat back
+			},
+		}), rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15)),
 	},
 }
 

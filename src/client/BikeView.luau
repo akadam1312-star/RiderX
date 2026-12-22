@@ -133,11 +133,18 @@ end
 local BODY_DEPTH = 1.1
 local RIDER_DEPTH = 1.25
 local WHEEL_DEPTH = 1.4
+-- Cars are painted in layers (Shape.layer): each is this much deeper than the one before,
+-- so details sit proud of the panel behind them, and all stay behind the wheels.
+local LAYER_DEPTH = 0.9
+local LAYER_STEP = 0.03
 
 local DARK = Color3.fromRGB(18, 18, 22)
 local LIGHT = Color3.fromRGB(225, 235, 235)
 local GLASS = Color3.fromRGB(40, 90, 110)
 local RIDER = Color3.fromRGB(150, 160, 165) -- dim: the rider shouldn't outshine the track
+local TAIL = Color3.fromRGB(235, 45, 45)
+local WHITE = Color3.new(1, 1, 1)
+local BLACK = Color3.new(0, 0, 0)
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
@@ -195,6 +202,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		light = LIGHT,
 		glass = GLASS,
 		rider = RIDER,
+		shade = rgb(spec.body):Lerp(BLACK, 0.45),
+		shine = rgb(spec.body):Lerp(WHITE, 0.35),
+		shadeAccent = rgb(spec.accent):Lerp(BLACK, 0.3),
+		tail = TAIL,
+		glow = rgb(spec.accent):Lerp(BLACK, 0.35),
 	}
 
 	local seeThrough = spec.seeThrough or 0
@@ -202,9 +214,16 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		local firstPart = #view.parts + 1
 		local color = if isGhost then Theme.ghost else colors[shape.c]
 		local outline = if shape.outline ~= nil then shape.outline else (shape.c == "body" or shape.c == "accent")
-		-- Riders, drivers and their visors (never outlined) sit in front of the body.
-		local front = shape.outline == false
-		local depth = if front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0) else BODY_DEPTH
+		local layer = shape.layer
+		if isGhost and layer and not outline then
+			continue -- ghosts are a plain silhouette: stacked see-through details would muddy it
+		end
+		-- Riders and their visors (never outlined) sit in front of the body.
+		local front = shape.outline == false or layer ~= nil
+		local depth = if layer
+			then LAYER_DEPTH + layer * LAYER_STEP
+			elseif front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0)
+			else BODY_DEPTH
 		local part: BasePart
 		local offset: CFrame
 		if shape.kind == "bar" then
@@ -249,7 +268,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			offset = CFrame.new(shape.x, shape.y, 0) * flip * turn
 		else
 			local dia = shape.w or 1
-			part = newPart(model, `Disc{i}`, Vector3.new(depth + 0.05, dia, dia), color, Enum.PartType.Cylinder)
+			part = newPart(model, `Disc{i}`, Vector3.new(if layer then depth else depth + 0.05, dia, dia), color, Enum.PartType.Cylinder)
 			offset = CFrame.new(shape.x, shape.y, 0) * WHEEL_TURN
 		end
 		if shape.c == "dark" and not isGhost then
@@ -273,7 +292,8 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 	-- Wheels: a soft white rim made of short segments (so you see through to the frame
 	-- on bikes), spokes that turn so spin reads, and on cars a dark tyre behind the rim.
 	-- A wheel of radius r sits at y = r - R so it still meets the ground.
-	local spokeColor = if isGhost then Theme.ghost else colors.body
+	local hub: Vehicles.ColorKey = spec.hub or ("body" :: Vehicles.ColorKey)
+	local spokeColor = if isGhost then Theme.ghost else colors[hub]
 	local solid = spec.solidWheels == true
 	for i, w in spec.wheels do
 		local r = w.r
@@ -296,13 +316,13 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			local tyre = newPart(model, `Tyre{i}`, Vector3.new(WHEEL_DEPTH - 0.05, 2 * r - 0.1, 2 * r - 0.1), Theme.background, Enum.PartType.Cylinder)
 			tyre.Material = Enum.Material.SmoothPlastic
 			addPart(view, tyre, CFrame.new(axle) * WHEEL_TURN, false)
-			local cap = newPart(model, `Hubcap{i}`, Vector3.new(WHEEL_DEPTH + 0.05, r * 0.7, r * 0.7), spokeColor, Enum.PartType.Cylinder)
+			local cap = newPart(model, `Hubcap{i}`, Vector3.new(WHEEL_DEPTH + 0.05, r * 0.55, r * 0.55), spokeColor, Enum.PartType.Cylinder)
 			cap.Transparency = 0.5
 			addPart(view, cap, CFrame.new(axle) * WHEEL_TURN, false)
 			view.baseTransparency[#view.parts] = 0.5
 		end
-		local spokes = if solid then 1 else 3
-		local spokeLen = if solid then r * 0.7 else 2 * (r - rimT)
+		local spokes = 3
+		local spokeLen = 2 * (r - rimT)
 		for k = 1, spokes do
 			local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, WHEEL_DEPTH + 0.1), spokeColor)
 			addPart(view, spoke, CFrame.new(axle), false)
