@@ -55,7 +55,8 @@ print("  ok  track lists")
 
 assert(MusicMix.levelMode(0) == "levels" and MusicMix.levelMode(nil) == "levels", "tutorial plays the main list")
 assert(MusicMix.levelMode(1) == "levels1" and MusicMix.levelMode(10) == "levels1", "levels 1-10")
-assert(MusicMix.levelMode(11) == "levels2" and MusicMix.levelMode(20) == "levels2", "levels 11-20")
+assert(MusicMix.levelMode(11) == "levels2" and MusicMix.levelMode(15) == "levels2", "levels 11-15")
+assert(MusicMix.levelMode(16) == "levels2b" and MusicMix.levelMode(20) == "levels2b", "levels 16-20")
 assert(MusicMix.levelMode(21) == "levels3" and MusicMix.levelMode(30) == "levels3", "levels 21-30")
 if #MusicConfig.tracks.levels1 == 0 then
 	assert(MusicMix.playlist("levels1") == MusicConfig.tracks.levels, "an empty group falls back to the theme")

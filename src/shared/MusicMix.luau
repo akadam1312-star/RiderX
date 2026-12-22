@@ -62,8 +62,10 @@ function MusicMix.levelMode(levelNumber: number?): MusicConfig.Mode
 		return "levels"
 	elseif levelNumber <= 10 then
 		return "levels1"
-	elseif levelNumber <= 20 then
+	elseif levelNumber <= 15 then
 		return "levels2"
+	elseif levelNumber <= 20 then
+		return "levels2b"
 	end
 	return "levels3"
 end
