@@ -8,11 +8,10 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-<<<<<<< HEAD
 Config.BUILD = "v0.70"
 =======
-Config.BUILD = "v0.69"
->>>>>>> origin/claude/project-thread-dqlwi7
+Config.BUILD = "v0.67"
+>>>>>>> origin/claude/project-thread-nl0cv0
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.

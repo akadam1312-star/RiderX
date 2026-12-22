@@ -4,7 +4,7 @@
 
 local WinAnims = {}
 
-export type Id = "monster" | "reassemble" | "squish" | "breakthrough"
+export type Id = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole"
 
 export type WinAnim = {
 	id: Id,
@@ -15,9 +15,13 @@ export type WinAnim = {
 
 WinAnims.LIST = {
 	{ id = "squish", name = "Squish", price = 40, blurb = "The bar falls and squishes you flat" },
+	{ id = "fireworks", name = "Fireworks", price = 45, blurb = "Pop a wheelie under a fireworks show" },
 	{ id = "breakthrough", name = "Breakthrough", price = 50, blurb = "Smash the bar and ride off in flames" },
+	{ id = "liftoff", name = "Liftoff", price = 55, blurb = "Tip up, fire the engines, blast into the sky" },
 	{ id = "reassemble", name = "Reassemble", price = 60, blurb = "Blow apart, slam back together, swing" },
+	{ id = "slam", name = "Stunt Slam", price = 70, blurb = "Leap up, triple backflip, slam the ground" },
 	{ id = "monster", name = "Monster Truck", price = 80, blurb = "Grow into a huge glowing monster truck" },
+	{ id = "blackhole", name = "Black Hole", price = 100, blurb = "Get sucked into a black hole, spat back out" },
 } :: { WinAnim }
 
 local byId: { [string]: WinAnim } = {}

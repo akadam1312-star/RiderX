@@ -24,8 +24,12 @@ local FIELDS = {
 	"fire",
 	"won",
 	"hide",
+	"ring",
+	"fw",
+	"vortex",
+	"thrust",
 }
-local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide" }
+local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust" }
 
 local function get(p: WinPreview.Pose, k: string): number
 	return (p :: any)[k] :: number
@@ -42,6 +46,8 @@ for _, a in WinAnims.LIST do
 	local kind = a.id
 	local maxBurst, maxFlash, maxWon, minSy, maxSx, maxTilt, maxBreak, maxFire, maxSwing =
 		0, 0, 0, math.huge, 0, 0, 0, 0, 0
+	local maxRing, maxFw, maxVortex, maxThrust, maxY, maxShells, maxBursts, spin = 0, 0, 0, 0, 0, 0, 0, 0
+	local lastAngle = 0
 	local prev: WinPreview.Pose? = nil
 	for i = 0, STEPS do
 		local t = PERIOD * i / STEPS
@@ -71,6 +77,25 @@ for _, a in WinAnims.LIST do
 		maxBreak = math.max(maxBreak, p.barBreak)
 		maxFire = math.max(maxFire, p.fire)
 		maxSwing = math.max(maxSwing, math.abs(p.angle))
+		maxRing = math.max(maxRing, p.ring)
+		maxFw = math.max(maxFw, p.fw)
+		maxVortex = math.max(maxVortex, p.vortex)
+		maxThrust = math.max(maxThrust, p.thrust)
+		maxY = math.max(maxY, p.y)
+		local shells = WinPreview.shells(p.fw)
+		maxShells = math.max(maxShells, #shells)
+		for _, s in shells do
+			assert(s.burst >= 0 and s.burst <= 1, `{kind} shell burst in 0..1 at {t}`)
+			if s.burst > 0 then
+				maxBursts = math.max(maxBursts, s.burst)
+			end
+		end
+		-- Total turning, counting only steps that aren't a hidden snap back to upright.
+		local da = p.angle - lastAngle
+		if math.abs(da) < 1 then
+			spin += math.abs(da)
+		end
+		lastAngle = p.angle
 	end
 	assert(maxWon > 0.99, `{kind} shows YOU WON`)
 	assert(maxFlash > 0.3, `{kind} has an impact flash`)
@@ -93,6 +118,18 @@ for _, a in WinAnims.LIST do
 		assert(maxBurst > 0.95 and maxSwing > 0.2, "reassemble: blows apart, then swings")
 	elseif kind == "monster" then
 		assert(maxSx > 1.9, "monster: the ride grows huge")
+	elseif kind == "fireworks" then
+		assert(maxFw > 0.9 and maxShells >= 2 and maxBursts > 0.9, "fireworks: several shells go up and burst")
+		assert(maxSwing > 0.3, "fireworks: pops a wheelie")
+	elseif kind == "liftoff" then
+		assert(maxThrust > 0.99 and maxRing > 0.9, "liftoff: engines fire and the launch kicks up a shockwave")
+		assert(maxY > 12, "liftoff: the ride leaves the top of the window")
+	elseif kind == "slam" then
+		assert(spin > 3 * 2 * math.pi - 0.5, `slam: three full backflips ({spin})`)
+		assert(maxRing > 0.9 and minSy < 0.7, "slam: lands with a squash and a shockwave")
+	elseif kind == "blackhole" then
+		assert(maxVortex > 0.99, "blackhole: the hole opens")
+		assert(WinPreview.pose(kind, 1.4).hide > 0.99, "blackhole: the ride is swallowed")
 	end
 end
 

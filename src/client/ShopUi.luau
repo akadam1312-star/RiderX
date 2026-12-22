@@ -371,7 +371,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	end)
 end
 
-local function buildFxCard(grid: Frame, a: WinAnims.WinAnim, i: number)
+local function buildFxCard(grid: GuiObject, a: WinAnims.WinAnim, i: number)
 	local f = Instance.new("Frame")
 	f.Name = "Card"
 	f.BackgroundColor3 = FX_CARD
@@ -601,28 +601,50 @@ function ShopUi.build(hud: Hud.Hud)
 	end
 	tabPages.rides = { restock :: TextLabel, open, scroll }
 
-	-- WIN ANIMATIONS: a hint and a 2 x 2 grid of big preview cards.
+	-- WIN ANIMATIONS: a hint and a scrolling grid of big preview cards, two a row with
+	-- two rows in view.
 	local hint = quiet(
 		panel,
 		"Hint",
-		"HOVER A CARD TO WATCH IT  ·  TAP THE WINDOW ON TOUCH",
+		"HOVER A CARD TO WATCH IT  ·  TAP ON TOUCH  ·  SCROLL FOR MORE",
 		UDim2.fromScale(0.44, 0.03),
 		UDim2.fromScale(0.535, 0.141),
 		SUB_TEXT
 	)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
-	local fxGrid = Instance.new("Frame")
+	local fxGrid = Instance.new("ScrollingFrame")
 	fxGrid.Name = "WinAnimations"
 	fxGrid.BackgroundTransparency = 1
-	fxGrid.Size = UDim2.fromScale(0.94, 0.75)
-	fxGrid.Position = UDim2.fromScale(0.03, 0.23)
+	fxGrid.BorderSizePixel = 0
+	fxGrid.ScrollBarThickness = 4
+	fxGrid.ScrollBarImageColor3 = FX_STROKE
+	fxGrid.ScrollingDirection = Enum.ScrollingDirection.Y
+	fxGrid.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	fxGrid.CanvasSize = UDim2.new()
+	fxGrid.Size = UDim2.fromScale(0.96, 0.76)
+	fxGrid.Position = UDim2.fromScale(0.02, 0.225)
 	fxGrid.ZIndex = 6
 	fxGrid.Parent = panel
+	local fxPad = Instance.new("UIPadding")
+	fxPad.PaddingTop = UDim.new(0, 6)
+	fxPad.PaddingLeft = UDim.new(0, 6) -- room for a card to swell without being cut off
+	fxPad.PaddingRight = UDim.new(0.02, 0)
+	fxPad.PaddingBottom = UDim.new(0, 8)
+	fxPad.Parent = fxGrid
 	local fxLayout = Instance.new("UIGridLayout")
-	fxLayout.CellSize = UDim2.fromScale(0.49, 0.48)
-	fxLayout.CellPadding = UDim2.fromScale(0.02, 0.04)
+	fxLayout.CellSize = UDim2.new(0.485, 0, 0, 160)
+	fxLayout.CellPadding = UDim2.new(0.02, 0, 0, 10)
 	fxLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	fxLayout.Parent = fxGrid
+	-- Cell height in pixels (a 0 height would collapse the cards): two rows fill the view.
+	local function sizeFxCells()
+		local h = fxGrid.AbsoluteSize.Y
+		if h > 0 then
+			fxLayout.CellSize = UDim2.new(0.485, 0, 0, math.floor((h - 6 - 8 - 10) / 2))
+		end
+	end
+	fxGrid:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeFxCells)
+	sizeFxCells()
 	for i, a in WinAnims.LIST do
 		buildFxCard(fxGrid, a, i)
 	end
