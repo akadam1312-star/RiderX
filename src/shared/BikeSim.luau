@@ -6,6 +6,7 @@
 -- Input per tick is a number 0..3: bit 0 = holding (accelerate / spin), bit 1 = phase pressed.
 
 local Config = require("./Config")
+local Curve = require("./Curve")
 local Track = require("./Track")
 local Types = require("./Types")
 
@@ -21,9 +22,15 @@ local P = Config.Physics
 local S = Config.Score
 local Ph = Config.Phase
 local Ci = Config.Circle
+local Cu = Config.Curve
+local Z = Config.Zone
 
 local MIN_AIR_TICKS = 4
 local LIP_GRAZE = 0.3
+-- Touching a curve in the air is checked every this many studs of movement, so a fast
+-- fall can't jump through it.
+local SWEEP = 0.7
+local BODY_GAP = 0.45 -- the frame or roof this close to a curve's line has hit it
 
 BikeSim.INPUT_HOLD = 1
 BikeSim.INPUT_PHASE = 2
@@ -80,9 +87,13 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		loopAngle = 0,
 		circle = nil,
 		circleAngle = 0,
+		curve = nil,
+		curveS = 0,
 		usedGivers = {},
 		shards = {},
 		passedSpikes = {},
+		zoneFlips = {},
+		crumbled = {},
 		finishTick = nil,
 	}
 end
@@ -92,6 +103,8 @@ function BikeSim.clone(s: BikeState): BikeState
 	c.usedGivers = table.clone(s.usedGivers)
 	c.shards = table.clone(s.shards)
 	c.passedSpikes = table.clone(s.passedSpikes)
+	c.zoneFlips = table.clone(s.zoneFlips)
+	c.crumbled = table.clone(s.crumbled)
 	return c
 end
 
@@ -141,7 +154,7 @@ local function stepGround(s: BikeState, hold: boolean, cap: number, level: Compi
 	local c, sn = math.cos(slope), math.sin(slope)
 	local nx = s.x + s.speed * c * dt
 	local ballisticY = s.y + s.speed * sn * dt - 0.5 * P.gravity * dt * dt
-	local restY, restAngle = Track.restPose(level, nx, slope, timeOf(s))
+	local restY, restAngle = Track.restPose(level, nx, slope, timeOf(s), s.crumbled)
 
 	if restY == nil or ballisticY > restY + P.liftoffEpsilon then
 		-- The ground falls away faster than gravity can follow: take off.
@@ -188,7 +201,7 @@ local function land(
 	end
 
 	-- One wheel down but the other against the side of something taller.
-	local restY, restAngle = Track.restPose(level, s.x, slope, timeOf(s))
+	local restY, restAngle = Track.restPose(level, s.x, slope, timeOf(s), s.crumbled)
 	local settledY = s.y + groundY + Bike.wheelRadius - wheelY
 	if restY and restY > settledY + P.ledgeCatch then
 		crash(s, "Hit the edge", events)
@@ -286,7 +299,7 @@ function stepLoop(s: BikeState, hold: boolean, cap: number, level: CompiledLevel
 		s.loop = nil
 		s.loopAngle = 0
 		s.x = cx + rr * math.sin(out) + 0.01
-		local restY, restAngle = Track.restPose(level, s.x, out - TAU, timeOf(s))
+		local restY, restAngle = Track.restPose(level, s.x, out - TAU, timeOf(s), s.crumbled)
 		s.y = restY or (cy - rr * math.cos(out))
 		s.angle = restAngle
 		return
@@ -394,6 +407,205 @@ function catchCircle(s: BikeState, level: CompiledLevel, events: { SimEvent }?):
 	return false
 end
 
+-- Curves: the bike follows the line by distance along it (see Curve). Gravity slows it
+-- going up and pulls it off overhead unless speed or grip (holding) keeps it on.
+
+-- Leave the ground (or a curve) at the current speed and angle.
+local function takeOff(s: BikeState)
+	s.grounded = false
+	s.vx = s.speed * math.cos(s.angle)
+	s.vy = s.speed * math.sin(s.angle)
+	s.angVel = 0
+	s.airRotation = 0
+	s.airTicks = 0
+	s.jumpFlips = 0
+end
+
+local function rideCurve(s: BikeState, level: CompiledLevel, index: number, along: number)
+	s.curve = index
+	s.curveS = along
+	s.x, s.y, s.angle = Curve.pose(level.curves[index], along)
+end
+
+-- Riding along the ground onto an end of a curve that joins it.
+local function enterCurve(s: BikeState, prevX: number, level: CompiledLevel)
+	for _, i in Track.near(level, "curves", s.x) do
+		local c = level.curves[i]
+		for _, along in { 0, c.length } do
+			local x, y, heading = Curve.at(c, along)
+			local over = s.x - x
+			local crossed = if along == 0 then prevX < x and over >= 0 else prevX > x and over <= 0
+			-- Rolling backwards off the ground can leave it a little early.
+			if crossed and math.cos(heading) > 0.3 and math.abs(s.y - y) < 2.5 then
+				if math.abs(wrapAngle(s.angle - heading)) < 0.6 then
+					if not s.grounded then
+						s.speed = s.vx * math.cos(heading) + s.vy * math.sin(heading)
+						s.vx, s.vy = 0, 0
+						s.grounded = true
+					end
+					rideCurve(s, level, i, along + over / math.cos(heading))
+					return
+				end
+			end
+		end
+	end
+end
+
+local function stepCurve(s: BikeState, hold: boolean, cap: number, level: CompiledLevel)
+	local dt = Config.DT
+	local c = level.curves[s.curve :: number]
+	local _, _, a, k = Curve.at(c, s.curveS)
+	local accel = (if hold and s.speed < cap then Cu.accel else 0) - P.gravity * math.sin(a) - P.rollDrag * s.speed
+	s.speed = math.max(-cap, limitSpeed(s.speed + accel * dt, cap))
+
+	-- Without grip, it comes off where the track would have to pull and not push.
+	local grips = hold and math.abs(s.speed) >= Cu.gripSpeed
+	if not grips and s.speed * s.speed * k + P.gravity * math.cos(a) < 0 then
+		s.curve = nil
+		takeOff(s)
+		return
+	end
+
+	local along = s.curveS + s.speed * dt
+	rideCurve(s, level, s.curve :: number, along)
+	if along >= 0 and along <= c.length then
+		s.chainTimer += dt
+		return
+	end
+	-- Off an end: onto the ground there, or into the air once the last wheel is off.
+	local restY, restAngle = Track.restPose(level, s.x, wrapAngle(s.angle), timeOf(s), s.crumbled)
+	if restY and math.abs(restY - s.y) < 1 and math.abs(wrapAngle(restAngle - s.angle)) < 0.5 then
+		s.curve = nil
+		s.y, s.angle = restY, restAngle
+	elseif along < -Bike.halfWheelBase or along > c.length + Bike.halfWheelBase then
+		s.curve = nil
+		takeOff(s)
+	end
+end
+
+-- The frame or roof is on a curve's line (either side of it).
+local function bodyHitsCurve(c: Curve.CompiledCurve, x: number, y: number, angle: number): boolean
+	for _, up in { 0, Bike.headHeight } do
+		local n = Curve.nearest(c, x - math.sin(angle) * up, y + math.cos(angle) * up)
+		if not n.past and math.abs(n.side) < BODY_GAP then
+			return true
+		end
+	end
+	return false
+end
+
+-- Riding along the ground (or one curve) into the side of another curve.
+local function runsIntoCurve(s: BikeState, level: CompiledLevel): boolean
+	for _, i in Track.near(level, "curves", s.x) do
+		if i ~= s.curve and bodyHitsCurve(level.curves[i], s.x, s.y, s.angle) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Wheels met curve `index` at distance `along`: land on it, or crash if they met the
+-- back of it or the bike isn't lined up.
+local function touchCurve(
+	s: BikeState,
+	level: CompiledLevel,
+	index: number,
+	along: number,
+	behind: boolean,
+	events: { SimEvent }?
+)
+	local _, _, heading = Curve.at(level.curves[index], along)
+	local diff = wrapAngle(s.angle - heading)
+	if behind then
+		crash(s, "Hit the edge", events)
+	elseif math.abs(diff) > Cu.landTolerance then
+		crash(s, "Bad landing", events)
+	else
+		s.grounded = true
+		s.speed = s.vx * math.cos(heading) + s.vy * math.sin(heading)
+		s.vx, s.vy, s.angVel = 0, 0, 0
+		rideCurve(s, level, index, along)
+		BikeSim.bankLanding(s, diff, events)
+	end
+end
+
+-- In the air, having moved from (x0, y0, a0) to where `s` is now: touching a curve's
+-- rideable side with the wheels lands on it, anything else is a crash. Returns true if
+-- the bike touched one.
+local function catchCurve(
+	s: BikeState,
+	level: CompiledLevel,
+	x0: number,
+	y0: number,
+	a0: number,
+	events: { SimEvent }?
+): boolean
+	local near = Track.near(level, "curves", s.x)
+	if #near == 0 then
+		return false
+	end
+	local reach = Bike.halfWheelBase + Bike.wheelRadius + 1
+	local moved = math.sqrt((s.x - x0) ^ 2 + (s.y - y0) ^ 2) + math.abs(s.angle - a0) * Bike.halfWheelBase
+	local steps = math.max(1, math.ceil(moved / SWEEP))
+	local x1, y1, a1 = s.x, s.y, s.angle
+	for _, i in near do
+		local c = level.curves[i]
+		if x1 < c.minX - reach or x1 > c.maxX + reach or y1 < c.minY - reach or y1 > c.maxY + reach then
+			continue
+		end
+		for j = 1, steps do
+			local f = j / steps
+			local x, y, a = x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, a0 + (a1 - a0) * f
+			local hx, hy = math.cos(a) * Bike.halfWheelBase, math.sin(a) * Bike.halfWheelBase
+			local body = Curve.nearest(c, x, y)
+			local _, _, heading = Curve.at(c, body.s)
+			local toward = s.vx * math.sin(heading) - s.vy * math.cos(heading)
+			for _, side in { -1, 1 } do
+				local w = Curve.nearest(c, x + hx * side, y + hy * side)
+				if w.past or w.side >= Bike.wheelRadius or w.side <= -BODY_GAP then
+					continue
+				end
+				-- Peeling away from it, or only just off its end: not a landing.
+				local graze = if s.airTicks < MIN_AIR_TICKS or toward <= 0 then LIP_GRAZE else 0
+				if w.side > Bike.wheelRadius - graze then
+					continue
+				end
+				s.x, s.y, s.angle = x, y, a
+				touchCurve(s, level, i, body.s, w.side < 0 or body.side < -1, events)
+				return true
+			end
+			-- Came down across the end of it, between the wheels: get up onto it.
+			if not body.past and math.abs(body.side) < BODY_GAP and toward > 0 then
+				s.x, s.y, s.angle = x, y, a
+				touchCurve(s, level, i, body.s, false, events)
+				return true
+			end
+			if bodyHitsCurve(c, x, y, a) then
+				s.x, s.y, s.angle = x, y, a
+				crash(s, if body.side < 0 then "Hit the edge" else "Bad landing", events)
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Flips zone `i` has already counted this run.
+local function zoneCount(s: BikeState, i: number): number
+	local n = 0
+	for _, z in s.zoneFlips do
+		if z == i then
+			n += 1
+		end
+	end
+	return n
+end
+BikeSim.zoneCount = zoneCount
+
+local function zoneAllowance(z: Types.ZoneDef): number
+	return z.flips or Z.maxFlips
+end
+
 local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
 	local dt = Config.DT
 	local fromX, fromY, fromAngle = s.x, s.y, s.angle
@@ -402,25 +614,56 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	else
 		s.angVel *= math.exp(-P.spinDamping * dt)
 	end
-	s.vy -= P.gravity * dt
+
+	-- Anti-gravity zone: lighter (or upside-down) gravity, always drifting forward so you
+	-- can't hang in one, and a cap on how many flips it counts.
+	local zi = Track.zoneAt(level, s.x, s.y)
+	local zone = if zi then (level.def.zones :: { Types.ZoneDef })[zi] else nil
+	local counting = true
+	if zone and zi then
+		s.vy -= P.gravity * zone.gravity * dt
+		if zone.gravity < 0 then
+			s.vy = math.min(s.vy, Z.maxRise)
+		end
+		if s.vx < Z.minDrift then
+			s.vx = math.min(Z.minDrift, s.vx + Z.driftAccel * dt)
+		end
+		counting = zoneCount(s, zi) < zoneAllowance(zone)
+	else
+		s.vy -= P.gravity * dt
+	end
 	s.x += s.vx * dt
 	s.y += s.vy * dt
 	s.angle += s.angVel * dt
-	s.airRotation += s.angVel * dt
+	-- Once a zone's flips are used up, spinning inside it doesn't add to the flip count
+	-- (it picks up again where it left off once you're out).
+	if counting then
+		s.airRotation += s.angVel * dt
+	end
 	s.airTicks += 1
 
 	local completed = math.floor((math.abs(s.airRotation) + S.flipGrace) / TAU)
 	while s.jumpFlips < completed do
 		s.jumpFlips += 1
 		emit(events, { kind = "Flip", count = s.chain + s.jumpFlips })
+		if zone and zi then
+			table.insert(s.zoneFlips, zi)
+			if zoneCount(s, zi) >= zoneAllowance(zone) then
+				emit(events, { kind = "ZoneFull", index = zi })
+			end
+		end
 	end
 
 	local ca, sa = math.cos(s.angle), math.sin(s.angle)
 
+	if catchCurve(s, level, fromX, fromY, fromAngle, events) then
+		return
+	end
+
 	-- Head hitting the ground is always a crash.
 	local headX = s.x - sa * Bike.headHeight
 	local headY = s.y + ca * Bike.headHeight
-	local headGround = Track.heightAt(level, headX, timeOf(s))
+	local headGround = Track.heightAt(level, headX, timeOf(s), s.crumbled)
 	if headGround and headY <= headGround and headY >= headGround - 4 then
 		crash(s, "Bad landing", events)
 		return
@@ -439,7 +682,7 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	for _, side in wheels do
 		local wx = s.x + hx * side
 		local wy = s.y + hy * side
-		local g = Track.heightAt(level, wx, timeOf(s))
+		local g = Track.heightAt(level, wx, timeOf(s), s.crumbled)
 		local depth = if g then g - (wy - Bike.wheelRadius) else -1
 		if g and depth >= graze and depth <= 4 then
 			if depth > P.ledgeCatch then
@@ -447,13 +690,13 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 				-- (a fast fall), otherwise it ran into the side or underneath of it.
 				local px = fromX + math.cos(fromAngle) * Bike.halfWheelBase * side
 				local py = fromY + math.sin(fromAngle) * Bike.halfWheelBase * side
-				local was = Track.heightAt(level, px, timeOf(s) - dt)
+				local was = Track.heightAt(level, px, timeOf(s) - dt, s.crumbled)
 				if was == nil or py - Bike.wheelRadius < was - P.ledgeCatch then
 					crash(s, "Hit the edge", events)
 					return
 				end
 			end
-			local slope = Track.slopeAt(level, wx, timeOf(s))
+			local slope = Track.slopeAt(level, wx, timeOf(s), s.crumbled)
 			land(s, level, slope or 0, g, wy, events)
 			return
 		end
@@ -462,12 +705,12 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	-- Both wheels clear, but the edge or corner of something came up between them.
 	for _, u in { 0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75 } do
 		local bx, by = s.x + hx * u, s.y + hy * u
-		local g = Track.heightAt(level, bx, timeOf(s))
+		local g = Track.heightAt(level, bx, timeOf(s), s.crumbled)
 		if g and by <= g - graze and by >= g - 4 then
 			if by < g - P.ledgeCatch then
 				crash(s, "Hit the edge", events)
 			else
-				land(s, level, Track.slopeAt(level, bx, timeOf(s)) or 0, g, by, events)
+				land(s, level, Track.slopeAt(level, bx, timeOf(s), s.crumbled) or 0, g, by, events)
 			end
 			return
 		end
@@ -583,6 +826,42 @@ local function hitHazard(s: BikeState, index: number, reason: string, events: { 
 	return false
 end
 
+-- Crumbling planks: forget the ones that have grown back, then start the clock on any
+-- plank a wheel is resting on.
+local function stepCrumbles(s: BikeState, level: CompiledLevel)
+	local list = s.crumbled
+	local j = 1
+	while j < #list do
+		if s.tick - list[j + 1] >= Track.CRUMBLE_BACK then
+			table.remove(list, j + 1)
+			table.remove(list, j)
+		else
+			j += 2
+		end
+	end
+	local crumbles = level.def.crumbles
+	if not crumbles or not s.grounded or s.loop or s.circle then
+		return
+	end
+	local ca, sa = math.cos(s.angle), math.sin(s.angle)
+	for side = -1, 1, 2 do
+		local wx = s.x + ca * Bike.halfWheelBase * side
+		local wy = s.y + sa * Bike.halfWheelBase * side - Bike.wheelRadius
+		for _, i in Track.near(level, "crumbles", wx) do
+			local c = crumbles[i]
+			if
+				wx >= c.x0
+				and wx <= c.x1
+				and math.abs(Track.crumbleY(c, wx) - wy) < 0.75
+				and not Track.crumbleTouch(list, i)
+			then
+				table.insert(list, i)
+				table.insert(list, s.tick)
+			end
+		end
+	end
+end
+
 -- Advance one fixed tick. Mutates `s`. Appends to `events` when given.
 function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events: { SimEvent }?)
 	if s.status ~= "running" then
@@ -606,18 +885,27 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 		stepLoop(s, hold, cap, level)
 	elseif s.circle then
 		stepCircle(s, hold, level)
+	elseif s.curve then
+		stepCurve(s, hold, cap, level)
 	elseif s.grounded then
 		stepGround(s, hold, cap, level, events)
-		enterLoop(s, prevX, level)
+		if s.status == "running" then
+			enterLoop(s, prevX, level)
+			enterCurve(s, prevX, level)
+		end
 	else
 		stepAir(s, hold, level, events)
 		if s.status == "running" and not s.grounded and insideRotor(s, level) then
 			crash(s, "Hit the edge", events)
 		end
 	end
+	if s.status == "running" and s.grounded and runsIntoCurve(s, level) then
+		crash(s, "Hit the edge", events)
+	end
 	if s.status ~= "running" then
 		return
 	end
+	stepCrumbles(s, level)
 
 	-- Phase meter fills with forward progress, not while phasing.
 	if s.x > s.maxX then
@@ -670,7 +958,10 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 		for _, j in Track.near(level, "obstacles", s.x) do
 			local o = obstacles[j]
 			local m = o.motion
-			local reach = math.max(o.hx, o.hy) * 1.5 + 4 + (if m then math.abs(m.dx) else 0)
+			local reach = math.max(o.hx, o.hy) * 1.5
+				+ 4
+				+ (if m then math.abs(m.dx) else 0)
+				+ (if o.orbit then o.orbit.r else 0)
 			if math.abs(o.x - s.x) < reach and touchesObstacle(s, o, t) then
 				if not hitHazard(s, base + j, if o.kind == "saw" then "Sawed" else "Spiked", events) then
 					return
@@ -727,8 +1018,11 @@ function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 		or a.jumpFlips ~= b.jumpFlips
 		or #a.usedGivers ~= #b.usedGivers
 		or #a.shards ~= #b.shards
+		or #a.zoneFlips ~= #b.zoneFlips
+		or #a.crumbled ~= #b.crumbled
 		or a.loop ~= b.loop
 		or a.circle ~= b.circle
+		or a.curve ~= b.curve
 		or math.abs(a.x - b.x) > 0.05
 		or math.abs(a.y - b.y) > 0.05
 		or math.abs(a.angle - b.angle) > 0.01

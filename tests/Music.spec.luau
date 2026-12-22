@@ -53,6 +53,39 @@ for mode, list in MusicConfig.tracks do
 end
 print("  ok  track lists")
 
+assert(MusicMix.levelMode(0) == "tutorial", "tutorial has its own")
+assert(MusicMix.levelMode(nil) == "levels", "unnumbered plays the main list")
+assert(MusicMix.levelMode(1) == "levels1" and MusicMix.levelMode(10) == "levels1", "levels 1-10")
+assert(MusicMix.levelMode(11) == "levels2" and MusicMix.levelMode(15) == "levels2", "levels 11-15")
+assert(MusicMix.levelMode(16) == "levels2b" and MusicMix.levelMode(20) == "levels2b", "levels 16-20")
+assert(MusicMix.levelMode(21) == "levels3" and MusicMix.levelMode(30) == "levels3", "levels 21-30")
+if #MusicConfig.tracks.levels1 == 0 then
+	assert(MusicMix.playlist("levels1") == MusicConfig.tracks.levels, "an empty group falls back to the theme")
+end
+for _, mode in { "menu", "tutorial", "levels1", "levels2", "levels2b", "levels3" } :: { MusicConfig.Mode } do
+	assert(#MusicMix.playlist(mode) > 0, `{mode} has something to play`)
+end
+print("  ok  level groups")
+
+-- Level numbers come from ids, so gaps (no level 17) and new levels don't shift groups.
+assert(MusicMix.levelNumber("tutorial", 0) == 0, "tutorial is 0")
+assert(MusicMix.levelNumber("level07", 7) == 7, "zero-padded id")
+assert(MusicMix.levelNumber("level18", 17) == 18, "id wins over play-order index")
+assert(MusicMix.levelNumber("bonus", 12) == 12, "no digits: play-order index")
+assert(MusicMix.levelMode(MusicMix.levelNumber("level18", 17)) == "levels2b", "18 is in 16-20")
+assert(MusicMix.levelMode(MusicMix.levelNumber("level15", 15)) == "levels2", "15 is in 11-15")
+local LevelRegistry = require("../src/shared/LevelRegistry")
+for i, id in LevelRegistry.ORDER do
+	local n = MusicMix.levelNumber(id, i - 1)
+	assert(n ~= nil, `{id} has a number`)
+	if i == 1 then
+		assert(MusicMix.levelMode(n) == "tutorial", "first level is the tutorial")
+	else
+		assert(n >= 1, `{id} is numbered from 1`)
+	end
+end
+print("  ok  level numbers")
+
 -- Race leader detection with hysteresis.
 assert(MusicMix.isLeading(10, {}, false, 2), "alone: leading")
 assert(not MusicMix.isLeading(0, { 0, 0 }, false, 2), "side by side at the start: nobody leads")

@@ -6,6 +6,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require("./Theme")
+local Curve = require(ReplicatedStorage.Shared.Curve)
+local Config = require(ReplicatedStorage.Shared.Config)
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -31,7 +33,18 @@ export type LevelView = {
 	shards: { [number]: BasePart },
 	rotors: { [number]: Model },
 	circles: { [number]: Model },
+	crumbles: { [number]: CrumbleView },
 	banked: { number }, -- shard indices this player already banked (drawn faded)
+}
+
+-- A crumbling plank as built: its parts and how see-through each one normally is.
+type CrumbleView = {
+	model: Model,
+	mid: Vector3,
+	parts: { BasePart },
+	base: { number },
+	fade: number, -- extra transparency currently applied, 0..1
+	still: boolean, -- sitting in place, untouched
 }
 
 local LevelView = {}
@@ -59,7 +72,15 @@ type TrackColors = { line: Color3, halo: Color3, glow: Color3 }
 local STATIC_COLORS: TrackColors = { line = Theme.track, halo = Theme.trackHalo, glow = Theme.glow }
 local MOVER_COLORS: TrackColors = { line = Theme.mover, halo = Theme.moverHalo, glow = Theme.moverGlow }
 
-local function buildSegment(seg: Track.Segment, i: number, parent: Instance, colors: TrackColors)
+-- `glowDepth` is how far the soft glow fades out behind the line (less on tight bends,
+-- where neighbouring pieces would pile up).
+local function buildSegment(
+	seg: Track.Segment,
+	i: number,
+	parent: Instance,
+	colors: TrackColors,
+	glowDepth: number?
+)
 	do
 		local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
 		local len = math.sqrt(dx * dx + dy * dy)
@@ -82,21 +103,23 @@ local function buildSegment(seg: Track.Segment, i: number, parent: Instance, col
 		})
 		halo.Transparency = 0.9
 		-- Teal glow fading down under the line.
+		local depth = glowDepth or 10
 		local glow = basePart({
 			name = `Glow{i}`,
-			size = Vector3.new(len, 10, 0.2),
-			cframe = rot * CFrame.new(0, -5.5, -TRACK_DEPTH / 2 - 0.4),
+			size = Vector3.new(len, depth, 0.2),
+			cframe = rot * CFrame.new(0, -0.5 - depth / 2, -TRACK_DEPTH / 2 - 0.4),
 			color = colors.glow,
 			parent = parent,
 		})
 		glow.Transparency = 0.94
 		-- Round joints so corners read as one continuous line.
+		local under = Vector3.new(-math.sin(seg.slope), math.cos(seg.slope), 0) * (TRACK_THICKNESS / 2)
 		for _, p in { Vector3.new(seg.x0, seg.y0, 0), Vector3.new(seg.x1, seg.y1, 0) } do
 			-- Cylinders run along X; turning 90 degrees about Y points them into the screen.
 			local joint = basePart({
 				name = "Joint",
 				size = Vector3.new(TRACK_DEPTH, TRACK_THICKNESS, TRACK_THICKNESS),
-				cframe = CFrame.new(p - Vector3.new(0, TRACK_THICKNESS / 2, 0)) * CFrame.Angles(0, math.pi / 2, 0),
+				cframe = CFrame.new(p - under) * CFrame.Angles(0, math.pi / 2, 0),
 				color = colors.line,
 				parent = parent,
 			})
@@ -117,6 +140,19 @@ local function buildLoop(l: Types.LoopDef, parent: Instance)
 		local x1, y1 = cx + l.r * math.sin(a1), cy - l.r * math.cos(a1)
 		local seg: Track.Segment = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, slope = math.atan2(y1 - y0, x1 - x0) }
 		buildSegment(seg, i, parent, STATIC_COLORS)
+	end
+end
+
+-- Curved track, as short straight pieces. The line sits behind the surface the wheels
+-- ride on, whichever way up that is.
+local CURVE_STEP = 2.2
+local function buildCurve(c: Curve.CompiledCurve, parent: Instance)
+	local pts = Curve.sample(c, CURVE_STEP)
+	for i = 1, #pts - 1 do
+		local a, b = pts[i], pts[i + 1]
+		local seg: Track.Segment =
+			{ x0 = a.x, y0 = a.y, x1 = b.x, y1 = b.y, slope = math.atan2(b.y - a.y, b.x - a.x) }
+		buildSegment(seg, i, parent, STATIC_COLORS, 4)
 	end
 end
 
@@ -264,6 +300,92 @@ local function buildMover(mover: Track.CompiledMover, index: number, parent: Ins
 	return model
 end
 
+local CRUMBLE_COLORS: TrackColors = { line = Theme.crumble, halo = Theme.crumbleHalo, glow = Theme.crumbleGlow }
+local CRUMBLE_SEAM = 0.25 -- gap drawn at each end so the planks read as separate pieces
+
+local function buildCrumble(c: Types.CrumbleDef, index: number, parent: Instance): CrumbleView
+	local model = Instance.new("Model")
+	model.Name = `Crumble{index}`
+	local len = c.x1 - c.x0
+	local k = math.min(CRUMBLE_SEAM, len * 0.2) / len
+	local dx, dy = c.x1 - c.x0, c.y1 - c.y0
+	local seg: Track.Segment = {
+		x0 = c.x0 + dx * k,
+		y0 = c.y0 + dy * k,
+		x1 = c.x1 - dx * k,
+		y1 = c.y1 - dy * k,
+		slope = math.atan2(dy, dx),
+	}
+	buildSegment(seg, index, model, CRUMBLE_COLORS)
+	local mid = Vector3.new((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, 0)
+	model.WorldPivot = CFrame.new(mid)
+	local parts: { BasePart } = {}
+	local base: { number } = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			local part = d :: BasePart
+			table.insert(parts, part)
+			table.insert(base, part.Transparency)
+		end
+	end
+	model.Parent = parent
+	return { model = model, mid = mid, parts = parts, base = base, fade = 0, still = true }
+end
+
+local function setFade(v: CrumbleView, fade: number)
+	if math.abs(fade - v.fade) < 0.01 then
+		return
+	end
+	v.fade = fade
+	for j, p in v.parts do
+		local b = v.base[j]
+		p.Transparency = b + (1 - b) * fade
+	end
+end
+
+local CRUMBLE_FALL = 0.6 -- seconds a falling plank is drawn dropping away
+local CRUMBLE_GROW = 0.4 -- seconds before it's back, it starts to show faintly
+
+-- Shake while it's about to go, drop and fade when it falls, glimmer back before it
+-- returns. Purely visual: the sim decides when it's solid.
+local function poseCrumble(v: CrumbleView, index: number, touch: number?, simTime: number)
+	if not touch then
+		if not v.still then
+			v.still = true
+			v.model:PivotTo(CFrame.new(v.mid))
+			setFade(v, 0)
+		end
+		return
+	end
+	v.still = false
+	local age = simTime * Config.TICK_RATE - touch
+	if age < Track.CRUMBLE_DELAY then
+		local k = age / Track.CRUMBLE_DELAY -- shakes harder as it gets closer
+		local jx = math.sin(age * 1.9) * 0.12 * k
+		local jy = math.cos(age * 2.7) * 0.1 * k
+		v.model:PivotTo(CFrame.new(v.mid + Vector3.new(jx, jy, 0)) * CFrame.Angles(0, 0, math.sin(age * 1.3) * 0.03 * k))
+		setFade(v, 0)
+	elseif age < Track.CRUMBLE_BACK then
+		local fall = (age - Track.CRUMBLE_DELAY) / Config.TICK_RATE
+		local left = (Track.CRUMBLE_BACK - age) / Config.TICK_RATE
+		if fall < CRUMBLE_FALL then
+			local turn = if index % 2 == 0 then 1 else -1
+			v.model:PivotTo(
+				CFrame.new(v.mid + Vector3.new(0, -0.5 * 60 * fall * fall, 0)) * CFrame.Angles(0, 0, turn * fall * 1.2)
+			)
+			setFade(v, fall / CRUMBLE_FALL)
+		elseif left < CRUMBLE_GROW then
+			v.model:PivotTo(CFrame.new(v.mid))
+			setFade(v, 1 - 0.5 * (1 - left / CRUMBLE_GROW))
+		else
+			setFade(v, 1)
+		end
+	else
+		v.model:PivotTo(CFrame.new(v.mid))
+		setFade(v, 0)
+	end
+end
+
 -- A spike tooth: a small diamond (a cube turned 45 degrees) half buried in the surface.
 local function tooth(model: Instance, cframe: CFrame, size: number, color: Color3)
 	local t = basePart({
@@ -359,9 +481,36 @@ local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instan
 		end
 	end
 	model.WorldPivot = CFrame.new()
-	model:PivotTo(CFrame.new(o.x, o.y, 0) * CFrame.Angles(0, 0, o.angle or 0))
+	local cx, cy, angle = Track.obstaclePose(o, 0)
+	model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
 	model.Parent = parent
 	return model
+end
+
+-- The point an orbiting hazard circles, and a faint dotted path so you can read where
+-- it will go. Neither moves or hurts, so they sit behind the hazard.
+local function buildOrbit(o: Types.ObstacleDef, orbit: Types.Orbit, parent: Instance)
+	local hub = basePart({
+		name = "OrbitPoint",
+		size = Vector3.new(0.6, 1.2, 1.2),
+		cframe = CFrame.new(o.x, o.y, 0.8) * CFrame.Angles(0, math.pi / 2, 0),
+		color = Theme.spinBar,
+		parent = parent,
+	})
+	hub.Shape = Enum.PartType.Cylinder
+	hub.Transparency = 0.3
+	local dots = math.floor(orbit.r * 5)
+	for i = 1, dots do
+		local a = math.pi * 2 * i / dots
+		local dot = basePart({
+			name = "OrbitDot",
+			size = Vector3.new(0.3, 0.3, 0.3),
+			cframe = CFrame.new(o.x + orbit.r * math.cos(a), o.y + orbit.r * math.sin(a), 0.8),
+			color = Theme.spinBar,
+			parent = parent,
+		})
+		dot.Transparency = 0.55
+	end
 end
 
 -- Phase-jump mark: three teal chevrons on the track pointing the way.
@@ -479,6 +628,68 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 	return model
 end
 
+-- Anti-gravity zone: a faint violet box with a thin outline, behind the track. Lifting
+-- zones get rows of up chevrons, floaty ones rows of short dashes.
+local ZONE_LINE = 0.12
+local function buildZone(z: Types.ZoneDef, parent: Instance)
+	local w, h = z.x1 - z.x0, z.y1 - z.y0
+	local cx, cy = (z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2
+	local back = -TRACK_DEPTH / 2 - 1
+	local fill = basePart({
+		name = "ZoneFill",
+		size = Vector3.new(w, h, 0.1),
+		cframe = CFrame.new(cx, cy, back - 0.2),
+		color = Theme.zoneGlow,
+		parent = parent,
+	})
+	fill.Material = Enum.Material.SmoothPlastic
+	fill.Transparency = 0.9
+	for _, e in {
+		{ cx, z.y0, w, ZONE_LINE },
+		{ cx, z.y1, w, ZONE_LINE },
+		{ z.x0, cy, ZONE_LINE, h },
+		{ z.x1, cy, ZONE_LINE, h },
+	} do
+		local line = basePart({
+			name = "ZoneEdge",
+			size = Vector3.new(e[3], e[4], 0.1),
+			cframe = CFrame.new(e[1], e[2], back),
+			color = Theme.zone,
+			parent = parent,
+		})
+		line.Transparency = 0.45
+	end
+	local lift = z.gravity < 0
+	for gy = z.y0 + 8, z.y1 - 6, 14 do
+		for gx = z.x0 + 10, z.x1 - 8, 18 do
+			local x = gx + (if math.floor((gy - z.y0) / 14) % 2 == 0 then 0 else 9)
+			if x < z.x1 - 6 then
+				if lift then
+					for side = -1, 1, 2 do
+						local arm = basePart({
+							name = "ZoneMark",
+							size = Vector3.new(2.2, ZONE_LINE, 0.1),
+							cframe = CFrame.new(x + side * 0.85, gy, back) * CFrame.Angles(0, 0, -side * math.rad(40)),
+							color = Theme.zone,
+							parent = parent,
+						})
+						arm.Transparency = 0.6
+					end
+				else
+					local dash = basePart({
+						name = "ZoneMark",
+						size = Vector3.new(2.4, ZONE_LINE, 0.1),
+						cframe = CFrame.new(x, gy, back),
+						color = Theme.zone,
+						parent = parent,
+					})
+					dash.Transparency = 0.7
+				end
+			end
+		end
+	end
+end
+
 -- Spike floor along the bottom of a pit.
 local function buildPit(pit: { x0: number, x1: number, y: number }, parent: Instance)
 	basePart({
@@ -536,9 +747,17 @@ local function addBuilders(view: LevelView)
 			track(tile, view.movers, i, buildMover(m, i, tile.folder))
 		end)
 	end
+	for i, c in def.crumbles or {} do
+		at((c.x0 + c.x1) / 2, function(tile)
+			track(tile, view.crumbles, i, buildCrumble(c, i, tile.folder))
+		end)
+	end
 	for i, o in def.obstacles or {} do
 		at(o.x, function(tile)
 			track(tile, view.obstacles, i, buildObstacle(o, i, tile.folder))
+			if o.orbit then
+				buildOrbit(o, o.orbit, tile.folder)
+			end
 		end)
 	end
 	for i, sp in def.spikes do
@@ -571,9 +790,19 @@ local function addBuilders(view: LevelView)
 			buildPit(pit, tile.folder)
 		end)
 	end
+	for _, z in def.zones or {} do
+		at((z.x0 + z.x1) / 2, function(tile)
+			buildZone(z, tile.folder)
+		end)
+	end
 	for _, l in def.loops or {} do
 		at(l.x, function(tile)
 			buildLoop(l, tile.folder)
+		end)
+	end
+	for _, c in level.curves do
+		at((c.minX + c.maxX) / 2, function(tile)
+			buildCurve(c, tile.folder)
 		end)
 	end
 	for i, sh in def.shards or {} do
@@ -613,6 +842,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		shards = {},
 		rotors = {},
 		circles = {},
+		crumbles = {},
 		banked = {},
 	}
 	addBuilders(view)
@@ -720,6 +950,10 @@ function LevelView.update(
 			local cx, cy, angle = Track.circlePose(circleDefs[i], simTime)
 			model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
 		end
+	end
+	local crumbled = if state then state.crumbled else nil
+	for i, v in view.crumbles do
+		poseCrumble(v, i, Track.crumbleTouch(crumbled, i), simTime)
 	end
 	local t = os.clock()
 	-- Shards spin; ones picked up this run vanish, ones banked before are faint.

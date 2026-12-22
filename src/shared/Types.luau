@@ -33,6 +33,15 @@ export type MoverDef = {
 -- Lethal hazard unless phasing. "box" is a (spiked) rectangle that can spin; "saw" is a
 -- disc; "bar" is a long spiked bar spinning on a pivot above the track (time it and ride
 -- under it while it's flat). Bars collide like boxes.
+--
+-- With `orbit`, x/y is a fixed point the hazard circles at distance r, on top of its own
+-- spin. orbit.spin is rad/s (sign = direction), orbit.phase the starting angle round it.
+export type Orbit = {
+	r: number,
+	spin: number,
+	phase: number?,
+}
+
 export type ObstacleDef = {
 	kind: "box" | "saw" | "bar",
 	x: number,
@@ -42,6 +51,7 @@ export type ObstacleDef = {
 	spin: number?, -- rad/s
 	angle: number?, -- starting angle
 	motion: Motion?,
+	orbit: Orbit?,
 }
 
 -- A rotating outline (square or triangle) you can ride on, like a floating platform
@@ -81,6 +91,43 @@ export type CircleDef = {
 	motion: Motion?,
 }
 
+-- Curved track that can go past vertical and upside down: half-pipe bowls, curls,
+-- overhangs. It starts at (x, y) heading `heading` (radians, 0 = right) and follows
+-- `parts` in order: each is `len` studs long and turns by `turn` radians on the way
+-- (positive = left / upwards, 0 = straight). Ridden on the left side of that direction.
+-- Where an end meets the end of a ground piece, the bike rides straight across.
+export type CurvePart = { len: number, turn: number }
+export type CurveDef = {
+	x: number,
+	y: number,
+	heading: number,
+	parts: { CurvePart },
+}
+
+-- An anti-gravity zone: a box of low (or reversed) gravity that only acts on a bike in
+-- the air. gravity is a multiplier on normal gravity: 0.35 floats, a negative value
+-- lifts you up. To stop flip farming, a zone pushes you forward (no hovering in place)
+-- and only counts `flips` flips per run (Config.Zone.maxFlips if unset); spinning past
+-- that inside the zone scores nothing until you leave it.
+export type ZoneDef = {
+	x0: number,
+	x1: number,
+	y0: number,
+	y1: number,
+	gravity: number,
+	flips: number?,
+}
+
+-- A plank of track that crumbles a moment after a wheel touches it, falls away, and
+-- grows back a few seconds later (Config.Crumble). Keep moving and it holds; stop on
+-- it and you drop. Planks sit in gaps of the static ground, usually over a spike pit.
+export type CrumbleDef = {
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -107,7 +154,15 @@ export type LevelDef = {
 	pits: { { x0: number, x1: number, y: number } }?,
 	loops: { LoopDef }?,
 	circles: { CircleDef }?,
+	curves: { CurveDef }?,
+	zones: { ZoneDef }?,
+	-- Stretches where the camera pulls back to `distance` (default view is 80) and looks
+	-- `lower` studs below the bike, to show off height. Eased in and out at the edges.
+	cameraZones: { CameraZone }?,
+	crumbles: { CrumbleDef }?,
 }
+
+export type CameraZone = { x0: number, x1: number, distance: number, lower: number? }
 
 export type RunStatus = "running" | "crashed" | "finished"
 
@@ -138,9 +193,17 @@ export type BikeState = {
 	loopAngle: number, -- how far round it (0 at the bottom, 2*pi all the way)
 	circle: number?, -- index of the disc being ridden, if any
 	circleAngle: number, -- where on it: angle from the disc's centre (pi/2 = on top)
+	curve: number?, -- index of the curve being ridden, if any
+	curveS: number, -- how far along it, in studs
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
+	-- One entry per flip that counted inside a zone, holding that zone's index (a flat
+	-- list so it survives being sent over the network).
+	zoneFlips: { number },
+	-- Crumbling planks touched and not grown back yet, as flat pairs: plank index, tick
+	-- it was first touched. A flat array so it survives being sent in a snapshot.
+	crumbled: { number },
 	finishTick: number?,
 }
 
@@ -153,6 +216,7 @@ export type SimEvent =
 	| { kind: "PhaseRefill", index: number }
 	| { kind: "ShardPickup", index: number }
 	| { kind: "SpikePass", index: number }
+	| { kind: "ZoneFull", index: number } -- a zone's flip allowance is used up
 	| { kind: "ChainEnd", chain: number }
 	| { kind: "Finish", ticks: number }
 

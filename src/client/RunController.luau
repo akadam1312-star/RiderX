@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
+local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
 local Fx = require("./Fx")
@@ -20,6 +21,8 @@ local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
+local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local LevelView = require("./LevelView")
 local MenuUi = require("./MenuUi")
 local Music = require("./Music")
@@ -272,6 +275,8 @@ local function handleEvent(e: Types.SimEvent)
 		local x, y = bikePose()
 		Fx.pickup(x, y, "teal")
 		Hud.popPoints(hud, "PHASE READY")
+	elseif e.kind == "ZoneFull" then
+		Hud.popPoints(hud, "ZONE MAXED")
 	elseif e.kind == "Finish" then
 		local go = RaceUi.goTime()
 		local ticks = if go then math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE)) else e.ticks
@@ -556,7 +561,8 @@ local function onRender(dt: number)
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
 		if not WinFx.isPlaying() then -- a win animation has the bike and camera
 			BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
-			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy))
+			local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, s.tick * Config.DT)
+			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy), wantDistance, wantLower)
 		end
 		Fx.update(dt, x, y, s.vx, s.vy, s.status == "running", CameraController.focusX(), y)
 		RaceView.render(dt)
@@ -579,10 +585,17 @@ local function onRender(dt: number)
 			else s.tick * Config.DT + (os.clock() - (endedAt or os.clock()))
 		local view = levelView
 		if view then
-			LevelView.update(view, s, level, CameraController.focusX(), y, simTime)
+			LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), simTime)
 		end
 	end
-	Music.update(dt, if RaceUi.isRacing() then "race" elseif isInfinite() then "infinite" else "levels", s)
+	local levelIndex = table.find(LevelRegistry.ORDER, levelId)
+	local levelNumber = MusicMix.levelNumber(levelId, if levelIndex then levelIndex - 1 else nil) -- ORDER[1] is the tutorial
+	local musicMode: MusicConfig.Mode = if RaceUi.isRacing()
+		then "race"
+		elseif MenuUi.isOpen() then "menu"
+		elseif isInfinite() then "infinite"
+		else MusicMix.levelMode(levelNumber)
+	Music.update(dt, musicMode, s)
 	local prof = profile
 	local gen = infiniteGen
 	local infScore: number? = nil

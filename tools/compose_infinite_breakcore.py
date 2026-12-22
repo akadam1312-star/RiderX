@@ -328,9 +328,15 @@ def perform_break():
     return [x[i * EIGHTH: (i + 2) * EIGHTH] for i in range(32)]
 
 
-def chopped():
+# how wild each part is: 0 plain break ... 3 everything
+WILD = ((5, 8, 0), (9, 16, 1), (17, 24, 1.6), (25, 32, 2.6), (33, 40, 1.8), (41, 48, 2.3), (53, 56, .6),
+        (57, 64, 3), (65, 72, 2), (73, 80, 2.4), (81, 87, 3), (89, 92, 1))
+FILLS = (8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 87)
+
+
+def chopped(parts=WILD, fills=FILLS, seed=1700):
     slices = perform_break()
-    rng = np.random.default_rng(1700)
+    rng = np.random.default_rng(seed)
     out = np.zeros((TOTAL, 2))
     snare_slices = [2, 10, 18, 22, 26, 31]
     kick_slices = [0, 3, 8, 16, 19, 24]
@@ -349,10 +355,8 @@ def chopped():
         s = int(at)
         out[s:s + len(seg)] += seg * gain
 
-    # how wild each part is: 0 plain break ... 3 everything
     wild = {}
-    for a, b, w in ((5, 8, 0), (9, 16, 1), (17, 24, 1.6), (25, 32, 2.6), (33, 40, 1.8), (41, 48, 2.3), (53, 56, .6),
-                    (57, 64, 3), (65, 72, 2), (73, 80, 2.4), (81, 87, 3), (89, 92, 1)):
+    for a, b, w in parts:
         for bar in range(a, b + 1):
             wild[bar] = w
     for bar, w in wild.items():
@@ -378,7 +382,7 @@ def chopped():
                 put(at, EIGHTH, idx, pitch, back=True)
             else:
                 put(at, EIGHTH, idx, pitch)
-    for bar in (8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 87):  # machine-gun snare into the next part
+    for bar in fills:  # machine-gun snare into the next part
         s = int((bar * 4 - 2) * BEAT * SR)
         out[s:s + 4 * EIGHTH] = 0
         at = 0.0

@@ -14,8 +14,14 @@ local Theme = {
 	mover = Color3.fromRGB(185, 40, 150), -- moving ground, dim magenta
 	moverHalo = Color3.fromRGB(140, 30, 115),
 	moverGlow = Color3.fromRGB(70, 15, 60),
+	-- Crumbling track: dim amber, so it reads as "not solid ground" next to the cyan.
+	crumble = Color3.fromRGB(200, 125, 40),
+	crumbleHalo = Color3.fromRGB(150, 90, 25),
+	crumbleGlow = Color3.fromRGB(70, 40, 10),
 	hazardMoving = Color3.fromRGB(240, 55, 95), -- spinning / moving spikes
 	spinBar = Color3.fromRGB(105, 70, 255), -- spinning spiked bars you time going under (indigo)
+	zone = Color3.fromRGB(150, 110, 255), -- anti-gravity zones: soft violet outline
+	zoneGlow = Color3.fromRGB(60, 35, 140),
 	giver = Color3.fromRGB(0, 190, 155),
 	shard = Color3.fromRGB(190, 240, 255), -- collectible shards: pale ice white
 	glow = Color3.fromRGB(0, 90, 85),

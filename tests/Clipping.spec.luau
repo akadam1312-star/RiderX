@@ -27,7 +27,7 @@ local RESTING = 0.2
 local function depthInside(level: Track.CompiledLevel, s: Types.BikeState): number
 	local worst = 0
 	for u = -1, 1, 0.1 do
-		local g = Track.heightAt(level, s.x + math.cos(s.angle) * H * u, s.tick * Config.DT)
+		local g = Track.heightAt(level, s.x + math.cos(s.angle) * H * u, s.tick * Config.DT, s.crumbled)
 		local d = if g then g - (s.y + math.sin(s.angle) * H * u) else 0
 		if d < UNDER or s.grounded then
 			worst = math.max(worst, d)
@@ -45,7 +45,13 @@ end
 
 local function dropIn(level: Track.CompiledLevel, x: number, tick: number, speed: number): Types.BikeState?
 	local s = BikeSim.newState(level)
-	local y, angle = Track.restPose(level, x, 0, tick * Config.DT)
+	local t = tick * Config.DT
+	-- Not with a wheel hanging off a lip: a bike set down there level, on the end of a
+	-- steep kicker, starts half inside it, which no real ride does.
+	if not Track.heightAt(level, x - H, t) or not Track.heightAt(level, x + H, t) then
+		return nil
+	end
+	local y, angle = Track.restPose(level, x, 0, t)
 	if not y then
 		return nil
 	end
@@ -55,6 +61,12 @@ local function dropIn(level: Track.CompiledLevel, x: number, tick: number, speed
 end
 
 local function rideAll(name: string, level: Track.CompiledLevel, runs: number)
+	-- Each course gets its own fixed sequence, so adding a level doesn't reshuffle the
+	-- riders on every course after it.
+	seed = 7
+	for i = 1, #name do
+		seed = (seed * 31 + string.byte(name, i)) % 2147483648
+	end
 	for _ = 1, runs do
 		local cruise = nextNumber(25, 90)
 		local x = nextNumber(0, level.def.finishX * 0.95)
@@ -76,7 +88,7 @@ local function rideAll(name: string, level: Track.CompiledLevel, runs: number)
 			BikeSim.step(s, input, level)
 			-- The tick it leaves the ground isn't checked for contact until the next one.
 			local justLeft = not s.grounded and s.airTicks == 0
-			if s.status == "running" and not s.loop and not s.circle and not justLeft then
+			if s.status == "running" and not s.loop and not s.circle and not s.curve and not justLeft then
 				local d = depthInside(level, s)
 				local limit = if s.grounded then RESTING else GRAZE
 				assert(d <= limit, string.format("%s: %.2f inside the ground at x=%.1f tick %d", name, d, s.x, s.tick))

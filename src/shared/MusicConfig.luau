@@ -4,14 +4,33 @@
 -- music published by Roblox in the Creator Store (Toolbox > Audio > Music, creator
 -- "Roblox"), or audio uploaded from this game's own account. Paste the number from the
 -- asset's page (create.roblox.com/store/asset/<number>/...) into the lists below.
--- An empty list means silence for that mode; race and infinite fall back to `levels`.
+-- An empty list means silence for that mode; the others fall back to `levels`.
+-- Each group of 10 levels has its own soundtrack: levels1 = levels 1-10, levels2 = 11-15,
+-- levels2b = 16-20 (same tune, breakcore), levels3 = 21-30 and up. The main menu plays
+-- `menu` and the tutorial `tutorial` (calm and driving versions of the original theme).
+-- A level's group comes from the number in its id ("level18" = 18), so gaps are fine.
 
-export type Mode = "levels" | "infinite" | "race"
+export type Mode =
+	"levels"
+	| "menu"
+	| "tutorial"
+	| "levels1"
+	| "levels2"
+	| "levels2b"
+	| "levels3"
+	| "infinite"
+	| "race"
 
 local MusicConfig = {}
 
 MusicConfig.tracks = {
 	levels = { 117367694094222 }, -- "PhaseFlipper theme" (original, uploaded by adam)
+	menu = { 95029378903055 }, -- main menu: calm remake of the theme (phaseflipper-menu-v2.mp3)
+	tutorial = { 130651964645533 }, -- tutorial: same tune with more drive (phaseflipper-tutorial-v1.mp3)
+	levels1 = { 107641850216783 }, -- levels 1-10: dark synth strings (levels-1-10-v1.mp3)
+	levels2 = { 131329185574582 }, -- levels 11-15 (levels-11-20-main-v1.mp3)
+	levels2b = { 91680155741461 }, -- levels 16-20, breakcore version (levels-11-20-breakcore-v1.mp3)
+	levels3 = { 103740084574714 }, -- levels 21-30 and up: breakcore tutorial (levels-21-30-v4.mp3)
 	infinite = { 100186803045666 }, -- original breakcore track (tools/compose_infinite_breakcore.py)
 	race = {},
 } :: { [Mode]: { number } }

@@ -3,6 +3,7 @@
 -- top to bottom like a ride: flat, hills, kicker, gap, landing, spikes...
 -- Everything ends up as plain LevelDef data.
 
+local Curve = require("./Curve")
 local Types = require("./Types")
 
 export type Kit = {
@@ -21,6 +22,9 @@ export type Kit = {
 	obstacles: { Types.ObstacleDef },
 	loops: { Types.LoopDef },
 	circles: { Types.CircleDef },
+	curves: { Types.CurveDef },
+	zones: { Types.ZoneDef },
+	crumbles: { Types.CrumbleDef },
 }
 
 local CURVE_STEPS = 12
@@ -46,6 +50,9 @@ function LevelKit.new(x: number, y: number): Kit
 		obstacles = {},
 		loops = {},
 		circles = {},
+		curves = {},
+		zones = {},
+		crumbles = {},
 	}
 end
 
@@ -209,6 +216,32 @@ function LevelKit.spinBar(k: Kit, offset: number, height: number, length: number
 	})
 end
 
+-- A spin bar that also circles a point: it turns about its own middle (`spin`) while
+-- that middle goes round a point `height` above flat ground, `offset` ahead, at distance
+-- `radius` (`orbit` rad/s, starting `phase` radians round). Keep height - radius -
+-- length / 2 above zero so the tips clear the track, and height - radius well above the
+-- bike so there is a way under.
+function LevelKit.orbitBar(k: Kit, offset: number, o: {
+	height: number,
+	radius: number,
+	length: number,
+	spin: number,
+	orbit: number,
+	angle: number?,
+	phase: number?,
+})
+	table.insert(k.obstacles, {
+		kind = "bar" :: "bar",
+		x = k.x + offset,
+		y = k.y + o.height,
+		hx = o.length / 2,
+		hy = 0.7,
+		spin = o.spin,
+		angle = o.angle,
+		orbit = { r = o.radius, spin = o.orbit, phase = o.phase },
+	})
+end
+
 -- Steep ramp that sends you up nearly vertically, over a crest, and down a long slope
 -- on the far side: ride up, flip, land on the way down.
 function LevelKit.peak(k: Kit, rise: number, drop: number, len: number?)
@@ -280,6 +313,90 @@ function LevelKit.discRun(k: Kit, count: number, opts: DiscOpts?)
 	local last = 27 + (count - 1) * step
 	LevelKit.pit(k, last + 25, 40, -10 - math.max(0, (count - 3) * drop))
 	LevelKit.landing(k, 60, 20)
+end
+
+-- One bit of a curve: a bend of radius `r` turning `degrees` (positive = up and back
+-- over yourself, negative = nose down), or a straight line `line` long.
+export type Bend = { r: number?, degrees: number?, line: number? }
+
+local function curveDef(x: number, y: number, headingDegrees: number, bends: { Bend }): Types.CurveDef
+	local parts: { Types.CurvePart } = {}
+	for _, b in bends do
+		if b.line then
+			table.insert(parts, { len = b.line, turn = 0 })
+		else
+			local turn = math.rad(b.degrees :: number)
+			table.insert(parts, { len = math.abs(turn) * (b.r :: number), turn = turn })
+		end
+	end
+	return { x = x, y = y, heading = math.rad(headingDegrees), parts = parts }
+end
+
+-- Curved track carrying on from flat ground at the cursor. The ground (and the cursor)
+-- goes on from its far end, so end level to ride straight off it, or steep to launch.
+function LevelKit.bends(k: Kit, bends: { Bend })
+	local def = curveDef(k.x, k.y, 0, bends)
+	table.insert(k.curves, def)
+	local c = Curve.compile(def)
+	local x, y = Curve.at(c, c.length)
+	LevelKit.gap(k, x - k.x, y - k.y)
+end
+
+-- Curved track hanging in the air, starting (dx, dy) from the cursor and heading
+-- `heading` degrees. The cursor doesn't move.
+function LevelKit.floating(k: Kit, dx: number, dy: number, heading: number, bends: { Bend })
+	table.insert(k.curves, curveDef(k.x + dx, k.y + dy, heading, bends))
+end
+
+-- A half-pipe bowl: over the edge, down one wall, up the other and off a lip `up`
+-- degrees steep. Follow it with a gap or a landing.
+function LevelKit.bowl(k: Kit, r: number, down: number, up: number)
+	LevelKit.bends(k, { { r = r * 1.6, degrees = -down }, { r = r, degrees = down + up } })
+end
+
+-- An overhang: the track leans back past vertical, then bends over the top onto a ledge
+-- high above. Hold all the way: letting go drops you off the lean.
+function LevelKit.overhang(k: Kit, r: number, lean: number)
+	LevelKit.bends(k, { { r = r, degrees = lean }, { r = r * 1.4, degrees = -lean } })
+end
+
+-- An undercut: the ledge folds down and back under itself, then swings out forwards at
+-- the bottom. Hold to follow it under, or let go at the edge and take the big drop.
+function LevelKit.undercut(k: Kit, r: number, lean: number)
+	LevelKit.bends(k, { { r = r * 1.4, degrees = -lean }, { r = r, degrees = lean } })
+end
+
+-- A row of floating dishes over a pit, to hop between: wide shallow bowls, each a bit
+-- lower than the last, that throw you up at the next. Sized so a steady run at any speed
+-- can get across.
+function LevelKit.dishes(k: Kit, count: number)
+	local r, side, gap, drop = 42, 30, 6, 9
+	local step = 2 * r * math.sin(math.rad(side)) + gap
+	LevelKit.kicker(k, 34, 3)
+	for i = 0, count - 1 do
+		LevelKit.floating(k, gap + i * step, -8 - i * drop, -side, { { r = r, degrees = 2 * side } })
+	end
+	LevelKit.pit(k, gap + count * step - 6, 50 + count * drop, -14 - count * drop)
+	LevelKit.landing(k, 60, 25)
+end
+
+-- A curl over a bowl: a steep ramp throws you across the bowl onto the inside of a big
+-- open curl, which carries you up, over and back, and drops you into the bowl to ride
+-- out underneath. `saw` puts a saw in the middle of the bowl for anyone who cuts across.
+function LevelKit.curl(k: Kit, saw: boolean?)
+	LevelKit.bends(k, { { r = 30, degrees = 45 } })
+	-- Placed so any speed from about 55 up, with any sensible lean, gets caught.
+	LevelKit.floating(k, 34, 13, 20, { { r = 18, degrees = 250 } })
+	-- The bowl's left wall starts right under the end of the curl.
+	local x, y = 4, -20
+	if saw then
+		LevelKit.obstacle(k, x + 20, y, { kind = "saw", hx = 7, spin = 5 })
+	end
+	local def = curveDef(k.x + x, k.y + y, -90, { { r = 20, degrees = 90 }, { r = 24, degrees = 50 }, { r = 24, degrees = -50 } })
+	table.insert(k.curves, def)
+	local c = Curve.compile(def)
+	local ex, ey = Curve.at(c, c.length)
+	LevelKit.gap(k, ex - k.x, ey - k.y)
 end
 
 type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }
@@ -365,6 +482,62 @@ function LevelKit.triangleJumps(k: Kit, count: number, opts: JumpOpts?)
 	LevelKit.pit(k, count * step, 40, -drop * count)
 end
 
+-- An anti-gravity zone from `offset` to `offset + len` ahead of the cursor, from `bottom`
+-- to `top` above it. gravity multiplies normal gravity (0.35 floats, negative lifts).
+-- Only acts in the air; put it over a gap or a jump, not along the ground.
+function LevelKit.zone(k: Kit, offset: number, len: number, bottom: number, top: number, gravity: number, flips: number?)
+	table.insert(k.zones, {
+		x0 = k.x + offset,
+		x1 = k.x + offset + len,
+		y0 = k.y + bottom,
+		y1 = k.y + top,
+		gravity = gravity,
+		flips = flips,
+	})
+end
+
+-- Float jump: a kicker into a long gap with a low-gravity zone over it, so you sail
+-- through in slow motion, then a long landing. `gravity` 0.35 by default.
+function LevelKit.floatJump(k: Kit, gap: number?, gravity: number?)
+	local g = gap or 150
+	LevelKit.kicker(k, 45, 12)
+	LevelKit.zone(k, 6, g - 30, -30, 70, gravity or 0.35)
+	LevelKit.pit(k, g, 40, -20)
+	LevelKit.landing(k, 70, 30)
+end
+
+-- Updraft: a drop into a gap where a lifting zone pushes you back up and over a spike
+-- row onto a higher ledge. No throttle in the air, so it's all about the lift.
+function LevelKit.updraft(k: Kit, gap: number?, rise: number?)
+	local g = gap or 110
+	local r = rise or 16
+	LevelKit.kicker(k, 30, 4)
+	LevelKit.zone(k, 10, g - 35, -40, r + 6, -0.45)
+	LevelKit.pit(k, g, 40, r)
+	LevelKit.flat(k, 60)
+end
+
+type CrumbleOpts = { plank: number?, depth: number? }
+
+-- Crumbling track: `len` of planks over a spike pit, rising or falling by `dy`
+-- (straight), with the ground carrying on at that height. Each plank falls a moment
+-- after you touch it and grows back a few seconds later, so keep moving.
+function LevelKit.crumbleBridge(k: Kit, len: number, dy: number?, opts: CrumbleOpts?)
+	local o: CrumbleOpts = opts or {}
+	local rise = dy or 0
+	local count = math.max(1, math.floor(len / (o.plank or 8) + 0.5))
+	for i = 0, count - 1 do
+		local a, b = i / count, (i + 1) / count
+		table.insert(k.crumbles, {
+			x0 = k.x + len * a,
+			y0 = k.y + rise * a,
+			x1 = k.x + len * b,
+			y1 = k.y + rise * b,
+		})
+	end
+	LevelKit.pit(k, len, (o.depth or 40) + math.max(0, -rise), rise)
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -384,6 +557,9 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		pits = if #k.pits > 0 then k.pits else nil,
 		loops = if #k.loops > 0 then k.loops else nil,
 		circles = if #k.circles > 0 then k.circles else nil,
+		curves = if #k.curves > 0 then k.curves else nil,
+		zones = if #k.zones > 0 then k.zones else nil,
+		crumbles = if #k.crumbles > 0 then k.crumbles else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge
@@ -396,6 +572,9 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		for _, p in m.points do
 			lowest = math.min(lowest, p.y - math.abs(m.motion.dy))
 		end
+	end
+	for _, c in k.curves do
+		lowest = math.min(lowest, Curve.compile(c).minY)
 	end
 	def.killY = lowest - 60
 	return def
