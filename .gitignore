@@ -6,3 +6,4 @@ sourcemap.json
 node_modules/
 roblox.yml
 tools/.cache/
+__pycache__/
