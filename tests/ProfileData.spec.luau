@@ -47,6 +47,7 @@ do
 	p.stats[stat] = 9
 	table.insert(p.cleared, levelId)
 	p.settings.music = false
+	p.stars[levelId] = 2
 	local back = ProfileData.sanitize(ProfileData.toStored(p, nil))
 	ok("xp kept", back.xp == 1234)
 	ok("boxes opened kept", back.opened == 3)
@@ -58,6 +59,7 @@ do
 	ok("achievements and stats kept", table.find(back.achieved, ach) ~= nil and back.stats[stat] == 9)
 	ok("levels cleared kept", table.find(back.cleared, levelId) ~= nil)
 	ok("settings kept", back.settings.music == false)
+	ok("stars kept", back.stars[levelId] == 2)
 end
 
 -- Junk is dropped, never crashes.
@@ -70,6 +72,7 @@ do
 		collected = { nope = { 1 }, [levelId] = { 1, 1, 999, 1.5 } },
 		settings = { music = "yes", unknownSetting = true },
 		stats = { notAStat = 4 },
+		stars = { nope = 3, [levelId] = 99 },
 	})
 	ok("NaN xp becomes 0", p.xp == 0)
 	ok("negative clamps to 0", p.opened == 0)
@@ -79,6 +82,7 @@ do
 	ok("bad shard indices dropped", #p.collected[levelId] == 1)
 	ok("bad settings dropped", next(p.settings) == nil)
 	ok("unknown stats dropped", next(p.stats) == nil)
+	ok("stars clamped, unknown level dropped", p.stars[levelId] == 3 and p.stars.nope == nil)
 	ok("non-table gives a new profile", ProfileData.sanitize("x").xp == 0)
 end
 
@@ -93,7 +97,10 @@ do
 	table.insert(b.owned, otherRide)
 	b.equipped = otherRide
 	b.stats[stat] = 3
+	a.stars[levelId] = 3
+	b.stars[levelId] = 1
 	local m = ProfileData.merge(a, b)
+	ok("best stars kept", m.stars[levelId] == 3)
 	ok("max xp", m.xp == 100)
 	ok("union rides", table.find(m.owned, otherRide) ~= nil)
 	ok("union shards and cleared", #m.collected[levelId] == 1 and #m.cleared == 1)
@@ -122,9 +129,12 @@ do
 	local mine = ProfileData.new()
 	mine.xp = 40
 	mine.collected[levelId] = { 1 }
+	stored.stars[levelId] = 1
+	mine.stars[levelId] = 3
 	local m = ProfileData.merge(stored, mine, false)
 	ok("unsynced keeps this session's shards", m.collected[levelId] ~= nil)
 	ok("unsynced keeps stored progress", m.xp == 900 and table.find(m.owned, otherRide) ~= nil)
+	ok("unsynced keeps the better stars", m.stars[levelId] == 3)
 	ok("unsynced takes stored epoch", m.epoch == 3)
 	ok("unsynced takes stored choices", m.equipped == otherRide and m.settings.music == false)
 end
@@ -132,8 +142,8 @@ end
 -- Fields from a newer build pass through an older one.
 do
 	local p = ProfileData.new()
-	local out = ProfileData.toStored(p, { stars = { level01 = 3 }, xp = 7 })
-	ok("unknown field kept", typeof(out.stars) == "table" and out.stars.level01 == 3)
+	local out = ProfileData.toStored(p, { futureField = { level01 = 3 }, xp = 7 })
+	ok("unknown field kept", typeof(out.futureField) == "table" and out.futureField.level01 == 3)
 	ok("known field not overwritten by old", out.xp == 0)
 end
 

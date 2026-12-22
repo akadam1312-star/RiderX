@@ -13,6 +13,7 @@
 local Achievements = require("./Achievements")
 local LevelRegistry = require("./LevelRegistry")
 local Settings = require("./Settings")
+local Stars = require("./Stars")
 local Vehicles = require("./Vehicles")
 local WinAnims = require("./WinAnims")
 
@@ -33,6 +34,7 @@ export type Profile = {
 	stats: { [string]: number }, -- achievement counters (Achievements.STORED_STATS), only ever grow
 	cleared: { string }, -- level ids finished at least once
 	settings: { [string]: Settings.Value }, -- see shared/Settings; only non-default values
+	stars: { [string]: number }, -- levelId -> best star rating (1-3), only ever grows
 }
 
 local ProfileData = {}
@@ -62,6 +64,7 @@ function ProfileData.new(): Profile
 		stats = {},
 		cleared = {},
 		settings = {},
+		stars = {},
 	}
 end
 
@@ -146,6 +149,14 @@ function ProfileData.sanitize(value: unknown): Profile
 		return LevelRegistry.get(id) ~= nil
 	end)
 	p.settings = Settings.sanitize(t.settings)
+	if typeof(t.stars) == "table" then
+		for id, value in t.stars do
+			local n = count(value, Stars.MAX)
+			if typeof(id) == "string" and LevelRegistry.get(id) and n and n > 0 then
+				p.stars[id] = n
+			end
+		end
+	end
 	return p
 end
 
@@ -198,6 +209,9 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		union(out.ownedFx, src.ownedFx)
 		union(out.achieved, src.achieved)
 		union(out.cleared, src.cleared)
+		for levelId, n in src.stars do
+			out.stars[levelId] = math.max(out.stars[levelId] or 0, n)
+		end
 	end
 	out.equipped = if table.find(out.owned, choices.equipped) then choices.equipped else mine.equipped
 	out.equippedFx = if choices.equippedFx == "" or table.find(out.ownedFx, choices.equippedFx)

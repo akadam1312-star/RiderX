@@ -21,6 +21,7 @@ local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
 local Settings = require(ReplicatedStorage.Shared.Settings)
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
@@ -40,6 +41,7 @@ export type ProfileView = {
 	achieved: { string },
 	stats: { [string]: number }, -- every achievement stat, stored and derived
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
+	stars: { [string]: number }, -- best star rating per level
 	levelCount: number,
 	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
@@ -136,6 +138,10 @@ function Profiles.balance(p: Profile, userId: number): number
 	local total = p.bonus + boxShards + p.infiniteShards + Purchases.total(userId)
 	for _, list in p.collected do
 		total += #list
+	end
+	-- Star shards: each level pays the total for its best rating once.
+	for _, n in p.stars do
+		total += Stars.shardsFor(n)
 	end
 	for _, id in p.owned do
 		local v = Vehicles.get(id)
@@ -300,6 +306,21 @@ function Profiles.bankShards(player: Player, levelId: string, indices: { number 
 	return gained
 end
 
+-- Record a level's star rating. Returns the best rating before and after (only goes up).
+function Profiles.submitStars(player: Player, levelId: string, stars: number): (number, number)
+	local p = profiles[player]
+	if not p or not LevelRegistry.get(levelId) then
+		return 0, 0
+	end
+	local before = p.stars[levelId] or 0
+	local after = math.max(before, math.clamp(math.floor(stars), 0, Stars.MAX))
+	if after > before then
+		p.stars[levelId] = after
+		Profiles.save(player)
+	end
+	return before, after
+end
+
 -- Bank shards picked up on an infinite run (every run's shards count, finished or
 -- not, since there is no finish). Returns how many were banked.
 function Profiles.bankInfiniteShards(player: Player, count: number): number
@@ -423,7 +444,7 @@ function Profiles.debugUnlockAll(player: Player)
 	Profiles.save(player)
 end
 
--- Forget banked shards so every level's shards can be picked up again.
+-- Forget banked shards and star ratings so every level's shards and stars can be won again.
 function Profiles.debugResetShards(player: Player)
 	local p = profiles[player]
 	if not p then
@@ -442,6 +463,7 @@ function Profiles.debugResetShards(player: Player)
 	spent = math.max(0, spent - boxShards - Purchases.total(player.UserId))
 	p.epoch += 1
 	p.collected = {}
+	p.stars = {}
 	p.infiniteShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
 	Profiles.save(player)
@@ -608,6 +630,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		achieved = table.clone(p.achieved),
 		stats = Profiles.stats(p),
 		settings = settingsView(p),
+		stars = table.clone(p.stars),
 		levelCount = #LevelRegistry.ORDER,
 		saving = Profiles.problem() == nil,
 		debug = isDebug,

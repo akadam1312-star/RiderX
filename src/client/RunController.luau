@@ -38,6 +38,7 @@ local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
 local ShardsUi = require("./ShardsUi")
 local ShopUi = require("./ShopUi")
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -92,6 +93,7 @@ type ProfileView = {
 	equippedFx: string,
 	achieved: { string },
 	stats: { [string]: number },
+	stars: { [string]: number }, -- best star rating per level
 	levelCount: number,
 	debug: boolean,
 }
@@ -353,7 +355,22 @@ local function onRunResult(id: unknown, r: unknown)
 			ghostHint = `+{gained} {if gained == 1 then "shard" else "shards"}  ·  {ghostHint}`
 		end
 		local xp = if typeof(res.xpGained) == "number" and res.xpGained > 0 then `  ·  +{res.xpGained} XP` else ""
-		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips{xp}  ·  {ghostHint}`, if res.isBest then "win" else nil)
+		local stars = res.stars
+		local points = `{res.score} pts`
+		if typeof(res.timeBonus) == "number" and res.timeBonus > 0 then
+			points = `{res.score} pts + {res.timeBonus} time`
+		end
+		local starHint = ""
+		if typeof(stars) == "number" and typeof(res.bestStars) == "number" and stars < Stars.MAX then
+			-- What the next star needs, so it's clear what to chase.
+			local th = Stars.thresholds(levelId)
+			local need = if stars >= 2 then th.three else th.two
+			starHint = `  ·  {need} for {Stars.text(stars + 1)}`
+		end
+		Hud.showMessage(hud, title, `{points}{starHint}{xp}  ·  {ghostHint}`, if res.isBest then "win" else nil)
+		if typeof(stars) == "number" then
+			Hud.showStars(hud, stars)
+		end
 	elseif res.kind == "crash" then
 		Hud.showMessage(hud, "CRASHED", res.reason, "crash")
 	else
@@ -433,6 +450,7 @@ local function onProfile(data: unknown)
 		equippedFx = if typeof(d.equippedFx) == "string" then d.equippedFx else "",
 		achieved = if typeof(d.achieved) == "table" then d.achieved else {},
 		stats = if typeof(d.stats) == "table" then d.stats else {},
+		stars = if typeof(d.stars) == "table" then d.stars else {},
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		debug = d.debug == true,
 	}
@@ -444,6 +462,7 @@ local function onProfile(data: unknown)
 	end
 	Hud.setShards(hud, view.shards)
 	Hud.setXp(hud, view.xp)
+	Hud.setLevelStars(hud, view.stars)
 	ShopUi.refresh(view)
 	AchievementsUi.refresh(view)
 	DebugUi.setAllowed(view.debug)
