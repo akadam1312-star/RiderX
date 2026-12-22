@@ -80,6 +80,10 @@ export type BikeView = {
 	nextEcho: number,
 	echoAt: number, -- when the last afterimage was dropped
 	debris: { Debris }?,
+	debrisAge: number, -- seconds since the crash
+	bodyParts: number, -- the first this many parts are the body; the rest are wheels
+	dip: number, -- how far the body has sunk onto its wheels, studs
+	dipSpeed: number,
 	pivot: CFrame,
 	cframes: { CFrame }, -- reused buffer for BulkMoveTo
 	scale: number, -- drawn size (win animations grow the ride); physics never sees it
@@ -103,6 +107,13 @@ local ECHO_COUNT = 4 -- phase afterimages alive at once
 local ECHO_EVERY = 0.06 -- seconds between afterimages
 local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
 local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
+local DIP_STIFF = 420 -- suspension: down and back up in about a sixth of a second
+local DIP_DAMP = 20
+local DIP_MAX = 0.24 -- studs; the belly rides 0.3 off the ground
+-- A crash hangs for a moment before the pieces fly.
+local CRASH_HANG = 0.1 -- seconds of near stillness
+local CRASH_RAMP = 0.3 -- then this long to get back to full speed
+local CRASH_SLOW = 0.08
 local OUTLINE_WIDTH = 0.07 -- flip outline stroke: slim, clean lines
 local OUTLINE_GAP = 0.1 -- how far in front of the ride they float
 local FLAME_TONGUES = 6
@@ -210,6 +221,10 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		nextEcho = 1,
 		echoAt = 0,
 		debris = nil,
+		debrisAge = 0,
+		bodyParts = 0,
+		dip = 0,
+		dipSpeed = 0,
 		pivot = CFrame.new(),
 		cframes = {},
 		scale = 1,
@@ -336,6 +351,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 	-- Wheels: a soft white rim made of short segments (so you see through to the frame
 	-- on bikes), spokes that turn so spin reads, and on cars a dark tyre behind the rim.
 	-- A wheel of radius r sits at y = r - R so it still meets the ground.
+	view.bodyParts = #view.parts
 	local hub: Vehicles.ColorKey = spec.hub or ("body" :: Vehicles.ColorKey)
 	local spokeColor = if isGhost then Theme.ghost else colors[hub]
 	local solid = spec.solidWheels == true
@@ -719,9 +735,31 @@ function BikeView.popOutline(view: BikeView, chainCount: number)
 	end
 end
 
--- Perfect landing: one white outline of the whole bike that swells out and fades.
-function BikeView.popPerfect(view: BikeView)
-	addShell(view, Color3.new(1, 1, 1), os.clock(), 1.9, 0.55, 0.1)
+-- Perfect landing: a white outline of the whole bike that swells out and fades. Bigger
+-- jumps swell further, and from a double up a cyan one chases it.
+function BikeView.popPerfect(view: BikeView, flips: number?)
+	local extra = math.clamp((flips or 1) - 1, 0, 3)
+	local now = os.clock()
+	addShell(view, Color3.new(1, 1, 1), now, 1.9 + 0.35 * extra, 0.55, 0.1)
+	if extra > 0 then
+		addShell(view, Theme.outline, now + 0.08, 1.6 + 0.3 * extra, 0.55, 0.2)
+	end
+end
+
+-- The body sinks onto its wheels at `speed` (studs/s) and springs back up. The wheels
+-- stay where the simulation put them.
+function BikeView.sink(view: BikeView, speed: number)
+	view.dipSpeed += speed
+end
+
+local function updateDip(view: BikeView, dt: number)
+	local left = math.min(dt, 0.1)
+	while left > 0 do
+		local h = math.min(left, 1 / 120)
+		left -= h
+		view.dipSpeed += (-DIP_STIFF * view.dip - DIP_DAMP * view.dipSpeed) * h
+		view.dip = math.clamp(view.dip + view.dipSpeed * h, -DIP_MAX / 2, DIP_MAX)
+	end
 end
 
 local function updateShells(view: BikeView)
@@ -827,11 +865,13 @@ function BikeView.explode(view: BikeView)
 	for _, p in view.parts do
 		table.insert(debris, {
 			part = p,
-			velocity = Vector3.new(rng:NextNumber(-25, 25), rng:NextNumber(10, 40), 0),
-			spin = Vector3.new(0, 0, rng:NextNumber(-12, 12)),
+			-- Thrown every way, but mostly on the way the ride was already going.
+			velocity = Vector3.new(view.speedX * rng:NextNumber(0.2, 0.7) + rng:NextNumber(-28, 28), rng:NextNumber(12, 55), rng:NextNumber(-4, 14)),
+			spin = Vector3.new(0, 0, rng:NextNumber(-18, 18)),
 		})
 	end
 	view.debris = debris
+	view.debrisAge = 0
 	setFlames(view, false)
 	hideTrail(view)
 	hideEchoes(view)
@@ -841,6 +881,8 @@ function BikeView.reset(view: BikeView)
 	view.debris = nil
 	view.wheelSpin = 0
 	view.moved = false
+	view.dip = 0
+	view.dipSpeed = 0
 	HeadWobble.reset(view.head)
 	for _, shell in view.shells do
 		for _, p in shell.parts do
@@ -905,9 +947,12 @@ function BikeView.update(
 )
 	local debris = view.debris
 	if debris then
+		view.debrisAge += dt
+		local rate = CRASH_SLOW + (1 - CRASH_SLOW) * math.clamp((view.debrisAge - CRASH_HANG) / CRASH_RAMP, 0, 1)
+		local slow = dt * rate
 		for _, d in debris do
-			d.velocity -= Vector3.new(0, Config.Physics.gravity * dt, 0)
-			d.part.CFrame = (d.part.CFrame + d.velocity * dt) * CFrame.Angles(0, 0, d.spin.Z * dt)
+			d.velocity -= Vector3.new(0, Config.Physics.gravity * slow, 0)
+			d.part.CFrame = (d.part.CFrame + d.velocity * slow) * CFrame.Angles(0, 0, d.spin.Z * slow)
 			d.part.Transparency = math.min(1, d.part.Transparency + dt * 0.8)
 		end
 		updateShells(view)
@@ -926,10 +971,13 @@ function BikeView.update(
 		end
 	end
 	updateHead(view, dx, y, angle, dt)
+	updateDip(view, dt)
 	local pivot = CFrame.new(x, y, 0) * CFrame.Angles(0, 0, angle)
 	view.pivot = pivot
 
-	-- Recompute wheel and spoke offsets with spin.
+	-- Recompute wheel and spoke offsets with spin, and sink the body on its wheels.
+	local dip = CFrame.new(0, -view.dip, 0)
+	local sunk = math.abs(view.dip) > 0.002
 	local cframes = view.cframes
 	for i, part in view.parts do
 		local o = view.offsets[i]
@@ -943,6 +991,9 @@ function BikeView.update(
 			local piece = view.headParts[i]
 			if piece then
 				o = headOffset(view.head, piece) * o
+			end
+			if sunk and i <= view.bodyParts then
+				o = dip * o
 			end
 		end
 		cframes[i] = o

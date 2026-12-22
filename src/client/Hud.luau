@@ -1085,13 +1085,14 @@ end
 local LANDING_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium, Enum.FontStyle.Italic)
 
 -- Slim, tilted landing text that pops out where you landed and drifts off as it fades.
-function Hud.popLanding(hud: Hud, position: Vector3, text: string)
+-- `power` (0..1, shared/Impact) makes it bigger for bigger landings.
+function Hud.popLanding(hud: Hud, position: Vector3, text: string, power: number)
 	local camera = workspace.CurrentCamera
 	local screen, onScreen = camera:WorldToViewportPoint(position)
 	if not onScreen then
 		return
 	end
-	local height = math.clamp(camera.ViewportSize.Y * 0.045, 18, 40)
+	local height = math.clamp(camera.ViewportSize.Y * 0.045, 18, 40) * (0.9 + 0.8 * power)
 	local l = Instance.new("TextLabel")
 	l.Name = "LandingText"
 	l.AnchorPoint = Vector2.new(0, 0.5)
