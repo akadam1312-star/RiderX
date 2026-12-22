@@ -38,6 +38,16 @@ local DEFS: { Types.LevelDef } = {
 	require("./Levels/Level30"),
 }
 
+-- Short examples of what daily levels could be, to try out from the level picker. They
+-- aren't part of the game proper: not in ORDER, so no races, stars, shards or "all levels
+-- cleared" from them.
+local EXAMPLE_DEFS: { Types.LevelDef } = {
+	require("./Levels/Daily/OneJump"),
+	require("./Levels/Daily/HeavyLight"),
+	require("./Levels/Daily/Tower"),
+	require("./Levels/Daily/Domino"),
+}
+
 local LevelRegistry = {}
 
 local compiled: { [string]: Track.CompiledLevel } = {}
@@ -47,12 +57,24 @@ for _, def in DEFS do
 	compiled[def.id] = Track.compile(def)
 	table.insert(order, def.id)
 end
+local examples: { string } = {}
+for _, def in EXAMPLE_DEFS do
+	assert(compiled[def.id] == nil, `duplicate level id {def.id}`)
+	compiled[def.id] = Track.compile(def)
+	table.insert(examples, def.id)
+end
 
 LevelRegistry.DEFAULT_ID = order[1]
 LevelRegistry.ORDER = order
+LevelRegistry.EXAMPLES = examples
 
 function LevelRegistry.get(id: string): Track.CompiledLevel?
 	return compiled[id]
+end
+
+-- Does this level count toward stars, shards and achievements?
+function LevelRegistry.counts(id: string): boolean
+	return table.find(order, id) ~= nil
 end
 
 -- The level after `id`, or nil after the last one.

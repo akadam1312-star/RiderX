@@ -791,7 +791,7 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 end
 
 -- Anti-gravity zone: a faint violet box with a thin outline, behind the track. Lifting
--- zones get rows of up chevrons, floaty ones rows of short dashes.
+-- zones get rows of up chevrons, heavy ones down chevrons, floaty ones short dashes.
 local ZONE_LINE = 0.12
 local function buildZone(z: Types.ZoneDef, parent: Instance)
 	local w, h = z.x1 - z.x0, z.y1 - z.y0
@@ -821,17 +821,18 @@ local function buildZone(z: Types.ZoneDef, parent: Instance)
 		})
 		line.Transparency = 0.45
 	end
-	local lift = z.gravity < 0
+	-- Which way the chevrons point: up, down, or 0 for dashes.
+	local pull = if z.gravity < 0 then 1 elseif z.gravity > 1 then -1 else 0
 	for gy = z.y0 + 8, z.y1 - 6, 14 do
 		for gx = z.x0 + 10, z.x1 - 8, 18 do
 			local x = gx + (if math.floor((gy - z.y0) / 14) % 2 == 0 then 0 else 9)
 			if x < z.x1 - 6 then
-				if lift then
+				if pull ~= 0 then
 					for side = -1, 1, 2 do
 						local arm = basePart({
 							name = "ZoneMark",
 							size = Vector3.new(2.2, ZONE_LINE, 0.1),
-							cframe = CFrame.new(x + side * 0.85, gy, back) * CFrame.Angles(0, 0, -side * math.rad(40)),
+							cframe = CFrame.new(x + side * 0.85, gy, back) * CFrame.Angles(0, 0, -side * pull * math.rad(40)),
 							color = World.colors.zone,
 							parent = parent,
 						})

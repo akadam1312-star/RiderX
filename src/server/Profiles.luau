@@ -271,7 +271,7 @@ end
 -- Record a level's star rating. Returns the best rating before and after (only goes up).
 function Profiles.submitStars(player: Player, levelId: string, stars: number): (number, number)
 	local p = profiles[player]
-	if not p or not LevelRegistry.get(levelId) then
+	if not p or not LevelRegistry.counts(levelId) then
 		return 0, 0
 	end
 	local before = p.stars[levelId] or 0
@@ -552,7 +552,7 @@ end
 -- Remember that a level was finished. Returns true the first time.
 function Profiles.markCleared(player: Player, levelId: string): boolean
 	local p = profiles[player]
-	if not p or not LevelRegistry.get(levelId) or table.find(p.cleared, levelId) then
+	if not p or not LevelRegistry.counts(levelId) or table.find(p.cleared, levelId) then
 		return false
 	end
 	table.insert(p.cleared, levelId)

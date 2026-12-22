@@ -957,7 +957,7 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 		pad.PaddingTop = UDim.new(0.24, 0)
 		pad.PaddingBottom = UDim.new(0.24, 0)
 		pad.Parent = b
-		if LevelRegistry.get(entry.id) then
+		if LevelRegistry.counts(entry.id) then
 			-- Best star rating, under the name (Hud.setLevelStars fills it in).
 			pad.PaddingTop = UDim.new(0.14, 0)
 			pad.PaddingBottom = UDim.new(0.36, 0)

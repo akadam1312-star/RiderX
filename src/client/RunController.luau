@@ -852,6 +852,10 @@ function RunController.start()
 		table.insert(entries, { id = id, name = def.name })
 	end
 	table.insert(entries, { id = Infinite.ID, name = "INFINITE" })
+	for _, id in LevelRegistry.EXAMPLES do
+		local def = (LevelRegistry.get(id) :: Track.CompiledLevel).def
+		table.insert(entries, { id = id, name = `DAILY EXAMPLE: {def.name}` })
+	end
 	Hud.buildLevelSelect(hud, entries, playFromMenu)
 	MenuUi.build(hud, {
 		play = function()

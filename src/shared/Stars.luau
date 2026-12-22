@@ -59,6 +59,11 @@ Stars.LEVELS = {
 	level28 = { par = 59, two = 13, three = 23 }, -- bot: 19 pts in 48.8s
 	level29 = { par = 45, two = 11, three = 20 }, -- bot: 15 pts in 34.0s
 	level30 = { par = 58, two = 13, three = 22 }, -- bot: 18 pts in 47.5s
+	-- Daily level examples (Levels/Daily). Riding them pays nothing.
+	["daily-example-1"] = { par = 21, two = 11, three = 14 }, -- best line: 8 pts in 11.3s
+	["daily-example-2"] = { par = 24, two = 11, three = 15 }, -- bot: 9 pts in 14.0s
+	["daily-example-3"] = { par = 30, two = 11, three = 13 }, -- bot: 2 pts in 17.5s
+	["daily-example-4"] = { par = 21, two = 11, three = 13 }, -- bot: 6 pts in 10.9s
 } :: { [string]: Thresholds }
 
 function Stars.thresholds(levelId: string): Thresholds
