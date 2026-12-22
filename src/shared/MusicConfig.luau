@@ -4,14 +4,19 @@
 -- music published by Roblox in the Creator Store (Toolbox > Audio > Music, creator
 -- "Roblox"), or audio uploaded from this game's own account. Paste the number from the
 -- asset's page (create.roblox.com/store/asset/<number>/...) into the lists below.
--- An empty list means silence for that mode; race and infinite fall back to `levels`.
+-- An empty list means silence for that mode; the others fall back to `levels`.
+-- Each group of 10 levels has its own soundtrack: levels1 = levels 1-10, levels2 = 11-20,
+-- levels3 = 21-30 and up. The tutorial plays `levels`.
 
-export type Mode = "levels" | "infinite" | "race"
+export type Mode = "levels" | "levels1" | "levels2" | "levels3" | "infinite" | "race"
 
 local MusicConfig = {}
 
 MusicConfig.tracks = {
 	levels = { 117367694094222 }, -- "PhaseFlipper theme" (original, uploaded by adam)
+	levels1 = {}, -- levels 1-10: dark synth strings (tools/compose_levels_1_10.py, levels-1-10-v1.mp3)
+	levels2 = {}, -- levels 11-20
+	levels3 = {}, -- levels 21-30
 	infinite = { 100186803045666 }, -- original breakcore track (tools/compose_infinite_breakcore.py)
 	race = {},
 } :: { [Mode]: { number } }
