@@ -7,9 +7,11 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hud = require("./Hud")
+local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
+local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
 export type Callbacks = {
 	onCountdown: (levelId: string) -> (), -- load the race level, wait for GO
@@ -28,6 +30,8 @@ local list: ScrollingFrame? = nil
 local inviteFrame: Frame? = nil
 local inviteText: TextLabel? = nil
 local inviteFrom: number? = nil
+local inviteTime: Frame? = nil -- the bar that runs out with the invite
+local waiting: Tween? = nil -- the queue status breathing
 local inQueue = false
 local racing = false
 local countdownToken = 0
@@ -53,6 +57,12 @@ local function button(parent: Instance, name: string, text: string, size: UDim2,
 	pad.PaddingTop = UDim.new(0.15, 0)
 	pad.PaddingBottom = UDim.new(0.15, 0)
 	pad.Parent = b
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.2, 0)
+	corner.Parent = b
+	b.AutoButtonColor = false
+	Motion.centre(b)
+	Motion.button(b)
 	return b
 end
 
@@ -82,10 +92,21 @@ local function refreshJoin()
 	if b then
 		b.Text = if racing then "LEAVE RACE" elseif inQueue then "LEAVE QUEUE" else "JOIN RACE"
 	end
+	local w, s = waiting, status
+	if w and s then
+		if inQueue and not Motion.reduced() then
+			if w.PlaybackState ~= Enum.PlaybackState.Playing then
+				w:Play()
+			end
+		else
+			w:Cancel()
+			s.TextTransparency = 0
+		end
+	end
 end
 
--- One row per other player in the server, with a DUEL button.
-local function refreshPlayers()
+-- One row per other player in the server, with a DUEL button. `sweep` slides them in.
+local function refreshPlayers(sweep: boolean)
 	local scroll = list
 	if not scroll then
 		return
@@ -121,6 +142,15 @@ local function refreshPlayers()
 			end)
 		end
 	end
+	if sweep then
+		for _, row in scroll:GetChildren() do
+			if row:IsA("Frame") then
+				for _, item in row:GetChildren() do
+					Motion.slideIn(item :: GuiObject, UDim2.fromScale(0.5, 0), UiMotion.stagger((row :: Frame).LayoutOrder, 0.05, 0.4))
+				end
+			end
+		end
+	end
 	if order == 0 then
 		local row = Instance.new("Frame")
 		row.Size = UDim2.new(1, -10, 0, 36)
@@ -154,8 +184,16 @@ local function onState(kind: unknown, data: unknown)
 			inviteFrom = d.fromId
 			text.Text = `{tostring(d.fromName)} wants to duel you!`
 			frame.Visible = true
+			Motion.pop(frame, 0.6)
+			Motion.wobble(frame, 5)
+			local seconds = tonumber(d.seconds) or 30
+			local bar = inviteTime
+			if bar then
+				bar.Size = UDim2.new(1, 0, 0, 4)
+				Motion.tween(bar, TweenInfo.new(seconds, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 4) })
+			end
 			local myInvite = d.fromId
-			task.delay(tonumber(d.seconds) or 30, function()
+			task.delay(seconds, function()
 				if inviteFrom == myInvite then
 					frame.Visible = false
 					inviteFrom = nil
@@ -190,7 +228,7 @@ local function onState(kind: unknown, data: unknown)
 				task.wait(1)
 			end
 			if token == countdownToken then
-				Hud.showMessage(hudRef, "GO!", "")
+				Hud.showMessage(hudRef, "GO!", "", "win")
 				task.wait(0.6)
 				if token == countdownToken then
 					Hud.hideMessage(hudRef)
@@ -219,7 +257,7 @@ local function onState(kind: unknown, data: unknown)
 			end
 		end
 		callbacks.onEnded()
-		Hud.showMessage(hudRef, winner, table.concat(lines, "     "))
+		Hud.showMessage(hudRef, winner, table.concat(lines, "     "), "win")
 	elseif kind == "left" then
 		inQueue = false
 		racing = false
@@ -277,7 +315,7 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = scroll
 	list = scroll
-
+	waiting = Motion.loop(status :: TextLabel, 0.7, { TextTransparency = 0.5 })
 
 	-- Duel invite box (outside the panel, so it shows while riding).
 	local invite = Instance.new("Frame")
@@ -293,6 +331,19 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	inviteStroke.Color = Theme.spinBar
 	inviteStroke.Thickness = 2
 	inviteStroke.Parent = invite
+	local inviteCorner = Instance.new("UICorner")
+	inviteCorner.CornerRadius = UDim.new(0.08, 0)
+	inviteCorner.Parent = invite
+	local time = Instance.new("Frame")
+	time.Name = "Time"
+	time.AnchorPoint = Vector2.new(0.5, 1)
+	time.Position = UDim2.fromScale(0.5, 1)
+	time.Size = UDim2.new(1, 0, 0, 4)
+	time.BackgroundColor3 = Theme.spinBar
+	time.BorderSizePixel = 0
+	time.ZIndex = 8
+	time.Parent = invite
+	inviteTime = time
 	inviteText = label(invite, "", UDim2.fromScale(0.9, 0.35), UDim2.fromScale(0.05, 0.08))
 	local accept = button(
 		invite,
@@ -327,19 +378,17 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	inviteFrame = invite
 
 	top.Activated:Connect(function()
-		local open = not panel.Visible
-		Hud.closePanels(hud)
-		panel.Visible = open
+		Hud.togglePanel(hud, panel)
 	end)
 	-- Also opened from the main menu, so fill the list whenever it shows.
-	panel:GetPropertyChangedSignal("Visible"):Connect(function()
-		if panel.Visible then
-			refreshPlayers()
-		end
+	Hud.onPanelOpen(panel, function()
+		refreshPlayers(true)
 	end)
-	Players.PlayerAdded:Connect(refreshPlayers)
+	Players.PlayerAdded:Connect(function()
+		refreshPlayers(false)
+	end)
 	Players.PlayerRemoving:Connect(function()
-		task.defer(refreshPlayers)
+		task.defer(refreshPlayers, false)
 	end)
 	Remotes.RaceState.OnClientEvent:Connect(onState)
 end

@@ -118,9 +118,7 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	end)
 
 	b.Activated:Connect(function()
-		local open = not panel.Visible
-		Hud.closePanels(hud)
-		panel.Visible = open
+		Hud.togglePanel(hud, panel)
 	end)
 end
 
@@ -135,7 +133,7 @@ function DebugUi.setAllowed(allowed: boolean)
 	local menuOpen = button and button.Parent and button.Parent:FindFirstChild("MainMenu")
 	if button then
 		-- Stays hidden under the main menu; closing the menu shows it.
-		button.Visible = allowed and not (menuOpen and (menuOpen :: Frame).Visible)
+		button.Visible = allowed and not (menuOpen and menuOpen:GetAttribute("Open") == true)
 	end
 end
 

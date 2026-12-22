@@ -262,7 +262,7 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)
 		crashFx()
-		Hud.showMessage(hud, "CRASHED", e.reason)
+		Hud.showMessage(hud, "CRASHED", e.reason, "crash")
 	elseif e.kind == "PhaseStart" then
 		local x, y, _, vx = bikePose()
 		Fx.phaseStart(x, y, vx)
@@ -280,7 +280,7 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "Finish" then
 		local go = RaceUi.goTime()
 		local ticks = if go then math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE)) else e.ticks
-		Hud.showMessage(hud, Hud.formatTime(ticks), "FINISHED")
+		Hud.showMessage(hud, Hud.formatTime(ticks), "FINISHED", "win")
 	end
 end
 
@@ -307,7 +307,7 @@ local function onSnapshot(id: unknown, server: unknown)
 		BikeView.explode(bike)
 		crashFx()
 		Sfx.play("crash")
-		Hud.showMessage(hud, "CRASHED", fixed.crashReason)
+		Hud.showMessage(hud, "CRASHED", fixed.crashReason, "crash")
 	end
 	if fixed.status ~= "running" and endedAt == nil then
 		endedAt = os.clock()
@@ -340,7 +340,7 @@ local function onRunResult(id: unknown, r: unknown)
 		if not res.isBest and typeof(best) == "number" and best > 0 then
 			sub ..= `  ·  high score {best}`
 		end
-		Hud.showMessage(hud, title, `{sub}  ·  {tap} to ride again`)
+		Hud.showMessage(hud, title, `{sub}  ·  {tap} to ride again`, if res.isBest then "win" else nil)
 		pressesAtEnd = InputController.pressCount()
 		return
 	end
@@ -353,9 +353,9 @@ local function onRunResult(id: unknown, r: unknown)
 			ghostHint = `+{gained} {if gained == 1 then "shard" else "shards"}  ·  {ghostHint}`
 		end
 		local xp = if typeof(res.xpGained) == "number" and res.xpGained > 0 then `  ·  +{res.xpGained} XP` else ""
-		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips{xp}  ·  {ghostHint}`)
+		Hud.showMessage(hud, title, `{res.score} pts  ·  {res.flips} flips{xp}  ·  {ghostHint}`, if res.isBest then "win" else nil)
 	elseif res.kind == "crash" then
-		Hud.showMessage(hud, "CRASHED", res.reason)
+		Hud.showMessage(hud, "CRASHED", res.reason, "crash")
 	else
 		Hud.showMessage(hud, "RUN ENDED", res.reason)
 	end

@@ -9,8 +9,10 @@ local TweenService = game:GetService("TweenService")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Progression = require(ReplicatedStorage.Shared.Progression)
+local Motion = require("./Motion")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
+local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
 export type Hud = {
 	gui: ScreenGui,
@@ -23,12 +25,19 @@ export type Hud = {
 	flipStrokeAlpha: number, -- the stroke's resting transparency
 	flipOffset: Vector2, -- smoothed screen position of the counter
 	flipFades: { Tween },
+	meter: Frame,
+	meterStroke: UIStroke,
 	meterFill: Frame,
 	meterLabel: TextLabel,
+	meterShown: number, -- what the bar shows; it chases the real meter
+	meterWasFull: boolean,
 	message: TextLabel,
 	subMessage: TextLabel,
 	popup: TextLabel,
+	messageToken: number, -- bumped on every show and hide, so an old fade can't clear a new message
+	subPulse: Tween, -- the "hold to ride" line breathing
 	phaseButton: TextButton,
+	phaseStroke: UIStroke,
 	hint: TextLabel,
 	levelName: TextLabel,
 	shards: TextLabel,
@@ -37,8 +46,12 @@ export type Hud = {
 	notice: TextLabel,
 	levelsButton: TextButton,
 	levelPanel: Frame,
+	dim: Frame, -- darkens the ride behind an open panel
+	edgeLoops: { [Frame]: Tween }, -- the light running round each panel's edge
 	isTouch: boolean,
 	lastChain: number,
+	lastScore: number,
+	lastUpdate: number, -- os.clock() of the last update
 }
 
 local Hud = {}
@@ -73,12 +86,49 @@ local function formatTime(ticks: number): string
 end
 Hud.formatTime = formatTime
 
+local PANEL_HOME = UDim2.fromScale(0.5, 0.5)
+
+-- A dark glass panel in the middle of the screen, hidden until Hud.openPanel.
+local function panelFrame(gui: ScreenGui, name: string): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = UDim2.fromScale(0.6, 0.7)
+	f.Position = PANEL_HOME
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.BackgroundColor3 = Color3.fromRGB(0, 10, 13)
+	f.BackgroundTransparency = 0.05
+	f.Active = true -- clicks on the panel don't reach what's under it
+	f.Visible = false
+	f.ZIndex = 5
+	f:SetAttribute("Panel", true)
+	f:SetAttribute("Open", false)
+	f.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.025, 0)
+	corner.Parent = f
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "Edge"
+	stroke.Color = Theme.track
+	stroke.Thickness = 2
+	stroke.Parent = f
+	return f
+end
+
 function Hud.new(isTouch: boolean): Hud
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HUD"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local dim = Instance.new("Frame")
+	dim.Name = "Dim"
+	dim.Size = UDim2.fromScale(1, 1)
+	dim.BackgroundColor3 = Theme.background
+	dim.BackgroundTransparency = 1
+	dim.BorderSizePixel = 0
+	dim.ZIndex = 0
+	dim.Parent = gui
 
 	label(gui, {
 		name = "Title",
@@ -276,32 +326,19 @@ function Hud.new(isTouch: boolean): Hud
 	levelsPad.PaddingTop = UDim.new(0.18, 0)
 	levelsPad.PaddingBottom = UDim.new(0.18, 0)
 	levelsPad.Parent = levelsButton
+	Motion.centre(levelsButton)
+	Motion.button(levelsButton)
 
-	local levelPanel = Instance.new("Frame")
-	levelPanel.Name = "LevelPanel"
-	levelPanel.Size = UDim2.fromScale(0.5, 0.55)
-	levelPanel.Position = UDim2.fromScale(0.5, 0.5)
-	levelPanel.AnchorPoint = Vector2.new(0.5, 0.5)
-	levelPanel.BackgroundColor3 = Color3.fromRGB(0, 8, 10)
-	levelPanel.BackgroundTransparency = 0.1
-	levelPanel.Visible = false
-	levelPanel.ZIndex = 5
-	levelPanel.Parent = gui
-	local panelStroke = Instance.new("UIStroke")
-	panelStroke.Color = Theme.track
-	panelStroke.Parent = levelPanel
-	local panelPad = Instance.new("UIPadding")
-	panelPad.PaddingTop = UDim.new(0.04, 0)
-	panelPad.PaddingBottom = UDim.new(0.04, 0)
-	panelPad.PaddingLeft = UDim.new(0.04, 0)
-	panelPad.PaddingRight = UDim.new(0.04, 0)
-	panelPad.Parent = levelPanel
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromScale(0.3, 0.2)
-	grid.CellPadding = UDim2.fromScale(0.03, 0.04)
-	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	grid.Parent = levelPanel
+	local levelPanel = panelFrame(gui, "LevelPanel")
+	levelPanel.Size = UDim2.fromScale(0.62, 0.74)
+	local levelHeader = label(levelPanel, {
+		name = "Header",
+		size = UDim2.fromScale(0.5, 0.07),
+		position = UDim2.fromScale(0.03, 0.03),
+		text = "LEVELS",
+		align = Enum.TextXAlignment.Left,
+	})
+	levelHeader.ZIndex = 7
 
 	local player = Players.LocalPlayer
 	gui.Parent = player:WaitForChild("PlayerGui")
@@ -317,12 +354,19 @@ function Hud.new(isTouch: boolean): Hud
 		flipStrokeAlpha = flipStroke.Transparency,
 		flipOffset = Vector2.zero,
 		flipFades = {},
+		meter = meter,
+		meterStroke = meterStroke,
+		meterShown = 0,
+		meterWasFull = false,
 		meterFill = meterFill,
 		meterLabel = meterLabel,
 		message = message,
 		subMessage = subMessage,
 		popup = popup,
+		messageToken = 0,
+		subPulse = Motion.loop(subMessage, 0.9, { TextTransparency = 0.45 }),
 		phaseButton = phaseButton,
+		phaseStroke = buttonStroke,
 		hint = hint,
 		levelName = levelName,
 		shards = shards,
@@ -331,8 +375,12 @@ function Hud.new(isTouch: boolean): Hud
 		notice = notice,
 		levelsButton = levelsButton,
 		levelPanel = levelPanel,
+		dim = dim,
+		edgeLoops = {},
 		isTouch = isTouch,
 		lastChain = 0,
+		lastScore = 0,
+		lastUpdate = os.clock(),
 	}
 end
 
@@ -351,25 +399,49 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	-- Infinite: bigger and a little lower.
 	hud.score.Size = if infiniteBest then UDim2.new(0.5, 0, 0.11, 0) else UDim2.new(0.3, 0, 0.055, 0)
 	hud.score.Position = UDim2.fromScale(0.5, if infiniteBest then 0.07 else 0.02)
+	local score = if infiniteBest then infiniteScore or state.score else state.score
+	if score > hud.lastScore then
+		-- Punch in harder for bigger gains.
+		Motion.pop(hud.score, 1.2 + 0.05 * math.min(score - hud.lastScore, 8))
+		Motion.flashText(hud.score)
+	end
+	hud.lastScore = score
 	if infiniteBest then
-		hud.score.Text = tostring(infiniteScore or state.score)
+		hud.score.Text = tostring(score)
 		hud.timer.Text = `{math.floor(math.max(0, state.maxX) / Config.Score.studsPerMeter)} m`
 	else
-		hud.score.Text = tostring(state.score)
+		hud.score.Text = tostring(score)
 		-- In a race the clock runs from GO through every crash.
 		hud.timer.Text = formatTime(raceTicks or state.finishTick or state.tick)
 	end
 
 	local phasing = state.phaseTime > 0
 	local fill = if phasing then state.phaseTime / Config.Phase.duration else state.meter
-	hud.meterFill.Size = UDim2.fromScale(fill, 1)
+	local now = os.clock()
+	hud.meterShown = UiMotion.approach(hud.meterShown, fill, 14, now - hud.lastUpdate)
+	hud.lastUpdate = now
+	hud.meterFill.Size = UDim2.fromScale(hud.meterShown, 1)
 	local full = state.meter >= 1 and not phasing
-	local pulse = 0.5 + 0.5 * math.sin(os.clock() * 8)
+	local pulse = 0.5 + 0.5 * math.sin(now * 8)
 	hud.meterFill.BackgroundColor3 = if phasing
 		then Theme.phaseBright
 		elseif full then Theme.giver:Lerp(Theme.phaseBright, pulse * 0.5)
 		else Theme.glow
-	hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
+	if full and not hud.meterWasFull then
+		Motion.pop(hud.meterLabel, 1.4)
+		Motion.flashText(hud.meterLabel)
+		Motion.sheen(hud.meter)
+	end
+	hud.meterWasFull = full
+	-- Ready to phase: the edge breathes. Phasing: it stays lit.
+	local lit = if phasing then 1 elseif full then pulse else 0
+	hud.meterStroke.Color = Theme.giver:Lerp(Theme.phaseBright, lit * 0.7)
+	hud.meterStroke.Thickness = 2 + 1.5 * lit
+	if hud.isTouch then
+		hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
+		hud.phaseStroke.Thickness = 3 + 2 * lit
+		Motion.scaleOf(hud.phaseButton).Scale = if phasing then 0.94 elseif full then 1 + 0.04 * pulse else 1
+	end
 end
 
 local FLIP_FADE = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -456,18 +528,38 @@ function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running:
 	end
 	if hud.hint.Text ~= text then
 		hud.hint.Text = text
+		if text ~= "" then
+			hud.hint.TextTransparency = 1
+			Motion.tween(hud.hint, Motion.QUICK, { TextTransparency = 0 })
+			Motion.slideIn(hud.hint, UDim2.fromScale(0, 0.03))
+		end
 	end
 end
 
 function Hud.setShards(hud: Hud, count: number)
-	hud.shards.Text = `SHARDS  {count}`
+	local gained = Motion.count(hud.shards, count, function(n)
+		hud.shards.Text = `SHARDS  {n}`
+	end)
+	if gained then
+		Motion.flashText(hud.shards)
+	end
 end
 
 -- Player level and progress to the next one.
 function Hud.setXp(hud: Hud, xp: number)
 	local level, into, need = Progression.levelOf(xp)
+	local before = hud.playerLevel:GetAttribute("Level")
+	hud.playerLevel:SetAttribute("Level", level)
 	hud.playerLevel.Text = `LEVEL {level}   {into}/{need} XP`
-	hud.xpFill.Size = UDim2.fromScale(math.clamp(into / need, 0, 1), 1)
+	if typeof(before) == "number" and level > before then
+		-- Levelled up: the bar starts again from empty.
+		hud.xpFill.Size = UDim2.fromScale(0, 1)
+		Motion.pop(hud.playerLevel, 1.5)
+		Motion.flashText(hud.playerLevel)
+	end
+	Motion.tween(hud.xpFill, TweenInfo.new(0.7, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = UDim2.fromScale(math.clamp(into / need, 0, 1), 1),
+	})
 end
 
 -- A short message in the middle of the screen that fades out.
@@ -475,6 +567,7 @@ function Hud.showNotice(hud: Hud, text: string)
 	local l = hud.notice
 	l.Text = text
 	l.TextTransparency = 0
+	Motion.pop(l, 0.7)
 	local info = TweenInfo.new(2.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	TweenService:Create(l, info, { TextTransparency = 1 }):Play()
 end
@@ -484,68 +577,179 @@ function Hud.topButton(hud: Hud, name: string, text: string, row: number): TextB
 	local b = hud.levelsButton:Clone() :: TextButton
 	b.Name = name
 	b.Text = text
-	b.Position = UDim2.fromScale(0.98, 0.145 + row * 0.055)
+	b.Position = hud.levelsButton.Position + UDim2.fromScale(0, row * 0.055)
 	b.Parent = hud.gui
+	Motion.button(b)
 	return b
 end
 
 -- A centred panel like the level picker, hidden until opened.
 function Hud.panel(hud: Hud, name: string): Frame
-	local f = Instance.new("Frame")
-	f.Name = name
-	f.Size = UDim2.fromScale(0.6, 0.7)
-	f.Position = UDim2.fromScale(0.5, 0.5)
-	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.BackgroundColor3 = Color3.fromRGB(0, 8, 10)
-	f.BackgroundTransparency = 0.05
-	f.Visible = false
-	f.ZIndex = 5
-	f:SetAttribute("Panel", true)
-	f.Parent = hud.gui
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Theme.track
-	stroke.Parent = f
-	return f
+	return panelFrame(hud.gui, name)
 end
 
--- Close every panel except `keep`.
-function Hud.closePanels(hud: Hud, keep: GuiObject?)
+-- Panels ----------------------------------------------------------------------------
+-- The "Open" attribute says whether a panel is open; Visible stays on a moment longer
+-- while it slides away. Listen to the attribute, and open and close only through these.
+
+function Hud.isPanelOpen(panel: Frame): boolean
+	return panel:GetAttribute("Open") == true
+end
+
+function Hud.panels(hud: Hud): { Frame }
+	local list: { Frame } = {}
 	for _, child in hud.gui:GetChildren() do
-		if child:IsA("Frame") and child ~= keep and child:GetAttribute("Panel") then
-			(child :: Frame).Visible = false
+		if child:IsA("Frame") and child:GetAttribute("Panel") then
+			table.insert(list, child :: Frame)
 		end
 	end
-	if hud.levelPanel ~= keep then
-		hud.levelPanel.Visible = false
+	return list
+end
+
+local function setDim(hud: Hud, on: boolean)
+	Motion.tween(hud.dim, Motion.SLIDE, { BackgroundTransparency = if on then 0.45 else 1 })
+end
+
+local function slideAway(hud: Hud, panel: Frame, to: UDim2)
+	panel:SetAttribute("Open", false)
+	local function done()
+		if not Hud.isPanelOpen(panel) then
+			panel.Visible = false
+			local loop = hud.edgeLoops[panel]
+			if loop then
+				loop:Pause()
+			end
+		end
 	end
+	if Motion.reduced() then
+		done()
+		return
+	end
+	local info = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	Motion.tween(panel, info, { Position = to }).Completed:Once(done)
+end
+
+-- Panels rise from below. Going from one straight to another pushes the old one out to
+-- the left while the new one follows it in from the right.
+function Hud.openPanel(hud: Hud, panel: Frame)
+	if Hud.isPanelOpen(panel) then
+		return
+	end
+	-- Open the new one first, so there's never a moment with no panel open.
+	panel:SetAttribute("Open", true)
+	local swap = false
+	for _, other in Hud.panels(hud) do
+		if other ~= panel and Hud.isPanelOpen(other) then
+			swap = true
+			slideAway(hud, other, UDim2.fromScale(-0.6, 0.5))
+		end
+	end
+	setDim(hud, true)
+	panel.Visible = true
+	if Motion.reduced() then
+		panel.Position = PANEL_HOME
+		return
+	end
+	panel.Position = if swap then UDim2.fromScale(1.6, 0.5) else UDim2.fromScale(0.5, 1.5)
+	Motion.tween(panel, Motion.SLIDE, { Position = PANEL_HOME })
+	local loop = hud.edgeLoops[panel]
+	if not loop then
+		local edge = panel:FindFirstChild("Edge") :: UIStroke
+		loop = Motion.runningEdge(edge, Theme.track, Color3.fromRGB(190, 250, 255), 5)
+		hud.edgeLoops[panel] = loop
+	end
+	loop:Play()
+end
+
+-- Close every panel.
+function Hud.closePanels(hud: Hud)
+	for _, panel in Hud.panels(hud) do
+		if Hud.isPanelOpen(panel) then
+			slideAway(hud, panel, UDim2.fromScale(0.5, 1.5))
+		end
+	end
+	setDim(hud, false)
+end
+
+function Hud.togglePanel(hud: Hud, panel: Frame)
+	if Hud.isPanelOpen(panel) then
+		Hud.closePanels(hud)
+	else
+		Hud.openPanel(hud, panel)
+	end
+end
+
+-- Run `fn` each time the panel opens.
+function Hud.onPanelOpen(panel: Frame, fn: () -> ())
+	panel:GetAttributeChangedSignal("Open"):Connect(function()
+		if Hud.isPanelOpen(panel) then
+			fn()
+		end
+	end)
 end
 
 function Hud.setLevelName(hud: Hud, name: string)
-	hud.levelName.Text = string.upper(name)
+	local text = string.upper(name)
+	if hud.levelName.Text ~= text then
+		hud.levelName.Text = text
+		Motion.slideIn(hud.levelName, UDim2.fromScale(-0.15, 0))
+	end
 end
 
 export type LevelEntry = { id: string, name: string }
 
--- Fill the level picker. `onPick` gets the chosen level id; the panel closes itself.
+local LEVEL_COLUMNS = 4
+
+-- Fill the level picker, a scrolling grid that takes any number of levels. `onPick` gets
+-- the chosen level id; the panel closes itself.
 function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string) -> ())
-	-- Three to a row; shrink the rows so every level fits on the panel.
-	local grid = hud.levelPanel:FindFirstChildOfClass("UIGridLayout") :: UIGridLayout?
-	if grid then
-		local rows = math.max(4, math.ceil(#entries / 3))
-		grid.CellSize = UDim2.fromScale(0.3, 0.96 / rows - 0.03)
-		grid.CellPadding = UDim2.fromScale(0.03, 0.03)
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "Levels"
+	scroll.Size = UDim2.fromScale(0.95, 0.84)
+	scroll.Position = UDim2.fromScale(0.03, 0.13)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 5
+	scroll.ScrollBarImageColor3 = Theme.track
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.new()
+	scroll.ZIndex = 6
+	scroll.Parent = hud.levelPanel
+	local scrollPad = Instance.new("UIPadding")
+	-- Room for the outer buttons to swell without being cut off.
+	scrollPad.PaddingTop = UDim.new(0, 6)
+	scrollPad.PaddingBottom = UDim.new(0, 8)
+	scrollPad.PaddingLeft = UDim.new(0, 8)
+	scrollPad.PaddingRight = UDim.new(0, 14)
+	scrollPad.Parent = scroll
+	local grid = Instance.new("UIGridLayout")
+	grid.CellPadding = UDim2.new(0.02, 0, 0, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = scroll
+	-- Rows are a set share of the visible height, however many there are.
+	local function sizeCells()
+		grid.CellSize = UDim2.new(0.98 / LEVEL_COLUMNS - 0.015, 0, 0, math.max(34, math.floor(scroll.AbsoluteSize.Y * 0.15)))
 	end
+	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeCells)
+	sizeCells()
+
+	local buttons: { GuiObject } = {}
 	for i, entry in entries do
+		local slot = Motion.slot(scroll, entry.id, i)
+		slot.ZIndex = 6
 		local b = Instance.new("TextButton")
-		b.Name = entry.id
-		b.LayoutOrder = i
+		b.Name = "Pick"
 		b.BackgroundColor3 = Color3.fromRGB(0, 30, 34)
+		b.AutoButtonColor = false
 		b.Text = entry.name
 		b.TextColor3 = Theme.text
 		b.Font = FONT
 		b.TextScaled = true
 		b.ZIndex = 6
-		b.Parent = hud.levelPanel
+		Motion.fill(b, slot)
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.16, 0)
+		corner.Parent = b
 		local stroke = Instance.new("UIStroke")
 		stroke.Color = Theme.trackHalo
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -553,33 +757,83 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 		local pad = Instance.new("UIPadding")
 		pad.PaddingLeft = UDim.new(0.06, 0)
 		pad.PaddingRight = UDim.new(0.06, 0)
-		pad.PaddingTop = UDim.new(0.15, 0)
-		pad.PaddingBottom = UDim.new(0.15, 0)
+		pad.PaddingTop = UDim.new(0.24, 0)
+		pad.PaddingBottom = UDim.new(0.24, 0)
 		pad.Parent = b
-		b.Activated:Connect(function()
-			hud.levelPanel.Visible = false
-			onPick(entry.id)
+		Motion.button(b, { hover = 1.06 })
+		b.MouseEnter:Connect(function()
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Color3.fromRGB(0, 62, 70) })
+			Motion.tween(stroke, Motion.QUICK, { Color = Theme.outline, Thickness = 2 })
 		end)
+		b.MouseLeave:Connect(function()
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Color3.fromRGB(0, 30, 34) })
+			Motion.tween(stroke, Motion.QUICK, { Color = Theme.trackHalo, Thickness = 1 })
+		end)
+		b.Activated:Connect(function()
+			-- Not while it slides away: a double click must not pick twice.
+			if Hud.isPanelOpen(hud.levelPanel) then
+				Hud.closePanels(hud)
+				onPick(entry.id)
+			end
+		end)
+		table.insert(buttons, b)
 	end
+	Hud.onPanelOpen(hud.levelPanel, function()
+		Motion.cascade(buttons, UDim2.fromScale(0, 0.9))
+	end)
 	hud.levelsButton.Activated:Connect(function()
-		local open = not hud.levelPanel.Visible
-		Hud.closePanels(hud)
-		hud.levelPanel.Visible = open
+		Hud.togglePanel(hud, hud.levelPanel)
 	end)
 end
 
 function Hud.levelSelectOpen(hud: Hud): boolean
-	return hud.levelPanel.Visible
+	return Hud.isPanelOpen(hud.levelPanel)
 end
 
-function Hud.showMessage(hud: Hud, title: string, sub: string?)
-	hud.message.Text = title
-	hud.subMessage.Text = sub or ""
+-- "crash" shakes the title, "win" lights it up.
+export type MessageMood = "crash" | "win"
+
+function Hud.showMessage(hud: Hud, title: string, sub: string?, mood: MessageMood?)
+	hud.messageToken += 1
+	local message, subMessage = hud.message, hud.subMessage
+	-- The same title again (the server confirming a crash) only updates the line under it.
+	local fresh = message.Text ~= title or message.TextTransparency > 0.5
+	message.Text = title
+	Motion.tween(message, Motion.PRESS, { TextTransparency = 0 })
+	if fresh then
+		Motion.pop(message, 1.7)
+		if mood == "crash" then
+			Motion.wobble(message, 7)
+		elseif mood == "win" then
+			Motion.flashText(message)
+		end
+	end
+	local line = sub or ""
+	if fresh or subMessage.Text ~= line then
+		subMessage.Text = line
+		Motion.slideIn(subMessage, UDim2.fromScale(0, 0.03))
+	end
+	hud.subPulse:Cancel()
+	if Motion.reduced() then
+		Motion.tween(subMessage, Motion.PRESS, { TextTransparency = 0 })
+	else
+		subMessage.TextTransparency = 0
+		hud.subPulse:Play()
+	end
 end
 
 function Hud.hideMessage(hud: Hud)
-	hud.message.Text = ""
-	hud.subMessage.Text = ""
+	hud.messageToken += 1
+	local token = hud.messageToken
+	hud.subPulse:Cancel()
+	Motion.tween(hud.message, Motion.QUICK, { TextTransparency = 1 })
+	Motion.tween(hud.subMessage, Motion.QUICK, { TextTransparency = 1 })
+	task.delay(Motion.QUICK.Time, function()
+		if token == hud.messageToken then
+			hud.message.Text = ""
+			hud.subMessage.Text = ""
+		end
+	end)
 end
 
 -- Small "+1" that floats up from a point in the world (the bike) and fades.
@@ -600,6 +854,7 @@ function Hud.popAtWorld(hud: Hud, position: Vector3, text: string)
 	l.TextScaled = true
 	l.TextColor3 = Theme.text
 	l.Parent = hud.gui
+	Motion.pop(l, 1.8)
 	local info = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(l, info, {
 		Position = UDim2.fromOffset(screen.X + 30, screen.Y - 70),
@@ -641,6 +896,7 @@ function Hud.popLanding(hud: Hud, position: Vector3, text: string)
 	l.TextColor3 = Theme.text
 	l.Rotation = -28
 	l.Parent = hud.gui
+	Motion.pop(l, 0.4)
 	local info = TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(l, info, {
 		Position = UDim2.fromOffset(screen.X + height * 1.5, screen.Y - height * 0.8),
@@ -655,6 +911,8 @@ function Hud.popPoints(hud: Hud, text: string)
 	local popup = hud.popup
 	popup.Text = text
 	popup.TextTransparency = 0
+	Motion.pop(popup, 0.5)
+	Motion.slideIn(popup, UDim2.fromScale(0, 0.04))
 	local info = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	TweenService:Create(popup, info, { TextTransparency = 1 }):Play()
 end
