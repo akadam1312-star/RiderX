@@ -299,6 +299,14 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			local turn = if corner == "br" or corner == "tl" then CFrame.Angles(0, HALF_PI, 0) else CFrame.Angles(0, -HALF_PI, 0)
 			local flip = if corner == "tl" or corner == "tr" then CFrame.Angles(0, 0, math.pi) else CFrame.identity
 			offset = CFrame.new(shape.x, shape.y, z) * flip * turn
+		elseif shape.kind == "ball" then
+			local dia = shape.w or 1
+			-- A sphere mesh, not a Ball part: win animations squash rides, and a Ball can't be.
+			part = newPart(model, `Ball{i}`, Vector3.new(dia, dia, dia), color)
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = part
+			offset = CFrame.new(shape.x, shape.y, z)
 		else
 			local dia = shape.w or 1
 			part = newPart(model, `Disc{i}`, Vector3.new(if layer then depth else depth + 0.05, dia, dia), color, Enum.PartType.Cylinder)
@@ -337,13 +345,15 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		table.insert(view.wheelAxles, axle)
 		table.insert(view.wheelRadii, r)
 		local rimT = math.clamp(0.2 * r, 0.16, 0.32)
-		-- Where the wheel's faces are across the ride: bikes have one wide wheel, cars a
-		-- separate tyre on each side.
-		local width = wheelDepth
+		-- Where the wheel's faces are across the ride: bikes have one narrow wheel (or one
+		-- each side, for trikes and carts), cars a separate tyre on each side.
+		local width = w.w or wheelDepth
 		local sides = { 0 }
 		if solid and wide > 1 then
 			width = wheelDepth * TYRE_WIDTH
 			sides = { (wheelDepth - width) / 2, (width - wheelDepth) / 2 }
+		elseif w.z then
+			sides = { w.z, -w.z }
 		end
 		if solid then
 			for _, z in sides do
@@ -367,21 +377,28 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		else
 			local rimR = r - rimT / 2
 			local segLen = TAU * rimR / RIM_SEGMENTS + 0.04
-			for k = 1, RIM_SEGMENTS do
-				local a = (k - 0.5) / RIM_SEGMENTS * TAU
-				local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, wheelDepth), Theme.wheel)
-				local o = CFrame.new(axle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
-				addPart(view, seg, o, true)
-				if k == 1 then
-					table.insert(view.wheelParts, seg)
+			for _, z in sides do
+				local middle = axle + Vector3.new(0, 0, z)
+				for k = 1, RIM_SEGMENTS do
+					local a = (k - 0.5) / RIM_SEGMENTS * TAU
+					local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, width), Theme.wheel)
+					local o = CFrame.new(middle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
+					addPart(view, seg, o, true)
+					if k == 1 and z == sides[1] then
+						table.insert(view.wheelParts, seg)
+					end
 				end
+				local axleCap = newPart(model, `Hub{i}`, Vector3.new(width + 0.04, r * 0.26, r * 0.26), spokeColor, Enum.PartType.Cylinder)
+				addPart(view, axleCap, CFrame.new(middle) * WHEEL_TURN, false)
 			end
 		end
 		local spokes = 3
+		-- Proud of a car's solid tyre, but thin wires inside a bike's open rim.
+		local spokeDepth = if solid then width + 0.1 else 0.1
 		local spokeLen = 2 * (r - rimT)
 		for _, z in sides do
 			for k = 1, spokes do
-				local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, width + 0.1), spokeColor)
+				local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, spokeDepth), spokeColor)
 				local angle = (k - 1) / spokes * math.pi
 				local at = axle + Vector3.new(0, 0, z)
 				addPart(view, spoke, CFrame.new(at) * CFrame.Angles(0, 0, angle), false)

@@ -75,5 +75,36 @@ for _, v in Vehicles.LIST do
 end
 print("  ok  car fronts and drivers")
 
+-- Open rides (bikes, trikes, the chariot): narrow tyres, and a rider with a round helmet,
+-- two arms and two legs instead of shapes pulled right across the ride.
+local open = 0
+for _, v in Vehicles.LIST do
+	local helmet, near, far = false, 0, 0
+	for _, sh in v.shapes do
+		if sh.kind == "ball" and sh.neck then
+			helmet = true
+		end
+		if sh.c == "rider" then
+			assert((sh.d or 9) < 0.4, `{v.id}: a stretched limb`)
+			if (sh.z or 0) > 0 then
+				near += 1
+			else
+				far += 1
+			end
+		end
+	end
+	if v.wide and near == 0 then
+		continue
+	end
+	open += 1
+	assert(helmet, `{v.id}: no round helmet`)
+	assert(near == 4 and far == 4, `{v.id}: needs an arm and a leg on each side`)
+	for _, w in v.wheels do
+		assert(v.wide or (w.w and w.w <= 0.6), `{v.id}: wheels as wide as barrels`)
+	end
+end
+assert(open == 11, `{open} open rides`)
+print("  ok  open rides and riders")
+
 assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 3 and counts.Secret == 8, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)

@@ -35,9 +35,10 @@ export type RGB = { number }
 export type Corner = "bl" | "br" | "tl" | "tr"
 
 export type Shape = {
-	kind: "bar" | "box" | "disc" | "tri",
+	kind: "bar" | "box" | "disc" | "tri" | "ball",
 	-- bar: from (x, y) to (x2, y2), thickness t, drawn with round ends. box: centre
-	-- (x, y), size (w, h), turned by rot radians. disc: centre (x, y), radius w / 2.
+	-- (x, y), size (w, h), turned by rot radians. disc: centre (x, y), radius w / 2;
+	-- ball: the same, but round from every side.
 	-- tri: right triangle filling half the box at centre (x, y), size (w, h), with the
 	-- right angle in `corner` (for windscreens, noses and fins).
 	x: number,
@@ -60,12 +61,15 @@ export type Shape = {
 	z: number?,
 	d: number?,
 	flat: boolean?, -- a bar with square ends
+	studs: boolean?, -- z and d are final, not to be widened with the ride (riders)
 	narrow: number?, -- drawn this share of the ride's width (a car's cabin over its body)
 }
 
 export type Room = { back: number, front: number, up: number, down: number }
 
-export type Wheel = { x: number, r: number }
+-- `w` is the tyre's width and `z` makes it a pair, one that far out on each side. Cars
+-- leave both out: BikeView sizes their tyres from `wide`.
+export type Wheel = { x: number, r: number, w: number?, z: number? }
 
 export type Vehicle = {
 	id: string,
@@ -115,6 +119,9 @@ end
 function Vehicles.across(shape: Shape, wide: number): (number, number)
 	local layer = shape.layer or 1
 	local depth = Vehicles.layerDepth(layer)
+	if shape.studs then
+		return shape.d or depth, shape.z or 0
+	end
 	local grow = (LAYER_DEPTH * wide + layer * LAYER_STEP) / depth * (shape.narrow or 1)
 	return (shape.d or depth) * grow, (shape.z or 0) * grow
 end
@@ -156,38 +163,48 @@ end
 -- A crouched rider: hips on the seat, hands on the bars, feet on the pegs. The helmet,
 -- gloves and boots take the ride's accent colour. Riders are never copied into flip
 -- outlines, but ghosts do show them. They fill layers 11 to 14, over the ride (see `car`).
-local function rider(hipX: number, hipY: number, handX: number, handY: number, footX: number, footY: number): { Shape }
+-- Arms and legs come in pairs, with the legs `legZ` studs out to straddle the seat.
+local ARM_Z = 0.33
+local function rider(hipX: number, hipY: number, handX: number, handY: number, footX: number, footY: number, legZ: number?): { Shape }
+	local leg = legZ or 0.36
 	local shX, shY = hipX + 0.5, hipY + 0.72 -- shoulders lean toward the bars
 	local kneeX, kneeY = (hipX + footX) / 2 + 0.45, (hipY + footY) / 2 + 0.2
 	local elbowX, elbowY = (shX + handX) / 2, math.min(shY, handY) - 0.12
 	local headX, headY = shX + 0.2, shY + 0.4
 	local list: { Shape } = {}
-	local function paint(layer: number, shapes: { Shape }, neck: { number }?)
-		for _, sh in shapes do
-			sh.layer = layer
-			sh.outline = false
-			sh.onGhost = true
-			sh.neck = neck
-			table.insert(list, sh)
+	-- `z` > 0 makes one on each side.
+	local function paint(layer: number, z: number, d: number, shapes: { Shape }, neck: { number }?)
+		for _, side in if z > 0 then { -1, 1 } else { 0 } do
+			for _, sh in shapes do
+				local copy = table.clone(sh)
+				copy.layer = layer
+				copy.outline = false
+				copy.onGhost = true
+				copy.neck = neck
+				copy.studs = true
+				copy.z, copy.d = side * z, d
+				table.insert(list, copy)
+			end
 		end
 	end
 	local neck = { shX + 0.05, shY + 0.1 }
-	paint(11, { bar(hipX, hipY, shX, shY, 0.42, "suit") }) -- torso
-	paint(12, {
+	paint(11, 0, 0.48, { bar(hipX, hipY, shX, shY, 0.42, "suit") }) -- torso
+	paint(12, leg, 0.26, {
 		bar(hipX, hipY, kneeX, kneeY, 0.3, "rider"), -- thigh
 		bar(kneeX, kneeY, footX, footY, 0.24, "rider"), -- shin
+	})
+	paint(12, ARM_Z, 0.19, {
 		bar(shX, shY, elbowX, elbowY, 0.2, "rider"), -- upper arm
 		bar(elbowX, elbowY, handX, handY, 0.18, "rider"), -- forearm
 	})
-	paint(13, {
-		bar(footX - 0.04, footY, footX + 0.2, footY - 0.03, 0.2, "accent"), -- boot
-		disc(handX, handY, 0.24, "accent"), -- glove
-	})
-	paint(13, {
-		disc(headX, headY, 0.66, "accent"), -- helmet
-		bar(headX, headY - 0.17, headX + 0.18, headY - 0.14, 0.26, "accent"), -- chin guard
-	}, neck)
-	paint(14, { bar(headX + 0.08, headY + 0.07, headX + 0.23, headY + 0.05, 0.17, "visor") }, neck)
+	paint(13, leg, 0.28, { bar(footX - 0.04, footY, footX + 0.2, footY - 0.03, 0.2, "accent") }) -- boots
+	paint(13, ARM_Z, 0.24, { disc(handX, handY, 0.24, "accent") }) -- gloves
+	paint(11, 0, 2 * ARM_Z, { disc(handX, handY, 0.1, "dark") }) -- handlebar, hand to hand
+	local helmet = disc(headX, headY, 0.66, "accent")
+	helmet.kind = "ball"
+	paint(13, 0, 0.66, { helmet }, neck)
+	paint(13, 0, 0.36, { bar(headX, headY - 0.17, headX + 0.18, headY - 0.14, 0.26, "accent") }, neck) -- chin guard
+	paint(14, 0, 0.56, { bar(headX + 0.1, headY + 0.07, headX + 0.27, headY + 0.05, 0.17, "visor") }, neck)
 	return list
 end
 
@@ -317,6 +334,19 @@ local function slim(list: { Shape }, d: number): { Shape }
 	return list
 end
 
+-- One of each shape on each side of an open ride (see `bike`), z studs out and d deep.
+local function sides(list: { Shape }, z: number, d: number): { Shape }
+	local out: { Shape } = {}
+	for _, side in { -1, 1 } do
+		for _, sh in list do
+			local copy = table.clone(sh)
+			copy.z, copy.d, copy.studs = side * z, d, true
+			table.insert(out, copy)
+		end
+	end
+	return out
+end
+
 -- What you see from the front (and behind): thin plates laid on the outside of the body,
 -- along part of the line {x, y, x, y, ...}. `from` and `to` are fractions of its length.
 -- `z` and `d` place the plate across the ride (z > 0 makes one on each side) and `lift`
@@ -427,7 +457,7 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 			sh.layer = layer
 			sh.outline = layer < 3
 			local z, d = sh.z, sh.d
-			if z and d then
+			if z and d and not sh.studs then
 				sh.z = z * (Vehicles.layerDepth(layer) - d) / 2 -- a `pair` sits out at the sides
 			end
 			-- Paired struts (wings, roll bars) stand on the body, not the cabin.
@@ -522,14 +552,98 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 	return shapes
 end
 
-local BIKE_WHEELS = wheels({ x = -1.9, r = 1 }, { x = 1.9, r = 1 })
-local TRIKE_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = -1.1, r = 0.85 }, { x = 1.9, r = 0.8 })
-local CHOPPER_WHEELS = wheels({ x = -2.7, r = 1 }, { x = 2.9, r = 0.9 })
+-- Gives an open ride real depth. `car` paints every shape right across the ride, which
+-- suits a car's body but turns a bike's tubes and forks into planks. Here a body `wide`
+-- studs across keeps its panels, tubes are as deep as they are thick, forks and stays
+-- split to pass either side of their wheel, and mudguards just cover it. Shapes that
+-- already say where they go across the ride (`pair`, `slim`) are left alone.
+local DETAIL_STEP = 0.02
+local TOUCHES_WHEEL, OVER_WHEEL = 0.85, 1.3 -- of the wheel's radius
+
+local function bike(wheelList: { Wheel }, wide: number, list: { Shape }): { Shape }
+	-- The wheel this shape touches, and how close it gets to its axle, in wheel radii.
+	local function nearest(sh: Shape): (Wheel?, number)
+		local best, near = nil :: Wheel?, math.huge
+		local ax, ay = sh.x, sh.y
+		local dx, dy = (sh.x2 or ax) - ax, (sh.y2 or ay) - ay
+		for _, w in wheelList do
+			local wy = w.r - 1
+			local len2 = dx * dx + dy * dy
+			local t = if len2 > 0 then math.clamp(((w.x - ax) * dx + (wy - ay) * dy) / len2, 0, 1) else 0
+			local far = math.sqrt((ax + dx * t - w.x) ^ 2 + (ay + dy * t - wy) ^ 2) / w.r
+			if far < near then
+				best, near = w, far
+			end
+		end
+		return best, near
+	end
+	local out: { Shape } = {}
+	for _, sh in list do
+		local layer = sh.layer or 1
+		sh.studs = true
+		if sh.d then
+			table.insert(out, sh)
+			continue
+		end
+		local panel = wide + layer * DETAIL_STEP
+		local w, near = nearest(sh)
+		sh.z, sh.d = 0, panel
+		if sh.kind == "bar" and w and layer < 3 then
+			local t = sh.t or 0.2
+			local tyre = 2 * (w.z or 0) + (w.w or 0)
+			if near < TOUCHES_WHEEL then
+				local d = math.min(t, 0.16)
+				local other = table.clone(sh)
+				sh.d, other.d = d, d
+				sh.z = (tyre + d) / 2 + 0.03
+				other.z = -(sh.z :: number)
+				table.insert(out, other)
+			elseif near < OVER_WHEEL and t < 0.13 then
+				sh.d = tyre + 0.08 -- mudguard
+			else
+				sh.d = t
+			end
+		elseif sh.kind == "disc" and w and near < 0.1 then
+			sh.d = (w.w or 0) + 0.12 -- hub motor
+		end
+		table.insert(out, sh)
+	end
+	return out
+end
+
+local BIKE_WHEELS = wheels({ x = -1.9, r = 1, w = 0.42 }, { x = 1.9, r = 1, w = 0.36 })
+local BICYCLE_WHEELS = wheels({ x = -1.9, r = 1, w = 0.18 }, { x = 1.9, r = 1, w = 0.18 })
+local EBIKE_WHEELS = wheels({ x = -1.9, r = 1, w = 0.26 }, { x = 1.9, r = 1, w = 0.26 })
+local TRIKE_WHEELS = wheels({ x = -1.9, r = 0.85, w = 0.24, z = 0.86 }, { x = -1.1, r = 0.85, w = 0.24, z = 0.86 }, { x = 1.9, r = 0.8, w = 0.28 })
+local CHOPPER_WHEELS = wheels({ x = -2.7, r = 1, w = 0.56 }, { x = 2.9, r = 0.9, w = 0.3 })
 local TRAIN_WHEELS =
 	wheels({ x = -1.9, r = 0.55 }, { x = -0.65, r = 0.55 }, { x = 0.65, r = 0.55 }, { x = 1.9, r = 0.55 })
-local GYRO_WHEELS = wheels({ x = 0, r = 1.45 })
-local CHARIOT_WHEELS = wheels({ x = -1.9, r = 1.2 }, { x = 1.9, r = 1.2 })
+local GYRO_WHEELS = wheels({ x = 0, r = 1.45, w = 0.6 })
+local CHARIOT_WHEELS = wheels({ x = -1.9, r = 1.2, w = 0.2, z = 0.82 }, { x = 1.9, r = 1.2, w = 0.2, z = 0.82 })
 local CROWN_NECK = { 0.4, 2.87 } -- the monarch's neck, so the crown wobbles with the head
+
+-- Worn by the rider, so painted with them: z studs from the middle and d deep.
+local function worn(sh: Shape, z: number, d: number): Shape
+	sh.layer, sh.z, sh.d = 13, z, d
+	sh.studs, sh.outline, sh.onGhost = true, false, true
+	return sh
+end
+
+local function crown(sh: Shape, z: number, d: number): Shape
+	sh.neck = CROWN_NECK
+	return worn(sh, z, d)
+end
+
+-- One piece of a ring floating over the rider.
+local function halo(x: number, y: number, x2: number, y2: number, z: number, d: number): Shape
+	return worn(bar(x, y, x2, y2, 0.08, "accent"), z, d)
+end
+
+local function finial(x: number, y: number, size: number): Shape
+	local sh = disc(x, y, size, "accent")
+	sh.kind, sh.z, sh.d, sh.studs = "ball", 0, size, true
+	return sh
+end
 
 local TRACTOR_WHEELS = wheels({ x = -1.55, r = 1.45 }, { x = 1.9, r = 0.7 })
 local HATCH_WHEELS = wheels({ x = -1.9, r = 0.75 }, { x = 1.9, r = 0.75 })
@@ -558,12 +672,12 @@ local LIST: { Vehicle } = {
 		wheels = BIKE_WHEELS,
 		hub = "accent",
 		-- A neon stunt bike: high sharp tail, slim tank, long beak over the front wheel.
-		shapes = add(car(BIKE_WHEELS, {
+		shapes = add(bike(BIKE_WHEELS, 0.44, car(BIKE_WHEELS, {
 			noArches = true,
 			under = {
 				{ bar(-1.9, 0, -0.1, 0.35, 0.22, "accent"), bar(1.9, 0, 1.2, 1.55, 0.2, "accent"), bar(1.2, 1.55, 0.95, 1.78, 0.14, "accent") },
 				line("shade", 0.2, { -0.1, 0.35, 0.75, 0.1, 1.15, 1.2 }), -- cradle
-				line("shade", 0.18, { 0.4, 0.05, -0.5, 0.3, -1.5, 0.95, -2.25, 1.2 }), -- exhaust, swept up
+				pair(line("shade", 0.18, { 0.4, 0.05, -0.5, 0.3, -1.5, 0.95, -2.25, 1.2 }), 0.16), -- exhaust, swept up
 			},
 			hull = {
 				hull(
@@ -587,7 +701,7 @@ local LIST: { Vehicle } = {
 				bar(1.42, 1.4, 1.52, 1.62, 0.16, "light"),
 				bar(-2.4, 1.52, -2.25, 1.46, 0.09, "tail"),
 			},
-		}), rider(-0.5, 1.4, 1.0, 1.75, 0.1, 0.35)),
+		})), rider(-0.5, 1.4, 1.0, 1.75, 0.1, 0.35)),
 	},
 	{
 		id = "bicycle",
@@ -596,10 +710,10 @@ local LIST: { Vehicle } = {
 		price = PRICE.Common,
 		body = { 0, 150, 120 },
 		accent = { 160, 170, 170 },
-		wheels = BIKE_WHEELS,
+		wheels = BICYCLE_WHEELS,
 		hub = "accent",
 		-- A town bike: curved mudguards, chain and pedals, a basket up front.
-		shapes = add(car(BIKE_WHEELS, {
+		shapes = add(bike(BICYCLE_WHEELS, 0.26, car(BICYCLE_WHEELS, {
 			noArches = true,
 			under = {
 				line("accent", 0.1, { -1.9, 0.12, 0.15, 0.24 }), -- chain, top and bottom
@@ -618,15 +732,15 @@ local LIST: { Vehicle } = {
 				arc("body", 0.1, -1.9, 0, 1.13, 50, 165, 6), -- mudguards
 				arc("body", 0.1, 1.9, 0, 1.13, 35, 125, 5),
 				line("accent", 0.12, { 1.18, 1.6, 1.08, 1.92, 1.32, 1.95 }), -- bars
-				hull("accent", { 1.5, 1.95, 2.45, 1.95 }, { 1.5, 1.55, 1.65, 1.35, 2.3, 1.35, 2.45, 1.55 }), -- basket
+				slim(hull("accent", { 1.5, 1.95, 2.45, 1.95 }, { 1.5, 1.55, 1.65, 1.35, 2.3, 1.35, 2.45, 1.55 }), 0.7), -- basket
 			},
 			panels = {
-				{
+				slim({
 					bar(1.62, 1.8, 2.35, 1.8, 0.05, "dark"), -- weave
 					bar(1.62, 1.6, 2.35, 1.6, 0.05, "dark"),
 					bar(1.8, 1.45, 1.8, 1.9, 0.05, "dark"),
 					bar(2.13, 1.45, 2.13, 1.9, 0.05, "dark"),
-				},
+				}, 0.74),
 				{ disc(0.15, 0, 0.5, "accent") }, -- chainring
 				{ disc(0.15, 0, 0.26, "dark"), bar(-0.8, 1.48, -0.15, 1.45, 0.17, "shade") }, -- saddle
 			},
@@ -634,7 +748,7 @@ local LIST: { Vehicle } = {
 				bar(0.0, 0.3, 0.3, -0.3, 0.08, "light"), -- cranks
 				box(-2.95, 0.45, 0.12, 0.2, "tail"),
 			},
-		}), rider(-0.45, 1.55, 1.2, 1.9, 0.3, -0.1)),
+		})), rider(-0.45, 1.55, 1.2, 1.9, 0.3, -0.1)),
 	},
 	{
 		id = "motorbike",
@@ -646,11 +760,11 @@ local LIST: { Vehicle } = {
 		wheels = BIKE_WHEELS,
 		hub = "accent",
 		-- A sport bike: full fairing down to the belly, bubble screen, stubby exhaust.
-		shapes = add(car(BIKE_WHEELS, {
+		shapes = add(bike(BIKE_WHEELS, 0.5, car(BIKE_WHEELS, {
 			noArches = true,
 			under = {
 				{ bar(-1.9, 0, -0.2, 0.4, 0.24, "accent"), bar(1.9, 0, 1.35, 1.4, 0.2, "accent"), bar(1.35, 1.4, 1.15, 1.62, 0.14, "accent") },
-				line("accent", 0.24, { -0.3, 0.0, -1.0, 0.1, -1.5, 0.5 }), -- exhaust can
+				pair(line("accent", 0.24, { -0.3, 0.0, -1.0, 0.1, -1.5, 0.5 }), 0.22), -- exhaust can
 			},
 			hull = {
 				-- Fairing, tank and nose in one.
@@ -675,7 +789,7 @@ local LIST: { Vehicle } = {
 				bar(1.72, 1.17, 1.98, 1.07, 0.11, "light"),
 				bar(-2.28, 1.64, -2.1, 1.56, 0.1, "tail"),
 			},
-		}), rider(-0.6, 1.4, 1.2, 1.6, 0.1, 0.4)),
+		})), rider(-0.6, 1.4, 1.2, 1.6, 0.1, 0.4)),
 	},
 	{
 		id = "ebike",
@@ -684,15 +798,15 @@ local LIST: { Vehicle } = {
 		price = PRICE.Common,
 		body = { 40, 160, 60 },
 		accent = { 0, 200, 255 },
-		wheels = BIKE_WHEELS,
+		wheels = EBIKE_WHEELS,
 		hub = "accent",
 		-- An electric cruiser: one thick swooping frame with a glowing battery in it.
-		shapes = add(car(BIKE_WHEELS, {
+		shapes = add(bike(EBIKE_WHEELS, 0.38, car(EBIKE_WHEELS, {
 			noArches = true,
 			under = {
 				{ bar(-1.9, 0, 0.1, 0.05, 0.18, "shade"), bar(-1.9, 0, -0.45, 1.0, 0.14, "shade") },
 				{ disc(-1.9, 0, 0.7, "accent") }, -- hub motor
-				{ bar(-2.75, 1.32, -0.9, 1.32, 0.1, "accent"), bar(-2.3, 1.3, -1.95, 0.2, 0.07, "accent") }, -- rack
+				slim({ bar(-2.75, 1.32, -0.9, 1.32, 0.1, "accent") }, 0.5), { bar(-2.3, 1.3, -1.95, 0.2, 0.07, "accent") }, -- rack
 			},
 			hull = {
 				-- Low-slung frame.
@@ -719,7 +833,7 @@ local LIST: { Vehicle } = {
 				disc(1.58, 1.5, 0.28, "light"),
 				bar(-2.8, 1.2, -2.8, 1.05, 0.12, "tail"),
 			},
-		}), rider(-0.45, 1.55, 1.2, 1.9, 0.3, -0.1)),
+		})), rider(-0.45, 1.55, 1.2, 1.9, 0.3, -0.1)),
 	},
 	{
 		id = "trike",
@@ -731,10 +845,10 @@ local LIST: { Vehicle } = {
 		-- Two rear wheels (one behind the other in side view) and one at the front.
 		wheels = TRIKE_WHEELS,
 		hub = "light",
-		shapes = add(car(TRIKE_WHEELS, {
+		shapes = add(bike(TRIKE_WHEELS, 1.4, car(TRIKE_WHEELS, {
 			noArches = true,
 			under = {
-				{ bar(-2.15, 0.9, -2.25, 2.62, 0.1, "light"), bar(0.5, 0.75, 0.75, 2.55, 0.1, "light") }, -- canopy posts
+				sides({ bar(-2.15, 0.9, -2.25, 2.62, 0.1, "light"), bar(0.5, 0.75, 0.75, 2.55, 0.1, "light") }, 0.62, 0.1), -- canopy posts
 			},
 			hull = {
 				-- Curved tub that sweeps down to a footwell.
@@ -762,7 +876,7 @@ local LIST: { Vehicle } = {
 				disc(1.25, 1.02, 0.26, "light"),
 				bar(-2.4, 1.15, -2.36, 0.9, 0.11, "tail"),
 			},
-		}), rider(-0.95, 1.1, 0.95, 1.25, 0.6, 0.3)),
+		})), rider(-0.95, 1.1, 0.95, 1.25, 0.6, 0.3, 0.22)),
 	},
 	{
 		id = "tractor",
@@ -938,20 +1052,20 @@ local LIST: { Vehicle } = {
 		-- A chopper: the wheels are drawn wider apart than the physics wheels.
 		wheels = CHOPPER_WHEELS,
 		hub = "accent",
-		shapes = add(car(CHOPPER_WHEELS, {
+		shapes = add(bike(CHOPPER_WHEELS, 0.44, car(CHOPPER_WHEELS, {
 			noArches = true,
 			under = {
 				{ bar(2.9, -0.1, 1.3, 1.55, 0.17, "accent"), bar(2.75, -0.1, 1.15, 1.55, 0.08, "accent") }, -- long fork
-				line("accent", 0.13, { 1.25, 1.55, 1.15, 2.35, 0.8, 2.12 }), -- ape hangers
-				line("accent", 0.13, { -2.2, 0.95, -2.6, 1.95, -2.75, 1.95 }), -- sissy bar
-				line("accent", 0.17, { 0.3, 0.05, -0.5, -0.15, -3.3, -0.05 }), -- twin pipes
-				line("accent", 0.17, { 0.1, 0.25, -0.6, 0.1, -3.1, 0.2 }),
+				sides(line("accent", 0.13, { 1.25, 1.55, 1.15, 2.35, 0.8, 2.12 }), 0.33, 0.12), -- ape hangers
+				sides(line("accent", 0.13, { -2.2, 0.95, -2.6, 1.95, -2.75, 1.95 }), 0.2, 0.1), -- sissy bar
+				sides(line("accent", 0.17, { 0.3, 0.05, -0.5, -0.15, -3.3, -0.05 }), 0.42, 0.15), -- twin pipes
+				sides(line("accent", 0.17, { 0.1, 0.25, -0.6, 0.1, -3.1, 0.2 }), 0.42, 0.15),
 			},
 			hull = {
 				line("body", 0.2, { -2.7, 0, -1.3, 0.7, 0.2, 0.95, 1.25, 1.5 }), -- backbone
 				line("body", 0.17, { -1.3, 0.7, -0.6, -0.05, 0.8, 0.0, 1.2, 1.4 }), -- cradle
 				hull("body", { -0.55, 1.02, -0.1, 1.28, 0.5, 1.48, 0.95, 1.5, 1.2, 1.4 }, { -0.55, 0.95, 0.2, 0.88, 1.2, 1.3 }), -- teardrop tank
-				arc("body", 0.2, -2.7, 0, 1.18, 45, 165, 7), -- fat rear fender
+				slim(arc("body", 0.2, -2.7, 0, 1.18, 45, 165, 7), 0.66), -- fat rear fender
 			},
 			panels = {
 				{ disc(0.1, 0.35, 0.72, "dark"), bar(0.15, 0.4, 0.5, 0.88, 0.32, "dark"), bar(0.05, 0.4, -0.35, 0.8, 0.32, "dark") }, -- V-twin
@@ -970,7 +1084,7 @@ local LIST: { Vehicle } = {
 				disc(1.55, 1.52, 0.32, "light"),
 				box(-3.82, 0.4, 0.14, 0.2, "tail"),
 			},
-		}), rider(-1.3, 1.1, 0.8, 2.1, 1.0, 0.25)),
+		})), rider(-1.3, 1.1, 0.8, 2.1, 1.0, 0.25)),
 	},
 	{
 		id = "limo",
@@ -1450,7 +1564,7 @@ local LIST: { Vehicle } = {
 		wheels = GYRO_WHEELS,
 		solidWheels = true,
 		hub = "accent",
-		shapes = add(car(GYRO_WHEELS, {
+		shapes = add(bike(GYRO_WHEELS, 0.8, car(GYRO_WHEELS, {
 			noArches = true,
 			under = {
 				-- Stabiliser pods hanging off the wing tips, with their hover glow.
@@ -1459,7 +1573,7 @@ local LIST: { Vehicle } = {
 				{ bar(1.35, 2.2, 1.15, 3.12, 0.13, "accent"), bar(1.0, 3.12, 1.3, 3.18, 0.13, "accent") }, -- bar post
 			},
 			hull = {
-				arc("body", 0.26, 0, 0.45, 1.68, 12, 168, 12), -- gyro ring over the wheel
+				slim(arc("body", 0.26, 0, 0.45, 1.68, 12, 168, 12), 0.7), -- gyro ring over the wheel
 				-- Winged deck: thick over the wheel, tapering to upswept tips.
 				hull(
 					"body",
@@ -1487,7 +1601,7 @@ local LIST: { Vehicle } = {
 				bar(-3.25, 2.37, -3.05, 2.32, 0.09, "tail"),
 			},
 			badge = { { disc(0, 2.0, 0.26, "light") } },
-		}), rider(-0.35, 2.95, 1.15, 3.15, 0.35, 2.35)),
+		})), rider(-0.35, 2.95, 1.15, 3.15, 0.35, 2.35, 0.24)),
 	},
 	{
 		id = "nova",
@@ -1558,7 +1672,7 @@ local LIST: { Vehicle } = {
 		-- A ghost bike: see-through, hollow-eyed, its tail torn into trailing wisps.
 		wheels = BIKE_WHEELS,
 		hub = "accent",
-		shapes = add(car(BIKE_WHEELS, {
+		shapes = add(bike(BIKE_WHEELS, 0.46, car(BIKE_WHEELS, {
 			noArches = true,
 			under = {
 				{ bar(-1.9, 0, -0.1, 0.45, 0.2, "accent"), bar(1.9, 0, 1.25, 1.45, 0.18, "accent"), bar(1.25, 1.45, 0.95, 1.75, 0.13, "accent") },
@@ -1585,7 +1699,7 @@ local LIST: { Vehicle } = {
 				bar(-0.05, 0.72, 0.6, 0.6, 0.07, "light"),
 				bar(-0.05, 0.94, 0.75, 0.84, 0.07, "light"),
 			},
-		}), rider(-0.5, 1.45, 1.0, 1.75, 0.1, 0.35)),
+		})), rider(-0.5, 1.45, 1.0, 1.75, 0.1, 0.35)),
 	},
 	{
 		id = "halo",
@@ -1597,7 +1711,7 @@ local LIST: { Vehicle } = {
 		-- An all-white sport bike with feathered golden wings and a ring over the rider.
 		wheels = BIKE_WHEELS,
 		hub = "accent",
-		shapes = add(car(BIKE_WHEELS, {
+		shapes = add(bike(BIKE_WHEELS, 0.5, car(BIKE_WHEELS, {
 			noArches = true,
 			under = {
 				{ bar(-1.9, 0, -0.1, 0.4, 0.22, "accent"), bar(1.9, 0, 1.3, 1.4, 0.18, "accent"), bar(1.3, 1.4, 0.95, 1.75, 0.13, "accent") },
@@ -1610,17 +1724,17 @@ local LIST: { Vehicle } = {
 					{ -2.3, 1.54, -1.4, 1.14, -0.6, 0.75, -0.3, 0.15, 0.1, -0.12, 0.7, -0.12, 1.1, 0.4, 1.6, 0.8, 2.25, 0.82 }
 				),
 				-- Three feathers, longest on top.
-				{ bar(-1.0, 1.4, -2.0, 2.05, 0.28, "accent"), bar(-2.0, 2.05, -2.85, 2.48, 0.16, "accent") },
-				{ bar(-1.0, 1.25, -2.0, 1.66, 0.26, "accent"), bar(-2.0, 1.66, -2.85, 1.92, 0.15, "accent") },
-				{ bar(-1.0, 1.1, -1.9, 1.28, 0.24, "accent"), bar(-1.9, 1.28, -2.65, 1.36, 0.14, "accent") },
+				sides({ bar(-1.0, 1.4, -2.0, 2.05, 0.28, "accent"), bar(-2.0, 2.05, -2.85, 2.48, 0.16, "accent") }, 0.38, 0.1),
+				sides({ bar(-1.0, 1.25, -2.0, 1.66, 0.26, "accent"), bar(-2.0, 1.66, -2.85, 1.92, 0.15, "accent") }, 0.38, 0.1),
+				sides({ bar(-1.0, 1.1, -1.9, 1.28, 0.24, "accent"), bar(-1.9, 1.28, -2.65, 1.36, 0.14, "accent") }, 0.38, 0.1),
 			},
 			panels = {
 				hull("shade", { -0.42, 0.35, 0.3, 0.2, 1.0, 0.35 }, { -0.42, 0.34, -0.3, 0.17, 0.1, -0.1, 0.7, -0.1, 1.0, 0.27 }),
-				{
+				sides({
 					bar(-2.6, 2.35, -1.4, 1.66, 0.05, "body"), -- feather quills
 					bar(-2.6, 1.84, -1.4, 1.42, 0.05, "body"),
 					bar(-2.4, 1.33, -1.4, 1.18, 0.05, "body"),
-				},
+				}, 0.38, 0.14),
 				hull("glass", { 0.95, 1.85, 1.25, 1.75, 1.75, 1.3 }, { 0.95, 1.48, 1.75, 1.26 }),
 			},
 			trim = {
@@ -1629,14 +1743,14 @@ local LIST: { Vehicle } = {
 				bar(1.85, 1.08, 2.12, 0.92, 0.11, "light"),
 				bar(-1.5, 1.38, -0.65, 1.18, 0.1, "accent"), -- seat
 			},
-		}), add(rider(-0.5, 1.4, 1.0, 1.75, 0.1, 0.35), {
-			-- The halo: a flat ring seen at a slant.
-			{ kind = "bar", x = -0.05, y = 3.12, x2 = 0.65, y2 = 3.12, t = 0.08, c = "accent", outline = false },
-			{ kind = "bar", x = -0.2, y = 3.04, x2 = -0.05, y2 = 3.12, t = 0.08, c = "accent", outline = false },
-			{ kind = "bar", x = 0.65, y = 3.12, x2 = 0.8, y2 = 3.04, t = 0.08, c = "accent", outline = false },
-			{ kind = "bar", x = -0.2, y = 3.04, x2 = -0.05, y2 = 2.96, t = 0.08, c = "accent", outline = false },
-			{ kind = "bar", x = 0.65, y = 2.96, x2 = 0.8, y2 = 3.04, t = 0.08, c = "accent", outline = false },
-			{ kind = "bar", x = -0.05, y = 2.96, x2 = 0.65, y2 = 2.96, t = 0.08, c = "accent", outline = false },
+		})), add(rider(-0.5, 1.4, 1.0, 1.75, 0.1, 0.35), {
+			-- The halo: a flat ring, tipped toward you.
+			halo(-0.05, 3.12, 0.65, 3.12, -0.32, 0.1),
+			halo(-0.2, 3.04, -0.05, 3.1, -0.17, 0.3),
+			halo(0.65, 3.1, 0.8, 3.04, -0.17, 0.3),
+			halo(-0.2, 3.04, -0.05, 2.98, 0.17, 0.3),
+			halo(0.65, 2.98, 0.8, 3.04, 0.17, 0.3),
+			halo(-0.05, 2.96, 0.65, 2.96, 0.32, 0.1),
 		})),
 	},
 	{
@@ -1650,11 +1764,11 @@ local LIST: { Vehicle } = {
 		-- crowned rider at the rail.
 		wheels = CHARIOT_WHEELS,
 		hub = "accent",
-		shapes = add(car(CHARIOT_WHEELS, {
+		shapes = add(bike(CHARIOT_WHEELS, 1.3, car(CHARIOT_WHEELS, {
 			noArches = true,
 			under = {
 				{ bar(-2.35, 1.8, -2.45, 3.5, 0.09, "accent") }, -- banner pole
-				hull("shine", { -3.5, 3.2, -3.2, 3.36, -2.8, 3.3, -2.45, 3.4 }, { -3.5, 2.75, -3.2, 2.92, -2.8, 2.82, -2.45, 2.8 }), -- banner
+				slim(hull("shine", { -3.5, 3.2, -3.2, 3.36, -2.8, 3.3, -2.45, 3.4 }, { -3.5, 2.75, -3.2, 2.92, -2.8, 2.82, -2.45, 2.8 }), 0.06), -- banner
 			},
 			hull = {
 				-- Boat-shaped body, high at both ends.
@@ -1664,8 +1778,8 @@ local LIST: { Vehicle } = {
 					{ -2.75, 2.1, -2.5, 1.2, -1.9, 0.6, -0.8, 0.35, 0.9, 0.35, 1.9, 0.75, 2.5, 1.7, 2.75, 2.55 }
 				),
 				-- Gold rim along the top edge, curling at the front.
-				line("accent", 0.13, { -2.75, 2.2, -2.3, 1.95, -1.6, 1.45, -0.6, 1.2, 0.8, 1.25, 1.6, 1.65, 2.3, 2.35, 2.75, 2.65, 3.05, 2.6, 3.1, 2.35, 2.9, 2.25 }),
-				{ bar(1.35, 1.5, 1.45, 2.05, 0.1, "accent"), bar(1.3, 2.05, 1.65, 2.05, 0.12, "accent") }, -- rail
+				slim(line("accent", 0.13, { -2.75, 2.2, -2.3, 1.95, -1.6, 1.45, -0.6, 1.2, 0.8, 1.25, 1.6, 1.65, 2.3, 2.35, 2.75, 2.65, 3.05, 2.6, 3.1, 2.35, 2.9, 2.25 }), 1.42),
+				sides({ bar(1.35, 1.5, 1.45, 2.05, 0.1, "accent") }, 0.45, 0.1), slim({ bar(1.3, 2.05, 1.65, 2.05, 0.12, "accent") }, 1), -- rail
 			},
 			panels = {
 				hull("shade", { -2.2, 0.95, -0.8, 0.62, 0.9, 0.62, 2.1, 1.1 }, { -2.2, 0.92, -1.9, 0.65, -0.8, 0.37, 0.9, 0.37, 1.9, 0.78, 2.1, 1.08 }),
@@ -1677,17 +1791,21 @@ local LIST: { Vehicle } = {
 			trim = {
 				disc(-1.35, 0.98, 0.16, "light"), -- jewels
 				disc(1.35, 1.05, 0.16, "light"),
-				disc(-2.45, 3.55, 0.2, "accent"),
+				finial(-2.45, 3.55, 0.2),
 				bar(2.5, 2.2, 2.6, 2.4, 0.1, "light"),
 				bar(-2.55, 1.9, -2.45, 1.6, 0.1, "tail"),
 			},
-		}), add(rider(-0.15, 2.05, 1.5, 2.05, 0.25, 1.1), {
+		})), add(rider(-0.15, 2.05, 1.5, 2.05, 0.25, 1.1, 0.22), {
 			-- Crown on the rider's helmet.
-			{ kind = "box", x = 0.55, y = 3.5, w = 0.56, h = 0.14, c = "accent", outline = false, neck = CROWN_NECK },
-			{ kind = "tri", x = 0.34, y = 3.68, w = 0.14, h = 0.24, corner = "bl", c = "accent", outline = false, neck = CROWN_NECK },
-			{ kind = "tri", x = 0.48, y = 3.72, w = 0.14, h = 0.32, corner = "br", c = "accent", outline = false, neck = CROWN_NECK },
-			{ kind = "tri", x = 0.62, y = 3.72, w = 0.14, h = 0.32, corner = "bl", c = "accent", outline = false, neck = CROWN_NECK },
-			{ kind = "tri", x = 0.76, y = 3.68, w = 0.14, h = 0.24, corner = "br", c = "accent", outline = false, neck = CROWN_NECK },
+			crown(box(0.55, 3.5, 0.56, 0.14, "accent"), 0, 0.56),
+			crown({ kind = "tri", x = 0.34, y = 3.68, w = 0.14, h = 0.24, corner = "bl", c = "accent" }, -0.24, 0.08),
+			crown({ kind = "tri", x = 0.34, y = 3.68, w = 0.14, h = 0.24, corner = "bl", c = "accent" }, 0.24, 0.08),
+			crown({ kind = "tri", x = 0.48, y = 3.72, w = 0.14, h = 0.32, corner = "br", c = "accent" }, -0.24, 0.08),
+			crown({ kind = "tri", x = 0.48, y = 3.72, w = 0.14, h = 0.32, corner = "br", c = "accent" }, 0.24, 0.08),
+			crown({ kind = "tri", x = 0.62, y = 3.72, w = 0.14, h = 0.32, corner = "bl", c = "accent" }, -0.24, 0.08),
+			crown({ kind = "tri", x = 0.62, y = 3.72, w = 0.14, h = 0.32, corner = "bl", c = "accent" }, 0.24, 0.08),
+			crown({ kind = "tri", x = 0.76, y = 3.68, w = 0.14, h = 0.24, corner = "br", c = "accent" }, -0.24, 0.08),
+			crown({ kind = "tri", x = 0.76, y = 3.68, w = 0.14, h = 0.24, corner = "br", c = "accent" }, 0.24, 0.08),
 		})),
 	},
 	{
@@ -1794,7 +1912,7 @@ local LIST: { Vehicle } = {
 				{ c = "light", on = { 1.7, 0.42, 2.3, 0.25, 2.85, -0.2, 2.85, -0.3, 2.6, -0.45 }, from = 0.36, to = 0.54, z = 0.3, d = 0.18, lift = 0.045 }, -- headlights
 				{ c = "dark", on = { 1.7, 0.42, 2.3, 0.25, 2.85, -0.2, 2.85, -0.3, 2.6, -0.45 }, from = 0.66, to = 0.9, d = 0.5, lift = 0.035 }, -- grille
 			},
-		}), narrowed(rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15), 0.6)),
+		}), rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15, 0.24)),
 	},
 	{
 		id = "oddball",
