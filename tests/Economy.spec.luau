@@ -41,7 +41,6 @@ do
 			local v = Vehicles.get(r.id) :: Vehicles.Vehicle
 			assert(v and r.id ~= Vehicles.STARTER_ID, "bad ride reward")
 			assert(v.rarity ~= "Secret", "secret rides never come from loot boxes")
-			assert(v.rarity ~= "Mythic", "mythic rides never come from loot boxes")
 			assert(not v.noBox, `{r.id} is only sold, never in a box`)
 			if v.rarity == "Legendary" then
 				legend += 1
@@ -54,6 +53,29 @@ do
 	print(string.format("      %d%% rides, %.1f%% legendary", rides / 30, legend / 30))
 	ok("boxes mostly give shards, sometimes rides", rides > 600 and rides < 1200)
 	ok("legendary rides from boxes are rare", legend > 0 and legend < 60)
+	-- Mythics: possible, but really rare. Counted over many players' first 40 boxes.
+	local mythics, golds, boxes = 0, 0, 0
+	local which: { [string]: boolean } = {}
+	for user = 1, 5000 do
+		for box = 1, 40 do
+			local r = Progression.reward(1e6 + user * 7919, box)
+			boxes += 1
+			local v = if r.kind == "ride" then Vehicles.get(r.id) else nil
+			if v and v.rarity == "Mythic" then
+				mythics += 1
+				which[v.id] = true
+			elseif v and v.rarity == "Legendary" then
+				golds += 1
+			end
+		end
+	end
+	print(string.format("      1 box in %.0f is mythic, 1 in %.0f legendary", boxes / mythics, boxes / golds))
+	ok("about 1 box in 370 holds a mythic", boxes / mythics > 300 and boxes / mythics < 460)
+	ok("mythics are rarer than legendaries", mythics < golds)
+	ok("either mythic can drop", which.dreadwake and which.jadewyrm)
+	for _, rarity in Vehicles.RARITY_ORDER do
+		assert((Progression.DUPLICATE[rarity] or 0) > 0, `a duplicate {rarity} pays nothing`)
+	end
 	-- The frozen v0.78 pool: these answers must never change, or old boxes are re-rolled.
 	local sum = 0
 	for box = 1, 200 do

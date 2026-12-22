@@ -151,10 +151,10 @@ function Vehicles.glowScale(paint: RGB): number
 end
 
 -- Price per rarity. Each level holds 5 shards (the tutorial too) and each shard can
--- only be banked once; stars, infinite runs and loot boxes add more. A legendary's price
--- is only where it starts each hour: it climbs with every sale (shared/Market). Mythics are the top of
--- the shop, at a fixed price.
-local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 120, Mythic = 400 }
+-- only be banked once; stars, infinite runs and loot boxes add more. For
+-- legendaries and mythics this is only where the price starts each hour: it climbs with
+-- every sale (shared/Market).
+local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 250, Mythic = 600 }
 
 local function bar(x: number, y: number, x2: number, y2: number, t: number, c: ColorKey): Shape
 	return { kind = "bar", x = x, y = y, x2 = x2, y2 = y2, t = t, c = c }
@@ -1931,7 +1931,7 @@ local LIST: { Vehicle } = {
 			},
 		}),
 	},
-	-- Mythic --------------------------------------------------------------------------
+	-- Mythic (a rare guest in the legendary market, and a very rare loot box prize) -----
 	{
 		id = "dreadwake",
 		name = "Dreadwake",

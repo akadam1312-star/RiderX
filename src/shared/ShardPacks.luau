@@ -20,13 +20,13 @@ export type Pack = {
 	tag: string?, -- a ribbon on its card
 }
 
--- What they are measured against: a legendary starts at 120 shards an hour and climbs, and
--- win animations run from 40 to 600. The small pack is for topping up, the next one buys a
--- fresh legendary outright, and every step up gives more shards per Robux.
+-- What they are measured against: a legendary starts at 250 shards an hour and climbs, and
+-- win animations run from 40 to 600. The small pack is for topping up, the crate buys
+-- a fresh legendary outright, and every step up gives more shards per Robux.
 ShardPacks.LIST = {
 	{ id = "handful", name = "Handful", shards = 50, robux = 49, productId = 0 },
-	{ id = "pouch", name = "Pouch", shards = 130, robux = 99, productId = 0, tag = "A LEGENDARY'S WORTH" },
-	{ id = "crate", name = "Crate", shards = 375, robux = 249, productId = 0 },
+	{ id = "pouch", name = "Pouch", shards = 130, robux = 99, productId = 0 },
+	{ id = "crate", name = "Crate", shards = 375, robux = 249, productId = 0, tag = "A LEGENDARY'S WORTH" },
 	{ id = "vault", name = "Vault", shards = 850, robux = 499, productId = 0, tag = "BEST VALUE" },
 } :: { Pack }
 

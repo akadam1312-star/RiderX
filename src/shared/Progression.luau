@@ -53,18 +53,22 @@ function Progression.runXp(flips: number, finished: boolean, distance: number, i
 end
 
 -- Box odds: mostly shards, sometimes a ride. Rarer rides are rarer. A rarity that isn't
--- listed (Mythic, Secret) never comes from a box.
+-- listed (Secret) never comes from a box. With the upgrade below, about 1 box in 370
+-- holds a mythic and 1 in 210 a legendary.
 Progression.RIDE_CHANCE = 0.3
-Progression.RIDE_ODDS = { Common = 60, Rare = 28, Epic = 10, Legendary = 2 } :: { [Vehicles.Rarity]: number }
+Progression.RIDE_ODDS = { Common = 60, Rare = 28, Epic = 10, Legendary = 2, Mythic = 0.5 } :: { [Vehicles.Rarity]: number }
+-- A box that comes up legendary gets one more roll: this often it holds a mythic instead.
+Progression.MYTHIC_UPGRADE = 0.2
 Progression.SHARDS_MIN = 3
 Progression.SHARDS_MAX = 8
 
 -- What a box ride you already own pays instead (so a box is never empty).
-Progression.DUPLICATE = { Common = 4, Rare = 6, Epic = 12, Legendary = 40 } :: { [Vehicles.Rarity]: number }
+Progression.DUPLICATE = { Common = 4, Rare = 6, Epic = 12, Legendary = 40, Mythic = 100 } :: { [Vehicles.Rarity]: number }
 
 type Pool = { rarity: Vehicles.Rarity, odds: number, ids: { string } }
 
-local function roll(userId: number, box: number, pools: { Pool }): Reward
+-- `upgrade` = how often a legendary turns into a mythic.
+local function roll(userId: number, box: number, pools: { Pool }, upgrade: number): Reward
 	local state = (math.abs(math.floor(userId)) * 31 + box * 9973 + 12345) % 2147483647
 	if state <= 0 then
 		state += 2147483646
@@ -83,15 +87,23 @@ local function roll(userId: number, box: number, pools: { Pool }): Reward
 		total += p.odds
 	end
 	local r = rand() * total
-	local pool = pools[1].ids
+	local pool = pools[1]
 	for _, p in pools do
 		r -= p.odds
 		if r < 0 then
-			pool = p.ids
+			pool = p
 			break
 		end
 	end
-	return { kind = "ride", id = pool[1 + math.floor(rand() * #pool) % #pool] }
+	if upgrade > 0 and pool.rarity == "Legendary" and rand() < upgrade then
+		for _, p in pools do
+			if p.rarity == "Mythic" then
+				pool = p
+			end
+		end
+	end
+	local ids = pool.ids
+	return { kind = "ride", id = ids[1 + math.floor(rand() * #ids) % #ids] }
 end
 
 -- What box number `box` holds with today's rides and odds. Only call this to open a box:
@@ -103,7 +115,7 @@ function Progression.reward(userId: number, box: number): Reward
 		local odds = Progression.RIDE_ODDS[rarity]
 		local ids: { string } = {}
 		for _, v in Vehicles.LIST do
-			if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID and not v.noBox then -- never "Mythic" or "Secret": no odds
+			if v.rarity == rarity and v.id ~= Vehicles.STARTER_ID and not v.noBox then
 				table.insert(ids, v.id)
 			end
 		end
@@ -111,7 +123,7 @@ function Progression.reward(userId: number, box: number): Reward
 			table.insert(pools, { rarity = rarity, odds = odds, ids = ids })
 		end
 	end
-	return roll(userId, box, pools)
+	return roll(userId, box, pools, Progression.MYTHIC_UPGRADE)
 end
 
 -- The rides and odds up to v0.78, when profiles only saved how many boxes were opened.
@@ -124,7 +136,7 @@ local OLD_POOLS: { Pool } = {
 }
 
 function Progression.oldReward(userId: number, box: number): Reward
-	return roll(userId, box, OLD_POOLS)
+	return roll(userId, box, OLD_POOLS, 0)
 end
 
 return Progression

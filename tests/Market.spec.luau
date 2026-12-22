@@ -13,11 +13,12 @@ local function ok(name: string, cond: boolean)
 	print(`  ok  {name}`)
 end
 
-local traded = 0
+local traded, legendaries = 0, 0
 for _, v in Vehicles.LIST do
 	if Market.isTraded(v) then
 		traded += 1
-		assert(v.rarity == "Legendary" and not Market.isAlwaysSold(v), `{v.id} is sold in two places`)
+		legendaries += if v.rarity == "Legendary" then 1 else 0
+		assert((v.rarity == "Legendary" or v.rarity == "Mythic") and not Market.isAlwaysSold(v), `{v.id} is sold in two places`)
 	elseif v.rarity == "Secret" or v.id == Vehicles.STARTER_ID then
 		assert(not Market.isAlwaysSold(v), `{v.id} must not be for sale`)
 	else
@@ -44,19 +45,48 @@ for w = start, start + HOURS - 1 do
 	end
 	before = stock
 end
-ok("three new legendaries every hour, never the same one twice running", true)
+ok("three new rides every hour, never the same one twice running", true)
 for _, v in Vehicles.LIST do
-	if Market.isTraded(v) then
+	if v.rarity == "Legendary" then
 		local share = (seen[v.id] or 0) / HOURS
-		assert(math.abs(share - Market.SLOTS / traded) < 0.03, `{v.id} is in {share} of the hours`)
+		assert(math.abs(share - Market.SLOTS / legendaries) < 0.03, `{v.id} is in {share} of the hours`)
 	end
 end
 ok("every legendary gets its fair share of hours", true)
+do
+	local hoursUsed: { [number]: boolean } = {}
+	local different, last = 0, ""
+	local firstDay = start // Market.MYTHIC_EVERY
+	for day = firstDay, firstDay + 199 do
+		local found = 0
+		for hour = 0, Market.MYTHIC_EVERY - 1 do
+			local w = day * Market.MYTHIC_EVERY + hour
+			local mythic = Market.mythic(w)
+			for i, id in Market.stock(w) do
+				local isMythic = (Vehicles.get(id) :: Vehicles.Vehicle).rarity == "Mythic"
+				assert(isMythic == (mythic == id), `{id} is in at the wrong time`)
+				if isMythic then
+					found += 1
+					assert(i == Market.MYTHIC_SLOT and id ~= last, "mythics take turns in the middle")
+					last = id
+				end
+			end
+			if mythic and not hoursUsed[hour] then
+				hoursUsed[hour] = true
+				different += 1
+			end
+		end
+		assert(found == 1, `{found} mythic hours in a day`)
+	end
+	ok("a mythic is in for one hour a day, at any time of day", different >= 20)
+	ok("mythics start at 600 and climb too", Market.price(last, 0) == 600 and Market.price(last, 1) == 660)
+end
 ok("a window is an hour", Market.window(3599) == 0 and Market.window(3600) == 1 and Market.secondsLeft(3590) == 10)
 
 -- Prices
-local id = Market.stock(start)[1]
+local id = Market.stock(start)[1] -- the first place is always a legendary
 local base = (Vehicles.get(id) :: Vehicles.Vehicle).price
+ok("legendaries start at 250", base == 250)
 ok("starts at the list price", Market.price(id, 0) == base)
 ok("each sale adds 10%", Market.price(id, 1) == math.floor(base * 1.1 + 0.5) and Market.price(id, 2) == math.floor(base * 1.21 + 0.5))
 local last = 0
