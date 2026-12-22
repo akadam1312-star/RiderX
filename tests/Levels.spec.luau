@@ -5,6 +5,7 @@
 local Bot = require("./helpers/Bot")
 local Fairness = require("./helpers/Fairness")
 local LevelRegistry = require("../src/shared/LevelRegistry")
+local Stars = require("../src/shared/Stars")
 local Track = require("../src/shared/Track")
 local Types = require("../src/shared/Types")
 
@@ -41,6 +42,12 @@ for _, id in LevelRegistry.ORDER do
 	)
 	if s.status ~= "finished" then
 		table.insert(failed, id)
+	else
+		-- 3 stars must be reachable: the bot's run (max 3 flips, flat out) earns them.
+		local rate = Stars.rate(id, s.score, s.finishTick or s.tick)
+		if rate.stars < 3 then
+			table.insert(failed, `{id} ({rate.stars} stars, rating {rate.rating}/{Stars.thresholds(id).three})`)
+		end
 	end
 	-- Every shard must sit on a line the bot actually rides.
 	local shards = level.def.shards or {}

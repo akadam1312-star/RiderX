@@ -20,6 +20,7 @@ local Profiles = require("./Profiles")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Remotes = require("./Remotes")
 local ShopService = require("./ShopService")
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -163,6 +164,11 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local newBest = BestTimes.get(player, run.levelId)
 		-- Shards only count once the level is finished, and only ones not banked before.
 		local gained = Profiles.bankShards(player, run.levelId, s.shards)
+		-- Stars from this run's score and time; a better rating pays the shard difference.
+		local rate = Stars.rate(run.levelId, s.score, ticks)
+		local starsBefore, starsAfter = Profiles.submitStars(player, run.levelId, rate.stars)
+		local starShards = Stars.shardsFor(starsAfter) - Stars.shardsFor(starsBefore)
+		gained += starShards
 		result = {
 			kind = "finish",
 			score = s.score,
@@ -172,6 +178,11 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			isBest = isBest,
 			shardsGained = gained,
 			xpGained = xpGained,
+			stars = rate.stars,
+			bestStars = starsAfter,
+			starShards = starShards,
+			timeBonus = rate.timeBonus,
+			rating = rate.rating,
 		}
 		if gained > 0 and xpGained == 0 then
 			ShopService.sendProfile(player)

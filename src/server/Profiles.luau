@@ -15,6 +15,7 @@ local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
@@ -34,6 +35,7 @@ export type Profile = {
 	achieved: { string }, -- achievement ids unlocked
 	stats: { [string]: number }, -- achievement counters (Achievements.STORED_STATS), only ever grow
 	cleared: { string }, -- level ids finished at least once
+	stars: { [string]: number }, -- levelId -> best star rating (1-3), only ever grows
 }
 
 -- What the client is told.
@@ -49,6 +51,7 @@ export type ProfileView = {
 	equippedFx: string,
 	achieved: { string },
 	stats: { [string]: number }, -- every achievement stat, stored and derived
+	stars: { [string]: number }, -- best star rating per level
 	levelCount: number,
 	debug: boolean,
 }
@@ -95,6 +98,7 @@ local function newProfile(): Profile
 		achieved = {},
 		stats = {},
 		cleared = {},
+		stars = {},
 	}
 end
 
@@ -180,6 +184,16 @@ local function sanitize(value: unknown): Profile
 			end
 		end
 	end
+	if typeof(t.stars) == "table" then
+		for id, n in t.stars do
+			if typeof(id) == "string" and LevelRegistry.get(id) and typeof(n) == "number" and n == n then
+				local stars = math.clamp(math.floor(n), 0, Stars.MAX)
+				if stars > 0 then
+					p.stars[id] = stars
+				end
+			end
+		end
+	end
 	return p
 end
 
@@ -206,6 +220,9 @@ local function merge(stored: Profile, mine: Profile): Profile
 		end
 	end
 	for _, src in { stored, mine } do
+		for levelId, n in src.stars do
+			out.stars[levelId] = math.max(out.stars[levelId] or 0, n)
+		end
 		for levelId, list in src.collected do
 			local dst = out.collected[levelId] or {}
 			out.collected[levelId] = dst
@@ -279,6 +296,10 @@ function Profiles.balance(p: Profile, userId: number): number
 	local total = p.bonus + boxShards + p.infiniteShards + Purchases.total(userId)
 	for _, list in p.collected do
 		total += #list
+	end
+	-- Star shards: each level pays the total for its best rating once.
+	for _, n in p.stars do
+		total += Stars.shardsFor(n)
 	end
 	for _, id in p.owned do
 		local v = Vehicles.get(id)
@@ -399,6 +420,21 @@ function Profiles.bankShards(player: Player, levelId: string, indices: { number 
 		Profiles.save(player)
 	end
 	return gained
+end
+
+-- Record a level's star rating. Returns the best rating before and after (only goes up).
+function Profiles.submitStars(player: Player, levelId: string, stars: number): (number, number)
+	local p = profiles[player]
+	if not p or not LevelRegistry.get(levelId) then
+		return 0, 0
+	end
+	local before = p.stars[levelId] or 0
+	local after = math.max(before, math.clamp(math.floor(stars), 0, Stars.MAX))
+	if after > before then
+		p.stars[levelId] = after
+		Profiles.save(player)
+	end
+	return before, after
 end
 
 -- Bank shards picked up on an infinite run (every run's shards count, finished or
@@ -524,7 +560,7 @@ function Profiles.debugUnlockAll(player: Player)
 	Profiles.save(player)
 end
 
--- Forget banked shards so every level's shards can be picked up again.
+-- Forget banked shards and star ratings so every level's shards and stars can be won again.
 function Profiles.debugResetShards(player: Player)
 	local p = profiles[player]
 	if not p then
@@ -543,6 +579,7 @@ function Profiles.debugResetShards(player: Player)
 	spent = math.max(0, spent - boxShards - Purchases.total(player.UserId))
 	p.epoch += 1
 	p.collected = {}
+	p.stars = {}
 	p.infiniteShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
 	Profiles.save(player)
@@ -682,6 +719,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		equippedFx = p.equippedFx,
 		achieved = table.clone(p.achieved),
 		stats = Profiles.stats(p),
+		stars = table.clone(p.stars),
 		levelCount = #LevelRegistry.ORDER,
 		debug = isDebug,
 	}

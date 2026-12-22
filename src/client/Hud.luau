@@ -8,7 +8,9 @@ local TweenService = game:GetService("TweenService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
+local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Motion = require("./Motion")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -33,6 +35,8 @@ export type Hud = {
 	meterWasFull: boolean,
 	message: TextLabel,
 	subMessage: TextLabel,
+	finishStars: { TextLabel }, -- the three stars over the finish message
+	levelStars: { [string]: TextLabel }, -- star row on each level picker button
 	popup: TextLabel,
 	messageToken: number, -- bumped on every show and hide, so an old fade can't clear a new message
 	subPulse: Tween, -- the "hold to ride" line breathing
@@ -269,6 +273,27 @@ function Hud.new(isTouch: boolean): Hud
 		text = "",
 	})
 
+	-- Three stars above the finish message, filled in one by one (Hud.showStars).
+	local starRow = Instance.new("Frame")
+	starRow.Name = "FinishStars"
+	starRow.Size = UDim2.fromScale(0.24, 0.085)
+	starRow.Position = UDim2.fromScale(0.5, 0.3)
+	starRow.AnchorPoint = Vector2.new(0.5, 0.5)
+	starRow.BackgroundTransparency = 1
+	starRow.Parent = gui
+	local finishStars: { TextLabel } = {}
+	for i = 1, Stars.MAX do
+		local star = label(starRow, {
+			name = `Star{i}`,
+			size = UDim2.fromScale(1 / Stars.MAX, 1),
+			position = UDim2.fromScale((i - 0.5) / Stars.MAX, 0.5),
+			anchor = Vector2.new(0.5, 0.5),
+			text = "★",
+		})
+		star.TextTransparency = 1
+		table.insert(finishStars, star)
+	end
+
 	local hint = label(gui, {
 		name = "Hint",
 		size = UDim2.new(0.7, 0, 0.04, 0),
@@ -362,6 +387,8 @@ function Hud.new(isTouch: boolean): Hud
 		meterLabel = meterLabel,
 		message = message,
 		subMessage = subMessage,
+		finishStars = finishStars,
+		levelStars = {},
 		popup = popup,
 		messageToken = 0,
 		subPulse = Motion.loop(subMessage, 0.9, { TextTransparency = 0.45 }),
@@ -698,6 +725,24 @@ end
 
 export type LevelEntry = { id: string, name: string }
 
+local STAR_HEX = Theme.star:ToHex()
+
+-- Gold for stars earned, faint outlines for the rest.
+local function drawLevelStars(row: TextLabel, stars: number)
+	local n = math.clamp(math.floor(stars), 0, Stars.MAX)
+	local filled = string.rep("★", n)
+	local empty = string.rep("☆", Stars.MAX - n)
+	row.Text = `<font color="#{STAR_HEX}">{filled}</font><font color="#5a7a80">{empty}</font>`
+end
+
+-- Show each level's best star rating on the picker.
+function Hud.setLevelStars(hud: Hud, stars: { [string]: number })
+	for id, row in hud.levelStars do
+		local n = stars[id]
+		drawLevelStars(row, if typeof(n) == "number" then n else 0)
+	end
+end
+
 local LEVEL_COLUMNS = 4
 
 -- Fill the level picker, a scrolling grid that takes any number of levels. `onPick` gets
@@ -760,6 +805,25 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 		pad.PaddingTop = UDim.new(0.24, 0)
 		pad.PaddingBottom = UDim.new(0.24, 0)
 		pad.Parent = b
+		if LevelRegistry.get(entry.id) then
+			-- Best star rating, under the name (Hud.setLevelStars fills it in).
+			pad.PaddingTop = UDim.new(0.14, 0)
+			pad.PaddingBottom = UDim.new(0.36, 0)
+			local row = Instance.new("TextLabel")
+			row.Name = "Stars"
+			row.Size = UDim2.fromScale(1, 0.62)
+			row.Position = UDim2.new(0.5, 0, 1, 2)
+			row.AnchorPoint = Vector2.new(0.5, 0)
+			row.BackgroundTransparency = 1
+			row.Font = FONT
+			row.TextScaled = true
+			row.RichText = true
+			row.TextColor3 = Theme.star
+			row.ZIndex = 6
+			row.Parent = b
+			hud.levelStars[entry.id] = row
+			drawLevelStars(row, 0)
+		end
 		Motion.button(b, { hover = 1.06 })
 		b.MouseEnter:Connect(function()
 			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Color3.fromRGB(0, 62, 70) })
@@ -790,10 +854,44 @@ function Hud.levelSelectOpen(hud: Hud): boolean
 	return Hud.isPanelOpen(hud.levelPanel)
 end
 
+-- Fill in a finish's stars one at a time over the finish message: earned ones pop in
+-- gold, the rest stay faint. Cleared by the next message.
+function Hud.showStars(hud: Hud, stars: number)
+	local n = math.clamp(math.floor(stars), 0, Stars.MAX)
+	local token = hud.messageToken
+	for i, star in hud.finishStars do
+		star.TextColor3 = Color3.fromRGB(90, 122, 128)
+		star.Text = "☆"
+		star.TextTransparency = 1
+		Motion.tween(star, Motion.QUICK, { TextTransparency = 0.3 })
+		if i <= n then
+			task.delay(0.25 + 0.28 * i, function()
+				if token ~= hud.messageToken then
+					return
+				end
+				star.Text = "★"
+				star.TextColor3 = Theme.star
+				Motion.tween(star, Motion.PRESS, { TextTransparency = 0 })
+				Motion.pop(star, 1.9)
+				if i == Stars.MAX then
+					Motion.flashText(star, Theme.star)
+				end
+			end)
+		end
+	end
+end
+
+local function hideStars(hud: Hud)
+	for _, star in hud.finishStars do
+		Motion.tween(star, Motion.QUICK, { TextTransparency = 1 })
+	end
+end
+
 -- "crash" shakes the title, "win" lights it up.
 export type MessageMood = "crash" | "win"
 
 function Hud.showMessage(hud: Hud, title: string, sub: string?, mood: MessageMood?)
+	hideStars(hud)
 	hud.messageToken += 1
 	local message, subMessage = hud.message, hud.subMessage
 	-- The same title again (the server confirming a crash) only updates the line under it.
@@ -823,6 +921,7 @@ function Hud.showMessage(hud: Hud, title: string, sub: string?, mood: MessageMoo
 end
 
 function Hud.hideMessage(hud: Hud)
+	hideStars(hud)
 	hud.messageToken += 1
 	local token = hud.messageToken
 	hud.subPulse:Cancel()

@@ -24,6 +24,7 @@ local Theme = {
 	zoneGlow = Color3.fromRGB(60, 35, 140),
 	giver = Color3.fromRGB(0, 190, 155),
 	shard = Color3.fromRGB(190, 240, 255), -- collectible shards: pale ice white
+	star = Color3.fromRGB(255, 214, 110), -- level star ratings: warm gold, the one gold on screen
 	glow = Color3.fromRGB(0, 90, 85),
 	ghost = Color3.fromRGB(180, 255, 250),
 	finish = Color3.fromRGB(220, 230, 230),
