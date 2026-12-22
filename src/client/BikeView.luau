@@ -148,7 +148,7 @@ local WHEEL_DEPTH = 1.4
 -- Rides are painted in layers (Shape.layer, Vehicles.layerDepth), each a little deeper than
 -- the one before, and all behind the wheels.
 local TREAD_INSET = 0.06 -- white rim left showing at each side of a car's tyre
-local TYRE_WIDTH = 0.34 -- width of a car's tyre, as a share of the whole car's
+local TYRE_WIDTH = 0.28 -- width of a car's tyre, as a share of the whole car's
 
 local DARK = Color3.fromRGB(18, 18, 22)
 local LIGHT = Color3.fromRGB(225, 235, 235)
@@ -163,6 +163,10 @@ local BLACK = Color3.new(0, 0, 0)
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
+end
+
+local function wheelDepthOf(wide: number?): number
+	return if wide then Vehicles.trackWidth(wide) else WHEEL_DEPTH
 end
 
 -- Builds the ride `vehicleId` (see shared/Vehicles). `parent` defaults to the workspace;
@@ -181,7 +185,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		baseTransparency = {},
 		outlineParts = {},
 		outlineEdges = nil,
-		outlineZ = WHEEL_DEPTH * (spec.wide or 1) / 2 + OUTLINE_GAP,
+		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
@@ -236,7 +240,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 	}
 
 	local wide = spec.wide or 1
-	local wheelDepth = WHEEL_DEPTH * wide
+	local wheelDepth = wheelDepthOf(spec.wide)
 	local seeThrough = spec.seeThrough or 0
 	for i, shape in spec.shapes do
 		local firstPart = #view.parts + 1
@@ -248,12 +252,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		end
 		-- Riders and their visors (never outlined) sit in front of the body.
 		local front = shape.outline == false or layer ~= nil
-		local depth = if layer
-			then Vehicles.layerDepth(layer)
-			elseif front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0)
-			else BODY_DEPTH
-		depth = (shape.d or depth) * wide
-		local z = (shape.z or 0) * wide
+		local depth = shape.d or if front then RIDER_DEPTH + (if shape.c == "glass" then 0.05 else 0) else BODY_DEPTH
+		local z = 0
+		if layer then
+			depth, z = Vehicles.across(shape, wide)
+		end
 		local part: BasePart
 		local offset: CFrame
 		if shape.kind == "bar" then
@@ -296,6 +299,14 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			local turn = if corner == "br" or corner == "tl" then CFrame.Angles(0, HALF_PI, 0) else CFrame.Angles(0, -HALF_PI, 0)
 			local flip = if corner == "tl" or corner == "tr" then CFrame.Angles(0, 0, math.pi) else CFrame.identity
 			offset = CFrame.new(shape.x, shape.y, z) * flip * turn
+		elseif shape.kind == "ball" then
+			local dia = shape.w or 1
+			-- A sphere mesh, not a Ball part: win animations squash rides, and a Ball can't be.
+			part = newPart(model, `Ball{i}`, Vector3.new(dia, dia, dia), color)
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = part
+			offset = CFrame.new(shape.x, shape.y, z)
 		else
 			local dia = shape.w or 1
 			part = newPart(model, `Disc{i}`, Vector3.new(if layer then depth else depth + 0.05, dia, dia), color, Enum.PartType.Cylinder)
@@ -334,13 +345,15 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		table.insert(view.wheelAxles, axle)
 		table.insert(view.wheelRadii, r)
 		local rimT = math.clamp(0.2 * r, 0.16, 0.32)
-		-- Where the wheel's faces are across the ride: bikes have one wide wheel, cars a
-		-- separate tyre on each side.
-		local width = wheelDepth
+		-- Where the wheel's faces are across the ride: bikes have one narrow wheel (or one
+		-- each side, for trikes and carts), cars a separate tyre on each side.
+		local width = w.w or wheelDepth
 		local sides = { 0 }
 		if solid and wide > 1 then
 			width = wheelDepth * TYRE_WIDTH
 			sides = { (wheelDepth - width) / 2, (width - wheelDepth) / 2 }
+		elseif w.z then
+			sides = { w.z, -w.z }
 		end
 		if solid then
 			for _, z in sides do
@@ -364,21 +377,28 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		else
 			local rimR = r - rimT / 2
 			local segLen = TAU * rimR / RIM_SEGMENTS + 0.04
-			for k = 1, RIM_SEGMENTS do
-				local a = (k - 0.5) / RIM_SEGMENTS * TAU
-				local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, wheelDepth), Theme.wheel)
-				local o = CFrame.new(axle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
-				addPart(view, seg, o, true)
-				if k == 1 then
-					table.insert(view.wheelParts, seg)
+			for _, z in sides do
+				local middle = axle + Vector3.new(0, 0, z)
+				for k = 1, RIM_SEGMENTS do
+					local a = (k - 0.5) / RIM_SEGMENTS * TAU
+					local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, width), Theme.wheel)
+					local o = CFrame.new(middle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
+					addPart(view, seg, o, true)
+					if k == 1 and z == sides[1] then
+						table.insert(view.wheelParts, seg)
+					end
 				end
+				local axleCap = newPart(model, `Hub{i}`, Vector3.new(width + 0.04, r * 0.26, r * 0.26), spokeColor, Enum.PartType.Cylinder)
+				addPart(view, axleCap, CFrame.new(middle) * WHEEL_TURN, false)
 			end
 		end
 		local spokes = 3
+		-- Proud of a car's solid tyre, but thin wires inside a bike's open rim.
+		local spokeDepth = if solid then width + 0.1 else 0.1
 		local spokeLen = 2 * (r - rimT)
 		for _, z in sides do
 			for k = 1, spokes do
-				local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, width + 0.1), spokeColor)
+				local spoke = newPart(model, `Spoke{i}_{k}`, Vector3.new(0.1, spokeLen, spokeDepth), spokeColor)
 				local angle = (k - 1) / spokes * math.pi
 				local at = axle + Vector3.new(0, 0, z)
 				addPart(view, spoke, CFrame.new(at) * CFrame.Angles(0, 0, angle), false)
@@ -954,6 +974,23 @@ end
 -- The ride's model parts (win animations take them over).
 function BikeView.model(view: BikeView): Model
 	return view.model
+end
+
+-- The camera for a ride's window in the shop and the inventory. It stands far back with a
+-- long lens, slightly above: up close, the nearest wheel swells and the car looks pulled
+-- out of shape as it turns.
+local PREVIEW_AT = Vector3.new(0, 0.6, 0)
+local PREVIEW_HEIGHT = 8 -- studs from the bottom of the window to the top
+local PREVIEW_FOV = 12
+local PREVIEW_PITCH = math.rad(9)
+function BikeView.previewCamera(frame: ViewportFrame): Camera
+	local camera = Instance.new("Camera")
+	local distance = PREVIEW_HEIGHT / 2 / math.tan(math.rad(PREVIEW_FOV) / 2)
+	camera.FieldOfView = PREVIEW_FOV
+	camera.CFrame = CFrame.lookAt(PREVIEW_AT + Vector3.new(0, math.sin(PREVIEW_PITCH), math.cos(PREVIEW_PITCH)) * distance, PREVIEW_AT)
+	camera.Parent = frame
+	frame.CurrentCamera = camera
+	return camera
 end
 
 -- Pose the ride once at `cframe` without the per-frame machinery (shop previews).

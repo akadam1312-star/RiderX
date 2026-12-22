@@ -14,6 +14,7 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
+local FinishUi = require("./FinishUi")
 local Fx = require("./Fx")
 local GlassFx = require("./GlassFx")
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -138,6 +139,7 @@ local stayOnLevel = false -- after a race, a click rides the same level again
 local function loadLevel(id: string, waitForServer: boolean?)
 	stayOnLevel = false
 	WinFx.stop()
+	FinishUi.clear()
 	if id == Infinite.ID then
 		-- The course is built once the server sends the seed (a new one every run).
 		levelId = id
@@ -204,6 +206,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		return
 	end
 	WinFx.stop()
+	FinishUi.clear()
 	if startedLevel ~= levelId then
 		-- The server can start a race run on another level; otherwise it's stale.
 		if typeof(raceId) ~= "number" or not LevelRegistry.get(startedLevel) then
@@ -289,6 +292,9 @@ local function handleEvent(e: Types.SimEvent)
 		local go = RaceUi.goTime()
 		local ticks = if go then math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE)) else e.ticks
 		Hud.showMessage(hud, Hud.formatTime(ticks), "FINISHED", "win")
+		if not RaceUi.isRacing() then
+			Hud.hold(hud) -- the XP and shards land during the finish sequence
+		end
 	end
 end
 
@@ -310,6 +316,7 @@ local function onSnapshot(id: unknown, server: unknown)
 		-- We predicted a crash the server didn't agree with; carry on.
 		endedAt = nil
 		BikeView.reset(bike)
+		FinishUi.clear()
 		Hud.hideMessage(hud)
 	elseif fixed.status == "crashed" and wasRunning then
 		BikeView.explode(bike)
@@ -333,6 +340,15 @@ local function onRunResult(id: unknown, r: unknown)
 	if typeof(res.bestTicks) == "number" then
 		bestTicks = res.bestTicks
 	end
+	local xpGained = if typeof(res.xpGained) == "number" then res.xpGained else 0
+	local shardsGained = if typeof(res.shardsGained) == "number" then res.shardsGained else 0
+	-- A solo finish hands these over one by one (FinishUi); any other run just shows them.
+	local fullShow = res.kind == "finish" and res.ticks ~= nil and not isInfinite() and not RaceUi.isRacing()
+	if not fullShow then
+		FinishUi.clear()
+		Hud.gain(hud, "xp", xpGained)
+		Hud.gain(hud, "shards", shardsGained)
+	end
 	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
 	if isInfinite() then
 		local best = res.bestScore
@@ -355,26 +371,29 @@ local function onRunResult(id: unknown, r: unknown)
 	local retryHint = if LevelRegistry.nextId(levelId) then `{tap} for next level` else `{tap} to ride again`
 	if res.kind == "finish" and res.ticks then
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
-		local ghostHint = if res.isBest then `Ghost saved  ·  {retryHint}` else retryHint
-		local gained = res.shardsGained
-		if typeof(gained) == "number" and gained > 0 then
-			ghostHint = `+{gained} {if gained == 1 then "shard" else "shards"}  ·  {ghostHint}`
-		end
-		local xp = if typeof(res.xpGained) == "number" and res.xpGained > 0 then `  ·  +{res.xpGained} XP` else ""
-		local stars = res.stars
-		local points = `{res.score} pts`
-		if typeof(res.timeBonus) == "number" and res.timeBonus > 0 then
-			points = `{res.score} pts + {res.timeBonus} time`
-		end
-		local starHint = ""
-		if typeof(stars) == "number" and typeof(res.bestStars) == "number" and stars < Stars.MAX then
+		local hint = if res.isBest then `Ghost saved  ·  {retryHint}` else retryHint
+		local stars = if typeof(res.stars) == "number" then res.stars else 1
+		local timeBonus = if typeof(res.timeBonus) == "number" then res.timeBonus else 0
+		local th = Stars.thresholds(levelId)
+		if stars < Stars.MAX then
 			-- What the next star needs, so it's clear what to chase.
-			local th = Stars.thresholds(levelId)
-			local need = if stars >= 2 then th.three else th.two
-			starHint = `  ·  {need} for {Stars.text(stars + 1)}`
+			hint = `{if stars >= 2 then th.three else th.two} for {Stars.text(stars + 1)}  ·  {hint}`
 		end
-		Hud.showMessage(hud, title, `{points}{starHint}{xp}  ·  {ghostHint}`, if res.isBest then "win" else nil)
-		if typeof(stars) == "number" then
+		local mood: Hud.MessageMood? = if res.isBest then "win" else nil
+		if fullShow then
+			Hud.showMessage(hud, title, "", mood)
+			FinishUi.play({
+				score = res.score,
+				timeBonus = timeBonus,
+				stars = stars,
+				two = th.two,
+				three = th.three,
+				xp = xpGained,
+				shards = shardsGained,
+			}, hint)
+		else
+			local points = if timeBonus > 0 then `{res.score} pts + {timeBonus} time` else `{res.score} pts`
+			Hud.showMessage(hud, title, `{points}  ·  {hint}`, mood)
 			Hud.showStars(hud, stars)
 		end
 	elseif res.kind == "crash" then
@@ -680,6 +699,7 @@ function RunController.start()
 	hud = Hud.new(UserInputService.TouchEnabled)
 	InputController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
+	FinishUi.build(hud)
 	setVehicle(Vehicles.STARTER_ID)
 	ShardsUi.build(hud)
 	ShopUi.build(hud)
