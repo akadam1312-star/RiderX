@@ -39,11 +39,11 @@ saw(k, 36, 6, 11, nil)
 LevelKit.pit(k, 75, 40, -12)
 LevelKit.landing(k, 80, 38)
 LevelKit.flat(k, 170)
--- A curl with a saw in the middle of the bowl: ride round it.
+-- Humps running under a row of saws: hold to stay down, or lose your head.
 LevelKit.flat(k, 60)
 LevelKit.shard(k, -30)
-LevelKit.hint(k, -90, "Take the curl over the saw, or phase it")
-LevelKit.curl(k, true)
+LevelKit.hint(k, -90, "Low ceiling. Hug the humps, or phase it")
+LevelKit.humps(k, 3)
 LevelKit.flat(k, 130)
 LevelKit.shard(k, -15)
 -- The full row: three in a line, one of them huge.

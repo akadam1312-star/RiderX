@@ -25,6 +25,7 @@ export type Kit = {
 	curves: { Types.CurveDef },
 	zones: { Types.ZoneDef },
 	crumbles: { Types.CrumbleDef },
+	cameraZones: { Types.CameraZone },
 }
 
 local CURVE_STEPS = 12
@@ -53,6 +54,7 @@ function LevelKit.new(x: number, y: number): Kit
 		curves = {},
 		zones = {},
 		crumbles = {},
+		cameraZones = {},
 	}
 end
 
@@ -380,23 +382,108 @@ function LevelKit.dishes(k: Kit, count: number)
 	LevelKit.landing(k, 60, 25)
 end
 
--- A curl over a bowl: a steep ramp throws you across the bowl onto the inside of a big
--- open curl, which carries you up, over and back, and drops you into the bowl to ride
--- out underneath. `saw` puts a saw in the middle of the bowl for anyone who cuts across.
-function LevelKit.curl(k: Kit, saw: boolean?)
-	LevelKit.bends(k, { { r = 30, degrees = 45 } })
-	-- Placed so any speed from about 55 up, with any sensible lean, gets caught.
-	LevelKit.floating(k, 34, 13, 20, { { r = 18, degrees = 250 } })
-	-- The bowl's left wall starts right under the end of the curl.
-	local x, y = 4, -20
-	if saw then
-		LevelKit.obstacle(k, x + 20, y, { kind = "saw", hx = 7, spin = 5 })
+-- The set pieces below are puzzles about one question: hold or let go? Holding hugs the
+-- track, letting go at a crest throws you off it. A saw always marks the wrong answer, so
+-- a rider can work out the way through by looking.
+
+-- Pull the camera back from the cursor to `len` ahead, so the whole shape is on screen in
+-- time to work it out.
+local function view(k: Kit, len: number, distance: number, lower: number?)
+	table.insert(k.cameraZones, { x0 = k.x - 50, x1 = k.x + len, distance = distance, lower = lower })
+end
+
+local function sawAt(k: Kit, dx: number, dy: number, r: number)
+	LevelKit.obstacle(k, dx, dy, { kind = "saw", hx = r, spin = 5 })
+end
+
+-- Humps under a row of saws: hold to hug every hump, because letting go on a crest
+-- throws you up into the teeth.
+function LevelKit.humps(k: Kit, count: number)
+	local bends: { Bend } = { { r = 24, degrees = 38 } }
+	for i = 1, count do
+		table.insert(bends, { r = 15, degrees = -76 })
+		table.insert(bends, if i < count then { r = 13, degrees = 76 } else { r = 24, degrees = 38 })
 	end
-	local def = curveDef(k.x + x, k.y + y, -90, { { r = 20, degrees = 90 }, { r = 24, degrees = 50 }, { r = 24, degrees = -50 } })
-	table.insert(k.curves, def)
-	local c = Curve.compile(def)
-	local ex, ey = Curve.at(c, c.length)
-	LevelKit.gap(k, ex - k.x, ey - k.y)
+	local lean = math.rad(38)
+	local crest = (24 + 15) * math.sin(lean)
+	local top = (24 + 15) * (1 - math.cos(lean))
+	local step = 2 * (15 + 13) * math.sin(lean)
+	for i = 0, count - 1 do
+		sawAt(k, crest + 9 + i * step, top + 8, 5)
+	end
+	LevelKit.bends(k, bends)
+end
+
+-- A split: the road noses over a crest and dives, with a second road hanging out ahead.
+-- Hold to hug the nose down to the low road, let go to fly across to the high one. `shut`
+-- puts a saw on one of the two, so only the other is open.
+function LevelKit.split(k: Kit, shut: ("low" | "high")?)
+	view(k, 100, 120, 26)
+	local crestX, crestY = 40 * math.sin(math.rad(22)), 40 * (1 - math.cos(math.rad(22)))
+	LevelKit.floating(k, crestX + 34, crestY - 10, -14, { { line = 80 }, { r = 110, degrees = 14 } })
+	if shut == "low" then
+		sawAt(k, crestX + 40, crestY - 43, 6)
+	elseif shut == "high" then
+		sawAt(k, crestX + 42, crestY + 1, 8)
+	end
+	LevelKit.bends(k, {
+		{ r = 40, degrees = 22 },
+		{ r = 14, degrees = -97 },
+		{ line = 16 },
+		{ r = 22, degrees = 75 },
+		{ line = 90 },
+	})
+end
+
+-- A switchback: a wall that folds right back over your head into a ceiling, then folds
+-- again onto a deck above. Hold and trust it. `count` stacks more than one.
+function LevelKit.switchback(k: Kit, count: number?)
+	view(k, 40, 125)
+	local bends: { Bend } = {}
+	for _ = 1, count or 1 do
+		table.insert(bends, { r = 16, degrees = 165 })
+		table.insert(bends, { line = 26 })
+		table.insert(bends, { r = 12, degrees = -165 })
+		table.insert(bends, { line = 70 })
+	end
+	LevelKit.bends(k, bends)
+end
+
+-- A paperclip: the road ends in mid-air, folds under itself, runs back along its own
+-- underside and folds again onto the road far below. Hold all the way round, or let go
+-- at the edge and take the whole drop in one.
+function LevelKit.paperclip(k: Kit)
+	view(k, 60, 130, 25)
+	LevelKit.bends(k, {
+		{ r = 12, degrees = -165 },
+		{ line = 26 },
+		{ r = 16, degrees = 165 },
+		{ line = 70 },
+	})
+end
+
+-- A well: the road tips over the lip of a deep shaft, facing a wall with saws on it. Hold
+-- to stick to the near side all the way down and swing out under the wall; let go at the
+-- lip and you fly straight into it.
+function LevelKit.well(k: Kit, depth: number?)
+	local d = depth or 45
+	local wall = 44
+	view(k, 60, 130, 28)
+	LevelKit.floating(k, wall, 34, -90, { { line = 34 + d } })
+	sawAt(k, wall - 5, 2, 6)
+	sawAt(k, wall - 5, -24, 6)
+	LevelKit.bends(k, { { r = 11, degrees = -90 }, { line = d }, { r = 24, degrees = 90 }, { line = 30 } })
+end
+
+-- A pillar: straight up one side and over a narrow top. The far side is a dead end with a
+-- saw on it, so let go as you come over the top and jump clear.
+function LevelKit.pillar(k: Kit, height: number?)
+	local h = height or 22
+	view(k, 110, 125)
+	LevelKit.floating(k, 0, 0, 0, { { r = 18, degrees = 90 }, { line = h }, { r = 14, degrees = -150 }, { line = 9 } })
+	sawAt(k, 50, h + 16, 5)
+	LevelKit.pit(k, 62, 40, 6)
+	LevelKit.landing(k, 90, 26)
 end
 
 type RotorOpts = { angle: number?, motion: Types.Motion?, spiked: boolean? }
@@ -570,6 +657,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		curves = if #k.curves > 0 then k.curves else nil,
 		zones = if #k.zones > 0 then k.zones else nil,
 		crumbles = if #k.crumbles > 0 then k.crumbles else nil,
+		cameraZones = if #k.cameraZones > 0 then k.cameraZones else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

@@ -1,6 +1,6 @@
 --!strict
 -- Level 29 "Overdrive": the hard version of everything, back to back. Triangle jumps,
--- orbiting bars, saws, crumbling jumps and a curl, with just enough flat to breathe.
+-- orbiting bars, saws, crumbling jumps and a split road, with just enough flat to breathe.
 
 local LevelKit = require("../LevelKit")
 
@@ -26,8 +26,9 @@ LevelKit.orbitBar(k, 5, { height = 11, radius = 4, length = 13.5, spin = 1, orbi
 LevelKit.orbitBar(k, 50, { height = 11, radius = 4, length = 13.5, spin = -1, orbit = 2, angle = 0.2, phase = 1 })
 LevelKit.flat(k, 210)
 LevelKit.shard(k, -40)
-LevelKit.curl(k, true)
-LevelKit.flat(k, 90)
+-- The low road is shut: let go over the nose and fly.
+LevelKit.split(k, "low")
+LevelKit.flat(k, 135)
 LevelKit.updraft(k, 115, 18)
 LevelKit.flat(k, 60)
 LevelKit.shard(k, -40)

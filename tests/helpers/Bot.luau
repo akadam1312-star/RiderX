@@ -28,7 +28,7 @@ local Bot = {}
 Bot.lead = 24
 
 -- When set, the bot only throttles on the ground below this speed, like a player
--- holding a steady pace. Used to check that a section works at sensible speeds.
+-- holding a steady pace (it still holds on curves, to stick to them). Used to check that a section works at sensible speeds.
 Bot.cruise = nil :: number?
 
 local function airInput(s: Types.BikeState, target: number): number
@@ -137,6 +137,35 @@ local function planRelease(level: Track.CompiledLevel, s: Types.BikeState): numb
 	return math.huge
 end
 
+-- On a curve where holding on runs into something (a dead end, a saw): how many ticks to
+-- hold before letting go so the jump comes down somewhere rideable (the middle of the
+-- moments that work, like a player aiming for it). Otherwise never lets go.
+local function planCurveRelease(level: Track.CompiledLevel, s: Types.BikeState): number
+	local held = BikeSim.clone(s)
+	while held.curve == s.curve and held.status == "running" and held.tick < s.tick + 300 do
+		BikeSim.step(held, HOLD, level)
+	end
+	if held.status ~= "crashed" then
+		return math.huge
+	end
+	local works: { number } = {}
+	for n = 0, held.tick - s.tick, 2 do
+		local off = BikeSim.clone(s)
+		for _ = 1, n do
+			BikeSim.step(off, HOLD, level)
+		end
+		for _ = 1, 10 do
+			if off.curve then
+				BikeSim.step(off, 0, level)
+			end
+		end
+		if off.status == "running" and not off.grounded and airProbe(level, off, 0, nil) then
+			table.insert(works, s.tick + n)
+		end
+	end
+	return works[#works // 2 + 1] or math.huge
+end
+
 local function inCoast(coasts: { Coast }, x: number): boolean
 	for _, c in coasts do
 		if x >= c.x0 and x <= c.x1 then
@@ -154,6 +183,9 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 	local wasGrounded = true
 	local onCircle: number? = nil
 	local releaseAt = math.huge
+	local onCurve: number? = nil
+	local curveReleaseAt = math.huge
+	local leaping = false -- jumping clear of a curve as planned: no phasing on the way
 	while s.status == "running" and s.tick < 60 * 180 do
 		if wasGrounded and not s.grounded then
 			jumpTarget = 0
@@ -164,7 +196,7 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 					local target = k * TAU + offset
 					while probe.status == "running" and not probe.grounded do
 						local pin = airInput(probe, target)
-						if usePhase and probe.meter >= 1 and probe.phaseTime <= 0 and hazardAhead(level, probe) then
+						if usePhase and not leaping and probe.meter >= 1 and probe.phaseTime <= 0 and hazardAhead(level, probe) then
 							pin += PHASE
 						end
 						BikeSim.step(probe, pin, level)
@@ -199,13 +231,24 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 			onCircle = s.circle
 			releaseAt = if s.circle then planRelease(level, s) else math.huge
 		end
+		if s.curve ~= onCurve then
+			onCurve = s.curve
+			if s.curve then
+				curveReleaseAt = planCurveRelease(level, s)
+				leaping = curveReleaseAt < math.huge
+			end
+		end
 		local cruise = Bot.cruise
-		local throttle = not inCoast(coasts, s.x) and (cruise == nil or s.speed < cruise)
+		local throttle = not inCoast(coasts, s.x) and (cruise == nil or s.curve ~= nil or s.speed < cruise)
 		local input = if s.circle
 			then (if s.tick < releaseAt then HOLD else 0)
+			elseif s.curve and s.tick >= curveReleaseAt then 0
 			elseif s.grounded then (if throttle then HOLD else 0)
 			else airInput(s, jumpTarget)
-		if usePhase and s.meter >= 1 and s.phaseTime <= 0 and hazardAhead(level, s) then
+		if leaping and s.grounded and not s.curve then
+			leaping = false
+		end
+		if usePhase and not leaping and s.meter >= 1 and s.phaseTime <= 0 and hazardAhead(level, s) then
 			input += PHASE
 		end
 		table.insert(inputs, InputCodec.encode(input))

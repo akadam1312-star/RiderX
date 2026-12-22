@@ -573,7 +573,7 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 50)
 		end,
 	},
-	-- Curved terrain (v0.45): bowls, curls and overhangs.
+	-- Curved terrain (v0.45): bowls, dishes and overhangs.
 	{
 		name = "bowl",
 		tier = 1,
@@ -616,32 +616,12 @@ Infinite.CHUNKS = {
 		end,
 	},
 	{
-		name = "curl",
-		tier = 3,
-		fussy = true,
-		build = function(k)
-			LevelKit.flat(k, 110)
-			LevelKit.curl(k)
-			LevelKit.flat(k, 60)
-		end,
-	},
-	{
 		name = "dishes",
 		tier = 3,
 		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.dishes(k, 3)
-			LevelKit.flat(k, 60)
-		end,
-	},
-	{
-		name = "saw curl",
-		tier = 4,
-		fussy = true,
-		build = function(k)
-			LevelKit.flat(k, 110)
-			LevelKit.curl(k, true)
 			LevelKit.flat(k, 60)
 		end,
 	},
@@ -655,6 +635,89 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 30)
 			LevelKit.undercut(k, 19, 135)
 			LevelKit.flat(k, 90)
+		end,
+	},
+	-- Hold or let go? (v0.90): saws mark the wrong answer.
+	{
+		name = "split road",
+		tier = 2,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 70)
+			LevelKit.split(k)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "humps",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 70)
+			LevelKit.humps(k, 3)
+			LevelKit.flat(k, 70)
+		end,
+	},
+	{
+		name = "split, high shut",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 80)
+			LevelKit.split(k, "high")
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "switchback",
+		tier = 3,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 70)
+			LevelKit.switchback(k)
+			LevelKit.flat(k, 40)
+		end,
+	},
+	{
+		name = "paperclip",
+		tier = 3,
+		drops = true,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 60)
+			LevelKit.paperclip(k)
+			LevelKit.flat(k, 40)
+		end,
+	},
+	{
+		name = "split, low shut",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 80)
+			LevelKit.split(k, "low")
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "well",
+		tier = 4,
+		drops = true,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 80)
+			LevelKit.well(k)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "pillar",
+		tier = 4,
+		fussy = true,
+		build = function(k)
+			LevelKit.flat(k, 90)
+			LevelKit.pillar(k)
+			LevelKit.flat(k, 80)
 		end,
 	},
 	{
@@ -818,6 +881,7 @@ function Infinite.newGenerator(seed: number): Generator
 		curves = k.curves,
 		zones = k.zones,
 		crumbles = k.crumbles,
+		cameraZones = k.cameraZones,
 	}
 	return {
 		rand = rng(seed),

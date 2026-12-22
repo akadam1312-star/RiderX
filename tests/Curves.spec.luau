@@ -1,5 +1,5 @@
 --!strict
--- Curved track: bowls, curls, overhangs, undercuts and dishes. Holding sticks to a
+-- Curved track: bowls, overhangs, undercuts, dishes and hold-or-let-go pieces. Holding sticks to a
 -- curve even upside down, letting go overhead drops you, curves are solid from behind,
 -- and the shapes work across the speeds and angles a player really arrives at.
 
@@ -8,6 +8,7 @@ local Config = require("../src/shared/Config")
 local Curve = require("../src/shared/Curve")
 local LevelKit = require("../src/shared/LevelKit")
 local Level14 = require("../src/shared/Levels/Level14")
+local LevelRegistry = require("../src/shared/LevelRegistry")
 local Infinite = require("../src/shared/Infinite")
 local Track = require("../src/shared/Track")
 local Types = require("../src/shared/Types")
@@ -103,9 +104,6 @@ do
 			LevelKit.gap(k, 45, -8)
 			LevelKit.landing(k, 60, 25)
 		end,
-		curl = function(k)
-			LevelKit.curl(k, true)
-		end,
 		dishes = function(k)
 			LevelKit.dishes(k, 3)
 		end,
@@ -115,9 +113,9 @@ do
 		local ok, n = 0, 0
 		for speed = 55, 90, 5 do
 			for lean = -0.8, 0, 0.2 do
-				local s, ridden = ride(level, speed, lean)
+				local s = ride(level, speed, lean)
 				n += 1
-				if s.status == "finished" and (name ~= "curl" or ridden[2]) then
+				if s.status == "finished" then
 					ok += 1
 				end
 			end
@@ -125,9 +123,55 @@ do
 		print(`  {name}: {ok}/{n} arrivals get through`)
 		assert(ok >= n * 0.85, `{name} is too fussy`)
 	end
-	-- And letting go upside down in the curl is not survivable by luck alone.
-	local s = ride(course(shapes.curl), 80, 0, overhead)
-	assert(s.status == "crashed", "letting go at the top of the curl should drop you on the saw")
+end
+
+-- The hold-or-let-go pieces: the right answer works at any speed, and where a saw or a
+-- wall marks the other answer as wrong, it really is.
+do
+	local function lettingGo(shape: (LevelKit.Kit) -> (), curve: number, below: number)
+		local level = course(shape)
+		return function(speed: number): Types.BikeState
+			return ride(level, speed, 0, function(s)
+				local _, _, _, k = Curve.at(level.curves[curve], s.curveS)
+				return s.curve == curve and k < 0 and s.angle <= math.rad(below)
+			end)
+		end
+	end
+	type Piece = { shape: (LevelKit.Kit) -> (), curve: number, below: number, hold: boolean, go: boolean, from: number? }
+	local pieces: { [string]: Piece } = {
+		humps = { shape = function(k) LevelKit.humps(k, 3) end, curve = 1, below = 20, hold = true, go = false, from = 80 },
+		split = { shape = function(k) LevelKit.split(k) end, curve = 2, below = 0, hold = true, go = true },
+		splitLow = { shape = function(k) LevelKit.split(k, "low") end, curve = 2, below = 0, hold = false, go = true },
+		splitHigh = { shape = function(k) LevelKit.split(k, "high") end, curve = 2, below = 0, hold = true, go = false },
+		paperclip = { shape = function(k) LevelKit.paperclip(k) end, curve = 1, below = 0, hold = true, go = true },
+		well = { shape = function(k) LevelKit.well(k) end, curve = 2, below = 0, hold = true, go = false },
+		pillar = { shape = function(k) LevelKit.pillar(k) end, curve = 1, below = 10, hold = false, go = true },
+	}
+	for name, p in pieces do
+		local release = lettingGo(p.shape, p.curve, p.below)
+		local level = course(p.shape)
+		for speed = 60, 90, 10 do
+			local held = ride(level, speed, 0)
+			assert((held.status == "finished") == p.hold, `{name} held at {speed}: {held.status} {held.crashReason}`)
+			if speed < (p.from or 0) then
+				continue -- slow enough to get away with it
+			end
+			local let = release(speed)
+			assert((let.status == "finished") == p.go, `{name} let go at {speed}: {let.status} {let.crashReason}`)
+		end
+	end
+	for count = 1, 2 do
+		local level = course(function(k)
+			LevelKit.switchback(k, count)
+		end)
+		for speed = 40, 90, 10 do
+			local s, _, steepest = ride(level, speed, 0)
+			assert(s.status == "finished", `switchback at {speed}: {s.status} {s.crashReason}`)
+			assert(steepest > math.rad(160), "the switchback should turn you right over")
+			assert(ride(level, speed, 0, overhead).status == "crashed", "letting go under the ceiling should drop you")
+		end
+	end
+	print("  hold or let go: right answers work, wrong ones don't: ok")
 end
 
 -- Curves are solid: hit one from behind, or land on it upside down, and that's a crash.
@@ -240,7 +284,12 @@ do
 			end
 		end
 	end
-	check("level14", Track.compile(Level14))
+	for _, id in LevelRegistry.ORDER do
+		local level = LevelRegistry.get(id) :: Track.CompiledLevel
+		if #level.curves > 0 then
+			check(id, level)
+		end
+	end
 	for _, chunk in Infinite.CHUNKS do
 		local k = LevelKit.new(0, 0)
 		LevelKit.flat(k, 30)

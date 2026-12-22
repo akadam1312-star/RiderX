@@ -7,7 +7,8 @@ local Track = require("../src/shared/Track")
 
 print("CurveCourses")
 
-local NEW = { "bowl", "undercut", "overhang", "curl", "dishes", "saw curl", "overhang drop" }
+local NEW = { "bowl", "undercut", "overhang", "dishes", "overhang drop",
+	"split road", "humps", "split, high shut", "switchback", "paperclip", "split, low shut", "well", "pillar" }
 local saved = Infinite.CHUNKS
 local failed = {}
 for _, name in NEW do

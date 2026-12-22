@@ -75,7 +75,7 @@ end
 
 -- Levels with spinning hazards are meant to need phasing: without it the bot must not
 -- get through, however it times its throttle. These are different on purpose: the saws in
--- 14 and 25 fill the middle of a bowl, and riding the curl round them is the way through;
+-- 14 and 25 mark the wrong way through a curve, and the other way round is always open;
 -- the bars in 17 and 27 are there to be timed.
 local RIDE_AROUND = { level14 = true, level17 = true, level25 = true, level27 = true }
 for _, id in LevelRegistry.ORDER do
