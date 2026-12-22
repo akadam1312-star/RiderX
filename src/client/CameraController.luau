@@ -48,6 +48,15 @@ function CameraController.impact(r: Impact.Recipe, dirX: number, dirY: number)
 	snapZoom = math.clamp(snapZoom + r.zoom, -SNAP_MAX, SNAP_MAX)
 end
 
+-- A plain jolt with no direction, for moments on screen rather than in the world (the
+-- infinite end screen). 0.1 is a nudge, 0.4 a big moment.
+function CameraController.shake(amount: number)
+	if GuiService.ReducedMotionEnabled then
+		return
+	end
+	Shake.add(shake, amount)
+end
+
 -- Rush in on the bike as a run begins. Survives `snap`, which the start of a run calls.
 function CameraController.launch()
 	punch = 1
