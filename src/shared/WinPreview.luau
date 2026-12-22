@@ -10,7 +10,7 @@
 
 local WinPreview = {}
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon"
 
 export type Pose = {
 	x: number, -- ride pivot
@@ -32,6 +32,8 @@ export type Pose = {
 	fw: number, -- fireworks show, 0 = none .. 1 = over (see WinPreview.shells)
 	vortex: number, -- black hole size at HOLE_X/HOLE_Y, 0..1
 	thrust: number, -- rocket flame out of the back of the ride, 0..1
+	front: number, -- where it's seen from: 0 = the side, 1 = dead ahead of the ride
+	jets: number, -- fire jets either side of the ride, 0..1
 }
 
 -- One firework: a rocket climbing to (x, y) and then bursting there.
@@ -100,6 +102,8 @@ local function rest(): Pose
 		fw = 0,
 		vortex = 0,
 		thrust = 0,
+		front = 0,
+		jets = 0,
 	}
 end
 
@@ -137,6 +141,8 @@ local function towardsRest(p: Pose, u: number): Pose
 		fw = if p.fw >= 1 then 0 else lerp(p.fw, 0, u),
 		vortex = lerp(p.vortex, 0, u),
 		thrust = lerp(p.thrust, 0, u),
+		front = lerp(p.front, 0, u),
+		jets = lerp(p.jets, 0, u),
 	}
 end
 
@@ -381,6 +387,32 @@ local function blackhole(t: number): Pose
 	return p
 end
 
+-- Seen from the front: the view swings round, then you charge at it and stop on your nose.
+local function headon(t: number): Pose
+	local p = rest()
+	local go, stop = 0.9, 1.4
+	p.front = smooth(t / 0.8)
+	p.barFade = smooth((t - 0.3) / 0.3) -- it would stand right behind the ride
+	-- Back up a little for the run while the view comes round.
+	local from, to = WinPreview.START_X - 5, WinPreview.START_X + 5
+	p.x = lerp(WinPreview.START_X, from, smooth(t / 0.8))
+	if t >= go and t < stop then
+		local u = (t - go) / (stop - go)
+		p.x = lerp(from, to, u ^ 1.8)
+		wheelie(p, 0.3 * math.sin(math.pi * u))
+	elseif t >= stop then
+		local d = t - stop
+		p.x = to
+		local dive = 0.4 * clamp01(d / 0.1) * math.exp(-4.5 * d)
+		wheelie(p, dive)
+		p.angle = -dive -- up on the front wheel
+		p.jets = math.max(math.exp(-1.5 * d), 0.7 * math.max(0, math.sin(d * 5)) ^ 2)
+	end
+	p.flash = 0.75 * pulse(t, stop, 0.16)
+	p.won = smooth((t - 1.55) / 0.3)
+	return p
+end
+
 local POSES: { [string]: (number) -> Pose } = {
 	squish = squish,
 	breakthrough = breakthrough,
@@ -390,6 +422,7 @@ local POSES: { [string]: (number) -> Pose } = {
 	liftoff = liftoff,
 	slam = slam,
 	blackhole = blackhole,
+	headon = headon,
 }
 
 function WinPreview.isKind(kind: string): boolean
