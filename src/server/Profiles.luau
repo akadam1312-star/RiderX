@@ -16,6 +16,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
+local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -489,7 +490,20 @@ function Profiles.stats(p: Profile): Achievements.Stats
 	out.infinite = p.bestInfinite
 	out.level = (Progression.levelOf(p.xp))
 	out.rides = #p.owned
+	out.eggs = EasterEggs.countFound(p.eggs)
 	return out
+end
+
+-- Remember a menu secret. Returns how many are found now, or nil if it isn't a secret
+-- or was found before.
+function Profiles.findEgg(player: Player, id: string): number?
+	local p = profiles[player]
+	if not p or not EasterEggs.get(id) or table.find(p.eggs, id) then
+		return nil
+	end
+	table.insert(p.eggs, id)
+	Profiles.save(player)
+	return EasterEggs.countFound(p.eggs)
 end
 
 -- Raise a stored counter to at least `value` (mode "max") or add `value` to it ("add").
@@ -578,7 +592,7 @@ function Profiles.debugAchieve(player: Player, id: string): Achievements.Achieve
 	return a
 end
 
--- Debug: forget achievements, their counters, levels cleared and the secret rides they
+-- Debug: forget achievements, their counters, levels cleared, menu secrets and the secret rides they
 -- gave (bumps the epoch so other servers' saves don't merge them back).
 function Profiles.debugResetAchievements(player: Player)
 	local p = profiles[player]
@@ -600,6 +614,7 @@ function Profiles.debugResetAchievements(player: Player)
 	p.achieved = {}
 	p.stats = {}
 	p.cleared = {}
+	p.eggs = {}
 	Profiles.save(player)
 end
 

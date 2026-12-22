@@ -15,10 +15,12 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local DebugUi = require("./DebugUi")
+local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
 local Motion = require("./Motion")
 local Music = require("./Music")
+local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -104,6 +106,8 @@ type Mote = {
 	speed: number, -- screen heights per second
 	sway: number,
 	phase: number,
+	px: number, -- size in pixels
+	caughtAt: number?, -- when it was tapped (it pops, then comes back at the bottom)
 }
 
 type Letter = {
@@ -141,6 +145,26 @@ local blastAt: number? = nil -- when the menu was blown away
 local motes: { Mote } = {}
 local animation: RBXScriptConnection? = nil
 local lean = Vector2.zero
+
+-- Easter eggs (shared/EasterEggs). Times are in seconds since the menu opened.
+local OVERCHARGE_TIME = 6 -- how long the title burns after the tapping egg
+local RAINBOW_TIME = 5 -- how long the title stays rainbow after the wave egg
+local DEV_TIME = 3.5
+local EGG_PINK = Color3.fromRGB(255, 110, 220) -- the secret rarity's colour
+local GOLD = Color3.fromRGB(255, 200, 60)
+local menuTime = 0
+local lastInputAt = 0 -- for the sleepy egg
+local asleep = 0 -- how far the title has drooped, 0..1
+local titleTaps = EasterEggs.newTaps()
+local buildTaps = EasterEggs.newTaps()
+local sweepState = EasterEggs.newSweep()
+local typedState = EasterEggs.newTyped()
+local caught = 0 -- diamonds caught since the menu opened
+local pinkMotes = false -- the diamonds turn pink once enough are caught
+local overchargeAt = -math.huge
+local rainbowAt = -math.huge
+local devAt = -math.huge
+local buildLabel: TextLabel? = nil
 
 -- A label that brings its own faint stroke, so the global bright outline leaves it alone
 -- (small grey text with a thick cyan outline turns to mush).
@@ -499,6 +523,7 @@ local function buildMotes(parent: Instance)
 			speed = 0.012 + px * 0.004, -- bigger ones look closer, so they pass faster
 			sway = rng:NextNumber(0.004, 0.016),
 			phase = rng:NextNumber(0, 6),
+			px = px,
 		})
 	end
 end
@@ -512,6 +537,92 @@ local function pointer(): Vector2?
 		return UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
 	end
 	return nil
+end
+
+-- A secret was found: a chime and a burst over the title, and the server is told (only
+-- the first find of each counts; it says so and unlocks the achievements).
+local function foundEgg(id: string)
+	Sfx.play("chime", 1, 0.5)
+	if titleArea then
+		GlassFx.celebrate(titleArea)
+	end
+	Remotes.Shop:FireServer("egg", id)
+end
+
+-- Every letter backflips, one after another `step` seconds apart (0 = all at once).
+local function flipAll(t: number, step: number)
+	for i, l in letters do
+		l.flipAt = t + (i - 1) * step
+	end
+end
+
+local function over(obj: GuiObject?, at: Vector2): boolean
+	if not obj or not obj.Visible then
+		return false
+	end
+	local p, size = obj.AbsolutePosition, obj.AbsoluteSize
+	return at.X >= p.X and at.X <= p.X + size.X and at.Y >= p.Y and at.Y <= p.Y + size.Y
+end
+
+local function overCard(at: Vector2): boolean
+	for _, c in cards do
+		if over(c.button, at) then
+			return true
+		end
+	end
+	return false
+end
+
+-- A click or tap on the menu, outside any button: the title, the build number and the
+-- drifting diamonds all hide something.
+local function onMenuTap(at: Vector2)
+	local t = menuTime
+	if over(titleArea, at) then
+		if EasterEggs.tap(titleTaps, t, EasterEggs.TITLE_TAPS, EasterEggs.TITLE_WINDOW) then
+			overchargeAt = t
+			flipAll(t, 0.03)
+			foundEgg("overcharge")
+		end
+		return
+	end
+	if over(buildLabel, at) then
+		if EasterEggs.tap(buildTaps, t, EasterEggs.BUILD_TAPS, EasterEggs.BUILD_WINDOW) then
+			devAt = t
+			foundEgg("dev")
+		else
+			Sfx.note(#buildTaps.times, 0.2)
+		end
+		return
+	end
+	if overCard(at) then
+		return
+	end
+	-- Diamonds are tiny, so a tap anywhere near one catches it.
+	local reach = math.max(22, workspace.CurrentCamera.ViewportSize.Y * 0.03)
+	for _, m in motes do
+		local f = m.frame
+		local centre = f.AbsolutePosition + f.AbsoluteSize / 2
+		if m.caughtAt == nil and f.BackgroundTransparency < 0.9 and (centre - at).Magnitude < reach then
+			m.caughtAt = t
+			caught += 1
+			Sfx.note(caught + 2, 0.3)
+			if caught == EasterEggs.MOTES then
+				pinkMotes = true
+				foundEgg("motes")
+			end
+			return
+		end
+	end
+end
+
+local function onMenuKey(key: Enum.KeyCode)
+	local name = key.Name
+	if #name == 1 and string.match(name, "%u") then
+		if EasterEggs.type(typedState, name, EasterEggs.CODE) then
+			flipAll(menuTime, 0)
+			foundEgg("flip")
+		end
+	end
 end
 
 local function animateTitle(t: number, at: Vector2?)
@@ -531,11 +642,36 @@ local function animateTitle(t: number, at: Vector2?)
 			end
 		end
 	end
-	if under and under ~= letterUnder and t - under.flipAt > FLIP_TIME then
-		under.flipAt = t
-		Sfx.note(table.find(letters, under) or 1, 0.3)
+	if under and under ~= letterUnder then
+		local index = table.find(letters, under) or 1
+		if t - under.flipAt > FLIP_TIME then
+			under.flipAt = t
+			Sfx.note(index, 0.3)
+		end
+		if EasterEggs.sweep(sweepState, index, t, #letters, EasterEggs.WAVE_TIME) then
+			rainbowAt = t
+			flipAll(t + FLIP_TIME * 0.5, 0.07)
+			foundEgg("wave")
+		end
 	end
 	letterUnder = under
+
+	-- Left alone long enough, the title nods off, a letter at a time; anything wakes it.
+	local idle = t - lastInputAt
+	if idle > EasterEggs.SLEEP_AFTER and columnShown then
+		local was = asleep
+		asleep = math.clamp((idle - EasterEggs.SLEEP_AFTER) / 2.5, 0, 1)
+		if was < 1 and asleep >= 1 then
+			foundEgg("sleepy")
+		end
+	elseif asleep > 0 then
+		asleep = 0
+		flipAll(t, 0.02) -- jolts awake
+	end
+	-- Tapping the title builds up its glow, before the overcharge itself.
+	local charge = EasterEggs.tapLevel(titleTaps, t, EasterEggs.TITLE_TAPS, EasterEggs.TITLE_WINDOW)
+	local burn = math.clamp(1 - (t - overchargeAt) / OVERCHARGE_TIME, 0, 1)
+	local rainbow = t - rainbowAt < RAINBOW_TIME
 
 	local typing = #letters * TYPE_SPEED
 	local flicker = UiMotion.flicker((t - typing) % FLICKER_EVERY)
@@ -559,11 +695,33 @@ local function animateTitle(t: number, at: Vector2?)
 			y -= titleSize * (9 + 3 * (i % 3)) * age
 			rotation += side * (300 + 120 * (i % 3)) * age
 		end
+		if asleep > 0 then
+			-- Each letter droops a moment after the one before.
+			local droop = math.clamp(asleep * 1.6 - (i - 1) / #letters * 0.6, 0, 1)
+			droop = droop * droop * (3 - 2 * droop)
+			rotation += droop * (if i % 2 == 0 then 24 else -18)
+			y += droop * titleSize * (0.18 + 0.06 * (i % 3))
+		end
+		if burn > 0 then
+			-- Overcharged: it shakes and burns white-hot.
+			x += math.sin(t * 61 + i * 2.3) * titleSize * 0.03 * burn
+			y += math.cos(t * 53 + i * 1.7) * titleSize * 0.03 * burn
+		end
 		l.frame.Position = UDim2.new(0, x, 0.5, y)
 		l.frame.Rotation = rotation
 		l.sweep.Offset = Vector2.new(math.clamp(band - i, -1, 1), 0)
 		l.stroke.Transparency = 1 - flicker
-		l.glow.Transparency = 1 - (1 - HALO + breath + 0.2 * hop) * flicker
+		local lit = 1 - HALO + breath + 0.2 * hop + 0.5 * charge + 0.6 * burn - 0.12 * asleep
+		l.glow.Transparency = 1 - math.clamp(lit, 0, 1) * flicker
+		l.glow.Thickness = 7 + 4 * charge + 8 * burn
+		if rainbow then
+			l.glow.Color = Color3.fromHSV((t * 0.6 + i / #letters) % 1, 0.75, 1)
+		elseif burn > 0 then
+			l.glow.Color = Theme.outline:Lerp(GOLD, burn)
+		else
+			l.glow.Color = Theme.outline:Lerp(EGG_PINK, charge)
+		end
+		l.labels[1].TextColor3 = Theme.text:Lerp(Color3.fromRGB(255, 235, 170), burn)
 	end
 end
 
@@ -601,6 +759,7 @@ end
 
 -- Everything on the menu that never stands still, `t` seconds after it opened.
 local function animate(t: number, dt: number)
+	menuTime = t
 	local at = pointer()
 	UiMotion.hear(beat, Music.loudness(), dt)
 	animateTitle(t, at)
@@ -636,9 +795,32 @@ local function animate(t: number, dt: number)
 			pushX, pushY = away.X / far * near * view.Y * 0.06, away.Y / far * near * view.Y * 0.06
 			glow += 0.35 * near
 		end
+		local caughtAt = m.caughtAt
+		local size = m.px
+		if caughtAt then
+			-- Pops, then comes back up from the bottom like a new one.
+			local age = (t - caughtAt) / 0.35
+			if age >= 1 then
+				m.caughtAt = nil
+				m.y = (1 + t * m.speed) % 1
+				glow = 0
+			else
+				size = m.px * (1 + 4 * age)
+				glow = 1 - age
+			end
+		end
+		m.frame.Size = UDim2.fromOffset(size, size)
 		m.frame.Position = UDim2.new(x, pushX, y, pushY)
-		m.frame.BackgroundTransparency = 1 - (if opened then glow else 0)
+		m.frame.BackgroundTransparency = 1 - (if opened then math.clamp(glow, 0, 1) else 0)
 		m.frame.Rotation = 45 + t * 25 * m.speed / 0.03
+		if pinkMotes then
+			m.frame.BackgroundColor3 = EGG_PINK
+		end
+	end
+
+	local label = buildLabel
+	if label then
+		label.Text = if t - devAt < DEV_TIME then "DEV MODE ON  (not really)" else Config.BUILD
 	end
 end
 
@@ -653,6 +835,10 @@ local function startAnimation()
 	local t = 0
 	blastAt = nil
 	letterUnder = nil
+	lastInputAt, asleep, caught = 0, 0, 0
+	overchargeAt, rainbowAt, devAt = -math.huge, -math.huge, -math.huge
+	titleTaps, buildTaps = EasterEggs.newTaps(), EasterEggs.newTaps()
+	sweepState, typedState = EasterEggs.newSweep(), EasterEggs.newTyped()
 	for _, l in letters do
 		l.flipAt = -math.huge
 	end
@@ -851,6 +1037,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	end
 
 	local build = quietLabel(col, "Build", Config.BUILD, INDEX_TEXT)
+	buildLabel = build
 	build.Size = UDim2.fromScale(0.2, 0.024)
 	build.Position = UDim2.fromScale(x, 0.962) -- clear of the XP bar
 
@@ -875,6 +1062,29 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	end
 	UserInputService.InputBegan:Connect(touched)
 	UserInputService.InputChanged:Connect(touched)
+
+	-- Easter eggs: any input keeps the title awake; clicks and keys go to the secrets.
+	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		if not opened then
+			return
+		end
+		lastInputAt = menuTime
+		if not columnShown then
+			return -- a panel has the screen
+		end
+		local kind = input.UserInputType
+		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+			onMenuTap(Vector2.new(input.Position.X, input.Position.Y))
+		elseif kind == Enum.UserInputType.Keyboard and not processed then
+			onMenuKey(input.KeyCode)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input: InputObject)
+		local kind = input.UserInputType
+		if opened and (kind == Enum.UserInputType.MouseMovement or kind == Enum.UserInputType.Touch) then
+			lastInputAt = menuTime
+		end
+	end)
 	UserInputService.InputEnded:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.Touch then
 			touchPoint = nil
