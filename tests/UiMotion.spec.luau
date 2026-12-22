@@ -47,3 +47,27 @@ assert(UiMotion.stagger(500, 0.03, 0.3) == 0.3, "long lists are capped")
 
 -- Flicker always ends fully lit.
 assert(UiMotion.flicker(0.02) < 1 and UiMotion.flicker(0.3) == 1, "flickers, then steady")
+
+-- Hearing the music: a steady kick every half second is felt on every hit, silence is still.
+local ear = UiMotion.newBeat()
+local hits = 0
+for i = 0, 60 * 8 - 1 do
+	local before = ear.glow
+	UiMotion.hear(ear, if i % 30 < 4 then 600 else 220, 1 / 60)
+	if ear.glow > before then
+		hits += 1
+	end
+	assert(ear.level >= 0 and ear.level <= 1 and ear.glow >= 0 and ear.glow <= 1, "stays in range")
+end
+assert(hits >= 15 and hits <= 17, `one pulse per beat, got {hits}`)
+local silent = UiMotion.newBeat()
+for _ = 1, 120 do
+	UiMotion.hear(silent, 0, 1 / 60)
+end
+assert(silent.level == 0 and silent.glow == 0, "no music, no pulse")
+
+-- Letter flips start and end upright, on the line.
+for _, p in { 0, 1, 2 } do
+	local turn, hop = UiMotion.letterFlip(p)
+	assert(math.abs(turn) < 1e-6 and math.abs(hop) < 1e-6, "ends where it started")
+end

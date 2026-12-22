@@ -20,11 +20,15 @@ local function semitones(n: number): number
 	return 2 ^ (n / 12)
 end
 
+-- Playback speed of the i-th note of the flip scale; past the top it stays on the last one.
+function SoundCues.noteSpeed(i: number): number
+	local steps = SfxConfig.flipSteps
+	return semitones(steps[math.clamp(i, 1, #steps)])
+end
+
 function SoundCues.forEvent(e: Types.SimEvent): { Cue }
 	if e.kind == "Flip" then
-		local steps = SfxConfig.flipSteps
-		local i = math.clamp(e.count, 1, #steps)
-		return { cue("flip", semitones(steps[i])) }
+		return { cue("flip", SoundCues.noteSpeed(e.count)) }
 	elseif e.kind == "Land" then
 		if e.flips <= 0 then
 			return {}
