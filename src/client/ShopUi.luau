@@ -41,6 +41,13 @@ export type View = {
 
 type Tab = "rides" | "win"
 
+type Mystery = {
+	frame: Frame,
+	face: TextLabel,
+	halos: { UIStroke }, -- soft light round it, tightest first
+	color: Color3,
+}
+
 type Card = {
 	vehicle: Vehicles.Vehicle,
 	order: number,
@@ -48,7 +55,7 @@ type Card = {
 	button: TextButton,
 	view: BikeView.BikeView,
 	preview: ViewportFrame,
-	mystery: TextLabel, -- the big "?" over a locked secret ride
+	mystery: Mystery, -- the big "?" over a locked secret ride
 	nameLabel: TextLabel,
 	sway: number, -- 0..1, how much the ride is turning in its window
 	edge: UIStroke,
@@ -254,6 +261,75 @@ local function setTab(tab: Tab)
 	end
 end
 
+-- The "?" of a hidden ride. Its glow is wide see-through strokes stacked behind the letter.
+local MYSTERY_POS = UDim2.fromScale(0.5, 0.31)
+local HALO_LAYERS = 8 -- enough that they blend into one soft light instead of rings
+local HALO_WIDTH = 0.2 -- how far the light reaches, of the "?" box's height
+
+local function lightMystery(m: Mystery, glow: number)
+	local height = m.frame.AbsoluteSize.Y
+	for i, halo in m.halos do
+		local out = i / HALO_LAYERS
+		halo.Thickness = math.max(1, height * HALO_WIDTH * out * (0.7 + 0.3 * glow))
+		halo.Transparency = 1 - (0.06 + 0.2 * (1 - out)) * (0.4 + 0.6 * glow)
+	end
+	m.face.TextColor3 = m.color:Lerp(Color3.new(1, 1, 1), 0.15 + 0.5 * glow)
+end
+
+local function buildMystery(parent: Instance, color: Color3): Mystery
+	local frame = Instance.new("Frame")
+	frame.Name = "Mystery"
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Size = UDim2.fromScale(0.5, 0.46)
+	frame.Position = MYSTERY_POS
+	frame.BackgroundTransparency = 1
+	frame.Visible = false
+	frame.ZIndex = 8
+	frame.Parent = parent
+	local function layer(name: string, z: number, strokeColor: Color3): (TextLabel, UIStroke)
+		local l = text(frame, name, "?", UDim2.fromScale(1, 1), UDim2.new(), color)
+		l.TextXAlignment = Enum.TextXAlignment.Center
+		l.ZIndex = z
+		local s = Instance.new("UIStroke")
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		s.LineJoinMode = Enum.LineJoinMode.Round
+		s.Color = strokeColor
+		s.Parent = l
+		return l, s
+	end
+	local halos: { UIStroke } = {}
+	for i = 1, HALO_LAYERS do
+		local l, s = layer(`Glow{i}`, 1, color)
+		l.TextTransparency = 1
+		table.insert(halos, s)
+	end
+	local face, outline = layer("Face", 2, color)
+	outline.Thickness = 1.5
+	local m: Mystery = { frame = frame, face = face, halos = halos, color = color }
+	-- How it looks at rest, and all there is with Reduced Motion on.
+	frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		lightMystery(m, 0.6)
+	end)
+	lightMystery(m, 0.6)
+	return m
+end
+
+-- Sway, bob and pulse, for a "?" inside the scrolling list `window`.
+local function moveMystery(m: Mystery, t: number, window: GuiObject)
+	local top = m.frame.AbsolutePosition.Y - window.AbsolutePosition.Y
+	local height = m.frame.AbsoluteSize.Y
+	local room = math.min(top, window.AbsoluteSize.Y - top - height)
+	if room < -height * 1.5 then
+		return -- scrolled out of sight
+	end
+	local turn, lift, glow = UiMotion.mystery(t)
+	-- Roblox may not clip turned elements, so it straightens up before it reaches the
+	-- list's edge instead of poking out over the tabs.
+	m.frame.Rotation = turn * math.clamp((room - 4) / 20, 0, 1)
+	m.frame.Position = MYSTERY_POS - UDim2.fromScale(0, 0.03 * lift)
+	lightMystery(m, glow)
+end
+
 local function startPreview(c: FxCard, how: "hover" | "tap")
 	if how == "tap" then
 		-- One at a time on touch screens.
@@ -317,9 +393,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	local view = ridePreview(b, v.id)
 	local preview = b:FindFirstChild("Preview") :: ViewportFrame
 	-- A locked secret ride hides behind a big glowing "?" until it's unlocked.
-	local mystery = text(b, "Mystery", "?", UDim2.fromScale(0.5, 0.46), UDim2.fromScale(0.25, 0.08), color)
-	mystery.TextXAlignment = Enum.TextXAlignment.Center
-	mystery.Visible = false
+	local mystery = buildMystery(b, color)
 	local nameLabel = text(b, "Name", string.upper(v.name), UDim2.fromScale(0.86, 0.1), UDim2.fromScale(0.07, 0.6))
 	quiet(b, "Rarity", string.upper(v.rarity), UDim2.fromScale(0.86, 0.07), UDim2.fromScale(0.07, 0.715), color)
 
@@ -696,6 +770,10 @@ function ShopUi.build(hud: Hud.Hud)
 			-- The ride under the cursor and the one you're riding turn and hover in their
 			-- windows; the rest keep still, which also keeps them cheap to draw.
 			for _, c in cards do
+				if c.mystery.frame.Visible then
+					-- Each at its own moment, so they don't all shake together.
+					moveMystery(c.mystery, clock + c.order * 1.3, scroll)
+				end
 				local want = if c.hovered then 1 elseif c.equipped then 0.55 else 0
 				if c.sway ~= want or want > 0 then
 					c.sway = UiMotion.approach(c.sway, want, 8, dt)
@@ -803,7 +881,7 @@ function ShopUi.refresh(view: View)
 		local secret = c.vehicle.rarity == "Secret"
 		local hidden = Inventory.isMystery(c.vehicle, view.owned)
 		c.preview.Visible = not hidden
-		c.mystery.Visible = hidden
+		c.mystery.frame.Visible = hidden
 		c.nameLabel.Text = if hidden then "???" else string.upper(c.vehicle.name)
 		local inStock = not secret and table.find(stock, c.vehicle.id) ~= nil
 		local rarityColor = rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])

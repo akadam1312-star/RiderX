@@ -66,6 +66,20 @@ for _ = 1, 120 do
 end
 assert(silent.level == 0 and silent.glow == 0, "no music, no pulse")
 
+-- The hidden ride's "?": always moving a little, never far, never jumping between frames.
+local lastTurn, lastHeight = UiMotion.mystery(0)
+local mostTurn, brightest, dimmest = 0, 0, 1
+for i = 1, 60 * 30 do
+	local turn, height, glow = UiMotion.mystery(i / 60)
+	assert(math.abs(turn) < 25 and math.abs(height) <= 1, "stays in its place")
+	assert(glow >= 0 and glow <= 1, "brightness in range")
+	assert(math.abs(turn - lastTurn) < 9 and math.abs(height - lastHeight) < 0.1, "no jumps")
+	mostTurn = math.max(mostTurn, math.abs(turn))
+	brightest, dimmest = math.max(brightest, glow), math.min(dimmest, glow)
+	lastTurn, lastHeight = turn, height
+end
+assert(mostTurn > 10 and brightest - dimmest > 0.4, "enough to notice")
+
 -- Letter flips start and end upright, on the line.
 for _, p in { 0, 1, 2 } do
 	local turn, hop = UiMotion.letterFlip(p)
