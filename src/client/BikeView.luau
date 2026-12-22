@@ -133,7 +133,7 @@ end
 local BODY_DEPTH = 1.1
 local RIDER_DEPTH = 1.25
 local WHEEL_DEPTH = 1.4
--- Cars are painted in layers (Shape.layer): each is this much deeper than the one before,
+-- Rides are painted in layers (Shape.layer): each is this much deeper than the one before,
 -- so details sit proud of the panel behind them, and all stay behind the wheels.
 local LAYER_DEPTH = 0.9
 local LAYER_STEP = 0.03
@@ -142,6 +142,8 @@ local DARK = Color3.fromRGB(18, 18, 22)
 local LIGHT = Color3.fromRGB(225, 235, 235)
 local GLASS = Color3.fromRGB(40, 90, 110)
 local RIDER = Color3.fromRGB(150, 160, 165) -- dim: the rider shouldn't outshine the track
+local SUIT = Color3.fromRGB(95, 104, 112)
+local VISOR = Color3.fromRGB(25, 50, 62)
 local TAIL = Color3.fromRGB(235, 45, 45)
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
@@ -202,6 +204,8 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		light = LIGHT,
 		glass = GLASS,
 		rider = RIDER,
+		suit = SUIT,
+		visor = VISOR,
 		shade = rgb(spec.body):Lerp(BLACK, 0.45),
 		shine = rgb(spec.body):Lerp(WHITE, 0.35),
 		shadeAccent = rgb(spec.accent):Lerp(BLACK, 0.3),
@@ -215,7 +219,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		local color = if isGhost then Theme.ghost else colors[shape.c]
 		local outline = if shape.outline ~= nil then shape.outline else (shape.c == "body" or shape.c == "accent")
 		local layer = shape.layer
-		if isGhost and layer and not outline then
+		if isGhost and layer and not outline and not shape.onGhost then
 			continue -- ghosts are a plain silhouette: stacked see-through details would muddy it
 		end
 		-- Riders and their visors (never outlined) sit in front of the body.
