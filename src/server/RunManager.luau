@@ -116,6 +116,23 @@ local function runAchievements(player: Player, run: Run, invalidReason: string?)
 	end
 end
 
+-- Bank the shards an infinite run picked up. Every infinite run counts, however it ends:
+-- there's no finish line, and the server rode it itself up to here.
+local function bankInfinite(player: Player, run: Run): number
+	return if run.levelId == Infinite.ID then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
+end
+
+-- Drop the player's run without a result (left for the menu, another level or a race).
+local function abandon(player: Player, d: PlayerData)
+	local run = d.run
+	d.run = nil
+	local kept = if run then bankInfinite(player, run) else 0
+	if kept > 0 then
+		Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
+		ShopService.sendProfile(player)
+	end
+end
+
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?)
 	d.run = nil
 	local s = run.state
@@ -129,8 +146,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local before = Profiles.get(player)
 		local previousBest = if before then before.bestInfinite else 0
 		local isBest = Profiles.submitInfinite(player, score)
-		-- Shards count on every infinite run (there's no finish line to reach).
-		local gained = if invalidReason then 0 else Profiles.bankInfiniteShards(player, #s.shards)
+		local gained = bankInfinite(player, run)
 		local p = Profiles.get(player)
 		result = {
 			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
@@ -233,6 +249,7 @@ end
 -- Start a run for `player` on `levelId` (infinite gets a fresh seed). `raceId` tags
 -- runs that are part of a race, so the client knows to show it as one.
 local function startRun(player: Player, d: PlayerData, levelId: string, raceId: number?)
+	abandon(player, d)
 	local isInfinite = levelId == Infinite.ID
 	local now = os.clock()
 	d.lastStart = now
@@ -312,7 +329,7 @@ end
 function RunManager.cancel(player: Player)
 	local d = players[player]
 	if d then
-		d.run = nil
+		abandon(player, d)
 	end
 end
 
@@ -401,6 +418,11 @@ function RunManager.start()
 		onPlayerAdded(p)
 	end
 	Players.PlayerRemoving:Connect(function(player: Player)
+		local d = players[player]
+		local run = d and d.run
+		if run then
+			bankInfinite(player, run) -- the profile is still there, and saves once more
+		end
 		players[player] = nil
 		BestTimes.forget(player)
 	end)

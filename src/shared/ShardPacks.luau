@@ -17,14 +17,34 @@ export type Pack = {
 	shards: number,
 	robux: number,
 	productId: number,
+	tag: string?, -- a ribbon on its card
 }
 
+-- What they are measured against: a legendary starts at 120 shards an hour and climbs, and
+-- win animations run from 40 to 600. The small pack is for topping up, the next one buys a
+-- fresh legendary outright, and every step up gives more shards per Robux.
 ShardPacks.LIST = {
-	{ id = "handful", name = "Handful", shards = 10, robux = 25, productId = 0 },
-	{ id = "pouch", name = "Pouch", shards = 30, robux = 59, productId = 0 },
-	{ id = "crate", name = "Crate", shards = 80, robux = 129, productId = 0 },
-	{ id = "vault", name = "Vault", shards = 200, robux = 279, productId = 0 },
+	{ id = "handful", name = "Handful", shards = 50, robux = 49, productId = 0 },
+	{ id = "pouch", name = "Pouch", shards = 130, robux = 99, productId = 0, tag = "A LEGENDARY'S WORTH" },
+	{ id = "crate", name = "Crate", shards = 375, robux = 249, productId = 0 },
+	{ id = "vault", name = "Vault", shards = 850, robux = 499, productId = 0, tag = "BEST VALUE" },
 } :: { Pack }
+
+-- How many per cent more shards per Robux a pack gives than the smallest one.
+function ShardPacks.bonus(pack: Pack): number
+	local first = ShardPacks.LIST[1]
+	return math.floor(((pack.shards / pack.robux) / (first.shards / first.robux) - 1) * 100)
+end
+
+-- The smallest pack that covers `missing` shards (the biggest one if none does).
+function ShardPacks.covering(missing: number): Pack
+	for _, p in ShardPacks.LIST do
+		if p.shards >= missing then
+			return p
+		end
+	end
+	return ShardPacks.LIST[#ShardPacks.LIST]
+end
 
 function ShardPacks.get(id: string): Pack?
 	for _, p in ShardPacks.LIST do

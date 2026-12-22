@@ -6,6 +6,10 @@
 -- shard or a ride, and nothing can be duplicated. A debug reset bumps `epoch`, which
 -- wins over older data instead of merging with it.
 --
+-- Shards: the balance is what was collected minus what was PAID. Prices paid and box
+-- winnings are saved as they happen, never worked out again from today's prices or box
+-- odds, so changing either can't take shards from anyone.
+--
 -- Adding a field: put it in the Profile type, `new`, `sanitize` and `merge`. Fields this
 -- build doesn't know are carried through untouched by `toStored`, so an older server
 -- (say, during a rolling update) never wipes a field a newer one saved.
@@ -14,6 +18,7 @@ local Achievements = require("./Achievements")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
 local LevelRegistry = require("./LevelRegistry")
+local Progression = require("./Progression")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
 local Vehicles = require("./Vehicles")
@@ -29,7 +34,10 @@ export type Profile = {
 	bestInfinite: number, -- infinite mode high score
 	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
 	xp: number, -- total XP (sets the player level)
-	opened: number, -- loot boxes opened; what each held is worked out from the box number
+	opened: number, -- loot boxes opened
+	boxShards: number, -- shards won from loot boxes (only ever grows)
+	paid: { [string]: number }, -- ProfileData.paidKey -> shards paid; not listed = got for free
+	books: number, -- 0 = saved before v0.79, without boxShards and paid (see `read`)
 	ownedFx: { string }, -- win animations bought
 	equippedFx: string, -- win animation that plays when you win ("" = plain)
 	ownedSkins: { string }, -- GUI skins bought (shared/HudSkins)
@@ -63,6 +71,9 @@ function ProfileData.new(): Profile
 		infiniteShards = 0,
 		xp = 0,
 		opened = 0,
+		boxShards = 0,
+		paid = {},
+		books = 1,
 		ownedFx = {},
 		equippedFx = "",
 		ownedSkins = {},
@@ -113,6 +124,16 @@ function ProfileData.sanitize(value: unknown): Profile
 	p.bonus = count(t.bonus, MAX_BONUS) or 0
 	p.xp = count(t.xp, MAX_SCORE) or 0
 	p.opened = count(t.opened, 10000) or 0
+	p.boxShards = count(t.boxShards, MAX_SCORE) or 0
+	p.books = count(t.books, 1) or 0
+	if typeof(t.paid) == "table" then
+		for k, value in t.paid do
+			local n = count(value, MAX_SCORE)
+			if typeof(k) == "string" and n and n > 0 then
+				p.paid[k] = n
+			end
+		end
+	end
 	p.bestInfinite = count(t.bestInfinite, MAX_SCORE) or 0
 	p.infiniteShards = count(t.infiniteShards, MAX_SCORE) or 0
 	if typeof(t.collected) == "table" then
@@ -177,6 +198,121 @@ function ProfileData.sanitize(value: unknown): Profile
 	return p
 end
 
+export type PaidKind = "ride" | "fx" | "skin"
+
+-- Ids are only unique within a kind, so the kind is part of the key.
+function ProfileData.paidKey(kind: PaidKind, id: string): string
+	return `{kind}:{id}`
+end
+
+-- Shards to spend, given the shards bought with Robux.
+function ProfileData.balance(p: Profile, purchased: number): number
+	local total = p.bonus + p.boxShards + p.infiniteShards + purchased
+	for _, list in p.collected do
+		total += #list
+	end
+	-- Star shards: each level pays the total for its best rating once.
+	for _, n in p.stars do
+		total += Stars.shardsFor(n)
+	end
+	return total - ProfileData.spent(p)
+end
+
+function ProfileData.spent(p: Profile): number
+	local total = 0
+	for _, n in p.paid do
+		total += n
+	end
+	return total
+end
+
+-- Open the next loot box: the prize goes into the profile. A ride you already own pays
+-- shards instead, so a box is never empty.
+function ProfileData.openBox(p: Profile, userId: number): Progression.Reward
+	p.opened += 1
+	local r = Progression.reward(userId, p.opened)
+	if r.kind == "shards" then
+		p.boxShards += r.amount
+		return r
+	end
+	if not table.find(p.owned, r.id) then
+		table.insert(p.owned, r.id)
+		return r
+	end
+	local v = Vehicles.get(r.id)
+	local amount = if v then Progression.DUPLICATE[v.rarity] or 0 else 0
+	p.boxShards += amount
+	return { kind = "ride", id = r.id, duplicate = amount }
+end
+
+-- Prices up to v0.78, for `openBooks`. Frozen: later price changes don't belong here.
+-- Skins, new in v0.78, are charged at their list price.
+local OLD_RIDE_PRICE: { [string]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 25 }
+local OLD_FX_PRICE: { [string]: number } = {
+	squish = 40,
+	fireworks = 45,
+	breakthrough = 50,
+	liftoff = 55,
+	reassemble = 60,
+	slam = 70,
+	monster = 80,
+	headon = 90,
+	blackhole = 100,
+}
+
+-- Fill in what a profile saved before v0.79 paid and won. Until then the balance was
+-- worked out from the current prices, so it went below zero when prices rose, and new
+-- shards vanished into that hidden debt. Whatever debt is left is dropped here.
+local function openBooks(p: Profile, userId: number)
+	local won: { [string]: boolean } = {}
+	for i = 1, p.opened do
+		local r = Progression.oldReward(userId, i)
+		if r.kind == "shards" then
+			p.boxShards += r.amount
+		else
+			won[r.id] = true
+		end
+	end
+	local function charge(kind: PaidKind, id: string, price: number)
+		if price > 0 then
+			p.paid[ProfileData.paidKey(kind, id)] = price
+		end
+	end
+	for _, id in p.owned do
+		local v = Vehicles.get(id)
+		if v and not won[id] then
+			charge("ride", id, if v.price > 0 then OLD_RIDE_PRICE[v.rarity] or v.price else 0)
+		end
+	end
+	for _, id in p.ownedFx do
+		local a = WinAnims.get(id)
+		if a then
+			charge("fx", id, OLD_FX_PRICE[id] or a.price)
+		end
+	end
+	for _, id in p.ownedSkins do
+		local s = HudSkins.get(id)
+		if s then
+			charge("skin", id, s.price)
+		end
+	end
+	p.books = 1
+	-- Shard packs weren't on sale before v0.79, so there are no purchases to count.
+	local debt = -ProfileData.balance(p, 0)
+	if debt > 0 then
+		p.bonus = math.min(p.bonus + debt, MAX_BONUS)
+	end
+end
+
+-- Stored data -> profile, bringing one from before v0.79 up to date.
+function ProfileData.read(value: unknown, userId: number): Profile
+	local p = ProfileData.sanitize(value)
+	if p.books == 0 then
+		openBooks(p, userId)
+	end
+	return p
+end
+
 local function union(into: { string }, from: { string })
 	for _, id in from do
 		if not table.find(into, id) then
@@ -206,6 +342,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.xp = math.max(stored.xp, mine.xp)
 	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
 	out.opened = math.max(stored.opened, mine.opened)
+	out.boxShards = math.max(stored.boxShards, mine.boxShards)
 	for _, name in Achievements.STORED_STATS do
 		local n = math.max(stored.stats[name] or 0, mine.stats[name] or 0)
 		if n > 0 then
@@ -221,6 +358,9 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 					table.insert(dst, i)
 				end
 			end
+		end
+		for k, n in src.paid do
+			out.paid[k] = math.min(out.paid[k] or n, n)
 		end
 		union(out.owned, src.owned)
 		union(out.ownedFx, src.ownedFx)

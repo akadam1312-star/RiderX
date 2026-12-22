@@ -29,6 +29,7 @@ local BikeView = require("./BikeView")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
+local World = require("./World")
 
 export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "basic"
 
@@ -130,7 +131,7 @@ local function buildOverlay(): (ScreenGui, Frame, TextLabel, UIScale)
 	won.TextTransparency = 1
 	won.Parent = gui
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = Theme.outline
+	stroke.Color = World.colors.outline
 	stroke.Thickness = 3
 	stroke.Transparency = 1
 	stroke.Parent = won
@@ -328,7 +329,7 @@ local function reassemble(fx: Player_, ctx: Context): Step
 		"Ring",
 		Vector3.new(0.3, 1, 1),
 		CFrame.new(centre) * CFrame.Angles(0, math.pi / 2, 0),
-		Theme.outline,
+		World.colors.outline,
 		fx.folder,
 		Enum.PartType.Cylinder
 	)
@@ -492,7 +493,7 @@ local function squish(fx: Player_, ctx: Context): Step
 				text.TextColor3 = WHITE
 				text.Parent = gui
 				local stroke = Instance.new("UIStroke")
-				stroke.Color = Theme.outline
+				stroke.Color = World.colors.outline
 				stroke.Thickness = 3
 				stroke.Parent = text
 				label = gui
@@ -596,13 +597,15 @@ end
 ---------------------------------------------------------------------------------------
 -- Shared bits for the newer animations.
 
-local FIREWORK_COLORS = {
-	Theme.outline,
-	Theme.star,
-	Color3.fromRGB(240, 90, 200),
-	Theme.zone,
-	WHITE,
-}
+local function fireworkColors(): { Color3 }
+	return {
+		World.colors.outline,
+		Theme.star,
+		Color3.fromRGB(240, 90, 200),
+		World.colors.zone,
+		WHITE,
+	}
+end
 
 type Spark = { part: BasePart, vel: Vector3, born: number, life: number, drag: number, fall: number }
 
@@ -670,6 +673,7 @@ local function fireworks(fx: Player_, ctx: Context): Step
 	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
 	type Rocket = { part: BasePart, from: Vector3, to: Vector3, at: number, color: Color3, burst: boolean }
 	local rockets: { Rocket } = {}
+	local colors = fireworkColors()
 	for i = 1, 7 do
 		local x = ctx.x + rng:NextNumber(-26, 34)
 		local launch = 0.25 + (i - 1) * 0.32 + rng:NextNumber(-0.05, 0.05)
@@ -678,7 +682,7 @@ local function fireworks(fx: Player_, ctx: Context): Step
 			from = Vector3.new(x, ground, -6),
 			to = Vector3.new(x + rng:NextNumber(-4, 4), ground + rng:NextNumber(28, 44), -6),
 			at = launch,
-			color = FIREWORK_COLORS[(i - 1) % #FIREWORK_COLORS + 1],
+			color = colors[(i - 1) % #colors + 1],
 			burst = false,
 		})
 		rockets[i].part.Transparency = 1
@@ -743,7 +747,7 @@ local function liftoff(fx: Player_, ctx: Context): Step
 		else
 			if not wave then
 				shake(fx, 0.35)
-				local w: Wave = { part = neon("Wave", Vector3.one, CFrame.new(ctx.x, ground, 0), Theme.outline, fx.folder), born = t, x = ctx.x, y = ground, width = 46 }
+				local w: Wave = { part = neon("Wave", Vector3.one, CFrame.new(ctx.x, ground, 0), World.colors.outline, fx.folder), born = t, x = ctx.x, y = ground, width = 46 }
 				wave = w
 				for i = 1, 14 do
 					local side = if i % 2 == 0 then 1 else -1
@@ -830,7 +834,7 @@ local function slam(fx: Player_, ctx: Context): Step
 					showWon(fx)
 				end
 				BikeView.popPerfect(bike)
-				local w: Wave = { part = neon("Wave", Vector3.one, CFrame.new(x, ground, 0), Theme.outline, fx.folder), born = t, x = x, y = ground, width = 60 }
+				local w: Wave = { part = neon("Wave", Vector3.one, CFrame.new(x, ground, 0), World.colors.outline, fx.folder), born = t, x = x, y = ground, width = 60 }
 				wave = w
 				for i = 1, 18 do
 					local side = if i % 2 == 0 then 1 else -1
@@ -840,7 +844,7 @@ local function slam(fx: Player_, ctx: Context): Step
 				-- Cracks splitting out along the ground.
 				for i = 1, 6 do
 					local a = (if i % 2 == 0 then 0 else math.pi) + rng:NextNumber(-0.25, 0.25)
-					local c = neon("Crack", Vector3.new(0.3, 0.3, 0.3), CFrame.new(x, ground, 0.5), Theme.outline, fx.folder)
+					local c = neon("Crack", Vector3.new(0.3, 0.3, 0.3), CFrame.new(x, ground, 0.5), World.colors.outline, fx.folder)
 					table.insert(cracks, { part = c, len = rng:NextNumber(6, 16), a = a })
 				end
 			end
@@ -878,12 +882,12 @@ local function blackhole(fx: Player_, ctx: Context): Step
 	local barStart = bar.CFrame
 	local core = neon("Core", Vector3.one, CFrame.new(hole), Color3.fromRGB(4, 0, 10), fx.folder, Enum.PartType.Ball)
 	core.Material = Enum.Material.SmoothPlastic
-	local rim = neon("Rim", Vector3.one, CFrame.new(hole), Theme.zone, fx.folder, Enum.PartType.Cylinder)
-	local glow = neon("Glow", Vector3.one, CFrame.new(hole), Theme.zoneGlow, fx.folder, Enum.PartType.Cylinder)
+	local rim = neon("Rim", Vector3.one, CFrame.new(hole), World.colors.zone, fx.folder, Enum.PartType.Cylinder)
+	local glow = neon("Glow", Vector3.one, CFrame.new(hole), World.colors.zoneGlow, fx.folder, Enum.PartType.Cylinder)
 	type Bit = { part: BasePart, a: number, r: number, speed: number }
 	local bits: { Bit } = {}
 	for i = 1, 26 do
-		local b = neon("Bit", Vector3.new(0.5, 0.5, 0.5), CFrame.new(hole), Theme.zone:Lerp(WHITE, rng:NextNumber(0, 0.7)), fx.folder)
+		local b = neon("Bit", Vector3.new(0.5, 0.5, 0.5), CFrame.new(hole), World.colors.zone:Lerp(WHITE, rng:NextNumber(0, 0.7)), fx.folder)
 		table.insert(bits, { part = b, a = rng:NextNumber(0, 2 * math.pi), r = rng:NextNumber(0, 1), speed = rng:NextNumber(0.6, 1.2) })
 	end
 	local start = CFrame.new(ctx.x, ctx.y, 0) * CFrame.Angles(0, 0, ctx.angle)
@@ -959,7 +963,7 @@ local function blackhole(fx: Player_, ctx: Context): Step
 					end
 				end
 				shake(fx, 0.4)
-				burstAt(fx, sparks, hole, t, Theme.zone, 28, 40)
+				burstAt(fx, sparks, hole, t, World.colors.zone, 28, 40)
 				BikeView.setVisible(bike, true)
 			end
 			impactFrame(fx, t, SPIT)
@@ -1019,8 +1023,8 @@ local function headon(fx: Player_, ctx: Context): Step
 	dress(Vector3.new(1, 300, 260), CFrame.new(x0 - 62, ground, 0), Theme.background, 0)
 	dress(Vector3.new(260, 300, 1), CFrame.new(x0 + 60, ground, -40), Theme.background, 0)
 	dress(Vector3.new(260, 300, 1), CFrame.new(x0 + 60, ground, 60), Theme.background, 0)
-	dress(Vector3.new(0.2, 46, 46), CFrame.new(x0 - 58, ground + 4, 0), Theme.glow, 0.8, Enum.PartType.Cylinder)
-	dress(Vector3.new(0.2, 32, 32), CFrame.new(x0 - 57, ground + 4, 0), Theme.glow, 0.55, Enum.PartType.Cylinder)
+	dress(Vector3.new(0.2, 46, 46), CFrame.new(x0 - 58, ground + 4, 0), World.colors.glow, 0.8, Enum.PartType.Cylinder)
+	dress(Vector3.new(0.2, 32, 32), CFrame.new(x0 - 57, ground + 4, 0), World.colors.glow, 0.55, Enum.PartType.Cylinder)
 
 	-- The finish bar splits into a gate behind you.
 	local left = makeBar(fx, x0 - 0.5, ground)
@@ -1033,7 +1037,7 @@ local function headon(fx: Player_, ctx: Context): Step
 	for i = 1, LIGHTS do
 		for side = -1, 1, 2 do
 			local x = x0 - 18 + i * 4
-			local p = neon("Light", Vector3.new(1.8, 0.25, 0.4), CFrame.new(x, groundAt(ctx.level, x, ground), side * 4), Theme.outline, fx.folder)
+			local p = neon("Light", Vector3.new(1.8, 0.25, 0.4), CFrame.new(x, groundAt(ctx.level, x, ground), side * 4), World.colors.outline, fx.folder)
 			p.Transparency = 1
 			table.insert(lights, p)
 		end
@@ -1044,7 +1048,7 @@ local function headon(fx: Player_, ctx: Context): Step
 		neon("Glint", Vector3.one, CFrame.new(x0, ground, 0), WHITE, fx.folder),
 		neon("Glint", Vector3.one, CFrame.new(x0, ground, 0), WHITE, fx.folder),
 	}
-	local ring = neon("Ring", Vector3.one, CFrame.new(x0, ground, 0), Theme.outline, fx.folder, Enum.PartType.Cylinder)
+	local ring = neon("Ring", Vector3.one, CFrame.new(x0, ground, 0), World.colors.outline, fx.folder, Enum.PartType.Cylinder)
 	ring.Transparency = 1
 
 	local sparks: { Spark } = {}
@@ -1089,7 +1093,7 @@ local function headon(fx: Player_, ctx: Context): Step
 			lastStreak = t
 			local a = rng:NextNumber(-0.15, math.pi + 0.15)
 			local r = rng:NextNumber(5, 13)
-			local s: BasePart = neon("Streak", Vector3.new(7, 0.12, 0.12), CFrame.new(x - 12, ground + 1 + math.sin(a) * r, math.cos(a) * r), Theme.outline:Lerp(WHITE, rng:NextNumber(0, 0.6)), fx.folder)
+			local s: BasePart = neon("Streak", Vector3.new(7, 0.12, 0.12), CFrame.new(x - 12, ground + 1 + math.sin(a) * r, math.cos(a) * r), World.colors.outline:Lerp(WHITE, rng:NextNumber(0, 0.6)), fx.folder)
 			table.insert(sparks, { part = s, vel = Vector3.new(rng:NextNumber(110, 160), 0, 0), born = t, life = 0.4, drag = 0, fall = 0 })
 		end
 

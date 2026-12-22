@@ -42,7 +42,9 @@ local MAX_SHARDS = 12 -- shards drawn circling, however many you win
 
 type Tier = number
 
-local queue: { Progression.Reward } = {}
+type Entry = { reward: Progression.Reward, onClosed: (() -> ())? }
+
+local queue: { Entry } = {}
 local playing = false
 
 local function rgb(c: { number }): Color3
@@ -76,7 +78,10 @@ function BoxOpening.parse(value: unknown): Progression.Reward?
 		return { kind = "shards", amount = math.floor(t.amount) }
 	end
 	if t.kind == "ride" and type(t.id) == "string" and Vehicles.get(t.id) then
-		return { kind = "ride", id = t.id }
+		local dup = if type(t.duplicate) == "number" and t.duplicate >= 0 and t.duplicate < 1e6
+			then math.floor(t.duplicate)
+			else nil
+		return { kind = "ride", id = t.id, duplicate = dup }
 	end
 	return nil
 end
@@ -567,6 +572,15 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 					Motion.pop(label(front, rarityName, 0.72, 0.6, 0.048, color, PANEL), 0.2)
 				end,
 			})
+			-- What you actually got, where the title was.
+			local dup = reward.duplicate
+			local got = if dup then `YOU ALREADY HAVE IT:  +{dup} SHARDS` else "NEW RIDE!  IT'S IN YOUR INVENTORY"
+			table.insert(cues, {
+				at = 1,
+				run = function()
+					Motion.pop(label(front, got, 0.13, 1.1, 0.05, if dup then SHARD_COLOR else Theme.text, PANEL), 0.2)
+				end,
+			})
 			-- One diamond per rarity step, chiming upwards.
 			for i = 1, tier do
 				table.insert(cues, {
@@ -919,15 +933,19 @@ local function pump()
 		return
 	end
 	playing = true
-	playOne(nextReward, function()
+	playOne(nextReward.reward, function()
 		playing = false
+		if nextReward.onClosed then
+			nextReward.onClosed()
+		end
 		pump()
 	end)
 end
 
--- Shows a box opening for `reward`; several in a row play one after another.
-function BoxOpening.play(reward: Progression.Reward)
-	table.insert(queue, reward)
+-- Shows a box opening for `reward`; several in a row play one after another. `onClosed`
+-- runs when this one is off the screen.
+function BoxOpening.play(reward: Progression.Reward, onClosed: (() -> ())?)
+	table.insert(queue, { reward = reward, onClosed = onClosed })
 	pump()
 end
 

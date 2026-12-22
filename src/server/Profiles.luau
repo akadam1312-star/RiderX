@@ -5,8 +5,8 @@
 -- is in shared/ProfileData.
 --
 -- The shard balance is never stored as a number. It is worked out from what the
--- player has collected or bought (see Purchases) minus the price of what they own
--- (plus any debug bonus).
+-- player has collected or bought (see Purchases) minus what they paid for what they own
+-- (see ProfileData.balance).
 --
 -- When it saves: right after anything changes (in the background, coalesced), on an
 -- autosave every minute for anything not yet written, when the player leaves, and for
@@ -120,52 +120,8 @@ local function key(player: Player): string
 	return `profile_{player.UserId}`
 end
 
--- Rides won from loot boxes (free) and shards won from them, worked out from how many
--- boxes have been opened.
-local function boxWinnings(p: Profile, userId: number): ({ string }, number)
-	local rides: { string } = {}
-	local shards = 0
-	for i = 1, p.opened do
-		local r = Progression.reward(userId, i)
-		if r.kind == "shards" then
-			shards += r.amount
-		elseif not table.find(rides, r.id) then
-			table.insert(rides, r.id)
-		end
-	end
-	return rides, shards
-end
-
--- A ride you bought and then also won from a box is refunded (only bought rides cost).
 function Profiles.balance(p: Profile, userId: number): number
-	local won, boxShards = boxWinnings(p, userId)
-	local total = p.bonus + boxShards + p.infiniteShards + Purchases.total(userId)
-	for _, list in p.collected do
-		total += #list
-	end
-	-- Star shards: each level pays the total for its best rating once.
-	for _, n in p.stars do
-		total += Stars.shardsFor(n)
-	end
-	for _, id in p.owned do
-		local v = Vehicles.get(id)
-		if v and not table.find(won, id) then
-			total -= v.price
-		end
-	end
-	for _, id in p.ownedFx do
-		local a = WinAnims.get(id)
-		if a then
-			total -= a.price
-		end
-	end
-	for _, id in p.ownedSkins do
-		local s = HudSkins.get(id)
-		if s then
-			total -= s.price
-		end
-	end
-	return total
+	return ProfileData.balance(p, Purchases.total(userId))
 end
 
 function Profiles.boxesReady(p: Profile): number
@@ -192,11 +148,7 @@ function Profiles.openBox(player: Player): Progression.Reward?
 	if not p or Profiles.boxesReady(p) <= 0 then
 		return nil
 	end
-	p.opened += 1
-	local r = Progression.reward(player.UserId, p.opened)
-	if r.kind == "ride" and not table.find(p.owned, r.id) then
-		table.insert(p.owned, r.id)
-	end
+	local r = ProfileData.openBox(p, player.UserId)
 	Profiles.save(player)
 	return r
 end
@@ -220,7 +172,7 @@ function Profiles.load(player: Player): Profile
 			return activeStore:GetAsync(key(player))
 		end)
 		if ok then
-			p = ProfileData.sanitize(value)
+			p = ProfileData.read(value, player.UserId)
 			loaded = true
 		end
 	end
@@ -272,7 +224,7 @@ function Profiles.save(player: Player)
 			local written: Profile? = nil
 			local ok = withRetries("save", function()
 				return activeStore:UpdateAsync(key(player), function(old: unknown): { [string]: any }
-					local merged = ProfileData.merge(ProfileData.sanitize(old), current, wasSynced)
+					local merged = ProfileData.merge(ProfileData.read(old, player.UserId), current, wasSynced)
 					written = merged
 					return ProfileData.toStored(merged, old)
 				end)
@@ -355,10 +307,15 @@ function Profiles.submitInfinite(player: Player, score: number): boolean
 	return true
 end
 
--- Returns (ok, reason).
-function Profiles.buy(player: Player, vehicleId: string): (boolean, string?)
+local function pay(p: Profile, kind: ProfileData.PaidKind, id: string, price: number)
+	p.paid[ProfileData.paidKey(kind, id)] = if price > 0 then price else nil
+end
+
+-- Buy a ride, for `price` if it isn't sold at its usual one. Returns (ok, reason).
+function Profiles.buy(player: Player, vehicleId: string, price: number?): (boolean, string?)
 	local p = profiles[player]
 	local v = Vehicles.get(vehicleId)
+	local cost = price or (if v then v.price else 0)
 	if not p then
 		return false, "Profile still loading"
 	elseif not v then
@@ -367,10 +324,11 @@ function Profiles.buy(player: Player, vehicleId: string): (boolean, string?)
 		return false, "Unlocked by an achievement"
 	elseif table.find(p.owned, vehicleId) then
 		return false, "Already owned"
-	elseif Profiles.balance(p, player.UserId) < v.price then
+	elseif Profiles.balance(p, player.UserId) < cost then
 		return false, "Not enough shards"
 	end
 	table.insert(p.owned, vehicleId)
+	pay(p, "ride", vehicleId, cost)
 	p.equipped = vehicleId
 	Profiles.save(player)
 	return true, nil
@@ -390,6 +348,7 @@ function Profiles.buyFx(player: Player, id: string): (boolean, string?)
 		return false, "Not enough shards"
 	end
 	table.insert(p.ownedFx, id)
+	pay(p, "fx", id, a.price)
 	p.equippedFx = id
 	Profiles.save(player)
 	return true, nil
@@ -413,7 +372,6 @@ function Profiles.debugUnlockAllFx(player: Player)
 	end
 	for _, a in WinAnims.LIST do
 		if not table.find(p.ownedFx, a.id) then
-			p.bonus = math.min(p.bonus + a.price, MAX_BONUS)
 			table.insert(p.ownedFx, a.id)
 		end
 	end
@@ -434,6 +392,7 @@ function Profiles.buySkin(player: Player, id: string): (boolean, string?)
 		return false, "Not enough shards"
 	end
 	table.insert(p.ownedSkins, id)
+	pay(p, "skin", id, s.price)
 	p.equippedSkin = id
 	Profiles.save(player)
 	return true, nil
@@ -457,7 +416,6 @@ function Profiles.debugUnlockAllSkins(player: Player)
 	end
 	for _, s in HudSkins.LIST do
 		if s.id ~= HudSkins.CLASSIC and not table.find(p.ownedSkins, s.id) then
-			p.bonus = math.min(p.bonus + s.price, MAX_BONUS)
 			table.insert(p.ownedSkins, s.id)
 		end
 	end
@@ -474,7 +432,7 @@ function Profiles.equip(player: Player, vehicleId: string): boolean
 	return true
 end
 
--- Debug menu actions (the caller checks who may use them).
+-- Debug menu actions (the caller checks who may use them). Unlocks are free.
 function Profiles.debugGrant(player: Player, amount: number)
 	local p = profiles[player]
 	if p then
@@ -483,15 +441,27 @@ function Profiles.debugGrant(player: Player, amount: number)
 	end
 end
 
+-- Enough XP to reach the next level that comes with a loot box.
+function Profiles.debugGrantBox(player: Player)
+	local p = profiles[player]
+	if p then
+		local level, into = Progression.levelOf(p.xp)
+		local target = (Progression.boxesEarned(level) + 1) * Progression.BOX_EVERY
+		local xp = -into
+		for l = level, target - 1 do
+			xp += Progression.xpToNext(l)
+		end
+		Profiles.addXp(player, xp)
+	end
+end
+
 function Profiles.debugUnlockAll(player: Player)
 	local p = profiles[player]
 	if not p then
 		return
 	end
-	-- Grant exactly enough to cover everything, so the balance stays sensible.
 	for _, v in Vehicles.LIST do
 		if not table.find(p.owned, v.id) then
-			p.bonus = math.min(p.bonus + v.price, MAX_BONUS)
 			table.insert(p.owned, v.id)
 		end
 	end
@@ -504,21 +474,7 @@ function Profiles.debugResetShards(player: Player)
 	if not p then
 		return
 	end
-	local won, boxShards = boxWinnings(p, player.UserId)
-	local spent = 0
-	for _, id in p.owned do
-		local v = Vehicles.get(id)
-		spent += if v and not table.find(won, id) then v.price else 0
-	end
-	for _, id in p.ownedFx do
-		local a = WinAnims.get(id)
-		spent += if a then a.price else 0
-	end
-	for _, id in p.ownedSkins do
-		local s = HudSkins.get(id)
-		spent += if s then s.price else 0
-	end
-	spent = math.max(0, spent - boxShards - Purchases.total(player.UserId))
+	local spent = math.max(0, ProfileData.spent(p) - p.boxShards - Purchases.total(player.UserId))
 	p.epoch += 1
 	p.collected = {}
 	p.stars = {}

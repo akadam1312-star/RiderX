@@ -13,6 +13,7 @@ local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
+local World = require("./World")
 
 -- A piece of a head: the neck it wobbles about, and for drivers how much room they have.
 type HeadPart = { neck: Vector2, room: Vehicles.Room? }
@@ -738,7 +739,7 @@ end
 -- (capped at 3), kept small and faint like the reference.
 function BikeView.popOutline(view: BikeView, chainCount: number)
 	local count = math.min(chainCount, MAX_SHELLS_PER_FLIP)
-	local color = Theme.outline
+	local color = World.colors.outline
 	local now = os.clock()
 	for i = 1, count do
 		addShell(view, color, now + (i - 1) * SHELL_STAGGER, 1.1 + 0.08 * i, SHELL_LIFETIME, 0.25)
@@ -752,7 +753,7 @@ function BikeView.popPerfect(view: BikeView, flips: number?)
 	local now = os.clock()
 	addShell(view, Color3.new(1, 1, 1), now, 1.9 + 0.35 * extra, 0.55, 0.1)
 	if extra > 0 then
-		addShell(view, Theme.outline, now + 0.08, 1.6 + 0.3 * extra, 0.55, 0.2)
+		addShell(view, World.colors.outline, now + 0.08, 1.6 + 0.3 * extra, 0.55, 0.2)
 	end
 end
 
@@ -828,7 +829,6 @@ local function updateEchoes(view: BikeView, phasing: boolean)
 					p.CanTouch = false
 					p.CastShadow = false
 					p.Material = Enum.Material.Neon
-					p.Color = Theme.outline
 					p.Transparency = 1
 					p.Parent = view.model
 					table.insert(echo.parts, p)
@@ -842,6 +842,7 @@ local function updateEchoes(view: BikeView, phasing: boolean)
 		echo.anchor = view.pivot
 		local width = OUTLINE_WIDTH * math.sqrt(view.scale)
 		for j, p in echo.parts do
+			p.Color = World.colors.outline -- the skin may have changed since they were made
 			local e = (view.outlineEdges :: { Edge })[j]
 			local o = e.cf
 			-- Sit just behind the ride so the real one always reads on top.

@@ -42,6 +42,7 @@ local DebugUi = require("./DebugUi")
 local InventoryUi = require("./InventoryUi")
 local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
+local Skin = require("./Skin")
 local ShardsUi = require("./ShardsUi")
 local ShopUi = require("./ShopUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
@@ -258,11 +259,29 @@ local function bikePose(): (number, number, number, number)
 	return pos.X, pos.Y, angle, vx
 end
 
+-- What the crash message says: why, and that shards picked up on a level are lost.
+local function crashLine(reason: string?): string?
+	local p, view = predictor, levelView
+	local lost = 0
+	if p and view and not isInfinite() then
+		for _, i in p.state.shards do
+			if not table.find(view.banked, i) then
+				lost += 1
+			end
+		end
+	end
+	if lost == 0 then
+		return reason
+	end
+	local tip = `finish to keep {if lost == 1 then "that shard" else `those {lost} shards`}`
+	return if reason then `{reason}  ·  {tip}` else tip
+end
+
 local function onCrash(reason: string?)
 	if isInfinite() then
 		Hud.hold(hud) -- the XP and shards land during the end screen
 	end
-	Hud.showMessage(hud, "CRASHED", reason, "crash")
+	Hud.showMessage(hud, "CRASHED", crashLine(reason), "crash")
 end
 
 local function crashFx()
@@ -304,7 +323,10 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "ShardPickup" then
 		local x, y, _, vx = bikePose()
 		Fx.pickup(x, y, vx, "ice")
-		Hud.popAtWorld(hud, bike.pivot.Position, "SHARD")
+		-- Each shard on a level counts once, ever (faint ones are already yours).
+		local view = levelView
+		local had = view ~= nil and table.find(view.banked, e.index) ~= nil
+		Hud.popAtWorld(hud, bike.pivot.Position, if had then "ALREADY YOURS" else "SHARD")
 	elseif e.kind == "PhaseRefill" then
 		local x, y, _, vx = bikePose()
 		Fx.pickup(x, y, vx, "teal")
@@ -442,7 +464,7 @@ local function onRunResult(id: unknown, r: unknown)
 			Hud.showStars(hud, stars)
 		end
 	elseif res.kind == "crash" then
-		Hud.showMessage(hud, "CRASHED", res.reason, "crash")
+		Hud.showMessage(hud, "CRASHED", crashLine(res.reason), "crash")
 	else
 		Hud.showMessage(hud, "RUN ENDED", res.reason)
 	end
@@ -773,13 +795,23 @@ function RunController.start()
 		local r = BoxOpening.parse(reward)
 		if r then
 			Hud.closePanels(hud)
-			BoxOpening.play(r)
+			-- The prize is already banked; the counter shows it once the box is off the screen.
+			Hud.holdShards(hud)
+			BoxOpening.play(r, function()
+				Hud.release(hud, "shards")
+				Hud.gain(hud, "shards", if r.kind == "shards" then r.amount else r.duplicate or 0)
+			end)
 		end
 	end)
 	Music.start(hud)
 	Sfx.start()
 	GlassFx.start()
 	Fx.start()
+	Skin.bind(function()
+		if levelView then
+			LevelView.repaint(levelView)
+		end
+	end)
 
 	Remotes.RunStarted.OnClientEvent:Connect(onRunStarted)
 	Remotes.Snapshot.OnClientEvent:Connect(onSnapshot)

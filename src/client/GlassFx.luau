@@ -15,6 +15,7 @@ local TextService = game:GetService("TextService")
 local Shatter = require(ReplicatedStorage.Shared.Shatter)
 local Sparks = require(ReplicatedStorage.Shared.Sparks)
 local Sfx = require("./Sfx")
+local Skin = require("./Skin")
 local Theme = require("./Theme")
 
 local GlassFx = {}
@@ -72,7 +73,6 @@ local function newWedge(parent: Instance, edge: boolean): BasePart
 	p.Anchored = true
 	p.CastShadow = false
 	p.Material = if edge then Enum.Material.Neon else Enum.Material.SmoothPlastic
-	p.Color = Theme.outline
 	p.CFrame = FAR_AWAY
 	p.Parent = parent
 	return p
@@ -154,10 +154,20 @@ function GlassFx.start()
 		corner.CornerRadius = UDim.new(0.5, 0)
 		corner.Parent = f
 		local stroke = Instance.new("UIStroke")
-		stroke.Color = Theme.outline
 		stroke.Parent = f
 		rings[i] = { frame = f, stroke = stroke, age = math.huge, size = 0 }
 	end
+
+	Skin.bind(function(colors)
+		for _, ring in rings do
+			ring.stroke.Color = colors.outline
+		end
+		for _, piece in pieces do
+			for _, p in piece.parts do
+				p.Color = colors.outline
+			end
+		end
+	end)
 
 	root = holder
 	viewport = view
@@ -353,7 +363,7 @@ local function stepSparks(dt: number, height: number): boolean
 			f.Size = UDim2.fromOffset(len, s.width)
 			f.Rotation = -math.deg(angle)
 			f.BackgroundTransparency = transparency
-			f.BackgroundColor3 = if s.tint == "white" then Theme.text else Theme.outline
+			f.BackgroundColor3 = if s.tint == "white" then Theme.text else Skin.colors().outline
 		end
 	end
 	return live
@@ -545,7 +555,7 @@ function GlassFx.shatter(b: GuiButton, input: InputObject?): Vector2?
 	end
 
 	local studs = WORLD / screen.Y
-	local glass = b.BackgroundColor3:Lerp(Theme.outline, 0.22)
+	local glass = b.BackgroundColor3:Lerp(Skin.colors().outline, 0.22)
 	for i, s in broken.shards do
 		local corners = { s.a, s.b, s.c }
 		local v: { Vector3 } = {}

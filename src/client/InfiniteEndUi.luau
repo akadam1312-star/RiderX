@@ -14,14 +14,15 @@ local InfiniteShow = require(ReplicatedStorage.Shared.InfiniteShow)
 local Motion = require("./Motion")
 local Payout = require("./Payout")
 local Sfx = require("./Sfx")
+local Skin = require("./Skin")
 local Theme = require("./Theme")
+local World = require("./World")
 
 local InfiniteEndUi = {}
 
 local GOLD = Theme.star
 local UNLIT = Color3.fromRGB(22, 48, 54)
 local UNLIT_GOLD = Color3.fromRGB(72, 58, 26) -- past the old high score
-local ACCENTS = { Theme.outline, Theme.giver, Theme.shard }
 local REV_NOTES = 8 -- plucks up the scale as the dial climbs
 local NOTICE_AT = UDim2.fromScale(0.5, 0.11) -- a level up shows above the dial
 local STROKE = 0.0055 -- outline of the number, as a share of the screen height
@@ -91,7 +92,6 @@ local function buildCard(holder: Frame, i: number): Card
 	corner.CornerRadius = UDim.new(0.14, 0)
 	corner.Parent = f
 	local edge = Instance.new("UIStroke")
-	edge.Color = ACCENTS[i]
 	edge.Thickness = 2
 	edge.Parent = f
 	local value = Payout.text(f, "Value", 0.9, 0.56, 2)
@@ -102,7 +102,12 @@ local function buildCard(holder: Frame, i: number): Card
 	caption.TextTransparency = 0
 	noOutline(caption)
 	local lift = Payout.text(holder, "Lift", 0.16, 0.065, 4)
-	lift.TextColor3 = ACCENTS[i]
+	Skin.bind(function()
+		local c = World.colors
+		local accent = if i == 1 then c.outline elseif i == 2 then c.giver else c.shard
+		edge.Color = accent
+		lift.TextColor3 = accent
+	end)
 	return { frame = f, value = value, caption = caption, lift = lift }
 end
 
@@ -145,7 +150,7 @@ function InfiniteEndUi.build(hud: Hud.Hud, shake: (number) -> ())
 	number.SizeConstraint = Enum.SizeConstraint.RelativeYY
 	local numberStroke = Instance.new("UIStroke")
 	numberStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	numberStroke.Color = Theme.outline
+	numberStroke.Color = World.colors.outline
 	numberStroke.Transparency = 1
 	numberStroke.Parent = number
 	local echo = Payout.text(holder, "Echo", 0.42, 0.3, 2)
@@ -208,7 +213,7 @@ local function drawDial(p: Parts, show: InfiniteShow.Plan, t: number)
 			local wave = 0.5 + 0.5 * math.cos((at - t * WAVE) * 2 * math.pi)
 			bright = GOLD:Lerp(Theme.text, 0.6 * wave ^ 6)
 		else
-			bright = if past then GOLD else Theme.track:Lerp(Theme.outline, at)
+			bright = if past then GOLD else World.colors.track:Lerp(World.colors.outline, at)
 			if on > 0 and lit - (i - 1) < 2 then
 				bright = Theme.text -- the tip of the needle
 			end
@@ -383,9 +388,9 @@ function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: str
 		card.caption.Text = captions[i]
 	end
 	p.number.TextColor3 = Theme.text
-	p.numberStroke.Color = Theme.outline
+	p.numberStroke.Color = World.colors.outline
 	p.numberStroke.Thickness = math.max(2, p.hud.gui.AbsoluteSize.Y * STROKE)
-	p.echo.TextColor3 = Theme.outline
+	p.echo.TextColor3 = World.colors.outline
 	p.status.TextColor3 = Theme.text
 	p.status.TextTransparency = 1
 	p.status.Text = if show.previousBest > 0 then `{show.previousBest + 1 - show.total} MORE TO BEAT {show.previousBest}` else ""

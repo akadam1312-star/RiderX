@@ -25,7 +25,8 @@ type Action = { id: string, label: string }
 
 local ACTIONS: { Action } = {
 	{ id = "shards100", label = "+100 SHARDS" },
-	{ id = "xp500", label = "+500 XP (LOOT BOXES)" },
+	{ id = "xp500", label = "+500 XP" },
+	{ id = "box1", label = "+1 LOOT BOX (REAL)" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
 	{ id = "unlockFx", label = "UNLOCK ALL WIN ANIMATIONS" },
 	{ id = "unlockSkins", label = "UNLOCK ALL GUI SKINS" },
@@ -119,11 +120,11 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 		self.Text = `TRY SKIN: {string.upper(HudSkins.LIST[skinIndex].name)}`
 	end)
 	local boxIndex = 1
-	add(`TEST LOOT BOX: {BOX_PREVIEWS[1].label}`, function(self)
+	add(`PREVIEW BOX, NO PRIZE: {BOX_PREVIEWS[1].label}`, function(self)
 		Hud.closePanels(hud)
 		cb.testBox(BOX_PREVIEWS[boxIndex].reward)
 		boxIndex = boxIndex % #BOX_PREVIEWS + 1
-		self.Text = `TEST LOOT BOX: {BOX_PREVIEWS[boxIndex].label}`
+		self.Text = `PREVIEW BOX, NO PRIZE: {BOX_PREVIEWS[boxIndex].label}`
 	end)
 
 	b.Activated:Connect(function()

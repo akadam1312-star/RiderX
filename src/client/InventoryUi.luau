@@ -290,7 +290,8 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 	slot.Visible = id == Inventory.BASIC_WIN
 	Motion.fill(f, slot)
 	corner(f, UDim.new(0.06, 0))
-	local stroke = edge(f, FX_STROKE, 1.5, 0.3)
+	local color = if anim then rgb(Vehicles.RARITY_COLORS[anim.rarity]) else FX_STROKE
+	local stroke = edge(f, color, 1.5, 0.3)
 
 	local box = Instance.new("Frame")
 	box.Name = "PreviewBox"
@@ -302,7 +303,7 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 	box.ZIndex = 8
 	box.Parent = f
 	corner(box, UDim.new(0.08, 0))
-	edge(box, FX_STROKE, 1, 0.7)
+	edge(box, color, 1, 0.7)
 	-- The plain win has no animation, so its window just shows your ride standing.
 	local rig = WinPreviewView.new(box, if anim then anim.id else "basic", previewRide)
 

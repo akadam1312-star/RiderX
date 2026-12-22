@@ -2,6 +2,8 @@
 -- Win animations you can buy in the shop and equip. One plays when you win a race
 -- or finish a level; with none equipped a race win gets a plain YOU WON. Cosmetic only.
 
+local Vehicles = require("./Vehicles")
+
 local WinAnims = {}
 
 export type Id = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon"
@@ -9,20 +11,23 @@ export type Id = "monster" | "reassemble" | "squish" | "breakthrough" | "firewor
 export type WinAnim = {
 	id: Id,
 	name: string,
-	price: number, -- shards (expensive on purpose: rides top out at 25)
+	rarity: Vehicles.Rarity, -- same names and colours as rides
+	price: number, -- shards
 	blurb: string,
 }
 
+-- Cheapest first. Each one costs about 40% more than the one before, so there is always a
+-- next one to save for. What a player paid is saved, so prices can change freely.
 WinAnims.LIST = {
-	{ id = "squish", name = "Squish", price = 40, blurb = "The bar falls and squishes you flat" },
-	{ id = "fireworks", name = "Fireworks", price = 45, blurb = "Pop a wheelie under a fireworks show" },
-	{ id = "breakthrough", name = "Breakthrough", price = 50, blurb = "Smash the bar and ride off in flames" },
-	{ id = "liftoff", name = "Liftoff", price = 55, blurb = "Tip up, fire the engines, blast into the sky" },
-	{ id = "reassemble", name = "Reassemble", price = 60, blurb = "Blow apart, slam back together, swing" },
-	{ id = "slam", name = "Stunt Slam", price = 70, blurb = "Leap up, triple backflip, slam the ground" },
-	{ id = "monster", name = "Monster Truck", price = 80, blurb = "Grow into a huge glowing monster truck" },
-	{ id = "headon", name = "Head On", price = 90, blurb = "Seen from the front: charge right at the camera" },
-	{ id = "blackhole", name = "Black Hole", price = 100, blurb = "Get sucked into a black hole, spat back out" },
+	{ id = "squish", name = "Squish", rarity = "Common", price = 40, blurb = "The bar falls and squishes you flat" },
+	{ id = "fireworks", name = "Fireworks", rarity = "Common", price = 55, blurb = "Pop a wheelie under a fireworks show" },
+	{ id = "breakthrough", name = "Breakthrough", rarity = "Rare", price = 80, blurb = "Smash the bar and ride off in flames" },
+	{ id = "liftoff", name = "Liftoff", rarity = "Rare", price = 110, blurb = "Tip up, fire the engines, blast into the sky" },
+	{ id = "reassemble", name = "Reassemble", rarity = "Epic", price = 150, blurb = "Blow apart, slam back together, swing" },
+	{ id = "slam", name = "Stunt Slam", rarity = "Epic", price = 210, blurb = "Leap up, triple backflip, slam the ground" },
+	{ id = "monster", name = "Monster Truck", rarity = "Legendary", price = 300, blurb = "Grow into a huge glowing monster truck" },
+	{ id = "headon", name = "Head On", rarity = "Legendary", price = 420, blurb = "Seen from the front: charge right at the camera" },
+	{ id = "blackhole", name = "Black Hole", rarity = "Legendary", price = 600, blurb = "Get sucked into a black hole, spat back out" },
 } :: { WinAnim }
 
 local byId: { [string]: WinAnim } = {}

@@ -25,6 +25,7 @@ local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
+local World = require("./World")
 
 export type Callbacks = {
 	play: () -> (),
@@ -431,7 +432,6 @@ local function buildTitle(parent: Instance)
 			l.ZIndex = z
 			local stroke = Instance.new("UIStroke")
 			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-			stroke.Color = Theme.outline
 			stroke.Thickness = thickness
 			stroke.Transparency = transparency
 			stroke.LineJoinMode = Enum.LineJoinMode.Round
@@ -443,15 +443,8 @@ local function buildTitle(parent: Instance)
 		halo.TextTransparency = 1
 		local face, stroke = layer("Face", 2.5, 0, 4)
 		stroke.Color = Color3.new(1, 1, 1)
-		-- Cyan with a white band; animate() moves the band along the word.
+		-- The skin's colour with a white band; animate() moves the band along the word.
 		local sweep = Instance.new("UIGradient")
-		sweep.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Theme.outline),
-			ColorSequenceKeypoint.new(0.3, Theme.outline),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 255, 255)),
-			ColorSequenceKeypoint.new(0.7, Theme.outline),
-			ColorSequenceKeypoint.new(1, Theme.outline),
-		})
 		sweep.Rotation = 20
 		sweep.Offset = Vector2.new(-1, 0)
 		sweep.Parent = stroke
@@ -474,10 +467,23 @@ local function buildTitle(parent: Instance)
 	rule.Name = "Rule"
 	rule.Size = UDim2.new(0.3, 0, 0, 2)
 	rule.Position = UDim2.fromScale(0.047, 0.205)
-	rule.BackgroundColor3 = Theme.outline
 	rule.BorderSizePixel = 0
 	rule.ZIndex = 3
 	rule.Parent = parent
+	Skin.bind(function(colors)
+		local c = colors.outline
+		rule.BackgroundColor3 = c
+		for _, l in letters do
+			l.glow.Color = c
+			l.sweep.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, c),
+				ColorSequenceKeypoint.new(0.3, c),
+				ColorSequenceKeypoint.new(0.5, c:Lerp(Color3.new(1, 1, 1), 0.92)),
+				ColorSequenceKeypoint.new(0.7, c),
+				ColorSequenceKeypoint.new(1, c),
+			})
+		end
+	end)
 	local fade = Instance.new("UIGradient")
 	fade.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0),
@@ -517,7 +523,6 @@ local function buildMotes(parent: Instance)
 		f.AnchorPoint = Vector2.new(0.5, 0.5)
 		f.Size = UDim2.fromOffset(px, px)
 		f.Rotation = 45
-		f.BackgroundColor3 = if i % 4 == 0 then Theme.spinBar else Theme.outline
 		f.BackgroundTransparency = 1
 		f.BorderSizePixel = 0
 		f.ZIndex = 2
@@ -532,6 +537,11 @@ local function buildMotes(parent: Instance)
 			px = px,
 		})
 	end
+	Skin.bind(function(colors)
+		for i, m in motes do
+			m.frame.BackgroundColor3 = if i % 4 == 0 then World.colors.spinBar else colors.outline
+		end
+	end)
 end
 
 -- Where the cursor or finger is, in the same pixels as AbsolutePosition.
@@ -723,9 +733,9 @@ local function animateTitle(t: number, at: Vector2?)
 		if rainbow then
 			l.glow.Color = Color3.fromHSV((t * 0.6 + i / #letters) % 1, 0.75, 1)
 		elseif burn > 0 then
-			l.glow.Color = Theme.outline:Lerp(GOLD, burn)
+			l.glow.Color = Skin.colors().outline:Lerp(GOLD, burn)
 		else
-			l.glow.Color = Theme.outline:Lerp(EGG_PINK, charge)
+			l.glow.Color = Skin.colors().outline:Lerp(EGG_PINK, charge)
 		end
 		l.labels[1].TextColor3 = Theme.text:Lerp(Color3.fromRGB(255, 235, 170), burn)
 	end
@@ -971,13 +981,17 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		tick.AnchorPoint = Vector2.new(0.5, 0.5)
 		tick.Position = UDim2.fromScale(0.5, (i - 0.5) / WAVE_TICKS)
 		tick.Size = UDim2.fromOffset(0, 2)
-		tick.BackgroundColor3 = Theme.outline
 		tick.BackgroundTransparency = 1
 		tick.BorderSizePixel = 0
 		tick.ZIndex = 2
 		tick.Parent = divider
 		waveTicks[i] = tick
 	end
+	Skin.bind(function(colors)
+		for _, tick in waveTicks do
+			tick.BackgroundColor3 = colors.outline
+		end
+	end)
 
 	local col = Instance.new("CanvasGroup")
 	col.Name = "Column"

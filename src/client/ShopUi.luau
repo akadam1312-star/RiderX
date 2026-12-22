@@ -1,10 +1,10 @@
 --!strict
--- The shop, in the same neon glass look as the main menu. Three tabs:
---   RIDES           every ride with a live 3D preview. The stock rotates every 10 minutes
---                   (same for everyone): rides in stock come first, highlighted indigo,
---                   and can be bought with shards; owned rides can always be ridden.
---                   Secret rides you haven't unlocked show as a "?" (shared/Inventory).
+-- The shop, in the same neon glass look as the main menu. Four tabs:
+--   RIDES           every ride but the legendaries, with a live 3D preview. All of them are
+--                   always on sale, highlighted indigo until you own them. Secret rides you
+--                   haven't unlocked show as a "?" (shared/Inventory).
 --                   Loot boxes from player levels are opened here too.
+--   LEGENDARY       the hourly market, where prices climb with every sale (LegendaryUi).
 --   WIN ANIMATIONS  big cards, each with a preview window that plays the animation on
 --                   your own ride while the cursor is over the card (tap the window on
 --                   touch screens). Buying and equipping is its own button, so watching
@@ -21,10 +21,11 @@ local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
+local LegendaryUi = require("./LegendaryUi")
+local Market = require(ReplicatedStorage.Shared.Market)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local ShardsUi = require("./ShardsUi")
-local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
 local SkinCards = require("./SkinCards")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -43,7 +44,7 @@ export type View = {
 	equippedSkin: string,
 }
 
-type Tab = "rides" | "win" | "skins"
+type Tab = "rides" | "legendary" | "win" | "skins"
 
 type Mystery = {
 	frame: Frame,
@@ -89,9 +90,8 @@ local CARD = Color3.fromRGB(0, 26, 30)
 local CARD_HOVER = Color3.fromRGB(0, 52, 60)
 local HERO = Color3.fromRGB(0, 70, 80)
 local SUB_TEXT = Color3.fromRGB(150, 215, 222)
-local DIM_TEXT = Color3.fromRGB(110, 120, 128)
 local EDGE_IDLE = 0.55
-local STOCK_COLOR = Color3.fromRGB(28, 16, 78) -- in stock: indigo
+local STOCK_COLOR = Color3.fromRGB(28, 16, 78) -- for sale: indigo
 local STOCK_STROKE = Color3.fromRGB(115, 80, 255)
 local FX_CARD = Color3.fromRGB(26, 18, 4)
 local FX_STROKE = Color3.fromRGB(255, 190, 40) -- win animations: gold
@@ -100,20 +100,19 @@ local QUICK = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Ou
 local cards: { Card } = {}
 local fxCards: { FxCard } = {}
 local balance: TextLabel? = nil
-local restock: TextLabel? = nil
 local boxButton: TextButton? = nil
 local lastView: View? = nil
-local shownWindow = -1
 local previewRide = Vehicles.STARTER_ID
 local tabButtons: { [Tab]: TextButton } = {}
-local tabPages: { [Tab]: { GuiObject } } = { rides = {}, win = {}, skins = {} }
+local tabPages: { [Tab]: { GuiObject } } = { rides = {}, legendary = {}, win = {}, skins = {} }
 local currentTab: Tab = "rides"
 local skinCards: SkinCards.SkinCards? = nil
 local tabMarker: Frame? = nil -- the bright line under the open tab
 local TABS: { { id: Tab, label: string, x: number, w: number } } = {
-	{ id = "rides", label = "RIDES", x = 0.03, w = 0.12 },
-	{ id = "win", label = "WIN ANIMATIONS", x = 0.165, w = 0.25 },
-	{ id = "skins", label = "GUI SKINS", x = 0.43, w = 0.16 },
+	{ id = "rides", label = "RIDES", x = 0.03, w = 0.11 },
+	{ id = "legendary", label = "LEGENDARY", x = 0.152, w = 0.165 },
+	{ id = "win", label = "WIN ANIMATIONS", x = 0.329, w = 0.225 },
+	{ id = "skins", label = "GUI SKINS", x = 0.566, w = 0.145 },
 }
 
 local function rgb(c: { number }): Color3
@@ -451,7 +450,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	end)
 end
 
-local function buildFxCard(grid: GuiObject, a: WinAnims.WinAnim, i: number)
+local function buildFxCard(hud: Hud.Hud, grid: GuiObject, a: WinAnims.WinAnim, i: number)
 	local f = Instance.new("Frame")
 	f.Name = "Card"
 	f.BackgroundColor3 = FX_CARD
@@ -462,7 +461,8 @@ local function buildFxCard(grid: GuiObject, a: WinAnims.WinAnim, i: number)
 	slot.ZIndex = 7
 	Motion.fill(f, slot)
 	corner(f, UDim.new(0.06, 0))
-	local stroke = edge(f, FX_STROKE, 1.5, 0.3)
+	local color = rgb(Vehicles.RARITY_COLORS[a.rarity])
+	local stroke = edge(f, color, 1.5, 0.3)
 
 	-- The preview window: your ride doing the animation, posed every frame while it plays.
 	local box = Instance.new("Frame")
@@ -475,7 +475,7 @@ local function buildFxCard(grid: GuiObject, a: WinAnims.WinAnim, i: number)
 	box.ZIndex = 8
 	box.Parent = f
 	corner(box, UDim.new(0.08, 0))
-	edge(box, FX_STROKE, 1, 0.7)
+	edge(box, color, 1, 0.7)
 	local rig = WinPreviewView.new(box, a.id, previewRide)
 
 	-- "Hover to preview" badge; hidden while it plays.
@@ -490,8 +490,9 @@ local function buildFxCard(grid: GuiObject, a: WinAnims.WinAnim, i: number)
 	tap.ZIndex = 13
 	tap.Parent = box
 
-	text(f, "Name", string.upper(a.name), UDim2.fromScale(0.58, 0.11), UDim2.fromScale(0.05, 0.69))
-	local blurb = quiet(f, "Blurb", a.blurb, UDim2.fromScale(0.58, 0.15), UDim2.fromScale(0.05, 0.81), SUB_TEXT)
+	text(f, "Name", string.upper(a.name), UDim2.fromScale(0.58, 0.1), UDim2.fromScale(0.05, 0.665))
+	quiet(f, "Rarity", string.upper(a.rarity), UDim2.fromScale(0.58, 0.06), UDim2.fromScale(0.05, 0.775), color)
+	local blurb = quiet(f, "Blurb", a.blurb, UDim2.fromScale(0.58, 0.12), UDim2.fromScale(0.05, 0.85), SUB_TEXT)
 	blurb.TextWrapped = true
 	blurb.TextYAlignment = Enum.TextYAlignment.Top
 
@@ -532,6 +533,8 @@ local function buildFxCard(grid: GuiObject, a: WinAnims.WinAnim, i: number)
 			Remotes.Shop:FireServer("equipFx", "") -- press again to go back to the plain win
 		elseif owned then
 			Remotes.Shop:FireServer("equipFx", a.id)
+		elseif lastView and lastView.shards < a.price then
+			ShardsUi.open(hud, a.price - lastView.shards)
 		else
 			Remotes.Shop:FireServer("buyFx", a.id)
 		end
@@ -616,9 +619,7 @@ function ShopUi.build(hud: Hud.Hud)
 	marker.Parent = panel
 	tabMarker = marker
 
-	-- RIDES: restock timer, loot boxes, the grid.
-	restock = quiet(panel, "Restock", "", UDim2.fromScale(0.15, 0.032), UDim2.fromScale(0.605, 0.14), SUB_TEXT)
-	;(restock :: TextLabel).TextXAlignment = Enum.TextXAlignment.Right
+	-- RIDES: loot boxes and the grid.
 	local open = button(
 		panel,
 		"OpenBox",
@@ -673,13 +674,14 @@ function ShopUi.build(hud: Hud.Hud)
 	table.insert(sections, "Secret" :: Vehicles.Rarity) -- achievement rides, last
 	for _, rarity in sections do
 		for _, v in Vehicles.LIST do
-			if v.rarity == rarity then
+			if v.rarity == rarity and not Market.isTraded(v) then
 				order += 1
 				buildRideCard(scroll, v, order)
 			end
 		end
 	end
-	tabPages.rides = { restock :: TextLabel, open, scroll }
+	tabPages.rides = { open, scroll }
+	tabPages.legendary = { LegendaryUi.build(hud, panel) }
 
 	-- WIN ANIMATIONS: a hint and a scrolling grid of big preview cards, two a row with
 	-- two rows in view.
@@ -687,8 +689,8 @@ function ShopUi.build(hud: Hud.Hud)
 		panel,
 		"Hint",
 		"HOVER TO WATCH  ·  TAP ON TOUCH",
-		UDim2.fromScale(0.365, 0.03),
-		UDim2.fromScale(0.61, 0.141),
+		UDim2.fromScale(0.245, 0.028),
+		UDim2.fromScale(0.73, 0.142),
 		SUB_TEXT
 	)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
@@ -726,7 +728,7 @@ function ShopUi.build(hud: Hud.Hud)
 	fxGrid:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeFxCells)
 	sizeFxCells()
 	for i, a in WinAnims.LIST do
-		buildFxCard(fxGrid, a, i)
+		buildFxCard(hud, fxGrid, a, i)
 	end
 	tabPages.win = { hint, fxGrid }
 
@@ -736,9 +738,9 @@ function ShopUi.build(hud: Hud.Hud)
 	local skinHint = quiet(
 		panel,
 		"SkinHint",
-		"RESTYLES THE PHASE BAR AND THE WHOLE GUI",
-		UDim2.fromScale(0.365, 0.03),
-		UDim2.fromScale(0.61, 0.141),
+		"RESTYLES THE BAR AND THE GUI",
+		UDim2.fromScale(0.245, 0.028),
+		UDim2.fromScale(0.73, 0.142),
 		SUB_TEXT
 	)
 	skinHint.TextXAlignment = Enum.TextXAlignment.Right
@@ -766,6 +768,7 @@ function ShopUi.build(hud: Hud.Hud)
 		end
 		Motion.cascade(wins, UDim2.fromScale(0, 0.3))
 		SkinCards.cascade(skins)
+		LegendaryUi.cascade()
 	end)
 	panel:GetAttributeChangedSignal("Open"):Connect(function()
 		if Hud.isPanelOpen(panel) then
@@ -783,8 +786,7 @@ function ShopUi.build(hud: Hud.Hud)
 		SkinCards.stop(skins)
 	end)
 
-	-- Play the previews that are on, and keep the restock countdown going.
-	local acc = 0
+	-- Play the previews that are on.
 	local clock = 0
 	RunService.Heartbeat:Connect(function(dt)
 		clock += dt
@@ -819,20 +821,8 @@ function ShopUi.build(hud: Hud.Hud)
 		if panel.Visible and currentTab == "skins" then
 			SkinCards.step(skins, dt)
 		end
-		acc += dt
-		if acc < 0.25 then
-			return
-		end
-		acc = 0
-		local now = workspace:GetServerTimeNow()
-		local left = math.ceil(ShopStock.secondsLeft(now))
-		local r = restock
-		if r then
-			r.Text = string.format("NEW STOCK IN %d:%02d", left // 60, left % 60)
-		end
-		local view = lastView
-		if view and ShopStock.window(now) ~= shownWindow then
-			ShopUi.refresh(view)
+		if panel.Visible and currentTab == "legendary" then
+			LegendaryUi.step(dt)
 		end
 	end)
 end
@@ -862,6 +852,7 @@ function ShopUi.refresh(view: View)
 	if skins then
 		SkinCards.refresh(skins, view)
 	end
+	LegendaryUi.refresh(view)
 
 	-- Win animations preview on the ride you're riding.
 	if view.equipped ~= previewRide and Vehicles.get(view.equipped) then
@@ -903,9 +894,6 @@ function ShopUi.refresh(view: View)
 		end
 	end
 
-	local window = ShopStock.window(workspace:GetServerTimeNow())
-	shownWindow = window
-	local stock = ShopStock.stock(window)
 	for _, c in cards do
 		local owned = table.find(view.owned, c.vehicle.id) ~= nil
 		local secret = c.vehicle.rarity == "Secret"
@@ -913,7 +901,6 @@ function ShopUi.refresh(view: View)
 		c.preview.Visible = not hidden
 		c.mystery.frame.Visible = hidden
 		c.nameLabel.Text = if hidden then "???" else string.upper(c.vehicle.name)
-		local inStock = not secret and table.find(stock, c.vehicle.id) ~= nil
 		local rarityColor = rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
 		local b = c.button
 		b:SetAttribute("Owned", owned)
@@ -926,9 +913,7 @@ function ShopUi.refresh(view: View)
 			Motion.pop(b, 0.85)
 			Motion.sheen(b)
 		end
-		-- In-stock and owned rides first; the rest wait for a restock.
-		c.slot.LayoutOrder = c.order + (if owned or inStock then 0 else 1000)
-		b.BackgroundTransparency = if owned or inStock then 0.15 else 0.55
+		b.BackgroundTransparency = if owned or not secret then 0.15 else 0.55
 		local bg, edgeColor, edgeAlpha, thickness = CARD, rarityColor, 0.35, 1.5
 		if c.vehicle.id == view.equipped then
 			setPill(c, "RIDING ✓", Color3.fromRGB(0, 60, 50), Theme.text)
@@ -940,11 +925,8 @@ function ShopUi.refresh(view: View)
 			local a = Achievements.forReward(c.vehicle.id)
 			setPill(c, if a then string.upper(a.desc) else "SECRET", Color3.fromRGB(30, 10, 34), rarityColor)
 			edgeAlpha = 0.6
-		elseif not inStock then
-			setPill(c, "NOT IN STOCK", Color3.fromRGB(14, 18, 20), DIM_TEXT)
-			edgeAlpha = 0.75
 		else
-			-- In stock: highlighted in indigo so it stands out from the rest.
+			-- For sale: highlighted in indigo so it stands out from what you own.
 			setPill(
 				c,
 				`{c.vehicle.price} SHARDS`,
