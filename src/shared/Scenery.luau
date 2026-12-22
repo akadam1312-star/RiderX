@@ -19,9 +19,8 @@ export type Shape = "block" | "disc" | "peak" -- a peak is a triangle standing o
 --   scan     swings about its foot by `size` radians
 --   blink    shuts for a moment every `every` seconds
 --   march    steps left and right by up to `size` studs, one pixel at a time
---   spin     turns, `size` radians a second
 --   drip     hangs, then falls and fades
-export type MoveKind = "sway" | "breathe" | "strike" | "scan" | "blink" | "march" | "spin" | "drip"
+export type MoveKind = "sway" | "breathe" | "strike" | "scan" | "blink" | "march" | "drip"
 export type Move = { kind: MoveKind, size: number, every: number, phase: number }
 
 export type Piece = {
@@ -40,13 +39,26 @@ export type Piece = {
 
 local Scenery = {}
 
-Scenery.MAX_TILE = 48 -- pieces in 100 studs
-Scenery.MAX_SKY = 40
+Scenery.MAX_TILE = 80 -- pieces in 100 studs
+Scenery.MAX_SKY = 48
 Scenery.FRONT = -36 -- nothing comes closer to the track than this
 
-local FAR = -52
+-- Layers, front to back. They are far enough apart to slide past each other as you ride.
+-- What's further off looks smaller: a size at NEAR takes about 1.2 times as much at MID and
+-- 1.4 times at FAR to look the same.
 local NEAR = -42
-local SKY = -57
+local MID = -64
+Scenery.HAZE_Z = -80 -- mist across the view, so everything at FAR sinks into it
+local FAR = -90
+local SKY = -120
+Scenery.BACKDROP = -130
+
+-- The mist: how solid it is at its thickest, and where on its sheet (0 top, 1 bottom, the
+-- middle of the view at 0.5) it starts and is at its full.
+Scenery.HAZE = 0.55
+Scenery.HAZE_TOP = 0.47
+Scenery.HAZE_FULL = 0.58
+
 local FLOOR = -62 -- scenery stands this far below the ground, out of sight
 local TAU = 2 * math.pi
 
@@ -117,159 +129,311 @@ local function along(d: Draw, n: number, fn: (x: number, i: number) -> ())
 	end
 end
 
+-- A light with a soft edge: rings that add up toward the middle.
+local function halo(d: Draw, x: number, y: number, z: number, from: number, to: number, color: Rgb, opacity: number, rings: number, move: Move?)
+	for k = rings, 1, -1 do
+		local size = from + (to - from) * k / rings
+		glow(add(d, "disc", x, y, z, size, size, 0, color, move), opacity)
+	end
+end
+
+-- A cluster of round shapes (a crown, a cloud) that reads as one: a lit edge up and to the
+-- right of the whole, and no lines where the circles overlap.
+local function cluster(d: Draw, z: number, puffs: { { number } }, body: Rgb, rim: Rgb, edge: number, move: Move?)
+	for _, q in puffs do
+		add(d, "disc", q[1] + edge * 0.6, q[2] + edge, z, q[3], q[3], 0, rim, move)
+	end
+	for _, q in puffs do
+		add(d, "disc", q[1], q[2], z, q[3], q[3], 0, body, move)
+	end
+end
+
+-- A mountain with light down its right side.
+local function mountain(d: Draw, x: number, top: number, z: number, w: number, h: number, body: Rgb, rim: Rgb, edge: number)
+	add(d, "peak", x + edge, top - h / 2 + edge * 0.4, z, w, h, 0, rim)
+	add(d, "peak", x, top - h / 2, z, w, h, 0, body)
+end
+
 ---------------------------------------------------------------------------------------
 -- What stands along the track, 100 studs at a time.
 
 local TILES: { [string]: (Draw) -> () } = {}
 
--- Dark slabs leaning every way, like a mountain range.
+-- Dark slabs leaning every way, like a mountain range, the closer ones catching the light
+-- of the track along the top.
 TILES[""] = function(d: Draw)
-	local r = d.random
-	local x = d.x0 + r(0, 20)
-	while x < d.x1 do
-		local w, h = r(30, 70), r(25, 60)
-		add(d, "block", x, d.ground(x) - 35 + h / 2, -45, w, h, math.rad(r(-20, 20)), d.pal.near)
-		x += w * 0.7
+	local r, p = d.random, d.pal
+	along(d, 3, function(x: number)
+		local w, h = r(45, 90), r(50, 95)
+		add(d, "block", x, d.ground(x) - 52 + h / 2, FAR, w, h, math.rad(r(-22, 22)), mix(p.far, p.skyLow, 0.3))
+	end)
+	for _, layer in { { z = MID, n = 3, top = 6, line = 0.22 }, { z = NEAR, n = 2, top = -16, line = 0.34 } } do
+		along(d, layer.n, function(x: number)
+			local w, h = r(28, 52), r(110, 130)
+			local a = math.rad(r(6, 20) * (if r(0, 1) < 0.5 then -1 else 1))
+			local top = d.ground(x) + layer.top + r(-9, 9)
+			local cx, cy = x + math.sin(a) * h / 2, top - math.cos(a) * h / 2
+			add(d, "block", cx, cy, layer.z, w, h, a, if layer.z == NEAR then mix(p.near, p.skyTop, 0.45) else p.near)
+			glow(add(d, "block", x, top, layer.z + 0.3, w, 0.3, a, p.detail), layer.line * 2)
+			-- The side that faces up catches a little too.
+			local side = if a > 0 then -1 else 1
+			local sx, sy = x + side * math.cos(a) * w / 2, top + side * math.sin(a) * w / 2
+			glow(add(d, "block", sx + math.sin(a) * 11, sy - math.cos(a) * 11, layer.z + 0.3, 0.25, 22, a, p.detail), layer.line)
+		end)
 	end
 end
 
--- Round hills, then trees with vines and a few flowers.
+-- Wooded hills in the mist, then trees with vines, moonlight on their crowns and a few
+-- flowers.
 TILES.nature = function(d: Draw)
 	local r, p = d.random, d.pal
+	local hill = mix(p.far, p.skyLow, 0.35)
 	along(d, 2, function(x: number)
-		local size = r(80, 120)
-		add(d, "disc", x, d.ground(x) + r(-6, 10) - size / 2, FAR, size, size, 0, p.far)
+		local size = r(120, 190)
+		local cy = d.ground(x) + r(2, 20) - size / 2
+		for k = -2, 2 do
+			local ox = k * size * 0.13 + r(-4, 4)
+			local h = r(18, 32)
+			local foot = cy + math.sqrt(size * size / 4 - ox * ox)
+			add(d, "peak", x + ox, foot + h * 0.36, FAR, h * 0.42, h, 0, hill)
+		end
+		add(d, "disc", x, cy, FAR, size, size, 0, hill)
 	end)
-	along(d, 3, function(x: number, i: number)
+	local function tree(x: number, top: number, z: number, crown: number, body: Rgb, rim: Rgb, rich: boolean)
 		local g = d.ground(x)
-		local top = g + r(6, 26)
-		local trunk = r(1.8, 3.4)
-		add(d, "block", x, (top + g + FLOOR) / 2, NEAR, trunk, top - g - FLOOR, r(-0.03, 0.03), p.near)
-		local phase = r(0, TAU)
-		local function leaves(ox: number, oy: number, size: number, color: Rgb)
-			add(d, "disc", x + ox, top + oy, NEAR, size, size, 0, color, { kind = "sway", size = 0.5, every = 7, phase = phase })
+		local move: Move = { kind = "sway", size = 0.5, every = 7, phase = r(0, TAU) }
+		local trunk = crown * r(0.13, 0.19)
+		add(d, "block", x, (top + g + FLOOR) / 2, z, trunk, top - g - FLOOR, r(-0.03, 0.03), body)
+		if not rich then
+			cluster(d, z, { { x - crown * 0.42, top, crown * 0.8 }, { x + crown * 0.42, top - 1, crown * 0.75 }, { x, top + crown * 0.4, crown } }, body, rim, 0.5, move)
+			return
 		end
-		local crown = r(13, 19)
-		leaves(-crown * 0.5, -1, crown, p.near)
-		leaves(crown * 0.5, 0, crown * 0.95, p.near)
-		leaves(0, crown * 0.45, crown * 1.05, p.near)
-		leaves(-crown * 0.15, crown * 0.55, crown * 0.6, mix(p.near, p.far, 0.45))
-		for k = 1, 2 do
-			local vx = x + (if k == 1 then -0.7 else 0.62) * crown + r(-1, 1)
-			local len = r(8, 18)
-			add(d, "block", vx, top - crown * 0.3 - len / 2, NEAR, 0.35, len, 0, mix(p.near, p.far, 0.3), { kind = "sway", size = 0.8, every = 6, phase = phase })
+		-- Two limbs, each holding up leaves of its own.
+		for side = -1, 1, 2 do
+			local fork = top - crown * r(0.75, 1.05)
+			stroke(d, x, fork, x + side * crown * 0.72, fork + crown * 0.55, z, trunk * 0.5, body)
+			add(d, "disc", x + side * crown * 0.74, fork + crown * 0.6, z, crown * 0.42, crown * 0.42, 0, body, move)
 		end
-		for _ = 1, if i == 2 then 3 else 1 do
+		for side = -1, 1, 2 do
+			local vx = x + side * crown * r(0.55, 0.78)
+			local len = r(9, 18)
+			add(d, "block", vx, top - crown * 0.2 - len / 2, z, 0.32, len, 0, mix(p.near, p.far, 0.4), { kind = "sway", size = 0.8, every = 6, phase = move.phase })
+		end
+		cluster(d, z, {
+			{ x - crown * 0.62, top - crown * 0.05, crown * 0.72 },
+			{ x + crown * 0.6, top - crown * 0.02, crown * 0.76 },
+			{ x - crown * 0.3, top + crown * 0.42, crown * 0.8 },
+			{ x + crown * 0.28, top + crown * 0.5, crown * 0.85 },
+			{ x, top, crown * 0.95 },
+		}, body, rim, 0.7, move)
+		for _ = 1, 2 do
 			local a = r(0, TAU)
-			glow(add(d, "disc", x + math.cos(a) * crown * 0.7, top + crown * 0.2 + math.sin(a) * crown * 0.4, NEAR + 0.6, 0.9, 0.9, 0, p.detail, { kind = "sway", size = 0.5, every = 7, phase = phase }), 0.55)
+			glow(add(d, "disc", x + math.cos(a) * crown * 0.65, top + crown * 0.2 + math.sin(a) * crown * 0.4, z + 0.6, 0.9, 0.9, 0, p.detail, move), 0.6)
+		end
+	end
+	along(d, 2, function(x: number)
+		tree(x, d.ground(x) + r(12, 34), MID, r(16, 24), mix(p.near, p.far, 0.4), mix(p.near, p.far, 0.75), false)
+	end)
+	along(d, 2, function(x: number, i: number)
+		if i == 1 or d.index % 3 ~= 0 then
+			tree(x, d.ground(x) + r(10, 27), NEAR, r(14, 19), p.near, mix(p.near, p.light, 0.3), true)
 		end
 	end)
 end
 
--- Rocks, waving kelp, coral fans and shafts of light from the surface.
+-- Rocks fading into the blue, coral growing on the near ones, waving kelp, little shoals
+-- and shafts of light from the surface.
 TILES.water = function(d: Draw)
 	local r, p = d.random, d.pal
 	along(d, 1, function(x: number)
-		glow(add(d, "block", x, d.ground(x) + 25, FAR - 2, r(8, 14), 190, r(0.22, 0.32), p.light, { kind = "breathe", size = 0.6, every = r(8, 12), phase = r(0, TAU) }), 0.06)
-	end)
-	along(d, 2, function(x: number)
-		local size = r(45, 80)
-		add(d, "disc", x, d.ground(x) + r(-22, -8) - size / 2, FAR, size, size, 0, p.far)
-	end)
-	along(d, 4, function(x: number)
-		local y = d.ground(x) - 48
-		local n, phase = 6, r(0, TAU)
-		local len = r(6.5, 10.5)
-		for k = 1, n do
-			-- Each piece waves a bit later and wider than the one under it.
-			add(d, "block", x + (if k % 2 == 0 then 0.6 else -0.6), y + (k - 0.5) * len, NEAR, 2.4 - k * 0.28, len + 1.2, if k % 2 == 0 then -0.14 else 0.14, mix(p.near, p.skyMid, 0.5 - 0.08 * k), {
-				kind = "sway",
-				size = 0.35 * k,
-				every = 6,
-				phase = phase - 0.45 * k,
-			})
+		local move: Move = { kind = "breathe", size = 0.6, every = r(8, 12), phase = r(0, TAU) }
+		local lean, w = r(0.22, 0.32), r(16, 24)
+		for k = 1, 3 do
+			glow(add(d, "block", x + r(-3, 3), d.ground(x) + 35, FAR - 2, w * (1.1 - 0.3 * k), 260, lean, p.light, move), 0.035)
 		end
 	end)
 	along(d, 2, function(x: number)
-		local y = d.ground(x) - 26
+		local size = r(70, 120)
+		local y = d.ground(x) + r(-24, -2) - size / 2
+		cluster(d, FAR, { { x, y, size }, { x + size * 0.42, y - size * 0.1, size * 0.62 } }, mix(p.far, p.skyMid, 0.2), mix(p.far, p.light, 0.12), 0.9)
+	end)
+	along(d, 2, function(x: number, i: number)
+		local size = r(44, 66)
+		local top = d.ground(x) + r(-27, -17)
+		local rock = mix(p.near, p.skyLow, 0.5)
+		-- Coral: a fan of fingers with round tips, rooted in the rock.
+		local cx = x + size * r(-0.16, 0.16)
+		local root = top - 2
 		for k = -2, 2 do
-			local a = math.pi / 2 + k * 0.38 + r(-0.08, 0.08)
-			local len = r(9, 14)
-			glow(stroke(d, x, y, x + math.cos(a) * len, y + math.sin(a) * len, NEAR + 1, 1.1, p.detail), 0.4)
+			local a = math.pi / 2 + k * 0.36 + r(-0.07, 0.07)
+			local len = r(9, 13) - math.abs(k) * 1.2
+			local tx, ty = cx + math.cos(a) * len, root + math.sin(a) * len
+			glow(stroke(d, cx, root, tx, ty, MID, 1.1, mix(p.detail, p.skyMid, 0.55)), 1)
+			glow(add(d, "disc", tx, ty, MID, 2, 2, 0, mix(p.detail, p.skyMid, 0.35)), 1)
+		end
+		cluster(d, MID, { { x, top - size / 2, size }, { x + (if i == 1 then 0.5 else -0.5) * size, top - size * 0.58, size * 0.7 } }, rock, mix(rock, p.light, 0.2), 0.7)
+	end)
+	along(d, 2, function(x: number)
+		-- A stalk along a gentle curve, thinner to the top, with a leaf at every joint.
+		local n, phase, bend = 7, r(0, TAU), r(1.4, 2.4)
+		local len = r(6.5, 9)
+		local ax, ay = x, d.ground(x) - 52
+		for k = 1, n do
+			local bx, by = x + bend * math.sin(k * 1.1), ay + len
+			local color = mix(p.near, p.skyMid, 0.55 - 0.06 * k)
+			local move: Move = { kind = "sway", size = 0.3 * k, every = 6, phase = phase - 0.35 * k }
+			stroke(d, ax, ay, bx, by, NEAR, 2 - 0.2 * k, color, move)
+			local side = if k % 2 == 0 then 1 else -1
+			stroke(d, bx, by, bx + side * 3.6, by + 2.6, NEAR, 1.1, color, move)
+			ax, ay = bx, by
 		end
 	end)
+	-- A few fish keeping together.
+	local x, y = d.x0 + r(20, 80), d.ground(d.x0 + 50) + r(18, 36)
+	for k = 1, 3 do
+		local fx, fy, s = x + k * 5 + r(-1, 1), y + (if k == 2 then 3 else 0) + r(-1, 1), r(2.2, 3)
+		local move: Move = { kind = "sway", size = 2.5, every = 9, phase = k * 0.5 }
+		local color = mix(p.far, p.light, 0.35)
+		add(d, "disc", fx, fy, MID, s, s, 0, color, move)
+		add(d, "peak", fx + s * 0.55, fy, MID, s * 0.86, s * 0.7, -math.pi / 2, color, move)
+		add(d, "peak", fx - s * 0.75, fy, MID, s * 0.9, s * 0.7, -math.pi / 2, color, move)
+	end
 end
 
--- Towers with lit edges; every other one has a sight sweeping the sky.
+-- Towers with lit edges and windows; every other one has a sight sweeping the sky.
 TILES.laser = function(d: Draw)
 	local r, p = d.random, d.pal
-	along(d, 3, function(x: number)
-		local w, top = r(12, 24), d.ground(x) + r(4, 30)
-		add(d, "block", x, top - 60, FAR, w, 120, 0, p.far)
+	along(d, 4, function(x: number, i: number)
+		local w, top = r(18, 32), d.ground(x) + r(6, 52)
+		local color = mix(p.far, p.skyLow, 0.25)
+		add(d, "block", x, top - 80, FAR, w, 160, 0, color)
+		if i % 2 == 0 then
+			-- A step at the top, and a mast.
+			add(d, "block", x + w * 0.1, top + 3, FAR, w * 0.5, 8, 0, color)
+			add(d, "block", x + w * 0.1, top + 13, FAR, 0.8, 16, 0, color)
+		end
 	end)
-	along(d, 3, function(x: number, i: number)
+	along(d, 3, function(x: number)
+		local w, top = r(16, 24), d.ground(x) + r(0, 28)
+		add(d, "block", x, top - 60, MID, w, 120, 0, mix(p.far, p.near, 0.4))
+		glow(add(d, "block", x, top, MID + 0.5, w, 0.3, 0, p.detail), 0.4)
+		-- Rows of windows, some of them dark.
+		for row = 1, 4 do
+			local n = math.floor(r(1, 3.99))
+			local from = math.floor(r(0, 4 - n + 0.99))
+			local cell = w * 0.2
+			glow(add(d, "block", x + (from + n / 2 - 2) * cell, top - 4.5 * row, MID + 0.5, n * cell - 0.8, 1, 0, p.detail), 0.22)
+		end
+	end)
+	along(d, 2, function(x: number, i: number)
 		local g = d.ground(x)
-		local w, top = r(12, 20), g + r(-12, 14)
+		local w, top = r(14, 20), g + r(-12, 10)
 		add(d, "block", x, (top + g + FLOOR) / 2, NEAR, w, top - g - FLOOR, 0, p.near)
-		glow(add(d, "block", x, top, NEAR + 0.5, w, 0.3, 0, p.detail), 0.7)
-		glow(add(d, "block", x - w / 2, top - 14, NEAR + 0.5, 0.25, 28, 0, p.detail), 0.35)
+		glow(add(d, "block", x, top, NEAR + 0.5, w, 0.35, 0, p.detail), 0.75)
+		for side = -1, 1, 2 do
+			-- The light runs down the corners and fades.
+			glow(add(d, "block", x + side * w / 2, top - 7, NEAR + 0.5, 0.25, 14, 0, p.detail), 0.4)
+			glow(add(d, "block", x + side * w / 2, top - 20, NEAR + 0.5, 0.25, 12, 0, p.detail), 0.18)
+		end
 		for k = 1, 3 do
 			local len = r(2, w * 0.5)
 			glow(add(d, "block", x + r(-w * 0.2, w * 0.2), top - 3.5 * k - r(0, 2), NEAR + 0.5, len, 0.5, 0, p.detail), 0.3)
 		end
-		if i == 1 or (i == 3 and d.index % 2 == 0) then
+		if i == 1 or d.index % 2 == 0 then
 			local swing: Move = { kind = "scan", size = r(0.35, 0.6), every = r(9, 14), phase = r(0, TAU) }
-			glow(add(d, "block", x, top + 60, NEAR + 0.7, 1.6, 120, 0, p.detail, swing), 0.1)
-			glow(add(d, "block", x, top + 60, NEAR + 0.8, 0.3, 120, 0, p.detail, swing), 0.6)
+			for _, beam in { { 2.4, 0.06 }, { 1, 0.12 }, { 0.3, 0.55 } } do
+				glow(add(d, "block", x, top + 60, NEAR + 0.7, beam[1], 120, 0, p.detail, swing), beam[2])
+			end
+			halo(d, x, top + 0.4, NEAR + 1, 1.8, 6, p.detail, 0.1, 3)
 			glow(add(d, "disc", x, top + 0.4, NEAR + 1, 1.8, 1.8, 0, p.detail), 0.9)
 		end
 	end)
 end
 
--- Volcanoes with lava running down them.
+-- Volcanoes: smoking ones far off, near ones with lava running down them.
 TILES.molten = function(d: Draw)
 	local r, p = d.random, d.pal
 	along(d, 2, function(x: number)
-		local w, top = r(70, 105), d.ground(x) + r(6, 24)
-		add(d, "peak", x, top - 45, FAR, w, 90, 0, p.far)
+		mountain(d, x, d.ground(x) + r(8, 34), FAR, r(100, 150), 130, mix(p.far, p.skyMid, 0.2), mix(p.far, p.detail, 0.16), 0.9)
+	end)
+	along(d, 1, function(x: number)
+		local top = d.ground(x) + r(10, 24)
+		local drift = r(0, TAU)
+		for k = 5, 1, -1 do
+			-- Smoke leaning away on the wind, wider and thinner as it climbs.
+			local s = 5 + 4.2 * k
+			add(d, "disc", x + 1.1 * k * k, top + 5.5 * k, MID - 1, s, s, 0, mix(p.far, p.skyLow, 0.12 + 0.06 * k), { kind = "sway", size = 0.5 * k, every = 11, phase = drift - 0.5 * k })
+		end
+		mountain(d, x, top, MID, r(74, 98), 105, mix(p.far, p.near, 0.55), mix(p.far, p.detail, 0.12), 0.8)
+		halo(d, x, top - 2, MID + 0.5, 2, 12, p.detail, 0.045, 4, { kind = "breathe", size = 0.5, every = 5, phase = drift })
 	end)
 	along(d, 2, function(x: number)
-		local w, top = r(48, 80), d.ground(x) + r(-10, 12)
+		local w, top = r(48, 80), d.ground(x) + r(-14, 8)
 		local h = 78
-		add(d, "peak", x, top - h / 2, NEAR, w, h, 0, p.near)
-		-- Lava wanders down from the tip, staying inside the rock.
+		mountain(d, x, top, NEAR, w, h, p.near, mix(p.near, p.detail, 0.2), 0.6)
+		-- Lava wanders down from the tip, staying inside the rock, wider and dimmer as it
+		-- cools.
 		local phase = r(0, TAU)
-		local ax, ay = x, top - 1
-		for k = 1, 5 do
-			local by = ay - r(5, 9)
-			local room = (top - by) / h * w / 2 * 0.6
-			local bx = math.clamp(ax + r(-6, 6), x - room, x + room)
-			local width = 0.5 + 0.22 * k
-			glow(stroke(d, ax, ay, bx, by, NEAR + 0.6, width * 3, p.detail, { kind = "breathe", size = 0.5, every = 5, phase = phase }), 0.12)
-			glow(stroke(d, ax, ay, bx, by, NEAR + 0.8, width, p.detail, { kind = "breathe", size = 0.35, every = 5, phase = phase - 0.6 * k }), 0.75)
+		halo(d, x, top - 1.6, NEAR + 0.5, 0.5, 5, p.detail, 0.09, 3, { kind = "breathe", size = 0.4, every = 5, phase = phase })
+		local ax, ay = x, top - 1.5
+		local n = 6
+		for k = 1, n do
+			local by = ay - r(4, 8)
+			local room = (top - by) / h * w / 2 * 0.55
+			local bx = math.clamp(ax + r(-5, 5), x - room, x + room)
+			local width = 0.4 + 0.14 * k
+			local heat = 1 - (k - 1) / n
+			local move: Move = { kind = "breathe", size = 0.3, every = 5, phase = phase - 0.6 * k }
+			glow(stroke(d, ax, ay, bx, by, NEAR + 0.6, width * 3.2, p.detail, move), 0.1 * heat)
+			glow(stroke(d, ax, ay, bx, by, NEAR + 0.8, width, p.detail, move), 0.12 + 0.68 * heat)
 			ax, ay = bx, by
 		end
 	end)
 end
 
--- Goop hanging from far above and spiking up from below. Something is watching.
+-- Goop hanging from far above and spiking up from below, with strings of it in between.
+-- Something is watching.
 TILES.goop = function(d: Draw)
 	local r, p = d.random, d.pal
-	local function spike(x: number, y: number, w: number, h: number, rot: number)
-		add(d, "peak", x - 0.6, y, NEAR - 0.5, w + 1.4, h * 1.01, rot, p.far)
-		add(d, "peak", x, y, NEAR, w, h, rot, p.near)
+	local function spike(x: number, y: number, z: number, w: number, h: number, rot: number, body: Rgb, rim: Rgb)
+		add(d, "peak", x + 0.7, y, z - 0.5, w + 0.8, h * 1.005, rot, rim)
+		add(d, "peak", x, y, z, w, h, rot, body)
 	end
-	along(d, 6, function(x: number, i: number)
-		local tip = d.ground(x) + (if i % 2 == 0 then r(20, 30) else r(34, 48))
-		local w, h = r(9, 19), 150
-		spike(x, tip + h / 2, w, h, math.pi)
-		if i % 3 == 1 then
+	local back = mix(p.far, p.skyMid, 0.35)
+	along(d, 3, function(x: number)
+		add(d, "peak", x, d.ground(x) + r(36, 62) + 100, FAR, r(20, 34), 200, math.pi, back)
+	end)
+	along(d, 3, function(x: number)
+		add(d, "peak", x, d.ground(x) + r(-10, 16) - 50, FAR, r(34, 54), 100, r(-0.08, 0.08), back)
+	end)
+	local lastX: number?, lastTip = nil, 0
+	along(d, 5, function(x: number, i: number)
+		local tip = d.ground(x) + (if i % 2 == 0 then r(20, 30) else r(34, 46))
+		local w, h = r(15, 26), 150
+		if lastX then
+			-- A string sagging from one to the next, well up where they are thick.
+			local y0, y1 = lastTip + 14, tip + 14
+			local sag = r(5, 9)
+			local ax, ay = lastX, y0
+			for k = 1, 5 do
+				local u = k / 5
+				local bx, by = lastX + (x - lastX) * u, y0 + (y1 - y0) * u - 4 * sag * u * (1 - u)
+				stroke(d, ax, ay, bx, by, NEAR - 0.7, 0.35 + 0.5 * math.abs(u - 0.6), p.far)
+				ax, ay = bx, by
+			end
+		end
+		lastX, lastTip = x, tip
+		spike(x, tip + h / 2, NEAR, w, h, math.pi, p.near, p.far)
+		if i % 2 == 1 then
 			glow(add(d, "disc", x, tip, NEAR + 0.5, 1.3, 1.3, 0, p.light, { kind = "drip", size = 60, every = r(4, 7), phase = r(0, TAU) }), 0.9)
 		end
 	end)
-	along(d, 5, function(x: number, i: number)
-		local top = d.ground(x) + (if i % 2 == 0 then r(-20, -10) else r(-8, 6))
-		spike(x, top - 35, r(14, 26), 70, r(-0.07, 0.07))
+	along(d, 4, function(x: number, i: number)
+		local top = d.ground(x) + (if i % 2 == 0 then r(-20, -10) else r(-9, 4))
+		spike(x, top - 35, NEAR, r(16, 28), 70, r(-0.07, 0.07), p.near, p.far)
+		-- They rise out of slow, fat swells.
+		local s = r(34, 52)
+		cluster(d, NEAR + 0.2, { { x + r(4, 12), d.ground(x) - r(34, 40) - s / 2, s } }, p.near, p.far, 0.6)
 	end)
 	-- A pair of eyes in the dark, now and then a third.
 	local x = d.x0 + r(15, 85)
@@ -278,37 +442,54 @@ TILES.goop = function(d: Draw)
 	for k = 1, if d.index % 3 == 0 then 3 else 2 do
 		local ex = x + (k - 1.5) * size * 1.7
 		local ey = y + (if k == 3 then size * 0.9 else 0)
+		glow(add(d, "disc", ex, ey, NEAR + 0.6, size * 1.7, size * 1.7, 0, p.detail, blink), 0.1)
 		glow(add(d, "disc", ex, ey, NEAR + 0.6, size, size, 0, p.detail, blink), 0.75)
 		add(d, "block", ex, ey, NEAR + 0.9, size * 0.24, size * 0.78, 0, p.skyTop, blink)
 	end
 end
 
--- Storm clouds over dark ridges, and lightning.
+-- Storm clouds over ridge after ridge, and lightning.
 TILES.thunder = function(d: Draw)
 	local r, p = d.random, d.pal
+	along(d, 3, function(x: number)
+		mountain(d, x, d.ground(x) + r(0, 24), FAR, r(115, 185), 155, mix(p.far, p.skyLow, 0.2), mix(p.far, p.skyLow, 0.75), 0.8)
+	end)
 	along(d, 2, function(x: number)
-		local w, top = r(70, 110), d.ground(x) + r(-14, 6)
-		add(d, "peak", x, top - 40, FAR, w, 80, 0, p.near)
+		mountain(d, x, d.ground(x) + r(-16, 2), MID, r(105, 165), 135, p.near, mix(p.near, p.skyLow, 0.6), 0.6)
+	end)
+	along(d, 2, function(x: number)
+		-- A thinner bank further off.
+		local y, size = d.ground(x) + r(50, 64), r(17, 25)
+		local color = mix(p.far, p.skyMid, 0.45)
+		for k = -1, 1 do
+			add(d, "disc", x + k * size * 0.8, y - math.abs(k) * 2, FAR + 2, size * (1.3 - 0.3 * math.abs(k)), size * (1.3 - 0.3 * math.abs(k)), 0, color)
+		end
 	end)
 	along(d, 2, function(x: number, i: number)
-		local y = d.ground(x) + r(34, 46)
-		local size = r(15, 21)
+		local y = d.ground(x) + r(35, 45)
+		local size = r(14, 20)
 		local drift: Move = { kind = "sway", size = 3, every = 24, phase = r(0, TAU) }
 		if i == 1 then
 			-- One bolt a tile, seconds apart, thin and gone at once.
 			local strike: Move = { kind = "strike", size = 1, every = r(5.5, 9), phase = r(0, TAU) }
-			glow(add(d, "disc", x, y - 2, NEAR - 0.6, size * 3, size * 3, 0, p.detail, strike), 0.16)
+			halo(d, x, y - 2, NEAR - 0.6, size, size * 3.4, p.detail, 0.06, 4, strike)
 			local ax, ay = x, y - size * 0.3
 			for k = 1, 6 do
 				local bx, by = ax + (if k % 2 == 0 then r(1, 5) else r(-7, -3)), ay - r(7, 11)
 				glow(stroke(d, ax, ay, bx, by, NEAR + 0.3, 0.75 - 0.08 * k, p.light, strike), 0.9)
+				if k == 3 then
+					glow(stroke(d, ax, ay, ax + r(4, 7), ay - r(8, 12), NEAR + 0.3, 0.3, p.light, strike), 0.7)
+				end
 				ax, ay = bx, by
 			end
 		end
+		local puffs: { { number } } = {}
 		for k = -2, 2 do
-			local s = size * (1.25 - 0.22 * math.abs(k)) * r(0.9, 1.1)
-			add(d, "disc", x + k * size * 0.62, y + r(-1.5, 1.5) - math.abs(k) * 1.2, NEAR + 1, s, s, 0, if k % 2 == 0 then p.far else mix(p.far, p.near, 0.35), drift)
+			local s = size * (1.3 - 0.27 * math.abs(k)) * r(0.92, 1.1)
+			-- Level underneath, heaped on top.
+			table.insert(puffs, { x + k * size * 0.66, y - size * 0.6 + s / 2, s })
 		end
+		cluster(d, NEAR + 1, puffs, mix(p.far, p.near, 0.5), mix(p.far, p.skyLow, 0.8), 0.7, drift)
 	end)
 end
 
@@ -328,25 +509,34 @@ local CRITTER = {
 	"X.......X",
 }
 
--- Stepped hills, square clouds and a critter marching across the sky.
+-- Stepped hills with lit ledges, square clouds and a critter marching across the sky.
 TILES.arcade = function(d: Draw)
 	local r, p = d.random, d.pal
-	local function hill(x: number, top: number, steps: number, wide: number, z: number, color: Rgb, edge: Rgb)
+	local function hill(x: number, top: number, steps: number, wide: number, z: number, px: number, color: Rgb, edge: number)
+		local before = 0
 		for k = 1, steps do
-			local w = snap(PIXEL * (2 + (k - 1) * wide))
-			local y = snap(top) - (k - 1) * PIXEL * 2
-			local h = if k == steps then 60 else PIXEL * 2
+			local w = px * (2 + (k - 1) * wide)
+			local y = snap(top) - (k - 1) * px * 2
+			local h = if k == steps then 80 else px * 2
 			add(d, "block", snap(x), y - h / 2, z, w, h, 0, color)
 			if k == 1 then
-				glow(add(d, "block", snap(x), y - 0.4, z + 0.5, w, 0.8, 0, edge), 0.45)
+				glow(add(d, "block", snap(x), y - 0.4, z + 0.5, w, 0.8, 0, p.detail), edge)
+			elseif k <= 4 then
+				-- The ledge to the right, dimmer the further down.
+				local ledge = (w - before) / 2
+				glow(add(d, "block", snap(x) + before / 2 + ledge / 2, y - 0.4, z + 0.5, ledge, 0.8, 0, p.detail), edge * (1 - 0.22 * (k - 1)))
 			end
+			before = w
 		end
 	end
 	along(d, 2, function(x: number)
-		hill(x, d.ground(x) + r(8, 22), 7, 4, FAR, p.far, p.detail)
+		hill(x, d.ground(x) + r(12, 34), 7, 4, FAR, 4, mix(p.far, p.skyLow, 0.2), 0.35)
+	end)
+	along(d, 1, function(x: number)
+		hill(x, d.ground(x) + r(-6, 8), 6, 3, MID, 3.5, mix(p.far, p.near, 0.6), 0.4)
 	end)
 	along(d, 2, function(x: number)
-		hill(x, d.ground(x) + r(-18, -4), 5, 3, NEAR, p.near, p.detail)
+		hill(x, d.ground(x) + r(-24, -10), 4, 3, NEAR, 3, p.near, 0.5)
 	end)
 	if d.index % 2 == 0 then
 		local x, y = snap(d.x0 + r(25, 75)), snap(d.ground(d.x0 + 50) + r(28, 38))
@@ -366,44 +556,66 @@ TILES.arcade = function(d: Draw)
 			end
 		end
 	else
-		local x, y = snap(d.x0 + r(25, 75)), snap(d.ground(d.x0 + 50) + r(26, 40))
-		local drift: Move = { kind = "march", size = 3, every = 3, phase = r(0, 6) }
-		add(d, "block", x, y, NEAR, PIXEL * 6, PIXEL, 0, p.far, drift)
-		add(d, "block", x + PIXEL * 0.5, y + PIXEL, NEAR, PIXEL * 3, PIXEL, 0, p.far, drift)
+		for k = 1, 2 do
+			local x, y = snap(d.x0 + r(10, 40) + (k - 1) * 50), snap(d.ground(d.x0 + 50) + r(28, 44))
+			local drift: Move = { kind = "march", size = 3, every = 3, phase = r(0, 6) }
+			add(d, "block", x, y, MID, PIXEL * 7, PIXEL, 0, p.far, drift)
+			add(d, "block", x + PIXEL * 0.5, y + PIXEL, MID, PIXEL * 4, PIXEL, 0, p.far, drift)
+			glow(add(d, "block", x + PIXEL * 0.5, y + PIXEL * 1.5, MID + 0.3, PIXEL * 4, 0.5, 0, p.detail, drift), 0.35)
+		end
 	end
 end
 
--- Nebula clouds, stars, tumbling rocks and cratered moons to ride past.
+-- Nebula clouds, stars, drifting rocks and cratered moons to ride past.
 TILES.cosmos = function(d: Draw)
 	local r, p = d.random, d.pal
 	along(d, 2, function(x: number, i: number)
-		local y, size = d.ground(x) + r(0, 34), r(45, 75)
+		-- Soft blots of colour, drifting into each other.
+		local y, size = d.ground(x) + r(5, 50), r(60, 95)
 		local tint = if i == 1 then p.track else p.spike
-		for k = 1, 3 do
-			local s = size * (1.1 - 0.27 * k)
-			glow(add(d, "disc", x + r(-6, 6), y + r(-5, 5), FAR - 2, s, s, 0, tint), 0.035)
-		end
+		halo(d, x, y, FAR - 2, size * 0.2, size, tint, 0.018, 5)
+		halo(d, x + size * r(0.3, 0.45), y + size * r(-0.2, 0.2), FAR - 2, size * 0.1, size * 0.6, tint, 0.018, 4)
 	end)
-	along(d, 12, function(x: number, i: number)
-		local s = r(0.25, 0.75)
+	along(d, 10, function(x: number, i: number)
+		local s = r(0.3, 0.9)
 		local twinkle: Move? = if i % 3 == 0 then { kind = "breathe", size = 0.8, every = r(2.5, 5), phase = r(0, TAU) } else nil
-		glow(add(d, "disc", x, d.ground(x) + r(-30, 55), FAR - 1, s, s, 0, p.detail, twinkle), r(0.35, 0.9))
+		glow(add(d, "disc", x, d.ground(x) + r(-40, 72), FAR - 1, s, s, 0, p.detail, twinkle), r(0.35, 0.9))
 	end)
-	along(d, 1, function(x: number)
-		local size = r(70, 110)
-		local top = d.ground(x) + r(-22, -8)
-		add(d, "disc", x, top - size / 2, NEAR, size, size, 0, p.near)
-		for k = -1, 1 do
-			local a = math.pi / 2 + k * 0.42 + r(-0.1, 0.1)
-			local s = r(6, 11)
-			add(d, "disc", x + math.cos(a) * size * 0.38, top - size / 2 + math.sin(a) * size * 0.38, NEAR + 0.3, s, s, 0, mix(p.near, p.far, 0.4))
+	-- One bright star with a cross of light.
+	local sx, sy = d.x0 + r(0, 100), d.ground(d.x0 + 50) + r(15, 60)
+	for k = 0, 1 do
+		glow(add(d, "block", sx, sy, FAR - 1, 5, 0.25, k * math.pi / 2, p.detail, { kind = "breathe", size = 0.7, every = 4, phase = d.index }), 0.6)
+	end
+	local function moon(x: number, top: number, z: number, size: number, body: Rgb, rim: Rgb, pit: Rgb)
+		cluster(d, z, { { x, top - size / 2, size } }, body, rim, 0.8)
+		for k = -2, 2 do
+			local a = math.pi / 2 + k * 0.3 + r(-0.08, 0.08)
+			local s = r(4, 11) * size / 90
+			local reach = size * r(0.34, 0.41)
+			local cx, cy = x + math.cos(a) * reach, top - size / 2 + math.sin(a) * reach
+			-- A dark pit with light on its far lip.
+			add(d, "disc", cx - 0.35, cy - 0.5, z + 0.3, s, s, 0, rim)
+			add(d, "disc", cx, cy, z + 0.3, s, s, 0, pit)
 		end
-	end)
+	end
+	if d.index % 2 == 0 then
+		along(d, 1, function(x: number)
+			moon(x, d.ground(x) + r(-20, -2), MID, r(110, 150), mix(p.near, p.far, 0.45), mix(p.far, p.detail, 0.12), mix(p.near, p.far, 0.2))
+		end)
+	else
+		along(d, 1, function(x: number)
+			moon(x, d.ground(x) + r(-30, -16), NEAR, r(70, 110), p.near, mix(p.near, p.detail, 0.25), mix(p.near, p.skyTop, 0.45))
+		end)
+	end
 	along(d, 2, function(x: number)
-		local y, s = d.ground(x) + r(14, 40), r(3, 6)
-		for k = 0, 2 do
-			add(d, "block", x, y, NEAR, s, s * 0.8, k * 0.6, if k == 2 then mix(p.far, p.near, 0.3) else p.far, { kind = "spin", size = 0.12, every = 1, phase = 0 })
-		end
+		-- A lump of rock with a dent in it, hanging there.
+		local y, s = d.ground(x) + r(16, 42), r(3.5, 7)
+		local z = if r(0, 1) < 0.5 then MID else NEAR
+		local a = r(0, TAU)
+		local ox, oy = math.cos(a) * s * 0.36, math.sin(a) * s * 0.36
+		local bob: Move = { kind = "sway", size = 0.8, every = r(9, 14), phase = a }
+		cluster(d, z, { { x, y, s }, { x + ox, y + oy, s * 0.72 }, { x - ox, y - oy, s * 0.6 } }, p.far, mix(p.far, p.detail, 0.3), 0.3, bob)
+		add(d, "disc", x + ox * 0.5, y + oy * 0.5, z + 0.1, s * 0.3, s * 0.3, 0, mix(p.far, p.near, 0.6), bob)
 	end)
 end
 
@@ -411,49 +623,70 @@ end
 -- One big thing in the sky, placed about the middle of the view and moving with it.
 
 local SKIES: { [string]: (Draw) -> () } = {}
+local SKY_SCALE = 1.46
 
--- A soft-edged disc: the body and two haloes.
+-- A round light in the sky with a soft glow about it.
 local function orb(d: Draw, x: number, y: number, size: number, color: Rgb, opacity: number)
-	for k = 3, 1, -1 do
-		glow(add(d, "disc", x, y, SKY, size * (1 + 0.35 * k), size * (1 + 0.35 * k), 0, color), 0.05)
-	end
+	halo(d, x, y, SKY, size, size * 2.4, color, 0.028, 7)
 	glow(add(d, "disc", x, y, SKY, size, size, 0, color), opacity)
+end
+
+-- Fixed stars, scattered over the upper part of the view.
+local function stars(d: Draw, n: number, color: Rgb)
+	for k = 1, n do
+		local s = d.random(0.25, 0.6)
+		local twinkle: Move? = if k % 3 == 0 then { kind = "breathe", size = 0.8, every = d.random(3, 6), phase = d.random(0, TAU) } else nil
+		glow(add(d, "disc", ((k - 0.5) / n * 2 - 1) * 105 + d.random(-4, 4), d.random(8, 52), SKY, s, s, 0, color, twinkle), d.random(0.25, 0.7))
+	end
+end
+
+SKIES[""] = function(d: Draw)
+	-- A cold glow coming up behind the slabs.
+	local p = d.pal
+	stars(d, 16, p.light)
+	halo(d, 38, -4, SKY, 14, 110, p.light, 0.026, 8)
 end
 
 SKIES.nature = function(d: Draw)
 	local p = d.pal
-	orb(d, 44, 24, 19, p.light, 0.75)
-	for _, c in { { 41, 27, 4 }, { 48, 22, 5.5 }, { 43, 18, 2.6 } } do
+	stars(d, 14, p.light)
+	orb(d, 44, 26, 19, p.light, 0.75)
+	for _, c in { { 41, 29, 4 }, { 48, 24, 5.5 }, { 43, 20, 2.6 }, { 47, 31, 2 } } do
 		glow(add(d, "disc", c[1], c[2], SKY, c[3], c[3], 0, p.skyMid), 0.22)
 	end
 end
 
 SKIES.water = function(d: Draw)
-	local p = d.pal
-	orb(d, 24, 50, 30, p.light, 0.28)
+	-- The sun through the surface.
+	orb(d, 24, 50, 26, d.pal.light, 0.22)
 end
 
 SKIES.laser = function(d: Draw)
-	-- A sight, slowly turning, locked on to wherever you go.
+	-- A sight, locked on to wherever you go.
 	local p = d.pal
-	local cx, cy = 42, 18
+	local cx, cy = 42, 20
+	halo(d, cx, cy, SKY, 6, 46, p.light, 0.03, 5)
 	for ring = 1, 2 do
 		local size = if ring == 1 then 14 else 9
-		for k = 1, 12 do
-			local a = k / 12 * TAU
-			local b = a + TAU / 12 * (if ring == 1 then 1 else 0.6)
-			glow(stroke(d, cx + math.cos(a) * size, cy + math.sin(a) * size, cx + math.cos(b) * size, cy + math.sin(b) * size, SKY, 0.5, p.light), if ring == 1 then 0.6 else 0.35)
+		local n = if ring == 1 then 20 else 10
+		for k = 1, n do
+			local a = k / n * TAU
+			local b = a + TAU / n * (if ring == 1 then 1 else 0.6)
+			glow(stroke(d, cx + math.cos(a) * size, cy + math.sin(a) * size, cx + math.cos(b) * size, cy + math.sin(b) * size, SKY, 0.45, p.light), if ring == 1 then 0.6 else 0.35)
 		end
 	end
 	for k = 0, 3 do
 		local a = k / 4 * TAU
-		glow(stroke(d, cx + math.cos(a) * 11, cy + math.sin(a) * 11, cx + math.cos(a) * 20, cy + math.sin(a) * 20, SKY, 0.5, p.light), 0.6)
+		glow(stroke(d, cx + math.cos(a) * 11, cy + math.sin(a) * 11, cx + math.cos(a) * 20, cy + math.sin(a) * 20, SKY, 0.45, p.light), 0.6)
 	end
 	glow(add(d, "disc", cx, cy, SKY, 2, 2, 0, p.light, { kind = "breathe", size = 0.7, every = 2.5, phase = 0 }), 0.9)
 end
 
 SKIES.molten = function(d: Draw)
-	orb(d, 32, 8, 46, d.pal.light, 0.55)
+	local p = d.pal
+	orb(d, 32, 10, 44, p.light, 0.55)
+	-- Hotter toward the middle.
+	halo(d, 32, 10, SKY, 8, 40, p.detail, 0.035, 5)
 end
 
 SKIES.goop = function(d: Draw)
@@ -461,15 +694,26 @@ SKIES.goop = function(d: Draw)
 	local p = d.pal
 	local blink: Move = { kind = "blink", size = 0, every = 11, phase = 0 }
 	orb(d, 42, 18, 24, p.light, 0.6)
-	glow(add(d, "disc", 42, 18, SKY, 15, 15, 0, p.track, blink), 0.35)
-	add(d, "block", 42, 18, SKY, 2.4, 14, 0, p.skyTop, blink)
-	add(d, "peak", 42, 26.5, SKY, 2.4, 3, 0, p.skyTop, blink)
-	add(d, "peak", 42, 9.5, SKY, 2.4, 3, math.pi, p.skyTop, blink)
+	halo(d, 42, 18, SKY, 6, 16, p.track, 0.13, 4, blink)
+	add(d, "block", 42, 18, SKY, 2.4, 11, 0, p.skyTop, blink)
+	add(d, "peak", 42, 25.5, SKY, 2.4, 4, 0, p.skyTop, blink)
+	add(d, "peak", 42, 10.5, SKY, 2.4, 4, math.pi, p.skyTop, blink)
+	glow(add(d, "disc", 46, 23, SKY, 2.2, 2.2, 0, p.detail, blink), 0.5)
+end
+
+SKIES.thunder = function(d: Draw)
+	-- The moon behind the storm, as a pale smudge.
+	halo(d, 36, 22, SKY, 10, 64, d.pal.detail, 0.022, 8)
 end
 
 SKIES.arcade = function(d: Draw)
-	-- A pixel sun in slices that get further apart toward the bottom.
+	-- A pixel sun in slices that get further apart toward the bottom, among square stars.
 	local p = d.pal
+	halo(d, 40, 14, SKY, 40, 78, p.detail, 0.022, 6)
+	for k = 1, 14 do
+		local s = if k % 4 == 0 then 1.1 else 0.6
+		glow(add(d, "block", snap(((k - 0.5) / 14 * 2 - 1) * 105), snap(d.random(12, 52)), SKY, s, s, 0, p.detail, if k % 2 == 0 then { kind = "blink", size = 0, every = d.random(2, 5), phase = d.random(0, TAU) } else nil), 0.7)
+	end
 	local r = 19
 	for k = 0, 9 do
 		local y = r - (k + 0.5) * 3.8
@@ -480,31 +724,33 @@ SKIES.arcade = function(d: Draw)
 end
 
 SKIES.cosmos = function(d: Draw)
-	-- A banded planet with a ring: the back half behind it, the front half across it.
+	-- A banded planet with a ring: the back half behind it, the front half across it. A
+	-- little moon keeps it company.
 	local p = d.pal
 	local cx, cy, size, tilt = 42, 20, 24, 0.3
-	for k = 1, 2 do
-		glow(add(d, "disc", cx, cy, SKY, size * (1 + 0.3 * k), size * (1 + 0.3 * k), 0, p.light), 0.05)
-	end
+	halo(d, cx, cy, SKY, size, size * 2, p.light, 0.028, 6)
 	local function ring(from: number)
-		for k = 0, 7 do
-			local a, b = from + k / 8 * math.pi, from + (k + 1) / 8 * math.pi
+		local n = 14
+		for k = 0, n - 1 do
+			local a, b = from + k / n * math.pi, from + (k + 1) / n * math.pi
 			local function at(t: number): (number, number)
 				local x, y = math.cos(t) * size * 0.95, math.sin(t) * size * 0.2
 				return cx + x * math.cos(tilt) - y * math.sin(tilt), cy + x * math.sin(tilt) + y * math.cos(tilt)
 			end
 			local ax, ay = at(a)
 			local bx, by = at(b)
-			glow(stroke(d, ax, ay, bx, by, SKY, 1.1, mix(p.detail, p.skyMid, 0.35)), 1)
+			glow(stroke(d, ax, ay, bx, by, SKY, 1, mix(p.detail, p.skyMid, 0.35)), 1)
 		end
 	end
 	ring(0)
 	glow(add(d, "disc", cx, cy, SKY, size, size, 0, p.light), 1).opacity = 0.85
-	for _, b in { { 6, 1.6 }, { 1.5, 2.6 }, { -4.5, 1.4 } } do
+	for _, b in { { 6, 1.6 }, { 1.5, 2.6 }, { -4.5, 1.4 }, { -8, 2.2 } } do
 		local w = 2 * math.sqrt(size * size / 4 - b[1] * b[1]) * 0.96
 		glow(add(d, "block", cx - b[1] * math.sin(tilt), cy + b[1] * math.cos(tilt), SKY, w, b[2], tilt, p.skyLow), 0.4)
 	end
 	ring(math.pi)
+	glow(add(d, "disc", 16, 36, SKY, 5, 5, 0, mix(p.light, p.detail, 0.4)), 0.7)
+	add(d, "disc", 14.9, 36.6, SKY, 4.4, 4.4, 0, p.skyMid)
 end
 
 ---------------------------------------------------------------------------------------
@@ -554,6 +800,14 @@ function Scenery.sky(id: string): { Piece }
 	if paint then
 		paint(d)
 	end
+	-- Painted as if it stood at the front of the scenery; moved back, it has to grow to
+	-- look the same.
+	for _, p in d.pieces do
+		p.x, p.y, p.w, p.h = p.x * SKY_SCALE, p.y * SKY_SCALE, p.w * SKY_SCALE, p.h * SKY_SCALE
+		if p.move and p.move.kind == "sway" then
+			p.move.size *= SKY_SCALE
+		end
+	end
 	return d.pieces
 end
 
@@ -577,8 +831,6 @@ function Scenery.pose(p: Piece, t: number): (number, number, number, number)
 		local a = m.size * math.sin(turn)
 		local half = p.h / 2
 		return half * (math.sin(p.rot) - math.sin(p.rot + a)), half * (math.cos(p.rot + a) - math.cos(p.rot)), a, p.opacity
-	elseif kind == "spin" then
-		return 0, 0, m.size * t, p.opacity
 	elseif kind == "march" then
 		-- 0 1 2 .. size .. 1 0, one step at a time.
 		local n = m.size

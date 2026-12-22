@@ -135,17 +135,19 @@ local function buildVignette()
 	gui.DisplayOrder = -10 -- under the HUD
 	gui.Parent = player:WaitForChild("PlayerGui")
 	-- Gradients run from their 0 end (darkest) inward.
-	local function frame(color: Color3, strongest: number): { Frame }
+	-- The sides are lighter and narrower than the top and bottom: the road runs through
+	-- them, and the right one is where you look for what's coming.
+	local function frame(color: Color3, strongest: number, sides: number): { Frame }
 		return {
 			edge(gui, UDim2.fromScale(1, 0.18), UDim2.fromScale(0, 0), 90, color, strongest), -- top
 			edge(gui, UDim2.fromScale(1, 0.18), UDim2.fromScale(0, 0.82), -90, color, strongest), -- bottom
-			edge(gui, UDim2.fromScale(0.12, 1), UDim2.fromScale(0, 0), 0, color, strongest), -- left
-			edge(gui, UDim2.fromScale(0.12, 1), UDim2.fromScale(0.88, 0), 180, color, strongest), -- right
+			edge(gui, UDim2.fromScale(0.1, 1), UDim2.fromScale(0, 0), 0, color, sides), -- left
+			edge(gui, UDim2.fromScale(0.07, 1), UDim2.fromScale(0.93, 0), 180, color, sides), -- right
 		}
 	end
-	frame(Color3.new(0, 0, 0), 0.45)
+	frame(Color3.new(0, 0, 0), 0.45, 0.72)
 	-- The same bands again in colour, unseen until something lights them.
-	edges = frame(edgeColor, 0)
+	edges = frame(edgeColor, 0, 0.35)
 	for _, f in edges do
 		f.Name = "EdgeGlow"
 		f.BackgroundTransparency = 1
