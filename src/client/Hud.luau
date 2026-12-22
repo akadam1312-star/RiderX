@@ -17,6 +17,9 @@ local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
+-- The two running totals, bottom left.
+export type Counter = "shards" | "xp"
+
 export type Hud = {
 	gui: ScreenGui,
 	score: TextLabel,
@@ -48,6 +51,10 @@ export type Hud = {
 	shards: TextLabel,
 	playerLevel: TextLabel,
 	xpFill: Frame,
+	gains: { [Counter]: TextLabel }, -- the "+5" beside a corner counter
+	held: { [Counter]: boolean }, -- see Hud.hold
+	waiting: { [Counter]: number }, -- the total each held counter will show
+	heldNotice: string?,
 	notice: TextLabel,
 	levelsButton: TextButton,
 	levelPanel: Frame,
@@ -91,6 +98,7 @@ local function formatTime(ticks: number): string
 end
 Hud.formatTime = formatTime
 
+local NOTICE_HOME = UDim2.fromScale(0.5, 0.28)
 local PANEL_HOME = UDim2.fromScale(0.5, 0.5)
 
 -- A dark glass panel in the middle of the screen, hidden until Hud.openPanel.
@@ -117,6 +125,25 @@ local function panelFrame(gui: ScreenGui, name: string): Frame
 	stroke.Thickness = 2
 	stroke.Parent = f
 	return f
+end
+
+-- A "+5" that sits right after a counter's text, wherever that ends.
+local function gainLabel(counter: TextLabel, color: Color3): TextLabel
+	local l = label(counter, {
+		name = "Gain",
+		size = UDim2.fromScale(0.4, 1.3),
+		position = UDim2.fromScale(0, 0.5),
+		anchor = Vector2.new(0, 0.5),
+		align = Enum.TextXAlignment.Left,
+	})
+	l.TextColor3 = color
+	l.TextTransparency = 1
+	local function follow()
+		l.Position = UDim2.new(0, counter.TextBounds.X + counter.AbsoluteSize.Y * 0.6, 0.5, 0)
+	end
+	counter:GetPropertyChangedSignal("TextBounds"):Connect(follow)
+	follow()
+	return l
 end
 
 function Hud.new(isTouch: boolean): Hud
@@ -181,7 +208,7 @@ function Hud.new(isTouch: boolean): Hud
 	local notice = label(gui, {
 		name = "Notice",
 		size = UDim2.new(0.5, 0, 0.04, 0),
-		position = UDim2.fromScale(0.5, 0.28),
+		position = NOTICE_HOME,
 		anchor = Vector2.new(0.5, 0.5),
 		text = "",
 	})
@@ -400,6 +427,10 @@ function Hud.new(isTouch: boolean): Hud
 		shards = shards,
 		playerLevel = playerLevel,
 		xpFill = xpFill,
+		gains = { shards = gainLabel(shards, Theme.shard), xp = gainLabel(playerLevel, Theme.phaseBright) },
+		held = {},
+		waiting = {},
+		heldNotice = nil,
 		notice = notice,
 		levelsButton = levelsButton,
 		levelPanel = levelPanel,
@@ -564,7 +595,7 @@ function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running:
 	end
 end
 
-function Hud.setShards(hud: Hud, count: number)
+local function drawShards(hud: Hud, count: number)
 	local gained = Motion.count(hud.shards, count, function(n)
 		hud.shards.Text = `SHARDS  {n}`
 	end)
@@ -574,7 +605,7 @@ function Hud.setShards(hud: Hud, count: number)
 end
 
 -- Player level and progress to the next one.
-function Hud.setXp(hud: Hud, xp: number)
+local function drawXp(hud: Hud, xp: number)
 	local level, into, need = Progression.levelOf(xp)
 	local before = hud.playerLevel:GetAttribute("Level")
 	hud.playerLevel:SetAttribute("Level", level)
@@ -590,9 +621,74 @@ function Hud.setXp(hud: Hud, xp: number)
 	})
 end
 
--- A short message in the middle of the screen that fades out.
+function Hud.setShards(hud: Hud, count: number)
+	if hud.held.shards then
+		hud.waiting.shards = count
+	else
+		drawShards(hud, count)
+	end
+end
+
+function Hud.setXp(hud: Hud, xp: number)
+	if hud.held.xp then
+		hud.waiting.xp = xp
+	else
+		drawXp(hud, xp)
+	end
+end
+
+-- Keep the corner counters on their old numbers until Hud.release, so the end of a level
+-- can hand the gains over one by one. New totals wait meanwhile.
+function Hud.hold(hud: Hud)
+	table.clear(hud.waiting)
+	hud.held = { shards = true, xp = true }
+end
+
+function Hud.release(hud: Hud, counter: Counter)
+	if not hud.held[counter] then
+		return
+	end
+	hud.held[counter] = nil
+	local value = hud.waiting[counter]
+	hud.waiting[counter] = nil
+	if value then
+		if counter == "shards" then
+			drawShards(hud, value)
+		else
+			drawXp(hud, value)
+		end
+	end
+	local notice = hud.heldNotice
+	if counter == "xp" and notice then
+		hud.heldNotice = nil
+		Hud.showNotice(hud, notice)
+		hud.notice.Position = UDim2.fromScale(0.5, 0.215) -- above the stars
+	end
+end
+
+local GAIN_FADE = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 1.6)
+
+-- Pop "+n" beside a corner counter. It stays a moment, then fades.
+function Hud.gain(hud: Hud, counter: Counter, amount: number)
+	if amount <= 0 then
+		return
+	end
+	local l = hud.gains[counter]
+	l.Text = if counter == "xp" then `+{amount} XP` else `+{amount}`
+	l.TextTransparency = 0
+	Motion.pop(l, 1.8)
+	Motion.tween(l, GAIN_FADE, { TextTransparency = 1 })
+end
+
+-- A short message in the middle of the screen that fades out. Level ups wait for the XP
+-- to land.
 function Hud.showNotice(hud: Hud, text: string)
+	if hud.held.xp then
+		hud.heldNotice = text
+		return
+	end
 	local l = hud.notice
+	l.Position = NOTICE_HOME
 	l.Text = text
 	l.TextTransparency = 0
 	Motion.pop(l, 0.7)
@@ -857,30 +953,40 @@ function Hud.levelSelectOpen(hud: Hud): boolean
 	return Hud.isPanelOpen(hud.levelPanel)
 end
 
--- Fill in a finish's stars one at a time over the finish message: earned ones pop in
--- gold, the rest stay faint. Cleared by the next message.
-function Hud.showStars(hud: Hud, stars: number)
-	local n = math.clamp(math.floor(stars), 0, Stars.MAX)
-	local token = hud.messageToken
-	for i, star in hud.finishStars do
+-- Show the three stars over the finish message, all still to be earned.
+function Hud.dimStars(hud: Hud)
+	for _, star in hud.finishStars do
 		star.TextColor3 = Color3.fromRGB(90, 122, 128)
 		star.Text = "☆"
 		star.TextTransparency = 1
 		Motion.tween(star, Motion.QUICK, { TextTransparency = 0.3 })
-		if i <= n then
-			task.delay(0.25 + 0.28 * i, function()
-				if token ~= hud.messageToken then
-					return
-				end
-				star.Text = "★"
-				star.TextColor3 = Theme.star
-				Motion.tween(star, Motion.PRESS, { TextTransparency = 0 })
-				Motion.pop(star, 1.9)
-				if i == Stars.MAX then
-					Motion.flashText(star, Theme.star)
-				end
-			end)
-		end
+	end
+end
+
+-- Pop star `i` in gold.
+function Hud.lightStar(hud: Hud, i: number)
+	local star = hud.finishStars[i]
+	star.Text = "★"
+	star.TextColor3 = Theme.star
+	Motion.tween(star, Motion.PRESS, { TextTransparency = 0 })
+	Motion.pop(star, 1.9)
+	GlassFx.tap(star)
+	if i == Stars.MAX then
+		Motion.flashText(star, Theme.star)
+	end
+end
+
+-- Fill in a finish's stars one at a time over the finish message: earned ones pop in
+-- gold, the rest stay faint. Cleared by the next message.
+function Hud.showStars(hud: Hud, stars: number)
+	local token = hud.messageToken
+	Hud.dimStars(hud)
+	for i = 1, math.clamp(math.floor(stars), 0, Stars.MAX) do
+		task.delay(0.25 + 0.28 * i, function()
+			if token == hud.messageToken then
+				Hud.lightStar(hud, i)
+			end
+		end)
 	end
 end
 
