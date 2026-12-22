@@ -27,6 +27,12 @@ local Z = Config.Zone
 
 local MIN_AIR_TICKS = 4
 local LIP_GRAZE = 0.3
+-- Points between the wheels checked for an edge or corner coming up, centre first. Fine
+-- enough that a turning triangle's tip can't slip up between two of them.
+local BETWEEN_WHEELS = {
+	0, -0.125, 0.125, -0.25, 0.25, -0.375, 0.375, -0.5, 0.5,
+	-0.625, 0.625, -0.75, 0.75, -0.875, 0.875,
+}
 -- Touching a curve in the air is checked every this many studs of movement, so a fast
 -- fall can't jump through it.
 local SWEEP = 0.7
@@ -703,7 +709,7 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	end
 
 	-- Both wheels clear, but the edge or corner of something came up between them.
-	for _, u in { 0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75 } do
+	for _, u in BETWEEN_WHEELS do
 		local bx, by = s.x + hx * u, s.y + hy * u
 		local g = Track.heightAt(level, bx, timeOf(s), s.crumbled)
 		if g and by <= g - graze and by >= g - 4 then
