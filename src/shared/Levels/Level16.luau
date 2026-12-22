@@ -8,7 +8,7 @@ local LevelKit = require("../LevelKit")
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 100)
 LevelKit.shard(k, -50)
-LevelKit.hint(k, -60, "Amber track crumbles after you touch it. Keep moving!")
+LevelKit.hint(k, -60, "[Crumble] track crumbles after you touch it. Keep moving!")
 LevelKit.flat(k, 40)
 -- A flat crumbling bridge to get the feel of it.
 LevelKit.crumbleBridge(k, 96)

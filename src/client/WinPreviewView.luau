@@ -6,8 +6,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BikeView = require("./BikeView")
+local Skin = require("./Skin")
 local Theme = require("./Theme")
 local WinPreview = require(ReplicatedStorage.Shared.WinPreview)
+local World = require("./World")
 
 export type Rig = {
 	kind: string,
@@ -121,7 +123,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	frame.CurrentCamera = camera
 
 	-- A strip of track to stand on.
-	local ground = neon("Ground", Theme.track, world)
+	local ground = neon("Ground", World.colors.track, world)
 	ground.Size = Vector3.new(60, 0.25, 0.6)
 	ground.CFrame = CFrame.new(0, -0.125, 0)
 
@@ -134,7 +136,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		table.insert(flames, neon("Flame" .. i, FIRE, world))
 	end
 
-	local ring = neon("Ring", Theme.outline, world)
+	local ring = neon("Ring", World.colors.outline, world)
 	local shellParts: { { BasePart } } = {}
 	for i = 1, 3 do
 		local set: { BasePart } = {}
@@ -219,6 +221,10 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	}
 	setRide(rig, vehicleId)
 	WinPreviewView.show(rig, WinPreview.POSTER_T)
+	Skin.bind(function()
+		ground.Color = World.colors.track
+		ring.Color = World.colors.outline
+	end)
 	return rig
 end
 

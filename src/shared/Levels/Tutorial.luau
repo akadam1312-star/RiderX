@@ -140,7 +140,7 @@ local level: Types.LevelDef = {
 		{ x = 50, text = "Hold to speed up, let go to slow down. Feel the hills!" },
 		{ x = 200, text = "In the air, keep holding to flip. Let go to stop spinning." },
 		{ x = 350, text = "Land with both wheels lined up with the slope, or you crash" },
-		{ x = 620, text = "Grab the teal block to fill your PHASE meter" },
+		{ x = 620, text = "Grab the [giver] block to fill your PHASE meter" },
 		{
 			x = 780,
 			text = "Press SPACE to phase: you pass through spikes AND get a burst of speed",

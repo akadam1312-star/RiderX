@@ -22,9 +22,10 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Rings = require(ReplicatedStorage.Shared.Rings)
 local Sparks = require(ReplicatedStorage.Shared.Sparks)
-local Theme = require("./Theme")
+local Skin = require("./Skin")
+local World = require("./World")
 
-type Mote = { part: BasePart, x: number, y: number, z: number, phase: number, drift: number }
+type Mote = { part: BasePart, x: number, y: number, z: number, phase: number, drift: number, opacity: number }
 
 -- What the ride is doing this frame.
 export type Ride = {
@@ -59,16 +60,8 @@ local STREAK_SPEED = Config.Physics.maxSpeed + 2 -- only above the normal cap (p
 local STREAK_FULL = Config.Physics.phaseMaxSpeed
 local WHEEL_DROP = Config.Bike.wheelRadius -- from the bike's pivot down to the ground
 
-local TINTS: { [string]: Color3 } = {
-	cyan = Theme.outline,
-	white = Color3.new(1, 1, 1),
-	ice = Theme.shard,
-	teal = Theme.giver,
-	pink = Theme.hazardMoving,
-	streak = Theme.track,
-	phase = Theme.phaseBright,
-	red = Theme.hazardMoving,
-}
+-- What each spark and ring tint looks like; follows the skin that's on.
+local TINTS: { [string]: Color3 } = {}
 
 local folder: Folder? = nil
 local pool = Sparks.new(POOL_SIZE)
@@ -85,7 +78,7 @@ local flash = 0
 local flashedAt = -math.huge
 local edges: { Frame } = {}
 local edgeLevel = 0
-local edgeColor = Theme.outline
+local edgeColor = World.colors.outline
 local grindDebt = 0
 local streakDebt = 0
 local moverParts: { BasePart } = {}
@@ -159,6 +152,29 @@ local function buildVignette()
 	end
 end
 
+-- Put the skin's colours on the effects, and its kind of specks in the air.
+local function dress()
+	local c = World.colors
+	TINTS.cyan = c.outline
+	TINTS.white = Color3.new(1, 1, 1)
+	TINTS.ice = c.shard
+	TINTS.teal = c.giver
+	TINTS.pink = c.hazardMoving
+	TINTS.streak = c.track
+	TINTS.phase = c.phaseBright
+	TINTS.red = c.hazardMoving
+	edgeColor = c.outline
+	local look = World.motes()
+	for i, m in motes do
+		local s = look.min + (look.max - look.min) * hash(i, 1)
+		m.part.Size = Vector3.new(s, s * look.tall, s)
+		;(m.part :: Part).Shape = if look.round then Enum.PartType.Ball else Enum.PartType.Block
+		m.part.Color = World.rgb(look.colors[1 + math.floor(hash(i, 2) * #look.colors)])
+		m.opacity = look.opacity * (0.4 + 0.6 * hash(i, 3))
+		m.part.Transparency = 1 - m.opacity
+	end
+end
+
 function Fx.start()
 	if folder then
 		return
@@ -191,10 +207,6 @@ function Fx.start()
 	grade = cc
 	for i = 1, MOTE_COUNT do
 		local p = newStroke(f, `Mote{i}`)
-		local s = 0.18 + 0.22 * hash(i, 1)
-		p.Size = Vector3.new(s, s, s)
-		p.Color = if hash(i, 2) < 0.7 then Theme.glow else Theme.moverGlow
-		p.Transparency = 0.35 + 0.4 * hash(i, 3)
 		table.insert(motes, {
 			part = p,
 			x = (hash(i, 4) - 0.5) * MOTE_SPAN_X,
@@ -202,11 +214,13 @@ function Fx.start()
 			z = -20 - 30 * hash(i, 6), -- well behind the track: they slide past slower
 			phase = hash(i, 7) * 6.28,
 			drift = 0.6 + 1.2 * hash(i, 8),
+			opacity = 0,
 		})
 		table.insert(moverParts, p)
 		table.insert(moverFrames, CFrame.identity)
 	end
 	buildVignette()
+	Skin.bind(dress)
 end
 
 -- Lift the whole picture for an instant. Never twice in quick succession, and not at all
@@ -327,7 +341,7 @@ end
 function Fx.crash(x: number, y: number, vx: number, hit: Impact.Recipe)
 	burn(x, y, 0, 0, 14)
 	lift(hit.flash)
-	lightEdges(Theme.hazardMoving, 0.8)
+	lightEdges(World.colors.hazardMoving, 0.8)
 	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "white", width = 0.7, life = 0.5, transparency = 0.05 })
 	Rings.burst(ringPool, x, y, { to = hit.ring * 1.4, tint = "red", width = 0.4, life = 0.65, delay = 0.08, transparency = 0.2 })
 	Sparks.burst(pool, x, y, {
@@ -378,7 +392,7 @@ function Fx.phaseStart(x: number, y: number, vx: number, hit: Impact.Recipe)
 	local back = if vx >= 0 then math.pi else 0
 	burn(x, y, vx, 0, 8)
 	lift(hit.flash)
-	lightEdges(Theme.outline, 0.7)
+	lightEdges(World.colors.outline, 0.7)
 	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "cyan", vx = vx * CARRY, width = 0.5, life = 0.45, transparency = 0.1 })
 	Sparks.burst(pool, x, y, {
 		count = hit.sparks,
@@ -548,7 +562,7 @@ function Fx.update(dt: number, ride: Ride, camX: number, camY: number)
 		grindDebt = 0
 	end
 	if phasing then
-		edgeColor = edgeColor:Lerp(Theme.outline, 1 - math.exp(-EDGE_FADE * dt))
+		edgeColor = edgeColor:Lerp(World.colors.outline, 1 - math.exp(-EDGE_FADE * dt))
 	end
 	drawRings(dt)
 	drawFlash(dt, phasing)
@@ -567,11 +581,21 @@ function Fx.update(dt: number, ride: Ride, camX: number, camY: number)
 	end
 	-- Motes wrap round the camera so there are always some in view.
 	local t = os.clock()
+	local look = World.motes()
+	local calm = GuiService.ReducedMotionEnabled
+	local rise, wind = if calm then 0 else look.rise * t, if calm then 0 else look.wind * t
 	for i, m in motes do
-		local wx = camX + (m.x - camX) % MOTE_SPAN_X - MOTE_SPAN_X / 2
-		local bob = math.sin(t * 0.3 * m.drift + m.phase) * 2
-		local wy = camY + (m.y + bob - camY) % MOTE_SPAN_Y - MOTE_SPAN_Y / 2
-		moverFrames[i] = CFrame.new(wx, wy, m.z) * CFrame.Angles(t * 0.4 * m.drift, t * 0.3, m.phase)
+		local swing = t * 0.3 * m.drift + m.phase
+		-- Each at its own pace, so they don't move as one sheet.
+		local pace = 0.7 + 0.4 * m.drift
+		local wx = camX + (m.x + wind * pace + math.cos(swing * 1.3) * look.sway - camX) % MOTE_SPAN_X - MOTE_SPAN_X / 2
+		local wy = camY + (m.y + rise * pace + math.sin(swing) * look.sway - camY) % MOTE_SPAN_Y - MOTE_SPAN_Y / 2
+		local at = CFrame.new(wx, wy, m.z)
+		moverFrames[i] = if look.tumble then at * CFrame.Angles(t * 0.4 * m.drift, t * 0.3, m.phase) else at
+		if look.twinkle > 0 then
+			local lit = 0.5 + 0.5 * math.sin(t * 1.6 * m.drift + m.phase * 3)
+			m.part.Transparency = 1 - m.opacity * (1 - look.twinkle * lit)
+		end
 	end
 	workspace:BulkMoveTo(moverParts, moverFrames, Enum.BulkMoveMode.FireCFrameChanged)
 end
