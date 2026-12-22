@@ -24,8 +24,9 @@ export type Stat =
 	| "raceWins" -- races won (first place)
 	| "level" -- player level
 	| "rides" -- rides owned
+	| "eggs" -- menu secrets found (shared/EasterEggs)
 
-export type Category = "Flips" | "Landings" | "Phase" | "Levels" | "Infinite" | "Races" | "Collection"
+export type Category = "Flips" | "Landings" | "Phase" | "Levels" | "Infinite" | "Races" | "Collection" | "Secrets"
 
 export type Achievement = {
 	id: string,
@@ -40,10 +41,10 @@ export type Achievement = {
 export type Stats = { [string]: number }
 
 -- Stats that are counted by the server as runs happen and stored in the profile. The
--- rest (cleared, infinite, level, rides) are worked out from other profile data.
+-- rest (cleared, infinite, level, rides, eggs) are worked out from other profile data.
 Achievements.STORED_STATS = { "bestJump", "bestChain", "flips", "perfects", "phased", "phaseRun", "raceWins" }
 
-Achievements.CATEGORY_ORDER = { "Flips", "Landings", "Phase", "Levels", "Infinite", "Races", "Collection" } :: { Category }
+Achievements.CATEGORY_ORDER = { "Flips", "Landings", "Phase", "Levels", "Infinite", "Races", "Collection", "Secrets" } :: { Category }
 
 -- Goals for "clear every level" are filled in by the caller (the level count lives in
 -- LevelRegistry, which this module doesn't load so the client panel stays light).
@@ -83,6 +84,10 @@ local LIST: { Achievement } = {
 	{ id = "level10", name = "Rising Star", desc = "Reach player level 10", category = "Collection", stat = "level", goal = 10 },
 	{ id = "level25", name = "Veteran", desc = "Reach player level 25", category = "Collection", stat = "level", goal = 25 },
 	{ id = "rides10", name = "Collector", desc = "Own 10 rides", category = "Collection", stat = "rides", goal = 10 },
+	-- Secrets (menu Easter eggs, see shared/EasterEggs)
+	{ id = "egg1", name = "Nosy", desc = "Find a secret on the main menu", category = "Secrets", stat = "eggs", goal = 1 },
+	{ id = "egg5", name = "Egg Hunter", desc = "Find 5 secrets on the main menu", category = "Secrets", stat = "eggs", goal = 5, reward = "oddball" },
+	{ id = "eggAll", name = "Nothing Hidden", desc = "Find every secret on the main menu", category = "Secrets", stat = "eggs", goal = 6 },
 }
 
 local byId: { [string]: Achievement } = {}

@@ -48,6 +48,7 @@ do
 	table.insert(p.cleared, levelId)
 	p.settings.music = false
 	p.stars[levelId] = 2
+	table.insert(p.eggs, "wave")
 	local back = ProfileData.sanitize(ProfileData.toStored(p, nil))
 	ok("xp kept", back.xp == 1234)
 	ok("boxes opened kept", back.opened == 3)
@@ -60,6 +61,7 @@ do
 	ok("levels cleared kept", table.find(back.cleared, levelId) ~= nil)
 	ok("settings kept", back.settings.music == false)
 	ok("stars kept", back.stars[levelId] == 2)
+	ok("menu secrets kept", #back.eggs == 1 and back.eggs[1] == "wave")
 end
 
 -- Junk is dropped, never crashes.
@@ -73,6 +75,7 @@ do
 		settings = { music = "yes", unknownSetting = true },
 		stats = { notAStat = 4 },
 		stars = { nope = 3, [levelId] = 99 },
+		eggs = { "wave", "wave", "notAnEgg", 7 },
 	})
 	ok("NaN xp becomes 0", p.xp == 0)
 	ok("negative clamps to 0", p.opened == 0)
@@ -83,6 +86,7 @@ do
 	ok("bad settings dropped", next(p.settings) == nil)
 	ok("unknown stats dropped", next(p.stats) == nil)
 	ok("stars clamped, unknown level dropped", p.stars[levelId] == 3 and p.stars.nope == nil)
+	ok("unknown and repeated secrets dropped", #p.eggs == 1)
 	ok("non-table gives a new profile", ProfileData.sanitize("x").xp == 0)
 end
 
@@ -99,7 +103,11 @@ do
 	b.stats[stat] = 3
 	a.stars[levelId] = 3
 	b.stars[levelId] = 1
+	table.insert(a.eggs, "wave")
+	table.insert(b.eggs, "motes")
+	table.insert(b.eggs, "wave")
 	local m = ProfileData.merge(a, b)
+	ok("union menu secrets", #m.eggs == 2)
 	ok("best stars kept", m.stars[levelId] == 3)
 	ok("max xp", m.xp == 100)
 	ok("union rides", table.find(m.owned, otherRide) ~= nil)

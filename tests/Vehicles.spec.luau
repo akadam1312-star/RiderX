@@ -34,5 +34,5 @@ for _, v in Vehicles.LIST do
 		assert(v.price > 0, `{v.id}: needs a price`)
 	end
 end
-assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 3 and counts.Secret == 7, "rarity counts")
+assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 3 and counts.Secret == 8, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)

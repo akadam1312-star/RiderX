@@ -342,6 +342,7 @@ local SHADOW_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.85 })
 local NOVA_WHEELS = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 })
 local RIFT_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
 local KART_WHEELS = wheels({ x = -1.9, r = 0.6 }, { x = 1.9, r = 0.6 })
+local EGG_WHEELS = wheels({ x = -1.75, r = 0.62 }, { x = 1.75, r = 0.62 })
 
 local LIST: { Vehicle } = {
 	-- Common ---------------------------------------------------------------------------
@@ -1398,6 +1399,56 @@ local LIST: { Vehicle } = {
 				bar(-0.75, 0.1, -0.95, 0.75, 0.2, "dark"), -- seat back
 			},
 		}), rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15)),
+	},
+	{
+		id = "oddball",
+		name = "Oddball",
+		rarity = "Secret",
+		price = 0,
+		body = { 245, 240, 225 },
+		accent = { 255, 90, 190 },
+		-- A painted egg on wheels: a bubble car with a zigzag band and spots, and a
+		-- round window up top for the driver. Found by hunting the menu's secrets.
+		wheels = EGG_WHEELS,
+		solidWheels = true,
+		hub = "accent",
+		shapes = car(EGG_WHEELS, {
+			hull = {
+				hull(
+					"body",
+					{ -2.6, 1.1, -2.5, 1.54, -2.3, 1.84, -2.0, 2.1, -1.6, 2.31, -1.1, 2.47, -0.5, 2.55, 0.1, 2.54, 0.7, 2.46, 1.3, 2.29, 1.8, 2.07, 2.2, 1.81, 2.45, 1.54, 2.6, 1.1 },
+					{ -2.6, 1.1, -2.5, 0.66, -2.3, 0.36, -2.0, 0.1, -1.6, -0.11, -1.1, -0.27, -0.5, -0.33, 0.1, -0.33, 0.7, -0.26, 1.3, -0.09, 1.8, 0.13, 2.2, 0.39, 2.45, 0.66, 2.6, 1.1 }
+				),
+			},
+			panels = {
+				-- Shadow along the belly.
+				hull(
+					"shade",
+					{ -2.3, 0.44, -1.6, 0.1, -0.5, -0.02, 0.7, 0.04, 1.8, 0.3, 2.2, 0.52 },
+					{ -2.3, 0.36, -1.6, -0.11, -0.5, -0.33, 0.7, -0.26, 1.8, 0.13, 2.2, 0.39 }
+				),
+				add(line("accent", 0.13, { -2.35, 0.8, -1.95, 1.05, -1.55, 0.8, -1.15, 1.05, -0.75, 0.8, -0.35, 1.05, 0.05, 0.8, 0.45, 1.05, 0.85, 0.8, 1.25, 1.05, 1.65, 0.8, 2.05, 1.05, 2.4, 0.82 }), {
+					disc(-1.55, 0.35, 0.24, "accent"), -- spots
+					disc(-0.55, 0.22, 0.2, "accent"),
+					disc(0.55, 0.24, 0.24, "accent"),
+					disc(1.55, 0.42, 0.2, "accent"),
+					disc(-1.95, 1.55, 0.22, "accent"),
+					disc(-1.4, 1.85, 0.18, "accent"),
+				}),
+				line("shine", 0.07, { -2.05, 1.85, -1.6, 2.12, -1.15, 2.27 }), -- gleam on the shell
+			},
+			cabin = {
+				top = { -0.9, 2.21, -0.5, 2.25, 0.1, 2.24, 0.7, 2.16, 1.1, 2.06, 1.4, 1.94 },
+				bottom = { -0.9, 1.32, 1.4, 1.32 },
+			},
+			driver = { 0.35, 1.62 },
+			trim = {
+				bar(-0.95, 1.3, 1.45, 1.3, 0.08, "accent"), -- window rim
+				bar(2.38, 1.05, 2.55, 1.2, 0.13, "light"),
+				bar(-2.55, 1.0, -2.5, 1.3, 0.11, "tail"),
+				bar(-0.9, -0.2, 0.9, -0.2, 0.07, "accent"), -- glow strip
+			},
+		}),
 	},
 }
 
