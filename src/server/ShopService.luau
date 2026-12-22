@@ -10,6 +10,7 @@ local AchievementService = require("./AchievementService")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
+local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local Profiles = require("./Profiles")
 local Purchases = require("./Purchases")
 local Remotes = require("./Remotes")
@@ -105,6 +106,17 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		ShopService.sendProfile(player)
 		return
 	end
+	if action == "buySkin" or action == "equipSkin" then
+		if action == "buySkin" then
+			local s = HudSkins.forSale(vehicleId)
+			local ok, reason = Profiles.buySkin(player, vehicleId)
+			notice(player, if ok and s then `Unlocked {s.name}!` else reason or "Can't buy that")
+		else
+			Profiles.equipSkin(player, vehicleId) -- checks you own it
+		end
+		ShopService.sendProfile(player)
+		return
+	end
 	local v = Vehicles.get(vehicleId)
 	if not v then
 		return
@@ -137,6 +149,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 	unlockFx = function(player)
 		Profiles.debugUnlockAllFx(player)
 		return "All win animations unlocked"
+	end,
+	unlockSkins = function(player)
+		Profiles.debugUnlockAllSkins(player)
+		return "All GUI skins unlocked"
 	end,
 	xp500 = function(player)
 		Profiles.addXp(player, 500)

@@ -43,6 +43,8 @@ do
 	p.equipped = otherRide
 	table.insert(p.ownedFx, fx)
 	p.equippedFx = fx
+	table.insert(p.ownedSkins, "goop")
+	p.equippedSkin = "goop"
 	table.insert(p.achieved, ach)
 	p.stats[stat] = 9
 	table.insert(p.cleared, levelId)
@@ -57,6 +59,7 @@ do
 	ok("level shards kept", back.collected[levelId] ~= nil and back.collected[levelId][1] == 1)
 	ok("rides and equipped kept", table.find(back.owned, otherRide) ~= nil and back.equipped == otherRide)
 	ok("win animations kept", table.find(back.ownedFx, fx) ~= nil and back.equippedFx == fx)
+	ok("GUI skins kept", #back.ownedSkins == 1 and back.equippedSkin == "goop")
 	ok("achievements and stats kept", table.find(back.achieved, ach) ~= nil and back.stats[stat] == 9)
 	ok("levels cleared kept", table.find(back.cleared, levelId) ~= nil)
 	ok("settings kept", back.settings.music == false)
@@ -76,6 +79,8 @@ do
 		stats = { notAStat = 4 },
 		stars = { nope = 3, [levelId] = 99 },
 		eggs = { "wave", "wave", "notAnEgg", 7 },
+		ownedSkins = { "laser", "laser", "", "notASkin", 3 },
+		equippedSkin = "goop",
 	})
 	ok("NaN xp becomes 0", p.xp == 0)
 	ok("negative clamps to 0", p.opened == 0)
@@ -87,6 +92,8 @@ do
 	ok("unknown stats dropped", next(p.stats) == nil)
 	ok("stars clamped, unknown level dropped", p.stars[levelId] == 3 and p.stars.nope == nil)
 	ok("unknown and repeated secrets dropped", #p.eggs == 1)
+	ok("unknown, repeated and classic skins dropped", #p.ownedSkins == 1)
+	ok("a skin you don't own isn't equipped", p.equippedSkin == "")
 	ok("non-table gives a new profile", ProfileData.sanitize("x").xp == 0)
 end
 
@@ -106,7 +113,11 @@ do
 	table.insert(a.eggs, "wave")
 	table.insert(b.eggs, "motes")
 	table.insert(b.eggs, "wave")
+	table.insert(a.ownedSkins, "water")
+	table.insert(b.ownedSkins, "laser")
+	b.equippedSkin = "laser"
 	local m = ProfileData.merge(a, b)
+	ok("union skins, in-memory one on", #m.ownedSkins == 2 and m.equippedSkin == "laser")
 	ok("union menu secrets", #m.eggs == 2)
 	ok("best stars kept", m.stars[levelId] == 3)
 	ok("max xp", m.xp == 100)

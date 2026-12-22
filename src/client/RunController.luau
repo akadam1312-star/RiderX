@@ -98,6 +98,8 @@ type ProfileView = {
 	boxes: number,
 	ownedFx: { string },
 	equippedFx: string,
+	ownedSkins: { string },
+	equippedSkin: string,
 	achieved: { string },
 	stats: { [string]: number },
 	stars: { [string]: number }, -- best star rating per level
@@ -517,6 +519,8 @@ local function onProfile(data: unknown)
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
 		ownedFx = if typeof(d.ownedFx) == "table" then d.ownedFx else {},
 		equippedFx = if typeof(d.equippedFx) == "string" then d.equippedFx else "",
+		ownedSkins = if typeof(d.ownedSkins) == "table" then d.ownedSkins else {},
+		equippedSkin = if typeof(d.equippedSkin) == "string" then d.equippedSkin else "",
 		achieved = if typeof(d.achieved) == "table" then d.achieved else {},
 		stats = if typeof(d.stats) == "table" then d.stats else {},
 		stars = if typeof(d.stars) == "table" then d.stars else {},
@@ -529,6 +533,7 @@ local function onProfile(data: unknown)
 		-- Saved settings apply once on join; after that the client's own toggles lead.
 		Music.applySaved(d.settings)
 	end
+	Hud.setSkin(hud, view.equippedSkin)
 	Hud.setShards(hud, view.shards)
 	Hud.setXp(hud, view.xp)
 	Hud.setLevelStars(hud, view.stars)

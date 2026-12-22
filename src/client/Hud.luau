@@ -8,14 +8,16 @@ local TweenService = game:GetService("TweenService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
+local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local GlassFx = require("./GlassFx")
 local Motion = require("./Motion")
+local PhaseBar = require("./PhaseBar")
+local Skin = require("./Skin")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
-local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
 -- The two running totals, bottom left.
 export type Counter = "shards" | "xp"
@@ -32,10 +34,8 @@ export type Hud = {
 	flipOffset: Vector2, -- smoothed screen position of the counter
 	flipFades: { Tween },
 	meter: Frame,
-	meterStroke: UIStroke,
-	meterFill: Frame,
+	phaseBar: PhaseBar.PhaseBar, -- draws the meter in the look of the GUI skin
 	meterLabel: TextLabel,
-	meterShown: number, -- what the bar shows; it chases the real meter
 	meterWasFull: boolean,
 	message: TextLabel,
 	subMessage: TextLabel,
@@ -101,6 +101,19 @@ Hud.formatTime = formatTime
 local NOTICE_HOME = UDim2.fromScale(0.5, 0.28)
 local PANEL_HOME = UDim2.fromScale(0.5, 0.5)
 
+-- Buttons that wear the GUI skin's colours.
+function Hud.skinButton(b: TextButton)
+	Skin.bind(function(colors)
+		b.BackgroundColor3 = colors.button
+		for _, child in b:GetChildren() do
+			-- Not the outline round its letters (TextOutline looks after that).
+			if child:IsA("UIStroke") and child.Name ~= "TextOutline" then
+				(child :: UIStroke).Color = colors.edge
+			end
+		end
+	end)
+end
+
 -- A dark glass panel in the middle of the screen, hidden until Hud.openPanel.
 local function panelFrame(gui: ScreenGui, name: string): Frame
 	local f = Instance.new("Frame")
@@ -108,7 +121,6 @@ local function panelFrame(gui: ScreenGui, name: string): Frame
 	f.Size = UDim2.fromScale(0.6, 0.7)
 	f.Position = PANEL_HOME
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.BackgroundColor3 = Color3.fromRGB(0, 10, 13)
 	f.BackgroundTransparency = 0.05
 	f.Active = true -- clicks on the panel don't reach what's under it
 	f.Visible = false
@@ -121,9 +133,14 @@ local function panelFrame(gui: ScreenGui, name: string): Frame
 	corner.Parent = f
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "Edge"
-	stroke.Color = Theme.track
 	stroke.Thickness = 2
 	stroke.Parent = f
+	Skin.bind(function(colors)
+		f.BackgroundColor3 = colors.panel
+		if not stroke:FindFirstChildOfClass("UIGradient") then
+			stroke.Color = colors.edge -- once it has its running light, that sets the colour
+		end
+	end)
 	return f
 end
 
@@ -245,7 +262,9 @@ function Hud.new(isTouch: boolean): Hud
 	flips.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 	-- Its own stroke, because it fades with the counter; TextOutline leaves it alone.
 	local flipStroke = Instance.new("UIStroke")
-	flipStroke.Color = Theme.textStroke
+	Skin.bind(function(colors)
+		flipStroke.Color = colors.outline
+	end)
 	flipStroke.Parent = flips
 	local flipScale = Instance.new("UIScale")
 	flipScale.Parent = flips
@@ -259,29 +278,19 @@ function Hud.new(isTouch: boolean): Hud
 	popup.Rotation = -6
 	popup.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 
-	-- Phase meter
+	-- Phase meter. A see-through frame of the bar's size; PhaseBar draws in and around it.
 	local meter = Instance.new("Frame")
 	meter.Name = "PhaseMeter"
-	meter.Size = UDim2.new(0.3, 0, 0.025, 0)
-	meter.Position = UDim2.fromScale(0.5, 0.93)
+	meter.Size = UDim2.new(0.3, 0, 0.034, 0)
+	meter.Position = UDim2.fromScale(0.5, 0.935)
 	meter.AnchorPoint = Vector2.new(0.5, 0.5)
-	meter.BackgroundColor3 = Color3.fromRGB(10, 25, 30)
-	meter.BorderSizePixel = 0
+	meter.BackgroundTransparency = 1
 	meter.Parent = gui
-	local meterStroke = Instance.new("UIStroke")
-	meterStroke.Color = Theme.giver
-	meterStroke.Thickness = 2
-	meterStroke.Parent = meter
-	local meterFill = Instance.new("Frame")
-	meterFill.Name = "Fill"
-	meterFill.Size = UDim2.fromScale(0, 1)
-	meterFill.BackgroundColor3 = Theme.giver
-	meterFill.BorderSizePixel = 0
-	meterFill.Parent = meter
 	local meterLabel = label(gui, {
 		name = "PhaseLabel",
-		size = UDim2.new(0.3, 0, 0.03, 0),
-		position = UDim2.fromScale(0.5, 0.895),
+		-- Above the reach of the tallest skin (BarArt.REACH).
+		size = UDim2.new(0.3, 0, 0.028, 0),
+		position = UDim2.fromScale(0.5, 0.853),
 		anchor = Vector2.new(0.5, 0.5),
 		text = if isTouch then "PHASE" else "PHASE  [SPACE]",
 	})
@@ -325,7 +334,7 @@ function Hud.new(isTouch: boolean): Hud
 	local hint = label(gui, {
 		name = "Hint",
 		size = UDim2.new(0.7, 0, 0.04, 0),
-		position = UDim2.fromScale(0.5, 0.84),
+		position = UDim2.fromScale(0.5, 0.812),
 		anchor = Vector2.new(0.5, 0.5),
 		text = "",
 	})
@@ -349,10 +358,15 @@ function Hud.new(isTouch: boolean): Hud
 	corner.CornerRadius = UDim.new(0.5, 0)
 	corner.Parent = phaseButton
 	local buttonStroke = Instance.new("UIStroke")
-	buttonStroke.Color = Theme.giver
 	buttonStroke.Thickness = 3
 	buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	buttonStroke.Parent = phaseButton
+	Skin.bind(function(colors)
+		local classic = Skin.id() == HudSkins.CLASSIC
+		phaseButton.BackgroundColor3 = if classic then Color3.fromRGB(0, 60, 55) else colors.button:Lerp(colors.edge, 0.3)
+		buttonStroke.Color = if classic then Theme.giver else colors.outline
+		xpFill.BackgroundColor3 = if classic then Color3.new(1, 1, 1) else colors.outline:Lerp(Color3.new(1, 1, 1), 0.35)
+	end)
 	local padding = Instance.new("UIPadding")
 	padding.PaddingLeft = UDim.new(0.18, 0)
 	padding.PaddingRight = UDim.new(0.18, 0)
@@ -364,7 +378,6 @@ function Hud.new(isTouch: boolean): Hud
 	levelsButton.Size = UDim2.new(0.1, 0, 0.045, 0)
 	levelsButton.Position = UDim2.fromScale(0.98, 0.145)
 	levelsButton.AnchorPoint = Vector2.new(1, 0)
-	levelsButton.BackgroundColor3 = Color3.fromRGB(0, 30, 34)
 	levelsButton.BackgroundTransparency = 0.3
 	levelsButton.Text = "LEVELS"
 	levelsButton.TextColor3 = Theme.text
@@ -372,7 +385,6 @@ function Hud.new(isTouch: boolean): Hud
 	levelsButton.TextScaled = true
 	levelsButton.Parent = gui
 	local levelsStroke = Instance.new("UIStroke")
-	levelsStroke.Color = Theme.track
 	levelsStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	levelsStroke.Parent = levelsButton
 	local levelsPad = Instance.new("UIPadding")
@@ -381,6 +393,7 @@ function Hud.new(isTouch: boolean): Hud
 	levelsPad.Parent = levelsButton
 	Motion.centre(levelsButton)
 	Motion.button(levelsButton)
+	Hud.skinButton(levelsButton)
 
 	local levelPanel = panelFrame(gui, "LevelPanel")
 	levelPanel.Size = UDim2.fromScale(0.62, 0.74)
@@ -408,10 +421,8 @@ function Hud.new(isTouch: boolean): Hud
 		flipOffset = Vector2.zero,
 		flipFades = {},
 		meter = meter,
-		meterStroke = meterStroke,
-		meterShown = 0,
+		phaseBar = PhaseBar.new(meter),
 		meterWasFull = false,
-		meterFill = meterFill,
 		meterLabel = meterLabel,
 		message = message,
 		subMessage = subMessage,
@@ -451,7 +462,12 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	else
 		hud.best.Text = if bestTicks then `BEST {formatTime(bestTicks)}` else ""
 	end
+	local now = os.clock()
+	local dt = math.min(now - hud.lastUpdate, 0.1)
+	hud.lastUpdate = now
 	if not state then
+		-- No run yet: an empty bar.
+		PhaseBar.update(hud.phaseBar, 0, false, false, dt, Motion.reduced())
 		return
 	end
 	-- The score sits top centre; in infinite it's the point of the mode, so it's bigger.
@@ -476,27 +492,17 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 
 	local phasing = state.phaseTime > 0
 	local fill = if phasing then state.phaseTime / Config.Phase.duration else state.meter
-	local now = os.clock()
-	hud.meterShown = UiMotion.approach(hud.meterShown, fill, 14, now - hud.lastUpdate)
-	hud.lastUpdate = now
-	hud.meterFill.Size = UDim2.fromScale(hud.meterShown, 1)
 	local full = state.meter >= 1 and not phasing
 	local pulse = 0.5 + 0.5 * math.sin(now * 8)
-	hud.meterFill.BackgroundColor3 = if phasing
-		then Theme.phaseBright
-		elseif full then Theme.giver:Lerp(Theme.phaseBright, pulse * 0.5)
-		else Theme.glow
+	PhaseBar.update(hud.phaseBar, fill, full, phasing, dt, Motion.reduced())
 	if full and not hud.meterWasFull then
 		Motion.pop(hud.meterLabel, 1.4)
 		Motion.flashText(hud.meterLabel)
-		Motion.sheen(hud.meter)
 	end
 	hud.meterWasFull = full
-	-- Ready to phase: the edge breathes. Phasing: it stays lit.
-	local lit = if phasing then 1 elseif full then pulse else 0
-	hud.meterStroke.Color = Theme.giver:Lerp(Theme.phaseBright, lit * 0.7)
-	hud.meterStroke.Thickness = 2 + 1.5 * lit
 	if hud.isTouch then
+		-- Ready to phase: the button's edge breathes. Phasing: it stays lit.
+		local lit = if phasing then 1 elseif full then pulse else 0
 		hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
 		hud.phaseStroke.Thickness = 3 + 2 * lit
 		Motion.scaleOf(hud.phaseButton).Scale = if phasing then 0.94 elseif full then 1 + 0.04 * pulse else 1
@@ -704,6 +710,7 @@ function Hud.topButton(hud: Hud, name: string, text: string, row: number): TextB
 	b.Position = hud.levelsButton.Position + UDim2.fromScale(0, row * 0.055)
 	b.Parent = hud.gui
 	Motion.button(b)
+	Hud.skinButton(b)
 	return b
 end
 
@@ -753,6 +760,42 @@ local function slideAway(hud: Hud, panel: Frame, to: UDim2)
 	Motion.tween(panel, info, { Position = to }).Completed:Once(done)
 end
 
+-- Start the light running round a panel's edge, in the skin's colours.
+local function runEdge(hud: Hud, panel: Frame)
+	local loop = hud.edgeLoops[panel]
+	if not loop then
+		local edge = panel:FindFirstChild("Edge") :: UIStroke
+		loop = Motion.runningEdge(edge, Skin.colors().edge, Skin.colors().bright, 5)
+		hud.edgeLoops[panel] = loop
+	end
+	loop:Play()
+end
+
+-- Put a GUI skin on: the phase bar and everything bound to client/Skin.
+function Hud.setSkin(hud: Hud, id: string)
+	if not HudSkins.get(id) or hud.phaseBar.skinId == id then
+		return
+	end
+	hud.phaseBar.skinId = id
+	Skin.set(id)
+	-- The running lights have their colours baked in, so make new ones.
+	for panel, loop in hud.edgeLoops do
+		loop:Cancel()
+		local edge = panel:FindFirstChild("Edge") :: UIStroke
+		local light = edge:FindFirstChildOfClass("UIGradient")
+		if light then
+			light:Destroy()
+		end
+		edge.Color = Skin.colors().edge
+	end
+	table.clear(hud.edgeLoops)
+	for _, panel in Hud.panels(hud) do
+		if Hud.isPanelOpen(panel) and not Motion.reduced() then
+			runEdge(hud, panel)
+		end
+	end
+end
+
 -- Panels rise from below. Going from one straight to another pushes the old one out to
 -- the left while the new one follows it in from the right.
 function Hud.openPanel(hud: Hud, panel: Frame)
@@ -776,13 +819,7 @@ function Hud.openPanel(hud: Hud, panel: Frame)
 	end
 	panel.Position = if swap then UDim2.fromScale(1.6, 0.5) else UDim2.fromScale(0.5, 1.5)
 	Motion.tween(panel, Motion.SLIDE, { Position = PANEL_HOME })
-	local loop = hud.edgeLoops[panel]
-	if not loop then
-		local edge = panel:FindFirstChild("Edge") :: UIStroke
-		loop = Motion.runningEdge(edge, Theme.track, Color3.fromRGB(190, 250, 255), 5)
-		hud.edgeLoops[panel] = loop
-	end
-	loop:Play()
+	runEdge(hud, panel)
 end
 
 -- Close every panel.

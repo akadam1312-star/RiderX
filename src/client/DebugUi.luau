@@ -1,12 +1,13 @@
 --!strict
 -- Debug menu. The button only shows when the server says this player is a debug
 -- user (adam's account, or anyone in Studio); the server checks every action again.
--- A few buttons are client-only previews (win animations, loot box openings) that
+-- A few buttons are client-only previews (win animations, GUI skins, loot boxes) that
 -- change nothing on the server.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hud = require("./Hud")
+local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Remotes = require("./Remotes")
 local Theme = require("./Theme")
@@ -27,6 +28,7 @@ local ACTIONS: { Action } = {
 	{ id = "xp500", label = "+500 XP (LOOT BOXES)" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
 	{ id = "unlockFx", label = "UNLOCK ALL WIN ANIMATIONS" },
+	{ id = "unlockSkins", label = "UNLOCK ALL GUI SKINS" },
 	{ id = "achieveNext", label = "UNLOCK NEXT ACHIEVEMENT" },
 	{ id = "achieveAll", label = "UNLOCK ALL ACHIEVEMENTS" },
 	{ id = "resetAchievements", label = "RESET ACHIEVEMENTS" },
@@ -61,8 +63,8 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	local panel = Hud.panel(hud, "DebugPanel")
 	panel.Size = UDim2.fromScale(0.46, 0.62)
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromScale(0.46, 0.1)
-	grid.CellPadding = UDim2.fromScale(0.03, 0.03)
+	grid.CellSize = UDim2.fromScale(0.46, 0.09)
+	grid.CellPadding = UDim2.fromScale(0.03, 0.025)
 	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	grid.VerticalAlignment = Enum.VerticalAlignment.Center
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
@@ -108,6 +110,13 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 		cb.playWin(WIN_ORDER[winIndex])
 		winIndex = winIndex % #WIN_ORDER + 1
 		self.Text = winLabel(WIN_ORDER[winIndex])
+	end)
+	-- Puts each skin on in turn, until the next profile update puts yours back.
+	local skinIndex = 2
+	add(`TRY SKIN: {string.upper(HudSkins.LIST[2].name)}`, function(self)
+		Hud.setSkin(hud, HudSkins.LIST[skinIndex].id)
+		skinIndex = skinIndex % #HudSkins.LIST + 1
+		self.Text = `TRY SKIN: {string.upper(HudSkins.LIST[skinIndex].name)}`
 	end)
 	local boxIndex = 1
 	add(`TEST LOOT BOX: {BOX_PREVIEWS[1].label}`, function(self)

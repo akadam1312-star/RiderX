@@ -1,5 +1,5 @@
 --!strict
--- The shop, in the same neon glass look as the main menu. Two tabs:
+-- The shop, in the same neon glass look as the main menu. Three tabs:
 --   RIDES           every ride with a live 3D preview. The stock rotates every 10 minutes
 --                   (same for everyone): rides in stock come first, highlighted indigo,
 --                   and can be bought with shards; owned rides can always be ridden.
@@ -9,6 +9,7 @@
 --                   your own ride while the cursor is over the card (tap the window on
 --                   touch screens). Buying and equipping is its own button, so watching
 --                   a preview never spends shards.
+--   GUI SKINS       looks for the phase bar and the rest of the GUI (client/SkinCards).
 -- GET SHARDS (Robux packs) sits in the header. The server decides; this only asks and
 -- shows the profile it sends back.
 
@@ -24,6 +25,7 @@ local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local ShardsUi = require("./ShardsUi")
 local ShopStock = require(ReplicatedStorage.Shared.ShopStock)
+local SkinCards = require("./SkinCards")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -37,9 +39,11 @@ export type View = {
 	boxes: number,
 	ownedFx: { string },
 	equippedFx: string,
+	ownedSkins: { string },
+	equippedSkin: string,
 }
 
-type Tab = "rides" | "win"
+type Tab = "rides" | "win" | "skins"
 
 type Mystery = {
 	frame: Frame,
@@ -102,12 +106,14 @@ local lastView: View? = nil
 local shownWindow = -1
 local previewRide = Vehicles.STARTER_ID
 local tabButtons: { [Tab]: TextButton } = {}
-local tabPages: { [Tab]: { GuiObject } } = { rides = {}, win = {} }
+local tabPages: { [Tab]: { GuiObject } } = { rides = {}, win = {}, skins = {} }
 local currentTab: Tab = "rides"
+local skinCards: SkinCards.SkinCards? = nil
 local tabMarker: Frame? = nil -- the bright line under the open tab
 local TABS: { { id: Tab, label: string, x: number, w: number } } = {
-	{ id = "rides", label = "RIDES", x = 0.03, w = 0.17 },
-	{ id = "win", label = "WIN ANIMATIONS", x = 0.215, w = 0.3 },
+	{ id = "rides", label = "RIDES", x = 0.03, w = 0.12 },
+	{ id = "win", label = "WIN ANIMATIONS", x = 0.165, w = 0.25 },
+	{ id = "skins", label = "GUI SKINS", x = 0.43, w = 0.16 },
 }
 
 local function rgb(c: { number }): Color3
@@ -244,7 +250,7 @@ local function setTab(tab: Tab)
 		for _, g in tabPages[t] do
 			g.Visible = on
 			if on and switched then
-				Motion.slideIn(g, UDim2.fromScale(if tab == "win" then 0.06 else -0.06, 0))
+				Motion.slideIn(g, UDim2.fromScale(if tab == "rides" then -0.06 else 0.06, 0))
 			end
 		end
 	end
@@ -254,6 +260,10 @@ local function setTab(tab: Tab)
 		c.t = 0
 		c.badge.Visible = true
 		WinPreviewView.show(c.rig, 0)
+	end
+	local skins = skinCards
+	if skins then
+		SkinCards.stop(skins)
 	end
 end
 
@@ -607,7 +617,7 @@ function ShopUi.build(hud: Hud.Hud)
 	tabMarker = marker
 
 	-- RIDES: restock timer, loot boxes, the grid.
-	restock = quiet(panel, "Restock", "", UDim2.fromScale(0.22, 0.032), UDim2.fromScale(0.535, 0.14), SUB_TEXT)
+	restock = quiet(panel, "Restock", "", UDim2.fromScale(0.15, 0.032), UDim2.fromScale(0.605, 0.14), SUB_TEXT)
 	;(restock :: TextLabel).TextXAlignment = Enum.TextXAlignment.Right
 	local open = button(
 		panel,
@@ -676,9 +686,9 @@ function ShopUi.build(hud: Hud.Hud)
 	local hint = quiet(
 		panel,
 		"Hint",
-		"HOVER A CARD TO WATCH IT  ·  TAP ON TOUCH  ·  SCROLL FOR MORE",
-		UDim2.fromScale(0.44, 0.03),
-		UDim2.fromScale(0.535, 0.141),
+		"HOVER TO WATCH  ·  TAP ON TOUCH",
+		UDim2.fromScale(0.365, 0.03),
+		UDim2.fromScale(0.61, 0.141),
 		SUB_TEXT
 	)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
@@ -719,6 +729,20 @@ function ShopUi.build(hud: Hud.Hud)
 		buildFxCard(fxGrid, a, i)
 	end
 	tabPages.win = { hint, fxGrid }
+
+	-- GUI SKINS.
+	local skins = SkinCards.new(panel, true)
+	skinCards = skins
+	local skinHint = quiet(
+		panel,
+		"SkinHint",
+		"RESTYLES THE PHASE BAR AND THE WHOLE GUI",
+		UDim2.fromScale(0.365, 0.03),
+		UDim2.fromScale(0.61, 0.141),
+		SUB_TEXT
+	)
+	skinHint.TextXAlignment = Enum.TextXAlignment.Right
+	tabPages.skins = { skinHint, skins.scroll }
 	setTab("rides")
 
 	topButton.Activated:Connect(function()
@@ -741,6 +765,7 @@ function ShopUi.build(hud: Hud.Hud)
 			table.insert(wins, c.frame)
 		end
 		Motion.cascade(wins, UDim2.fromScale(0, 0.3))
+		SkinCards.cascade(skins)
 	end)
 	panel:GetAttributeChangedSignal("Open"):Connect(function()
 		if Hud.isPanelOpen(panel) then
@@ -755,6 +780,7 @@ function ShopUi.build(hud: Hud.Hud)
 				stopPreview(c)
 			end
 		end
+		SkinCards.stop(skins)
 	end)
 
 	-- Play the previews that are on, and keep the restock countdown going.
@@ -789,6 +815,9 @@ function ShopUi.build(hud: Hud.Hud)
 					WinPreviewView.show(c.rig, c.t)
 				end
 			end
+		end
+		if panel.Visible and currentTab == "skins" then
+			SkinCards.step(skins, dt)
 		end
 		acc += dt
 		if acc < 0.25 then
@@ -827,6 +856,11 @@ function ShopUi.refresh(view: View)
 	if open then
 		open.Text = if view.boxes > 0 then `OPEN LOOT BOX ({view.boxes})` else "NO LOOT BOXES"
 		open.TextTransparency = if view.boxes > 0 then 0 else 0.5
+	end
+
+	local skins = skinCards
+	if skins then
+		SkinCards.refresh(skins, view)
 	end
 
 	-- Win animations preview on the ride you're riding.

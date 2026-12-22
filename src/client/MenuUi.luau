@@ -22,6 +22,7 @@ local Motion = require("./Motion")
 local Music = require("./Music")
 local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
+local Skin = require("./Skin")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
@@ -67,7 +68,7 @@ local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 local PANEL_BUTTONS = {
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel" },
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel" },
-	{ text = "SHOP", sub = "Rides and win animations", panel = "ShopPanel" },
+	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel" },
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel" },
 	{ text = "ACHIEVEMENTS", sub = "Unlock the secret rides", panel = "AchievementsPanel" },
 }
@@ -222,7 +223,6 @@ local function card(
 	corner.Parent = b
 	local edge = Instance.new("UIStroke")
 	edge.Name = "Edge"
-	edge.Color = if hero then Theme.outline else Theme.track
 	edge.Thickness = if hero then 2 else 1.5
 	edge.Transparency = if hero then 0 else EDGE_IDLE
 	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -239,7 +239,6 @@ local function card(
 	local spot = Instance.new("Frame")
 	spot.Name = "Spot"
 	spot.Size = UDim2.fromScale(1, 1)
-	spot.BackgroundColor3 = Theme.outline
 	spot.BackgroundTransparency = 1
 	spot.BorderSizePixel = 0
 	spot.ZIndex = 3
@@ -258,7 +257,6 @@ local function card(
 	local bar = Instance.new("Frame")
 	bar.Name = "Bar"
 	bar.Size = UDim2.new(0, if hero then 6 else 4, 1, 0)
-	bar.BackgroundColor3 = Theme.outline
 	bar.BackgroundTransparency = if hero then 0 else 0.35
 	bar.BorderSizePixel = 0
 	bar.ZIndex = 4
@@ -303,7 +301,6 @@ local function card(
 	arrow.BackgroundTransparency = 1
 	arrow.Font = FONT
 	arrow.Text = ">"
-	arrow.TextColor3 = Theme.outline
 	arrow.TextTransparency = if hero then 0.2 else 1
 	arrow.TextScaled = true
 	arrow.Size = UDim2.fromScale(0.08, 0.5)
@@ -311,9 +308,16 @@ local function card(
 	arrow.ZIndex = 4
 	arrow.Parent = b
 	local arrowStroke = Instance.new("UIStroke")
-	arrowStroke.Color = Theme.outline
 	arrowStroke.Transparency = 1
 	arrowStroke.Parent = arrow
+
+	Skin.bind(function(colors)
+		edge.Color = if hero then colors.outline else colors.edge
+		spot.BackgroundColor3 = colors.outline
+		bar.BackgroundColor3 = colors.outline
+		arrow.TextColor3 = colors.outline
+		arrowStroke.Color = colors.outline
+	end)
 
 	local function hover(on: boolean)
 		TweenService:Create(b, QUICK, { BackgroundColor3 = if on then lit else idle }):Play()
@@ -946,7 +950,6 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	divider.Name = "Divider"
 	divider.Size = UDim2.new(0, 2, 0.84, 0)
 	divider.Position = UDim2.fromScale(0.375, 0.08)
-	divider.BackgroundColor3 = Theme.track
 	divider.BorderSizePixel = 0
 	divider.ZIndex = 2
 	divider.Parent = frame
@@ -958,6 +961,9 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	dividerFade.Parent = divider
+	Skin.bind(function(colors)
+		divider.BackgroundColor3 = colors.edge
+	end)
 	dividerFrame = divider
 	for i = 1, WAVE_TICKS do
 		local tick = Instance.new("Frame")
@@ -1114,6 +1120,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	Motion.centre(menuButton)
 	menuButton.Parent = hud.gui
 	Motion.button(menuButton)
+	Hud.skinButton(menuButton)
 	menuButton.Activated:Connect(function()
 		cb.menu()
 	end)

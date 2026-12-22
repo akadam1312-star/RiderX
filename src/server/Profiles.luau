@@ -17,6 +17,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
+local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -39,6 +40,8 @@ export type ProfileView = {
 	boxes: number, -- loot boxes ready to open
 	ownedFx: { string },
 	equippedFx: string,
+	ownedSkins: { string },
+	equippedSkin: string,
 	achieved: { string },
 	stats: { [string]: number }, -- every achievement stat, stored and derived
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
@@ -154,6 +157,12 @@ function Profiles.balance(p: Profile, userId: number): number
 		local a = WinAnims.get(id)
 		if a then
 			total -= a.price
+		end
+	end
+	for _, id in p.ownedSkins do
+		local s = HudSkins.get(id)
+		if s then
+			total -= s.price
 		end
 	end
 	return total
@@ -411,6 +420,50 @@ function Profiles.debugUnlockAllFx(player: Player)
 	Profiles.save(player)
 end
 
+-- Buy a GUI skin (and equip it). Returns (ok, reason).
+function Profiles.buySkin(player: Player, id: string): (boolean, string?)
+	local p = profiles[player]
+	local s = HudSkins.forSale(id)
+	if not p then
+		return false, "Profile still loading"
+	elseif not s then
+		return false, "Unknown skin"
+	elseif table.find(p.ownedSkins, id) then
+		return false, "Already owned"
+	elseif Profiles.balance(p, player.UserId) < s.price then
+		return false, "Not enough shards"
+	end
+	table.insert(p.ownedSkins, id)
+	p.equippedSkin = id
+	Profiles.save(player)
+	return true, nil
+end
+
+-- Equip an owned GUI skin, or "" for the classic look.
+function Profiles.equipSkin(player: Player, id: string): boolean
+	local p = profiles[player]
+	if not p or (id ~= HudSkins.CLASSIC and not table.find(p.ownedSkins, id)) then
+		return false
+	end
+	p.equippedSkin = id
+	Profiles.save(player)
+	return true
+end
+
+function Profiles.debugUnlockAllSkins(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	for _, s in HudSkins.LIST do
+		if s.id ~= HudSkins.CLASSIC and not table.find(p.ownedSkins, s.id) then
+			p.bonus = math.min(p.bonus + s.price, MAX_BONUS)
+			table.insert(p.ownedSkins, s.id)
+		end
+	end
+	Profiles.save(player)
+end
+
 function Profiles.equip(player: Player, vehicleId: string): boolean
 	local p = profiles[player]
 	if not p or not table.find(p.owned, vehicleId) then
@@ -460,6 +513,10 @@ function Profiles.debugResetShards(player: Player)
 	for _, id in p.ownedFx do
 		local a = WinAnims.get(id)
 		spent += if a then a.price else 0
+	end
+	for _, id in p.ownedSkins do
+		local s = HudSkins.get(id)
+		spent += if s then s.price else 0
 	end
 	spent = math.max(0, spent - boxShards - Purchases.total(player.UserId))
 	p.epoch += 1
@@ -642,6 +699,8 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		boxes = Profiles.boxesReady(p),
 		ownedFx = table.clone(p.ownedFx),
 		equippedFx = p.equippedFx,
+		ownedSkins = table.clone(p.ownedSkins),
+		equippedSkin = p.equippedSkin,
 		achieved = table.clone(p.achieved),
 		stats = Profiles.stats(p),
 		settings = settingsView(p),
