@@ -39,6 +39,21 @@ function UiMotion.flicker(t: number): number
 	return 1
 end
 
+-- The "?" on a hidden ride: it sways and bobs, and every few seconds gives an excited
+-- shake with a little hop. Returns degrees turned, height (1 = the top of a hop) and
+-- brightness 0..1. Smooth from start to end, so it can start at any `t` >= 0.
+local SHAKE_EVERY = 3.6
+local SHAKE_SECONDS = 0.8
+
+function UiMotion.mystery(t: number): (number, number, number)
+	local p = math.min(1, (t % SHAKE_EVERY) / SHAKE_SECONDS)
+	local fade = (1 - p) * (1 - p)
+	local turn = 7 * math.sin(t * 1.7) + 20 * fade * math.sin(p * math.pi * 6)
+	local height = 0.3 * math.sin(t * 2.6) + 0.7 * math.sin(p * math.pi)
+	local glow = 0.4 + 0.25 * math.sin(t * 2.2) + 0.35 * math.sin(p * math.pi)
+	return turn, height, glow
+end
+
 -- Follows music by ear: feed it the loudness every frame. `level` is how loud it is
 -- compared with the loudest lately (0..1), and `glow` jumps to 1 on a beat and dies away.
 export type Beat = { peak: number, slow: number, level: number, glow: number }
