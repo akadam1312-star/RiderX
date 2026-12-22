@@ -27,6 +27,13 @@ export type Shape = {
 	round: number, -- corner radius in pixels
 	rot: number, -- degrees
 	ring: number, -- line thickness of a hollow shape, 0 = filled
+	-- A filled shape can fade from the colour above to a second one: 0 = plain, 1 = left to
+	-- right, 2 = top to bottom (both before it's turned by `rot`).
+	grad: number,
+	r2: number,
+	g2: number,
+	b2: number,
+	alpha2: number,
 }
 
 export type Canvas = { shapes: { Shape }, count: number }
@@ -73,7 +80,7 @@ local function put(c: Canvas, x: number, y: number, w: number, h: number, color:
 	c.count = n
 	local s = c.shapes[n]
 	if not s then
-		s = { x = 0, y = 0, w = 0, h = 0, r = 0, g = 0, b = 0, alpha = 1, round = 0, rot = 0, ring = 0 }
+		s = { x = 0, y = 0, w = 0, h = 0, r = 0, g = 0, b = 0, alpha = 1, round = 0, rot = 0, ring = 0, grad = 0, r2 = 0, g2 = 0, b2 = 0, alpha2 = 1 }
 		c.shapes[n] = s
 	end
 	s.x, s.y = x, y
@@ -84,7 +91,18 @@ local function put(c: Canvas, x: number, y: number, w: number, h: number, color:
 	s.round = max(0, min(round or 0, s.w / 2, s.h / 2))
 	s.rot = rot or 0
 	s.ring = 0
+	s.grad = 0
 	return s
+end
+
+-- Make a filled shape fade from one colour and strength to another, along its length or
+-- (`down`) from top to bottom. One faded shape does the work of a row of plain ones.
+local function shade(s: Shape?, from: Rgb, alpha: number, to: Rgb, alpha2: number, down: boolean?)
+	if s then
+		s.r, s.g, s.b, s.alpha = from[1], from[2], from[3], math.clamp(alpha, 0, 1)
+		s.r2, s.g2, s.b2, s.alpha2 = to[1], to[2], to[3], math.clamp(alpha2, 0, 1)
+		s.grad = if down then 2 else 1
+	end
 end
 
 -- A filled rectangle by its edges.
@@ -110,11 +128,11 @@ local function ring(c: Canvas, x: number, y: number, w: number, h: number, color
 	end
 end
 
-local function line(c: Canvas, x0: number, y0: number, x1: number, y1: number, thickness: number, color: Rgb, alpha: number)
+local function line(c: Canvas, x0: number, y0: number, x1: number, y1: number, thickness: number, color: Rgb, alpha: number): Shape?
 	local dx, dy = x1 - x0, y1 - y0
 	local length = math.sqrt(dx * dx + dy * dy)
 	-- A little longer than the gap, so joined lines have no notch at the corner.
-	put(c, (x0 + x1) / 2, (y0 + y1) / 2, length + thickness * 0.8, thickness, color, alpha, thickness, math.deg(math.atan2(dy, dx)))
+	return put(c, (x0 + x1) / 2, (y0 + y1) / 2, length + thickness * 0.8, thickness, color, alpha, thickness, math.deg(math.atan2(dy, dx)))
 end
 
 local function mix(a: Rgb, b: Rgb, t: number): Rgb
@@ -125,6 +143,14 @@ end
 local function hash(i: number, j: number?): number
 	local v = sin(i * 127.1 + (j or 0) * 311.7) * 43758.5453
 	return v - floor(v)
+end
+
+-- A smooth random walk between -1 and 1 as `v` grows; each `i` takes its own way.
+local function wander(i: number, v: number): number
+	local n = floor(v)
+	local f = v - n
+	local a, b = hash(i, n), hash(i, n + 1)
+	return (a + (b - a) * f * f * (3 - 2 * f)) * 2 - 1
 end
 
 -- Particle `i` of a stream: how far through its life it is (0..1) and which life it is
@@ -248,79 +274,138 @@ art[""] = function(c: Canvas, s: State)
 end
 
 -- Dark Goop --------------------------------------------------------------------------
--- Black goop with a violet rim. Spikes heave out of it, longer when it's ready, and
--- thrash in phase; drops fall off the bottom.
+-- Black slime that has swallowed the bar and is spilling off it: strands ooze off the
+-- bottom, stretch, and let go of a drop; feelers curl up out of the top, longer when it's
+-- ready, and whip about in phase. Everything wet has a shine on it.
 do
-	local BLACK: Rgb, RIM: Rgb = { 13, 5, 22 }, { 112, 44, 190 }
-	local TOP, BOTTOM = 8, 6
+	local BLACK: Rgb, RIM: Rgb, SHINE: Rgb = { 13, 5, 22 }, { 112, 44, 190 }, { 205, 165, 255 }
+	local FEELERS, STRANDS = 5, 6
 
-	-- A spike is two slanted sides that meet at the tip and a lump filling the middle.
-	local function spike(c: Canvas, s: State, i: number, color: Rgb, grow: number)
-		local top = i <= TOP
+	-- A strand's life: it oozes out slowly, thins as it stretches, then the drop lets go
+	-- and what's left springs back. Returns where it hangs, how long it is, how far the
+	-- drop has fallen (0 while it still hangs) and the drop's size.
+	local function strand(s: State, i: number): (number, number, number, number)
+		local h = s.h
+		local p = life(s.t * (1 + 0.8 * s.phase), i + 3, 3.4 + 2.2 * hash(i, 5))
+		local x = s.w * ((i - 0.5) / STRANDS + 0.07 * (hash(i, 1) - 0.5))
+		local full = h * (0.62 + 0.24 * hash(i, 2) + 0.1 * max(s.ready, s.phase))
+		local size = h * (0.3 + 0.12 * hash(i, 4))
+		if p < 0.72 then
+			return x, full * (0.35 + 0.65 * smooth(p / 0.72) ^ 1.6), 0, size * (0.7 + 0.3 * smooth(p / 0.6))
+		end
+		local q = (p - 0.72) / 0.28
+		-- Springs back past its rest and settles.
+		return x, full * (0.35 + 0.65 * math.exp(-q * 7) * cos(q * 9)), q, size
+	end
+
+	-- A feeler is a wide foot narrowing to a neck, then a thin end that lags behind and
+	-- hooks over, with a bead of slime on it.
+	local function feeler(s: State, i: number): (number, number, number, number, number, number)
 		local h, t = s.h, s.t
-		local count = if top then TOP else BOTTOM
-		local x = s.w * (((if top then i else i - TOP) - 0.5) / count + 0.05 * (hash(i) - 0.5))
-		local base = if top then 0 else h
-		local up = if top then -1 else 1
-		-- Slow heaving, each at its own pace; in phase they whip about.
-		local heave = 0.5 + 0.5 * sin(t * (1.3 + hash(i, 2)) + i * 2.1)
-		local reach = (if top then 1 else 0.74) * (0.6 + 0.4 * hash(i, 3))
-		local long = h * reach * (0.8 + 0.2 * heave + 0.35 * max(s.ready, s.phase) + 0.1 * kick(s))
-		local lean = 0.12 * sin(t * 1.1 + i) + 0.22 * s.phase * sin(t * 13 + i * 1.7)
-		local half = h * (0.42 + 0.2 * hash(i, 4)) * (1.06 - 0.12 * heave)
-		local tipX, tipY = x + long * lean, base + up * long
-		local side = half * 0.46
-		line(c, x - half + side / 2, base, tipX, tipY, side + grow * 2, color, 1)
-		line(c, x + half - side / 2, base, tipX, tipY, side + grow * 2, color, 1)
-		put(c, x + long * lean * 0.33, base + up * long * 0.27, half * 0.85, long * 0.8, color, 1, half * 0.5, math.deg(lean) * -up)
+		local x = s.w * ((i - 0.5) / FEELERS + 0.08 * (hash(i, 11) - 0.5))
+		local up = max(s.ready, s.phase)
+		local pace = t * (1.2 + 0.6 * hash(i, 12)) + i * 2.1
+		local long = h * (0.62 + 0.22 * hash(i, 13) + 0.1 * sin(pace) + 0.28 * up + 0.12 * kick(s))
+		local sway = 0.3 * sin(pace * 0.8) + 0.3 * s.phase * sin(t * 9 + i * 1.7)
+		local hook = 0.5 * sin(pace * 0.8 - 1.1) + 0.45 * s.phase * sin(t * 9 + i * 1.7 - 1.2) + 0.35 * (if hash(i, 14) > 0.5 then 1 else -1)
+		return x, h * (0.46 + 0.2 * hash(i, 15)), x + long * sway * 0.4, -long * 0.56, x + long * (sway * 0.7 + hook * 0.55), -long
+	end
+
+	-- The whole slime in one colour, `grow` bigger all round. Drawn once for the rim and
+	-- once in black on top, so the rim runs round the outside of all of it as one piece.
+	local function slime(c: Canvas, s: State, color: Rgb, grow: number)
+		local w, h, t = s.w, s.h, s.t
+		local g = grow * 2
+		for i = 1, FEELERS do
+			local x, half, nx, ny, tx, ty = feeler(s, i)
+			local thick = h * 0.26
+			line(c, x - half, h * 0.04, nx - h * 0.02, ny, thick + g, color, 1)
+			line(c, x + half, h * 0.04, nx + h * 0.02, ny, thick + g, color, 1)
+			local bx, by = nx * 0.72 + tx * 0.28 - (tx - nx) * 0.12, ny * 0.5 + ty * 0.5
+			line(c, x, 0, nx, ny, half * 0.9 + g, color, 1)
+			line(c, nx, ny, bx, by, h * 0.29 + g, color, 1)
+			line(c, bx, by, tx, ty, h * 0.19 + g, color, 1)
+		end
+		for i = 1, STRANDS do
+			local x, long, fell, size = strand(s, i)
+			-- A fat, slower lobe hangs either side, so it looks poured and not stuck on.
+			for side = -1, 1, 2 do
+				local k = i * 2 + side
+				local low = h * (1.27 + 0.26 * hash(k, 21) + 0.05 * sin(t * 0.9 + k * 1.3) + 0.08 * min(1, long / h))
+				local wide = h * (0.4 + 0.16 * hash(k, 22))
+				put(c, x + side * h * (0.3 + 0.1 * hash(k, 23)), (h * 0.7 + low) / 2, wide + g, low - h * 0.7 + g, color, 1, h)
+			end
+			local tip = h * 1.1 + long
+			line(c, x, h, x, tip, h * (0.28 - 0.1 * min(1, long / h)) + g, color, 1)
+			if fell == 0 then
+				dot(c, x, tip, size + g, color, 1)
+			elseif fell < 0.8 then
+				local y = min(h * 2.08, tip + h * 0.25 + h * 2.6 * fell * fell)
+				local gone = 1 - smooth((y / h - 1.75) * 3.2)
+				put(c, x, y - size * 0.35, size * 0.5 + g, size * 1.1 + g, color, gone, size)
+				dot(c, x, y, size + g, color, gone)
+			end
+		end
+		-- The body, sagging over both ends.
+		box(c, -h * 0.3 - grow, -h * 0.16 - grow, w + h * 0.3 + grow, h * 1.16 + grow, color, 1, h * 0.55)
+		for side = -1, 1, 2 do
+			local x = if side < 0 then -h * 0.22 else w + h * 0.22
+			local sag = h * (0.16 + 0.07 * sin(t * 1.1 + side))
+			put(c, x, h * 0.72 + sag / 2, h * 0.74 + g, h * 1.1 + sag + g, color, 1, h)
+		end
 	end
 
 	art.goop = function(c: Canvas, s: State)
 		local w, h, t = s.w, s.h, s.t
 		local on = lit(s)
 		local head = w * s.fill
-		local rim = mix(RIM, { 205, 130, 255 }, on * 0.8)
 		halo(c, s, { 130, 40, 255 }, 0.5 + 0.8 * on)
-		local edge = h * 0.09
-		for i = 1, TOP + BOTTOM do
-			spike(c, s, i, rim, edge)
+		slime(c, s, mix(RIM, { 205, 130, 255 }, on * 0.8), h * 0.08)
+		slime(c, s, BLACK, 0)
+		-- Wet shine: a streak up each feeler, a glint on each drop, and light inside the
+		-- drops that hang under the filled part.
+		for i = 1, FEELERS do
+			local x, half, nx, ny = feeler(s, i)
+			line(c, (x - half + nx) / 2, ny * 0.45, nx - h * 0.07, ny * 1.05, h * 0.07, SHINE, 0.55 + 0.3 * on)
 		end
-		box(c, -h * 0.3 - edge, -h * 0.14 - edge, w + h * 0.3 + edge, h * 1.14 + edge, rim, 1, h * 0.5)
-		for i = 1, TOP + BOTTOM do
-			spike(c, s, i, BLACK, 0)
-		end
-		box(c, -h * 0.3, -h * 0.14, w + h * 0.3, h * 1.14, BLACK, 1, h * 0.45)
-		-- Drops that let go of the bottom.
-		for i = 1, 4 do
-			local p, n = life(t, i, 1.7 - 0.7 * s.phase)
-			local x = w * (0.1 + 0.8 * hash(i, n))
-			local size = h * (0.2 + 0.12 * hash(i, n + 50)) * smooth(p * 5)
-			dot(c, x, h * (1.12 + 0.95 * p * p), size + edge, rim, 1 - smooth((p - 0.75) * 4))
-			dot(c, x, h * (1.12 + 0.95 * p * p), size, BLACK, 1 - smooth((p - 0.75) * 4))
-		end
-		-- The fill: glowing violet slime with bubbles.
-		box(c, 0, h * 0.14, w, h * 0.86, { 32, 13, 50 }, 1, h * 0.3)
-		local x1 = max(0, head)
-		if x1 > 1 then
-			local dark, light = mix({ 125, 30, 215 }, { 175, 80, 255 }, on), mix({ 190, 80, 255 }, { 245, 205, 255 }, on * 0.8 + 0.2 * s.gain)
-			for i = 0, 5 do
-				box(c, x1 * i / 6, h * 0.14, x1, h * 0.86, mix(dark, light, i / 5), 1, if i == 0 then h * 0.3 else 0)
+		for i = 1, STRANDS do
+			local x, long, fell, size = strand(s, i)
+			if fell == 0 then
+				local y = h * 1.1 + long
+				if x < head then
+					dot(c, x, y, size * 0.72, { 160, 60, 245 }, 0.9)
+				end
+				dot(c, x - size * 0.16, y - size * 0.16, size * 0.3, { 235, 215, 255 }, 0.9)
 			end
-			for i = 1, 7 do
-				local p, n = life(t, i + 20, 1.3)
+		end
+		-- The window, and glowing slime in it.
+		box(c, 0, h * 0.12, w, h * 0.88, { 32, 13, 50 }, 1, h * 0.3)
+		if head > 1 then
+			local dark, light = mix({ 125, 30, 215 }, { 175, 80, 255 }, on), mix({ 200, 90, 255 }, { 245, 205, 255 }, on * 0.8 + 0.2 * s.gain)
+			shade(put(c, head / 2, h / 2, head, h * 0.76, WHITE, 1, h * 0.3), dark, 1, light, 1)
+			for i = 1, 2 do
+				local p, n = life(t, i + 20, 1.5)
 				local x = w * hash(i, n + 9)
 				if inFill(s, x, h * 0.25) then
-					dot(c, x, h * (0.76 - 0.5 * p), h * 0.24 * sin(p * math.pi), { 250, 225, 255 }, 0.5)
+					dot(c, x, h * (0.78 - 0.45 * p), h * 0.26 * sin(p * math.pi), { 250, 225, 255 }, 0.5)
 				end
 			end
-			-- Blobs bulging at the end of the fill, inside the bar.
-			if s.fill < 0.99 then
+			-- It creeps forward in fat lobes.
+			if s.fill < 0.99 and head > h * 0.5 then
 				for i = 1, 3 do
-					local y = h * (0.1 + 0.2 * i)
-					dot(c, x1, y + h * 0.1, h * (0.3 + 0.08 * sin(t * 5 + i * 2)), light, 1)
+					local y = h * (0.07 + 0.215 * i)
+					local out = h * 0.09 * (1 + sin(t * 2.6 + i * 2.2))
+					put(c, head + out - h * 0.25, y, h * 0.62, h * 0.3, light, 1, h)
 				end
 			end
 		end
+		-- Runs of black slime creeping over the top edge of the window, into it.
+		for i = 1, 5 do
+			local x = w * (i - 0.5 + 0.8 * (hash(i, 31) - 0.5)) / 5
+			local low = h * (0.25 + 0.08 * sin(t * (0.7 + 0.5 * hash(i, 32)) + i * 1.9))
+			put(c, x, low / 2 - h * 0.05, h * (0.22 + 0.18 * hash(i, 33)), low + h * 0.1, BLACK, 1, h)
+		end
+		put(c, w * 0.3, -h * 0.03, w * 0.44, h * 0.06, SHINE, 0.4 + 0.25 * on, h)
 		shockwave(c, s, { 190, 110, 255 }, h * 0.5)
 	end
 end
@@ -567,137 +652,292 @@ art.water = function(c: Canvas, s: State)
 end
 
 -- Molten -----------------------------------------------------------------------------
--- Lava behind cracked rock. Flames stand on the part that's filled and roar in phase.
-art.molten = function(c: Canvas, s: State)
-	local w, h, t = s.w, s.h, s.t
-	local on = lit(s)
-	local head = w * s.fill
-	local RED: Rgb, ORANGE: Rgb, YELLOW: Rgb = { 225, 48, 12 }, { 255, 130, 20 }, { 255, 225, 110 }
-	halo(c, s, { 255, 80, 10 }, 0.35 + 0.8 * on)
-	-- Flames: a red, an orange and a yellow tongue each, rooted behind the rock.
-	local heat = 0.5 + 0.35 * s.ready + 0.5 * s.phase + 0.3 * kick(s)
-	for layer = 1, 3 do
-		local color = if layer == 1 then RED elseif layer == 2 then ORANGE else YELLOW
-		for i = 1, 11 do
-			local x = w * (i - 0.5) / 11
-			local alive = smooth((head - x) / h + 0.6)
-			local dance = 0.65 + 0.2 * sin(t * (7 + 3 * hash(i)) + i * 2.4) + 0.15 * sin(t * 15 + i * 5)
-			local tall = h * heat * dance * (0.8 + 0.5 * hash(i, 2)) * alive * (1.12 - 0.27 * layer) * 1.35
-			local lean = 7 * sin(t * 3 + i) - 16 * s.phase
-			local size = h * (1.15 - 0.3 * layer) * (0.5 + 0.5 * alive)
-			local a = math.rad(lean)
-			tall = min(tall, h * 1.25)
-			if alive > 0.05 then
-				local length = tall + h * 0.35
-				put(c, x + sin(a) * length / 2, h * 0.35 - cos(a) * length / 2, size, length, color, 0.92, size, lean)
-				if layer < 3 then
-					-- A thin tip, so it reads as a flame and not a bubble.
-					local tip = min(length * 1.3, h * 1.7)
-					put(c, x + sin(a) * tip / 2, h * 0.35 - cos(a) * tip / 2, size * 0.42, tip, color, 0.92, size, lean)
+-- A stone channel with lava running along it. Currents weave through the lava, thick
+-- tongues of it spill over the lower edge, cool dark and let go of a burning drop, and a
+-- fire stands on the part that's filled. In phase the fire leans back and roars.
+do
+	local RED: Rgb, ORANGE: Rgb, YELLOW: Rgb, HOT: Rgb = { 226, 44, 10 }, { 255, 128, 18 }, { 255, 222, 95 }, { 255, 250, 205 }
+	local CRUST: Rgb = { 74, 20, 10 }
+	local FLAMES, SPILLS = 7, 4
+
+	-- One tongue of fire: a string of strokes, each thinner than the one below, along a
+	-- line that waves from its foot to its tip. The wave travels upwards, so the fire
+	-- climbs instead of wagging. Bright ones hold a yellow flame with a white hot heart.
+	local AT, WIDTH = { 0, 0.24, 0.48, 0.74, 1 }, { 1, 0.8, 0.54, 0.28 }
+	local function flame(c: Canvas, s: State, i: number, x: number, tall: number, wide: number, back: boolean)
+		local pace = s.t * (6 + 2 * hash(i, 21)) + i * 2.4
+		local foot = s.h * 0.05
+		local function bend(u: number): number
+			return x + wide * 0.42 * u * sin(pace - u * 3.6) - tall * 0.55 * u * u * s.phase
+		end
+		local function strokes(from: number, count: number, size: number, high: number, low: Rgb, top: Rgb, alpha: number, last: number)
+			for k = from, count do
+				local u0, u1 = AT[k] * high, AT[k + 1] * high
+				local a, b = AT[k], if k == count then 1 else AT[k + 1]
+				shade(line(c, bend(u0), foot - tall * u0, bend(u1), foot - tall * u1, wide * size * WIDTH[k], WHITE, 1), mix(low, top, a), alpha, mix(low, top, b), if k == count then last else alpha)
+			end
+		end
+		if back then
+			strokes(2, 4, 1.15, 1, { 196, 34, 12 }, { 120, 14, 14 }, 0.8, 0.3)
+		else
+			strokes(1, 4, 1, 1, { 255, 112, 14 }, { 226, 40, 12 }, 1, 0.8)
+			strokes(1, 2, 0.66, 0.95, { 255, 214, 80 }, { 255, 150, 30 }, 1, 0.7)
+			strokes(1, 1, 0.34, 1, HOT, YELLOW, 1, 0.6)
+		end
+	end
+
+	art.molten = function(c: Canvas, s: State)
+		local w, h, t = s.w, s.h, s.t
+		local on = lit(s)
+		local head = w * s.fill
+		halo(c, s, { 255, 80, 10 }, 0.35 + 0.8 * on)
+		-- The fire. Dark tongues at the back, bright ones in front, all rooted behind the
+		-- stone. They grow out of nothing where the lava arrives.
+		local heat = 0.95 + 0.22 * s.ready + 0.27 * s.phase + 0.2 * kick(s)
+		for pass = 1, 2 do
+			local back = pass == 1
+			if not back then
+				-- A bed of low fire joins them up.
+				shade(put(c, head / 2, -h * 0.35, head - h * 0.2, h * 0.7, WHITE, 1), RED, 0, ORANGE, 0.6, true)
+			end
+			local count = if back then FLAMES - 1 else FLAMES
+			for i = 1, count do
+				local x = w * (i - (if back then 0 else 0.5) + 0.3 * (hash(i, pass) - 0.5)) / FLAMES
+				local alive = smooth((head - x) / (h * 1.2) + 0.5)
+				if alive > 0.08 then
+					local k = i + pass * 20
+					local surge = 0.82 + 0.25 * wander(k, t * 3.2)
+					local tall = min(h * 1.4, h * heat * surge * (if i % 2 == 0 then 1.25 else 0.9) * (0.9 + 0.3 * hash(k, 3)) * alive * (if back then 1.12 else 1) + h * 0.1)
+					flame(c, s, k, x, tall, h * (0.7 + 0.3 * hash(k, 4)) * (0.5 + 0.5 * alive) * (if back then 1.15 else 1), back)
 				end
 			end
 		end
-	end
-	trough(c, s, { 58, 42, 38 }, { 30, 14, 10 }, h * 0.18, h * 0.16)
-	for i = 0, 7 do
-		-- Rock plates on the frame, with light in the cracks between them.
-		local x = w * (i + 0.5 * hash(i, 8)) / 8
-		put(c, x + h * 0.8, if i % 2 == 0 then -h * 0.09 else h * 1.09, h * (1.1 + hash(i)), h * 0.16, { 88, 66, 60 }, 1, h * 0.05)
-		put(c, x, if i % 2 == 0 then -h * 0.09 else h * 1.09, h * 0.12, h * 0.18, ORANGE, 0.3 + 0.7 * on)
-	end
-	bands(c, s, 11, h * 0.08, mix({ 205, 46, 10 }, { 250, 110, 20 }, on), mix({ 255, 150, 30 }, { 255, 240, 160 }, on * 0.8 + 0.2 * s.gain))
-	-- Crust floating along on the lava.
-	for i = 0, 7 do
-		local x = (w * (i + hash(i)) / 8 + t * h * (0.5 + 2.5 * s.phase)) % w
-		local half = h * (0.35 + 0.3 * hash(i, 4))
-		if inFill(s, x + h * 0.35, half) then
-			put(c, x, h * (0.3 + 0.42 * hash(i, 6)), half * 2, h * 0.17, { 120, 26, 8 }, 0.55, h * 0.06)
+		-- Licks of fire that tear off and burn out.
+		for i = 1, 2 do
+			local p, n = life(t, i + 60, 0.75)
+			local x = head * hash(i, n) - h * (0.2 + 1.1 * s.phase) * p
+			local size = h * 0.3 * (1 - p) * min(1, s.fill * 6) * (0.5 + 0.5 * on)
+			put(c, x, -h * (0.65 + 0.65 * p), size * 0.55, size * 1.3, mix(ORANGE, RED, p), 1 - p, size, 14 * sin(t * 6 + i) - 30 * s.phase)
 		end
+		-- Spills, behind the lower edge of the stone. A tongue creeps down, glowing at its
+		-- root and darker the further it gets; its drop falls burning with a trail, and the
+		-- tongue cools to crust and draws back.
+		for i = 1, SPILLS do
+			local x = w * (i - 0.5 + 0.5 * (hash(i, 41) - 0.5)) / SPILLS
+			local alive = smooth((head - x) / h + 0.3)
+			local p = life(t * (1 + 0.6 * s.phase), i + 40, 2.8 + 1.6 * hash(i, 42))
+			local wide = h * (0.36 + 0.2 * hash(i, 43))
+			local out = if p < 0.6 then smooth(p / 0.6) else 1 - 0.75 * smooth((p - 0.6) / 0.4)
+			local long = h * (0.2 + (0.4 + 0.3 * hash(i, 44)) * out) * alive
+			if alive > 0.05 then
+				local cool = smooth((p - 0.55) * 4)
+				local tip = mix(RED, CRUST, cool)
+				local y0, y1 = h, h * 1.16 + long
+				put(c, x, h * 1.15, wide * 1.45, h * 0.32, mix(YELLOW, ORANGE, 0.35 + 0.65 * cool), 1, h)
+				shade(line(c, x, y0, x, y1, wide, WHITE, 1), mix(YELLOW, ORANGE, cool), 1, tip, 1)
+				shade(line(c, x - wide * 0.12, y0, x - wide * 0.12, y1 - wide * 0.1, wide * 0.36, WHITE, 1), HOT, 1, ORANGE, 0.9 * (1 - cool))
+				if p > 0.6 and p < 0.92 then
+					local q = (p - 0.6) / 0.32
+					local y = min(h * 2.12, h * 1.2 + h * 0.6 * alive + h * 1.4 * q * q)
+					local size = wide * 0.62 * (1 - 0.35 * q)
+					local fade = 1 - smooth((q - 0.7) * 3.3)
+					shade(line(c, x, y - h * (0.15 + 0.4 * q), x, y, size * 0.7, WHITE, 1), RED, 0, ORANGE, fade)
+					dot(c, x, y, size, ORANGE, fade)
+					dot(c, x, y, size * 0.5, HOT, fade)
+				end
+			end
+		end
+		-- The stone channel, its plates, and light in the cracks.
+		trough(c, s, { 58, 42, 38 }, { 30, 14, 10 }, h * 0.18, h * 0.16)
+		for i = 0, 3 do
+			local x = w * (i + 0.5 * hash(i, 8)) / 4
+			local y = if i % 2 == 0 then -h * 0.09 else h * 1.09
+			put(c, min(x + h, w - h), y, h * (1.4 + hash(i)), h * 0.14, { 92, 69, 62 }, 1, h * 0.05)
+			put(c, x, y, h * 0.12, h * 0.18, ORANGE, 0.3 + 0.7 * on)
+		end
+		if head > h * 0.3 then
+			local from, to = mix({ 196, 36, 8 }, { 246, 98, 16 }, on), mix({ 255, 158, 32 }, { 255, 238, 150 }, on * 0.8 + 0.2 * s.gain)
+			shade(put(c, head / 2, h / 2, head, h * 0.88, WHITE, 1, h * 0.12), from, 1, to, 1)
+			-- Two currents weaving along the channel, the way syrup folds. The wave runs
+			-- forward and changes shape as it goes.
+			for row = 1, 2 do
+				local pieces = if row == 1 then 10 else 7
+				local step = w / pieces
+				local speed = (0.9 + 0.5 * row) * (1 + 2 * s.phase)
+				local function current(x: number): number
+					local u = x / h
+					return h * (0.5 + (if row == 1 then -0.14 else 0.15) + 0.12 * sin(u * 0.62 - t * speed + row * 2) + 0.05 * sin(u * 1.15 - t * speed * 1.5 + row))
+				end
+				local color = if row == 1 then mix({ 255, 186, 60 }, HOT, on) else mix({ 172, 26, 6 }, { 238, 92, 16 }, on)
+				for i = 0, pieces - 1 do
+					local x0, x1 = max(h * 0.2, i * step), min((i + 1) * step, head - h * 0.15)
+					if x1 > x0 + 1 then
+						local fat = h * (0.18 + 0.035 * sin((x0 + x1) / h * 0.7 - t * speed * 0.8 + row * 3))
+						line(c, x0, current(x0), x1, current(x1), fat, color, 1)
+					end
+				end
+			end
+			-- Rafts of crust riding on it, tipping as they go.
+			for i = 0, 2 do
+				local x = (w * (i + hash(i)) / 3 + t * h * (0.45 + 2.2 * s.phase)) % w
+				local half = h * (0.24 + 0.22 * hash(i, 4))
+				if inFill(s, x + h * 0.35, half) then
+					put(c, x, h * (0.3 + 0.42 * hash(i, 6)), half * 2, h * 0.16, CRUST, 0.6, h * 0.07, 7 * sin(t * 1.4 + i * 2))
+				end
+			end
+			-- The front rolls over itself in fat lobes.
+			if s.fill < 0.99 then
+				glow(c, head, h / 2, h * 1.6, ORANGE, 0.4)
+				for i = 1, 3 do
+					local y = h * (0.02 + 0.24 * i)
+					local reach = h * 0.1 * (1 + sin(t * 2.2 + i * 2.1))
+					put(c, head + reach - h * 0.27, y, h * 0.6, h * 0.33, to, 1, h)
+				end
+				put(c, head - h * 0.12, h / 2, h * 0.2, h * 0.66, HOT, 0.9, h)
+			end
+		end
+		-- Embers.
+		for i = 1, 2 do
+			local p, n = life(t, i + 80, 0.9 + 0.5 * hash(i))
+			local x = head * hash(i, n) + h * 0.4 * sin(p * 5 + i) - h * 1.2 * s.phase * p
+			dot(c, x, -h * (0.3 + 1.1 * p), h * 0.12 * (1 - p * 0.6), mix(YELLOW, RED, p), (0.4 + 0.6 * on) * (1 - p) * min(1, s.fill * 8))
+		end
+		shockwave(c, s, ORANGE, h * 0.16)
 	end
-	if s.fill > 0.01 and s.fill < 0.99 then
-		glow(c, head, h / 2, h * 1.5, YELLOW, 0.35)
-		put(c, head - h * 0.08, h / 2, h * 0.16, h * 0.84, { 255, 250, 205 }, 0.95, h * 0.05)
-	end
-	-- Embers.
-	for i = 1, 9 do
-		local p, n = life(t, i + 80, 0.9 + 0.5 * hash(i))
-		local x = head * hash(i, n) + h * 0.4 * sin(p * 5 + i)
-		dot(c, x, -h * (0.2 + 1.15 * p), h * 0.14 * (1 - p * 0.6), mix(YELLOW, RED, p), (0.35 + 0.65 * on) * (1 - p) * min(1, s.fill * 8))
-	end
-	shockwave(c, s, ORANGE, h * 0.16)
 end
 
 -- Thunder ----------------------------------------------------------------------------
--- A coil on each end. The fill crackles; when it's ready, arcs jump from coil to coil
--- over the top.
+-- A Tesla coil on each end. They hum and rattle harder the more charge there is, and
+-- lightning feels its way out of each towards the other; when the meter is full the two
+-- ends meet and stay joined.
 do
-	-- A jagged line that takes a new shape a few times a second. It only ever changes
-	-- shape, never flashes on and off, so it's easy on the eyes.
-	local function bolt(c: Canvas, s: State, seed: number, x0: number, y0: number, x1: number, y1: number, jag: number, rise: number, steps: number, thick: number, color: Rgb, alpha: number)
-		local frame = floor(s.t * 9 + seed * 0.37)
-		local px, py = x0, y0
-		for i = 1, steps do
+	-- The path of the last bolt, reused by everything drawn along it.
+	local pathX: { number }, pathY: { number } = {}, {}
+
+	-- Lightning that writhes instead of blinking: every corner of it wanders on its own,
+	-- smoothly, so it's always moving and never flashes. `tie` is how firmly the far end
+	-- is held (0 = it whips about freely).
+	local function bolt(s: State, seed: number, x0: number, y0: number, x1: number, y1: number, jag: number, steps: number, tie: number)
+		local pace = s.t * (9 + 5 * s.phase)
+		local gap = (x1 - x0) / steps
+		for i = 0, steps do
 			local u = i / steps
-			local x = x0 + (x1 - x0) * u
-			local y = y0 + (y1 - y0) * u - rise * sin(u * math.pi)
-			if i < steps then
-				y += (hash(i + seed * 13, frame) - 0.5) * 2 * jag
-				x += (hash(i + seed * 29, frame) - 0.5) * (x1 - x0) / steps * 0.5
-			end
-			line(c, px, py, x, y, thick, color, alpha)
-			px, py = x, y
+			local loose = min(1, u * 5) * min(1, (1 - u) * 5 * tie + (1 - tie))
+			local zig = if i % 2 == 0 then 1 else -1
+			local slow = wander(seed * 7 + 3, s.t * 1.7 + u * 3)
+			pathX[i + 1] = x0 + gap * i + 0.38 * gap * loose * wander(seed * 31 + i, pace)
+			pathY[i + 1] = y0 + (y1 - y0) * u + jag * loose * (0.42 * zig * (0.6 + 0.4 * wander(seed * 17 + i, pace * 0.7)) + 0.55 * wander(seed * 53 + i, pace * 0.8) + 0.45 * slow)
+		end
+	end
+
+	-- Draw the path, thinning towards its far end by `taper`.
+	local function trace(c: Canvas, steps: number, thick: number, color: Rgb, alpha: number, taper: number)
+		for i = 1, steps do
+			local thin = 1 - taper * (i - 0.5) / steps
+			line(c, pathX[i], pathY[i], pathX[i + 1], pathY[i + 1], thick * thin, color, alpha)
 		end
 	end
 
 	art.thunder = function(c: Canvas, s: State)
 		local w, h, t = s.w, s.h, s.t
-		local BLUE: Rgb, YELLOW: Rgb, PALE: Rgb = { 95, 125, 255 }, { 255, 222, 70 }, { 255, 250, 215 }
+		local BLUE: Rgb, YELLOW: Rgb, PALE: Rgb = { 95, 125, 255 }, { 255, 222, 70 }, { 240, 244, 255 }
+		local COPPER: Rgb, STEEL: Rgb = { 196, 104, 52 }, { 150, 162, 205 }
 		local on = lit(s)
 		local head = w * s.fill
+		local power = max(on, s.fill * 0.6)
 		halo(c, s, BLUE, 0.3 + 0.8 * on)
-		-- Coils: a stack of discs with a ball on top.
+		-- Where the rings on top of the coils are, rattling.
+		local shake = h * (0.012 + 0.03 * s.fill + 0.05 * on + 0.1 * kick(s))
+		local ringY = -h * 0.62
 		for side = -1, 1, 2 do
-			local x = if side < 0 then -h * 0.75 else w + h * 0.75
-			put(c, x, h * 0.35, h * 0.22, h * 1.5, { 60, 66, 100 }, 1)
-			for i = 0, 3 do
-				put(c, x, h * (1.0 - 0.32 * i), h * (0.85 - 0.12 * i), h * 0.17, mix({ 92, 100, 150 }, YELLOW, on * 0.5 * i / 3), 1, h * 0.08)
+			local jx, jy = shake * wander(side + 5, t * 24), shake * 0.7 * wander(side + 9, t * 27)
+			local tilt = 40 * shake / h * wander(side + 13, t * 19)
+			local x = (if side < 0 then -h * 1.05 else w + h * 1.05) + jx
+			-- Feet: a plinth that doesn't move, and a fat copper winding on it.
+			shade(put(c, x - jx, h * 1.24, h * 1.3, h * 0.24, WHITE, 1, h * 0.06), { 78, 84, 122 }, 1, { 34, 38, 64 }, 1, true)
+			shade(put(c, x, h * 1.0 + jy, h * 0.94, h * 0.34, WHITE, 1, h * 0.12), { 236, 150, 86 }, 1, { 120, 54, 26 }, 1)
+			put(c, x, h * 0.95 + jy, h * 0.94, h * 0.05, { 92, 40, 20 }, 0.8)
+			put(c, x, h * 1.06 + jy, h * 0.94, h * 0.05, { 92, 40, 20 }, 0.8)
+			-- The tall winding, lit from the left, with its turns.
+			local top, foot = ringY + h * 0.1, h * 0.86
+			shade(put(c, x, (top + foot) / 2 + jy, h * 0.38, foot - top, WHITE, 1, h * 0.05), mix({ 238, 158, 96 }, PALE, 0.3 * on), 1, mix(COPPER, { 96, 42, 26 }, 0.6), 1)
+			for i = 1, 6 do
+				-- A pulse of light climbs the turns.
+				local climb = max(0, sin(t * (3 + 5 * on) - i * 0.9)) ^ 3 * power
+				put(c, x, foot + (top - foot) * (i - 0.3) / 6 + jy, h * 0.42, h * 0.055, mix({ 104, 46, 24 }, { 190, 205, 255 }, climb), 0.95, 0, tilt)
 			end
-			glow(c, x, -h * 0.5, h * (0.9 + 0.7 * on), BLUE, 0.35 + 0.5 * on)
-			dot(c, x, -h * 0.5, h * 0.52, mix({ 130, 140, 200 }, PALE, max(on, s.fill * 0.5)), 1)
+			-- The ring on top: brushed steel with a shine, in a cloud of light.
+			glow(c, x, ringY + jy, h * (1.25 + 0.25 * on), BLUE, 0.25 + 0.55 * power)
+			shade(put(c, x, ringY + jy, h * 1.16, h * 0.42, WHITE, 1, h, tilt), mix({ 226, 232, 255 }, WHITE, on), 1, mix({ 74, 82, 128 }, STEEL, on), 1, true)
+			put(c, x, ringY - h * 0.08 + jy, h * 0.72, h * 0.07, WHITE, 0.85, h, tilt)
+			-- Little hairs of lightning feeling about on the outside.
+			for k = 1, 2 do
+				local a = 0.9 * wander(side + k * 3, t * 2.3) + (if k == 1 then -0.75 else 0.35)
+				local far = h * (0.35 + 0.35 * power) * (0.75 + 0.25 * wander(side + k * 5, t * 6))
+				local bx, by = x + side * h * 0.5, ringY + jy
+				bolt(s, 20 + side + k * 4, bx, by, bx + side * cos(a) * far, max(-h * 1.3, by + sin(a) * far), h * 0.16, 3, 0)
+				trace(c, 3, h * 0.075, mix(BLUE, PALE, 0.6), 0.5 + 0.5 * power, 0.6)
+			end
 		end
 		trough(c, s, mix({ 58, 66, 112 }, { 150, 160, 255 }, on * 0.7), { 10, 12, 30 }, h * 0.1, h * 0.14)
-		bands(c, s, 10, h * 0.1, mix({ 190, 130, 10 }, { 250, 200, 50 }, on), mix({ 255, 215, 60 }, PALE, on * 0.8 + 0.2 * s.gain))
+		if head > 1 then
+			local from, to = mix({ 190, 125, 10 }, { 250, 196, 45 }, on), mix({ 255, 212, 60 }, { 255, 248, 200 }, on * 0.8 + 0.2 * s.gain)
+			shade(put(c, head / 2, h / 2, head, h * 0.84, WHITE, 1, h * 0.08), from, 1, to, 1)
+		end
 		-- Lightning inside the fill, ending at its head.
 		if head > h * 1.5 then
-			bolt(c, s, 1, h * 0.3, h / 2, head - h * 0.2, h / 2, h * 0.26, 0, 9, h * 0.1, WHITE, 0.95)
-			if s.phase > 0.05 then
-				bolt(c, s, 2, h * 0.3, h / 2, head - h * 0.2, h / 2, h * 0.3, 0, 9, h * 0.07, BLUE, 0.8 * s.phase)
-			end
+			bolt(s, 1, h * 0.2, h / 2, head - h * 0.1, h / 2, h * 0.32, 9, 1)
+			trace(c, 9, h * 0.24, { 255, 240, 150 }, 0.45, 0)
+			trace(c, 9, h * 0.09, WHITE, 1, 0)
 		end
 		if s.fill > 0.01 and s.fill < 0.99 then
 			glow(c, head, h / 2, h * 1.7, YELLOW, 0.3 + 0.3 * s.phase)
 			-- Small forks reaching for the empty side.
-			for i = 1, 3 do
-				local a = (hash(i, floor(t * 9)) - 0.5) * 1.9
-				line(c, head, h / 2, head + cos(a) * h * 0.8, h / 2 + sin(a) * h * 0.8, h * 0.07, YELLOW, 0.8)
+			for i = 1, 2 do
+				local a = (i - 1.5) * 0.9 + 0.5 * wander(i + 70, t * 5)
+				bolt(s, 40 + i, head, h / 2, head + cos(a) * h * 0.95, h / 2 + sin(a) * h * 0.5, h * 0.16, 3, 0)
+				trace(c, 3, h * 0.08, YELLOW, 0.9, 0.6)
 			end
 			put(c, head - h * 0.07, h / 2, h * 0.14, h * 0.8, WHITE, 1, h * 0.05)
 		end
-		-- Arcs from coil to coil.
-		local arc = max(s.ready, s.phase, kick(s))
-		if arc > 0.05 then
-			local x0, x1, y = -h * 0.75, w + h * 0.75, -h * 0.5
-			bolt(c, s, 3, x0, y, x1, y, h * 0.3, h * 0.3, 14, h * 0.2, BLUE, 0.45 * arc)
-			bolt(c, s, 3, x0, y, x1, y, h * 0.3, h * 0.3, 14, h * 0.08, PALE, arc)
-			if s.phase > 0.05 then
-				bolt(c, s, 4, x0, y, x1, y, h * 0.2, 0, 12, h * 0.06, YELLOW, s.phase)
+		-- The big arc. While charging, each coil's half reaches as far as the meter has got;
+		-- once full (and all through phase) they are one bolt.
+		local x0, x1, y = -h * 0.6, w + h * 0.6, ringY - h * 0.05
+		local joined = max(s.ready, s.phase)
+		if joined > 0.5 then
+			local steps = 15
+			bolt(s, 3, x0, y, x1, y, h * 0.42, steps, 1)
+			trace(c, steps, h * (0.3 + 0.08 * on), BLUE, 0.4, 0)
+			trace(c, steps, h * (0.1 + 0.03 * on), PALE, 1, 0)
+			-- Forks off it, and a knot of charge racing across.
+			local knot = (t * (0.9 + 0.8 * s.phase)) % 1 * steps
+			local k = floor(knot)
+			local f = knot - k
+			local kx, ky = pathX[k + 1] + (pathX[k + 2] - pathX[k + 1]) * f, pathY[k + 1] + (pathY[k + 2] - pathY[k + 1]) * f
+			local forks = { 4, 8, 12 }
+			local fx, fy = {}, {}
+			for i, at in forks do
+				fx[i], fy[i] = pathX[at], pathY[at]
 			end
-		else
-			-- Charging: short sparks off each ball.
+			dot(c, kx, ky, h * 0.42, { 150, 175, 255 }, 0.6)
+			dot(c, kx, ky, h * 0.24, WHITE, 1)
+			for i = 1, #forks do
+				local way = if i % 2 == 0 then -1 else 1
+				local far = h * (1.1 + 0.4 * wander(i + 90, t * 3))
+				bolt(s, 50 + i, fx[i], fy[i], fx[i] + way * far, fy[i] + h * (0.28 + 0.14 * wander(i + 95, t * 4)), h * 0.18, 3, 0)
+				trace(c, 3, h * 0.075, mix(BLUE, PALE, 0.55), 0.9, 0.65)
+			end
+			if s.phase > 0.05 then
+				bolt(s, 4, x0, y, x1, y + h * 0.1, h * 0.34, 10, 1)
+				trace(c, 10, h * 0.065, YELLOW, s.phase, 0)
+			end
+		elseif s.fill > 0.03 then
+			local reach = (x1 - x0) * (0.06 + 0.4 * s.fill)
 			for side = -1, 1, 2 do
-				local x = if side < 0 then -h * 0.75 else w + h * 0.75
-				local a = -math.pi / 2 + (hash(side + 5, floor(t * 6)) - 0.5) * 2.4
-				bolt(c, s, 6 + side, x, -h * 0.5, x + cos(a) * h * 0.8, -h * 0.5 + sin(a) * h * 0.7, h * 0.12, 0, 3, h * 0.07, YELLOW, 0.3 + 0.6 * s.fill)
+				local from = if side < 0 then x0 else x1
+				bolt(s, 5 + side, from, y, from - side * reach, y + h * 0.08 * wander(side + 60, t * 3), h * 0.36, 8, 0)
+				trace(c, 8, h * 0.24, BLUE, 0.4, 0.7)
+				trace(c, 8, h * 0.09, PALE, 0.95, 0.7)
 			end
 		end
 		shockwave(c, s, BLUE, h * 0.14)
@@ -705,16 +945,48 @@ do
 end
 
 -- 8-Bit ------------------------------------------------------------------------------
--- Twenty blocks, green to pink, and a pixel guy who runs along the top of them.
+-- Twenty blocks, green to pink, and a pixel guy who lives on top of them. He runs along
+-- the end of the fill hopping for coins; when the meter is full he lands a backflip, puts
+-- his shades on and dances; in phase he pulls a wheelie on a pixel bike, trailing a rainbow.
 do
-	-- Two frames of the runner: runs of pixels as {row, first column, last column}.
-	local BODY = { { 0, 2, 5 }, { 1, 1, 6 }, { 2, 1, 2 }, { 2, 4, 4 }, { 2, 6, 6 }, { 3, 1, 6 }, { 4, 2, 5 } }
-	local LEGS = {
-		{ { 5, 1, 2 }, { 5, 5, 6 } },
-		{ { 5, 3, 4 } },
+	-- Pictures are runs of pixels as {row, first column, last column, colour}, on a grid of
+	-- 8 by 8 for him and 13 by 5 for the bike.
+	type Run = { number }
+	local SKIN, DARK, LIGHT, PINK, RED, GREY = 1, 2, 3, 4, 5, 6
+	local HEAD: { Run } = {
+		{ 0, 2, 5, SKIN }, { 1, 1, 6, SKIN }, { 2, 1, 6, SKIN }, { 3, 1, 6, SKIN }, { 4, 1, 6, SKIN }, { 5, 2, 5, SKIN },
 	}
-	local BLOCKS = 20
+	local EYES: { Run } = { { 2, 3, 3, DARK }, { 2, 5, 5, DARK }, { 3, 3, 3, DARK }, { 3, 5, 5, DARK } }
+	local SHADES: { Run } = { { 2, 1, 7, PINK }, { 3, 2, 3, PINK }, { 3, 5, 6, PINK }, { 2, 3, 3, LIGHT }, { 2, 6, 6, LIGHT } }
+	local LEGS: { { Run } } = {
+		{ { 6, 1, 2, SKIN }, { 6, 5, 6, SKIN }, { 7, 0, 1, SKIN }, { 7, 6, 7, SKIN } },
+		{ { 6, 2, 3, SKIN }, { 6, 4, 5, SKIN }, { 7, 3, 4, SKIN } },
+		{ { 6, 2, 2, SKIN }, { 6, 5, 5, SKIN }, { 7, 2, 3, SKIN }, { 7, 5, 6, SKIN } }, -- standing
+	}
+	local ARMS: { { Run } } = {
+		{ { 0, 0, 0, SKIN }, { 1, 0, 0, SKIN }, { 4, 7, 7, SKIN }, { 5, 7, 7, SKIN } }, -- left up, right down
+		{ { 0, 7, 7, SKIN }, { 1, 7, 7, SKIN }, { 4, 0, 0, SKIN }, { 5, 0, 0, SKIN } },
+		{ { 0, 0, 0, SKIN }, { 1, 0, 0, SKIN }, { 0, 7, 7, SKIN }, { 1, 7, 7, SKIN } }, -- both up
+	}
+	local BIKE: { Run } = {
+		{ 0, 9, 10, LIGHT }, { 1, 1, 4, RED }, { 1, 9, 9, GREY }, { 2, 3, 9, RED }, { 3, 4, 8, RED },
+		{ 2, 0, 2, GREY }, { 3, 0, 0, GREY }, { 3, 2, 2, GREY }, { 4, 0, 2, GREY },
+		{ 2, 10, 12, GREY }, { 3, 10, 10, GREY }, { 3, 12, 12, GREY }, { 4, 10, 12, GREY },
+	}
+	local COLORS: { Rgb } = { { 90, 235, 255 }, { 16, 14, 34 }, { 255, 255, 255 }, { 255, 70, 150 }, { 255, 90, 50 }, { 205, 210, 230 } }
+	local BLOCKS, COINS = 20, 7
 	local RAMP: { Rgb } = { { 70, 225, 90 }, { 185, 235, 60 }, { 255, 215, 50 }, { 255, 135, 60 }, { 255, 85, 170 } }
+
+	-- Draw a picture with its grid's corner at `x`, `y`, turned `turn` degrees around the
+	-- point `px`, `py` of the grid.
+	local function picture(c: Canvas, runs: { Run }, x: number, y: number, size: number, turn: number, px: number, py: number, dy: number?)
+		local a = math.rad(turn)
+		local ca, sa = cos(a), sin(a)
+		for _, run in runs do
+			local gx, gy = ((run[2] + run[3] + 1) / 2 - px) * size, (run[1] + 0.5 + (dy or 0) - py) * size
+			put(c, x + px * size + gx * ca - gy * sa, y + py * size + gx * sa + gy * ca, (run[3] - run[2] + 1) * size, size * 1.08, COLORS[run[4]], 1, 0, turn)
+		end
+	end
 
 	art.arcade = function(c: Canvas, s: State)
 		local w, h, t = s.w, s.h, s.t
@@ -750,26 +1022,107 @@ do
 				box(c, x0, h - px, x1, h, { 0, 0, 0 }, 0.3)
 			end
 		end
-		-- The runner, on top of the frame at the end of the fill.
-		local size = h * 0.17
-		local step = floor(t * (8 + 8 * s.phase)) % 2 + 1
-		local jump = if s.ready > 0.5 then floor(abs(sin(t * 6)) * 3) * size * 0.5 else 0
-		local left = math.clamp(floor(w * s.fill / px) * px - size * 4, 0, w - size * 8)
-		local top = -px * 2 - size * 6 - jump
-		local skin: Rgb = if s.phase > 0.5 then { 255, 255, 255 } else { 90, 235, 255 }
-		local function sprite(dx: number, color: Rgb, alpha: number)
-			for _, list in { BODY, LEGS[step] } do
-				for _, run in list do
-					box(c, left + dx + run[2] * size, top + run[1] * size, left + dx + (run[3] + 1) * size, top + (run[1] + 1) * size, color, alpha)
+
+		local floorY = -px * 2
+		local head = floor(w * s.fill / px) * px
+		if s.phase > 0.3 then
+			-- The wheelie. The bike rears up in steps, about its back wheel.
+			local left = math.clamp(head - px * 9, 0, w - px * 11)
+			local rear = -8 * (1 + floor(1.5 + 1.5 * sin(t * 5)))
+			for i = 0, 4 do
+				for k = 0, 2 do
+					-- The rainbow ripples like a flag, one pixel at a time.
+					local x1 = left - k * px * 5
+					local x0 = max(-px * 2, x1 - px * 5)
+					if x1 > x0 then
+						local lift = (k + floor(t * 9)) % 2 * px * 0.5
+						local y = floorY - px * (4.5 - i * 0.8) - lift
+						box(c, x0, y, x1 + px, y + px * 0.8, RAMP[#RAMP - i], 1 - 0.28 * k)
+					end
 				end
 			end
+			local y = floorY - px * 5
+			local jolt = floor(t * 14) % 2 * -0.3
+			picture(c, BIKE, left, y, px, rear, 1.5, 4.5)
+			-- He rides in the saddle, so his grid sits three pixels in and five up.
+			local a = math.rad(rear)
+			local gx, gy = (3 + 4 - 1.5) * px, (-1.6 + jolt - 4.5) * px
+			local cx, cy = left + 1.5 * px + gx * cos(a) - gy * sin(a), y + 4.5 * px + gx * sin(a) + gy * cos(a)
+			local gridX, gridY = cx - 3.4 * px, max(-h * BarArt.REACH.up + px * 0.4, cy - 2.8 * px)
+			picture(c, HEAD, gridX, gridY, px * 0.85, rear, 4, 3)
+			picture(c, SHADES, gridX, gridY, px * 0.85, rear, 4, 3)
+		else
+			local left = math.clamp(head - px * 4, 0, w - px * 8)
+			local turn, jump, legs, arms = 0, 0, LEGS[3], nil :: { Run }?
+			local shades = 0 -- rows they are still above his eyes
+			local flipped = false
+			if s.ready > 0.5 then
+				local since = s.burst
+				if since < 0.6 then
+					-- The backflip, a quarter turn at a time.
+					turn = -90 * (floor(since / 0.15) % 4)
+					jump = floor(sin(since / 0.6 * math.pi) * 2 + 0.5)
+					shades = -1
+				else
+					shades = if since < 0.9 then floor((0.9 - since) / 0.1) else 0
+					local beat = floor(t * 6)
+					local bar = floor(t * 6 / 8) % 4
+					if since < 1.1 or bar == 0 or bar == 2 then
+						-- Arms up, left and right.
+						arms = ARMS[beat % 2 + 1]
+						jump = beat % 2
+						legs = LEGS[if beat % 2 == 0 then 3 else 1]
+					elseif bar == 1 then
+						-- Head spin.
+						turn = 180
+						flipped = true
+						legs = LEGS[beat % 2 + 1]
+					else
+						-- Star jumps.
+						arms = if beat % 2 == 0 then ARMS[3] else nil
+						legs = LEGS[if beat % 2 == 0 then 1 else 3]
+						jump = beat % 2 * 2
+					end
+				end
+			else
+				shades = -1
+				legs = LEGS[floor(t * 8) % 2 + 1]
+				-- Coins ahead of him; he hops for each one, and it pops up as he takes it.
+				for i = 1, COINS do
+					local x = floor(w * (i - 0.25) / COINS / px) * px
+					local d = (x - (left + px * 4)) / (px * 7)
+					if abs(d) < 1 then
+						jump = max(jump, floor((1 - d * d) * 2 + 0.5))
+					end
+					if d > 0 then
+						local thin = (tick + i) % 6
+						local wide = px * (if thin == 0 then 1 elseif thin == 1 or thin == 5 then 2 else 3)
+						put(c, x, floorY - px * 5, wide, px * 4, { 255, 200, 40 }, 1)
+						if wide > px then
+							put(c, x - px * 0.5, floorY - px * 5, px * 0.9, px * 2, { 255, 245, 170 }, 1)
+						end
+					elseif d > -1.6 then
+						-- Four sparks where it was.
+						local out = px * (2 + floor(-d * 4))
+						for k = 0, 3 do
+							put(c, x + (if k % 2 == 0 then -out else out), max(-h * 1.4, floorY - px * 5 + (if k < 2 then -out else out) * 0.7), px, px, { 255, 235, 110 }, 1)
+						end
+					end
+				end
+			end
+			local y = floorY - px * 8 - jump * px
+			picture(c, HEAD, left, y, px, turn, 4, 4)
+			picture(c, legs, left, y, px, turn, 4, 4)
+			if arms then
+				picture(c, arms, left, y, px, turn, 4, 4)
+			end
+			if shades >= 0 then
+				-- They drop from above; upside down there's no room for that.
+				picture(c, SHADES, left, y, px, turn, 4, 4, if flipped then 0 else -min(shades, 1))
+			else
+				picture(c, EYES, left, y, px, turn, 4, 4)
+			end
 		end
-		if s.phase > 0.05 then
-			-- Colours split apart in phase.
-			sprite(-size * 1.5, { 255, 40, 120 }, 0.7 * s.phase)
-			sprite(size * 1.5, { 60, 120, 255 }, 0.7 * s.phase)
-		end
-		sprite(0, skin, 1)
 		-- Square sparks.
 		local pop = max(kick(s), s.phase, 0.6 * s.ready)
 		for i = 1, 10 do

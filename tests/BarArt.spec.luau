@@ -28,9 +28,16 @@ local function brightnessAt(c: BarArt.Canvas, x: number, y: number): number
 		if s.ring == 0 and lx <= hw and ly <= hh then
 			local cx, cy = math.max(0, lx - (hw - s.round)), math.max(0, ly - (hh - s.round))
 			if cx * cx + cy * cy <= s.round * s.round or s.round == 0 then
-				r += (s.r - r) * s.alpha
-				g += (s.g - g) * s.alpha
-				b += (s.b - b) * s.alpha
+				-- Where along its fade this point is.
+				local u = 0
+				if s.grad > 0 then
+					local ux, uy = dx * math.cos(a) - dy * math.sin(a), dx * math.sin(a) + dy * math.cos(a)
+					u = if s.grad == 2 then uy / s.h + 0.5 else ux / s.w + 0.5
+				end
+				local alpha = s.alpha + (s.alpha2 - s.alpha) * u
+				r += (s.r + (s.r2 - s.r) * u - r) * alpha
+				g += (s.g + (s.g2 - s.g) * u - g) * alpha
+				b += (s.b + (s.b2 - s.b) * u - b) * alpha
 			end
 		end
 	end
@@ -80,10 +87,10 @@ for _, skin in HudSkins.LIST do
 			end
 			for i = 1, canvas.count do
 				local q = canvas.shapes[i]
-				for _, v in { q.x, q.y, q.w, q.h, q.r, q.g, q.b, q.alpha, q.round, q.rot, q.ring } do
+				for _, v in { q.x, q.y, q.w, q.h, q.r, q.g, q.b, q.alpha, q.round, q.rot, q.ring, q.r2, q.g2, q.b2, q.alpha2 } do
 					assert(v == v and math.abs(v) < 1e5, `{skin.name}: bad number`)
 				end
-				assert(q.alpha > 0 and q.alpha <= 1 and q.r <= 255 and q.g <= 255 and q.b <= 255, `{skin.name}: bad colour`)
+				assert(math.max(q.alpha, if q.grad > 0 then q.alpha2 else 0) > 0 and q.alpha <= 1 and q.alpha2 >= 0 and q.alpha2 <= 1 and q.r <= 255 and q.g <= 255 and q.b <= 255 and math.max(q.r2, q.g2, q.b2) <= 255, `{skin.name}: bad colour`)
 				-- The swelling outline fades as it goes, so only solid shapes count.
 				if q.ring == 0 then
 					local a = math.rad(q.rot)

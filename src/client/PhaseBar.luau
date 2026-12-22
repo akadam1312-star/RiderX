@@ -12,6 +12,7 @@ type Cell = {
 	frame: Frame,
 	corner: UICorner,
 	stroke: UIStroke?,
+	gradient: UIGradient?,
 	shown: boolean,
 	x: number,
 	y: number,
@@ -22,6 +23,9 @@ type Cell = {
 	round: number,
 	rot: number,
 	ring: number,
+	grad: number,
+	color2: number,
+	alpha2: number,
 }
 
 export type PhaseBar = {
@@ -60,6 +64,7 @@ local function newCell(bar: PhaseBar): Cell
 		frame = f,
 		corner = corner,
 		stroke = nil,
+		gradient = nil,
 		shown = true,
 		x = -1e9,
 		y = 0,
@@ -70,7 +75,46 @@ local function newCell(bar: PhaseBar): Cell
 		round = 0,
 		rot = 0,
 		ring = 0,
+		grad = 0,
+		color2 = -1,
+		alpha2 = -1,
 	}
+end
+
+-- A shape that fades from one colour to another. The frame itself is plain white and solid,
+-- because a UIGradient multiplies what's under it.
+local function showFade(cell: Cell, s: BarArt.Shape, color: number)
+	local f = cell.frame
+	local r2, g2, b2 = math.floor(s.r2 + 0.5), math.floor(s.g2 + 0.5), math.floor(s.b2 + 0.5)
+	local color2 = r2 * 65536 + g2 * 256 + b2
+	local fresh = cell.grad == 0
+	local gradient = cell.gradient
+	if not gradient then
+		gradient = Instance.new("UIGradient")
+		gradient.Parent = f
+		cell.gradient = gradient
+	end
+	local fade = gradient :: UIGradient
+	if fresh then
+		fade.Enabled = true
+		f.BackgroundColor3 = Color3.new(1, 1, 1)
+		f.BackgroundTransparency = 0
+		if cell.stroke then
+			cell.stroke.Enabled = false
+		end
+	end
+	if cell.grad ~= s.grad then
+		fade.Rotation = if s.grad == 2 then 90 else 0
+	end
+	if fresh or cell.color ~= color or cell.color2 ~= color2 then
+		fade.Color = ColorSequence.new(Color3.fromRGB(math.floor(s.r + 0.5), math.floor(s.g + 0.5), math.floor(s.b + 0.5)), Color3.fromRGB(r2, g2, b2))
+	end
+	if fresh or cell.alpha ~= s.alpha or cell.alpha2 ~= s.alpha2 then
+		fade.Transparency = NumberSequence.new(1 - s.alpha, 1 - s.alpha2)
+	end
+	cell.grad, cell.ring = s.grad, 0
+	cell.color, cell.color2 = color, color2
+	cell.alpha, cell.alpha2 = s.alpha, s.alpha2
 end
 
 local function show(cell: Cell, s: BarArt.Shape)
@@ -97,8 +141,16 @@ local function show(cell: Cell, s: BarArt.Shape)
 	end
 	local r, g, b = math.floor(s.r + 0.5), math.floor(s.g + 0.5), math.floor(s.b + 0.5)
 	local color = r * 65536 + g * 256 + b
-	if cell.color == color and cell.alpha == s.alpha and cell.ring == s.ring then
+	if s.grad > 0 then
+		showFade(cell, s, color)
 		return
+	end
+	if cell.color == color and cell.alpha == s.alpha and cell.ring == s.ring and cell.grad == 0 then
+		return
+	end
+	if cell.grad ~= 0 then
+		cell.grad = 0;
+		(cell.gradient :: UIGradient).Enabled = false
 	end
 	cell.color, cell.alpha, cell.ring = color, s.alpha, s.ring
 	local c = Color3.fromRGB(r, g, b)
