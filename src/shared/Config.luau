@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.43"
+Config.BUILD = "v0.46"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -47,6 +47,13 @@ Config.Circle = {
 	accel = 30, -- throttle on a disc (less bite than on the ground)
 	maxSpeed = 45, -- speed relative to the rim
 	landTolerance = math.rad(60), -- a bit kinder than ground landings
+}
+
+-- Crumbling track: a plank falls this long after a wheel first touches it, and grows
+-- back this long after falling. Riding at normal speed you're always off it in time.
+Config.Crumble = {
+	delay = 0.35, -- seconds from first touch to falling
+	down = 3.0, -- seconds it stays gone
 }
 
 Config.Score = {

@@ -83,6 +83,7 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		usedGivers = {},
 		shards = {},
 		passedSpikes = {},
+		crumbled = {},
 		finishTick = nil,
 	}
 end
@@ -92,6 +93,7 @@ function BikeSim.clone(s: BikeState): BikeState
 	c.usedGivers = table.clone(s.usedGivers)
 	c.shards = table.clone(s.shards)
 	c.passedSpikes = table.clone(s.passedSpikes)
+	c.crumbled = table.clone(s.crumbled)
 	return c
 end
 
@@ -141,7 +143,7 @@ local function stepGround(s: BikeState, hold: boolean, cap: number, level: Compi
 	local c, sn = math.cos(slope), math.sin(slope)
 	local nx = s.x + s.speed * c * dt
 	local ballisticY = s.y + s.speed * sn * dt - 0.5 * P.gravity * dt * dt
-	local restY, restAngle = Track.restPose(level, nx, slope, timeOf(s))
+	local restY, restAngle = Track.restPose(level, nx, slope, timeOf(s), s.crumbled)
 
 	if restY == nil or ballisticY > restY + P.liftoffEpsilon then
 		-- The ground falls away faster than gravity can follow: take off.
@@ -188,7 +190,7 @@ local function land(
 	end
 
 	-- One wheel down but the other against the side of something taller.
-	local restY, restAngle = Track.restPose(level, s.x, slope, timeOf(s))
+	local restY, restAngle = Track.restPose(level, s.x, slope, timeOf(s), s.crumbled)
 	local settledY = s.y + groundY + Bike.wheelRadius - wheelY
 	if restY and restY > settledY + P.ledgeCatch then
 		crash(s, "Hit the edge", events)
@@ -286,7 +288,7 @@ function stepLoop(s: BikeState, hold: boolean, cap: number, level: CompiledLevel
 		s.loop = nil
 		s.loopAngle = 0
 		s.x = cx + rr * math.sin(out) + 0.01
-		local restY, restAngle = Track.restPose(level, s.x, out - TAU, timeOf(s))
+		local restY, restAngle = Track.restPose(level, s.x, out - TAU, timeOf(s), s.crumbled)
 		s.y = restY or (cy - rr * math.cos(out))
 		s.angle = restAngle
 		return
@@ -420,7 +422,7 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	-- Head hitting the ground is always a crash.
 	local headX = s.x - sa * Bike.headHeight
 	local headY = s.y + ca * Bike.headHeight
-	local headGround = Track.heightAt(level, headX, timeOf(s))
+	local headGround = Track.heightAt(level, headX, timeOf(s), s.crumbled)
 	if headGround and headY <= headGround and headY >= headGround - 4 then
 		crash(s, "Bad landing", events)
 		return
@@ -439,7 +441,7 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	for _, side in wheels do
 		local wx = s.x + hx * side
 		local wy = s.y + hy * side
-		local g = Track.heightAt(level, wx, timeOf(s))
+		local g = Track.heightAt(level, wx, timeOf(s), s.crumbled)
 		local depth = if g then g - (wy - Bike.wheelRadius) else -1
 		if g and depth >= graze and depth <= 4 then
 			if depth > P.ledgeCatch then
@@ -447,13 +449,13 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 				-- (a fast fall), otherwise it ran into the side or underneath of it.
 				local px = fromX + math.cos(fromAngle) * Bike.halfWheelBase * side
 				local py = fromY + math.sin(fromAngle) * Bike.halfWheelBase * side
-				local was = Track.heightAt(level, px, timeOf(s) - dt)
+				local was = Track.heightAt(level, px, timeOf(s) - dt, s.crumbled)
 				if was == nil or py - Bike.wheelRadius < was - P.ledgeCatch then
 					crash(s, "Hit the edge", events)
 					return
 				end
 			end
-			local slope = Track.slopeAt(level, wx, timeOf(s))
+			local slope = Track.slopeAt(level, wx, timeOf(s), s.crumbled)
 			land(s, level, slope or 0, g, wy, events)
 			return
 		end
@@ -462,12 +464,12 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	-- Both wheels clear, but the edge or corner of something came up between them.
 	for _, u in { 0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75 } do
 		local bx, by = s.x + hx * u, s.y + hy * u
-		local g = Track.heightAt(level, bx, timeOf(s))
+		local g = Track.heightAt(level, bx, timeOf(s), s.crumbled)
 		if g and by <= g - graze and by >= g - 4 then
 			if by < g - P.ledgeCatch then
 				crash(s, "Hit the edge", events)
 			else
-				land(s, level, Track.slopeAt(level, bx, timeOf(s)) or 0, g, by, events)
+				land(s, level, Track.slopeAt(level, bx, timeOf(s), s.crumbled) or 0, g, by, events)
 			end
 			return
 		end
@@ -583,6 +585,42 @@ local function hitHazard(s: BikeState, index: number, reason: string, events: { 
 	return false
 end
 
+-- Crumbling planks: forget the ones that have grown back, then start the clock on any
+-- plank a wheel is resting on.
+local function stepCrumbles(s: BikeState, level: CompiledLevel)
+	local list = s.crumbled
+	local j = 1
+	while j < #list do
+		if s.tick - list[j + 1] >= Track.CRUMBLE_BACK then
+			table.remove(list, j + 1)
+			table.remove(list, j)
+		else
+			j += 2
+		end
+	end
+	local crumbles = level.def.crumbles
+	if not crumbles or not s.grounded or s.loop or s.circle then
+		return
+	end
+	local ca, sa = math.cos(s.angle), math.sin(s.angle)
+	for side = -1, 1, 2 do
+		local wx = s.x + ca * Bike.halfWheelBase * side
+		local wy = s.y + sa * Bike.halfWheelBase * side - Bike.wheelRadius
+		for _, i in Track.near(level, "crumbles", wx) do
+			local c = crumbles[i]
+			if
+				wx >= c.x0
+				and wx <= c.x1
+				and math.abs(Track.crumbleY(c, wx) - wy) < 0.75
+				and not Track.crumbleTouch(list, i)
+			then
+				table.insert(list, i)
+				table.insert(list, s.tick)
+			end
+		end
+	end
+end
+
 -- Advance one fixed tick. Mutates `s`. Appends to `events` when given.
 function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events: { SimEvent }?)
 	if s.status ~= "running" then
@@ -618,6 +656,7 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	if s.status ~= "running" then
 		return
 	end
+	stepCrumbles(s, level)
 
 	-- Phase meter fills with forward progress, not while phasing.
 	if s.x > s.maxX then
@@ -727,6 +766,7 @@ function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 		or a.jumpFlips ~= b.jumpFlips
 		or #a.usedGivers ~= #b.usedGivers
 		or #a.shards ~= #b.shards
+		or #a.crumbled ~= #b.crumbled
 		or a.loop ~= b.loop
 		or a.circle ~= b.circle
 		or math.abs(a.x - b.x) > 0.05

@@ -21,7 +21,7 @@ export type CompiledMover = {
 	maxX: number,
 }
 
-export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops" | "circles"
+export type Kind = "movers" | "rotors" | "spikes" | "obstacles" | "givers" | "shards" | "pits" | "loops" | "circles" | "crumbles"
 
 export type CompiledLevel = {
 	def: Types.LevelDef,
@@ -63,7 +63,11 @@ local function buildCells(def: Types.LevelDef, movers: { CompiledMover }): { [Ki
 		pits = {},
 		loops = {},
 		circles = {},
+		crumbles = {},
 	}
+	for i, c in def.crumbles or {} do
+		addRange(cells.crumbles, c.x0 - pad, c.x1 + pad, i)
+	end
 	for i, l in def.loops or {} do
 		addRange(cells.loops, l.x - pad, l.x + pad, i)
 	end
@@ -203,8 +207,43 @@ local function rotorTop(r: Types.RotorDef, x: number, t: number): (number?, numb
 	return bestY, bestSlope
 end
 
--- Highest ground at x at time t, and its slope. nil over a gap.
-function Track.groundAt(level: CompiledLevel, x: number, t: number): (number?, number)
+local CRUMBLE_DELAY = math.floor(Config.Crumble.delay * Config.TICK_RATE + 0.5)
+local CRUMBLE_BACK = CRUMBLE_DELAY + math.floor(Config.Crumble.down * Config.TICK_RATE + 0.5)
+
+-- Ticks a crumbling plank takes to fall after it's touched, and to be back after that touch.
+Track.CRUMBLE_DELAY = CRUMBLE_DELAY
+Track.CRUMBLE_BACK = CRUMBLE_BACK
+
+-- When crumbling plank i was touched (a tick), from a BikeState.crumbled list, or nil.
+function Track.crumbleTouch(crumbled: { number }?, i: number): number?
+	if crumbled then
+		for j = 1, #crumbled, 2 do
+			if crumbled[j] == i then
+				return crumbled[j + 1]
+			end
+		end
+	end
+	return nil
+end
+
+-- True while crumbling plank i has fallen away at time t.
+function Track.crumbleGone(crumbled: { number }?, i: number, t: number): boolean
+	local touch = Track.crumbleTouch(crumbled, i)
+	if not touch then
+		return false
+	end
+	local age = math.floor(t * Config.TICK_RATE + 0.5) - touch
+	return age >= CRUMBLE_DELAY and age < CRUMBLE_BACK
+end
+
+-- Height and slope of crumbling plank c at x (x must be on it).
+function Track.crumbleY(c: Types.CrumbleDef, x: number): number
+	return c.y0 + (c.y1 - c.y0) * (x - c.x0) / (c.x1 - c.x0)
+end
+
+-- Highest ground at x at time t, and its slope. nil over a gap. `crumbled` is the
+-- rider's BikeState.crumbled (nil: every crumbling plank is up).
+function Track.groundAt(level: CompiledLevel, x: number, t: number, crumbled: { number }?): (number?, number)
 	local bestY: number? = nil
 	local bestSlope = 0
 	local s = findStatic(level, x)
@@ -243,16 +282,27 @@ function Track.groundAt(level: CompiledLevel, x: number, t: number): (number?, n
 			end
 		end
 	end
+	local crumbles = level.def.crumbles
+	for _, ci in if crumbles then Track.near(level, "crumbles", x) else NONE do
+		local c = (crumbles :: { Types.CrumbleDef })[ci]
+		if x >= c.x0 and x <= c.x1 and not Track.crumbleGone(crumbled, ci, t) then
+			local y = Track.crumbleY(c, x)
+			if bestY == nil or y > bestY then
+				bestY = y
+				bestSlope = math.atan2(c.y1 - c.y0, c.x1 - c.x0)
+			end
+		end
+	end
 	return bestY, bestSlope
 end
 
-function Track.heightAt(level: CompiledLevel, x: number, t: number?): number?
-	local y = Track.groundAt(level, x, t or 0)
+function Track.heightAt(level: CompiledLevel, x: number, t: number?, crumbled: { number }?): number?
+	local y = Track.groundAt(level, x, t or 0, crumbled)
 	return y
 end
 
-function Track.slopeAt(level: CompiledLevel, x: number, t: number?): number?
-	local y, slope = Track.groundAt(level, x, t or 0)
+function Track.slopeAt(level: CompiledLevel, x: number, t: number?, crumbled: { number }?): number?
+	local y, slope = Track.groundAt(level, x, t or 0, crumbled)
 	return if y then slope else nil
 end
 
@@ -269,22 +319,28 @@ local CLIFF = 1.8
 -- side of a bar, over something lower, counts as over a gap, and a corner poking up
 -- between the wheels lifts the bike. Otherwise the bike would sink into the bar.
 -- Returns nil when neither wheel has ground under it.
-function Track.restPose(level: CompiledLevel, x: number, angle: number, t: number?): (number?, number)
+function Track.restPose(level: CompiledLevel, x: number, angle: number, t: number?, crumbled: { number }?): (number?, number)
 	local h = Config.Bike.halfWheelBase
 	local r = Config.Bike.wheelRadius
-	local yr = Track.heightAt(level, x - h, t)
-	local yf = Track.heightAt(level, x + h, t)
+	local yr = Track.heightAt(level, x - h, t, crumbled)
+	local yf = Track.heightAt(level, x + h, t, crumbled)
 	if not yr and not yf then
 		return nil, angle
 	end
-	if yr and yf and #Track.near(level, "movers", x) == 0 and #Track.near(level, "rotors", x) == 0 then
+	if
+		yr
+		and yf
+		and #Track.near(level, "movers", x) == 0
+		and #Track.near(level, "rotors", x) == 0
+		and #Track.near(level, "crumbles", x) == 0
+	then
 		return (yr + yf) / 2 + r, math.atan2(yf - yr, 2 * h) -- plain ground has no edges to check
 	end
 
 	local step = 2 * h / UNDER_STEPS
 	local under: { number? } = {}
 	for i = 1, UNDER_STEPS - 1 do
-		under[i] = Track.heightAt(level, x - h + i * step, t)
+		under[i] = Track.heightAt(level, x - h + i * step, t, crumbled)
 	end
 	if yr and yf then
 		-- A cliff between the wheels: ride on the higher side only.

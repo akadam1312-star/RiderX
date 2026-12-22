@@ -21,6 +21,7 @@ export type Kit = {
 	obstacles: { Types.ObstacleDef },
 	loops: { Types.LoopDef },
 	circles: { Types.CircleDef },
+	crumbles: { Types.CrumbleDef },
 }
 
 local CURVE_STEPS = 12
@@ -46,6 +47,7 @@ function LevelKit.new(x: number, y: number): Kit
 		obstacles = {},
 		loops = {},
 		circles = {},
+		crumbles = {},
 	}
 end
 
@@ -365,6 +367,27 @@ function LevelKit.triangleJumps(k: Kit, count: number, opts: JumpOpts?)
 	LevelKit.pit(k, count * step, 40, -drop * count)
 end
 
+type CrumbleOpts = { plank: number?, depth: number? }
+
+-- Crumbling track: `len` of planks over a spike pit, rising or falling by `dy`
+-- (straight), with the ground carrying on at that height. Each plank falls a moment
+-- after you touch it and grows back a few seconds later, so keep moving.
+function LevelKit.crumbleBridge(k: Kit, len: number, dy: number?, opts: CrumbleOpts?)
+	local o: CrumbleOpts = opts or {}
+	local rise = dy or 0
+	local count = math.max(1, math.floor(len / (o.plank or 8) + 0.5))
+	for i = 0, count - 1 do
+		local a, b = i / count, (i + 1) / count
+		table.insert(k.crumbles, {
+			x0 = k.x + len * a,
+			y0 = k.y + rise * a,
+			x1 = k.x + len * b,
+			y1 = k.y + rise * b,
+		})
+	end
+	LevelKit.pit(k, len, (o.depth or 40) + math.max(0, -rise), rise)
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -384,6 +407,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		pits = if #k.pits > 0 then k.pits else nil,
 		loops = if #k.loops > 0 then k.loops else nil,
 		circles = if #k.circles > 0 then k.circles else nil,
+		crumbles = if #k.crumbles > 0 then k.crumbles else nil,
 	}
 	-- Fall-out line well below the lowest ground.
 	local lowest = math.huge

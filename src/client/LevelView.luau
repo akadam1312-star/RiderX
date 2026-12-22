@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require("./Theme")
+local Config = require(ReplicatedStorage.Shared.Config)
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -31,7 +32,18 @@ export type LevelView = {
 	shards: { [number]: BasePart },
 	rotors: { [number]: Model },
 	circles: { [number]: Model },
+	crumbles: { [number]: CrumbleView },
 	banked: { number }, -- shard indices this player already banked (drawn faded)
+}
+
+-- A crumbling plank as built: its parts and how see-through each one normally is.
+type CrumbleView = {
+	model: Model,
+	mid: Vector3,
+	parts: { BasePart },
+	base: { number },
+	fade: number, -- extra transparency currently applied, 0..1
+	still: boolean, -- sitting in place, untouched
 }
 
 local LevelView = {}
@@ -262,6 +274,92 @@ local function buildMover(mover: Track.CompiledMover, index: number, parent: Ins
 	model.WorldPivot = CFrame.new()
 	model.Parent = parent
 	return model
+end
+
+local CRUMBLE_COLORS: TrackColors = { line = Theme.crumble, halo = Theme.crumbleHalo, glow = Theme.crumbleGlow }
+local CRUMBLE_SEAM = 0.25 -- gap drawn at each end so the planks read as separate pieces
+
+local function buildCrumble(c: Types.CrumbleDef, index: number, parent: Instance): CrumbleView
+	local model = Instance.new("Model")
+	model.Name = `Crumble{index}`
+	local len = c.x1 - c.x0
+	local k = math.min(CRUMBLE_SEAM, len * 0.2) / len
+	local dx, dy = c.x1 - c.x0, c.y1 - c.y0
+	local seg: Track.Segment = {
+		x0 = c.x0 + dx * k,
+		y0 = c.y0 + dy * k,
+		x1 = c.x1 - dx * k,
+		y1 = c.y1 - dy * k,
+		slope = math.atan2(dy, dx),
+	}
+	buildSegment(seg, index, model, CRUMBLE_COLORS)
+	local mid = Vector3.new((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, 0)
+	model.WorldPivot = CFrame.new(mid)
+	local parts: { BasePart } = {}
+	local base: { number } = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			local part = d :: BasePart
+			table.insert(parts, part)
+			table.insert(base, part.Transparency)
+		end
+	end
+	model.Parent = parent
+	return { model = model, mid = mid, parts = parts, base = base, fade = 0, still = true }
+end
+
+local function setFade(v: CrumbleView, fade: number)
+	if math.abs(fade - v.fade) < 0.01 then
+		return
+	end
+	v.fade = fade
+	for j, p in v.parts do
+		local b = v.base[j]
+		p.Transparency = b + (1 - b) * fade
+	end
+end
+
+local CRUMBLE_FALL = 0.6 -- seconds a falling plank is drawn dropping away
+local CRUMBLE_GROW = 0.4 -- seconds before it's back, it starts to show faintly
+
+-- Shake while it's about to go, drop and fade when it falls, glimmer back before it
+-- returns. Purely visual: the sim decides when it's solid.
+local function poseCrumble(v: CrumbleView, index: number, touch: number?, simTime: number)
+	if not touch then
+		if not v.still then
+			v.still = true
+			v.model:PivotTo(CFrame.new(v.mid))
+			setFade(v, 0)
+		end
+		return
+	end
+	v.still = false
+	local age = simTime * Config.TICK_RATE - touch
+	if age < Track.CRUMBLE_DELAY then
+		local k = age / Track.CRUMBLE_DELAY -- shakes harder as it gets closer
+		local jx = math.sin(age * 1.9) * 0.12 * k
+		local jy = math.cos(age * 2.7) * 0.1 * k
+		v.model:PivotTo(CFrame.new(v.mid + Vector3.new(jx, jy, 0)) * CFrame.Angles(0, 0, math.sin(age * 1.3) * 0.03 * k))
+		setFade(v, 0)
+	elseif age < Track.CRUMBLE_BACK then
+		local fall = (age - Track.CRUMBLE_DELAY) / Config.TICK_RATE
+		local left = (Track.CRUMBLE_BACK - age) / Config.TICK_RATE
+		if fall < CRUMBLE_FALL then
+			local turn = if index % 2 == 0 then 1 else -1
+			v.model:PivotTo(
+				CFrame.new(v.mid + Vector3.new(0, -0.5 * 60 * fall * fall, 0)) * CFrame.Angles(0, 0, turn * fall * 1.2)
+			)
+			setFade(v, fall / CRUMBLE_FALL)
+		elseif left < CRUMBLE_GROW then
+			v.model:PivotTo(CFrame.new(v.mid))
+			setFade(v, 1 - 0.5 * (1 - left / CRUMBLE_GROW))
+		else
+			setFade(v, 1)
+		end
+	else
+		v.model:PivotTo(CFrame.new(v.mid))
+		setFade(v, 0)
+	end
 end
 
 -- A spike tooth: a small diamond (a cube turned 45 degrees) half buried in the surface.
@@ -536,6 +634,11 @@ local function addBuilders(view: LevelView)
 			track(tile, view.movers, i, buildMover(m, i, tile.folder))
 		end)
 	end
+	for i, c in def.crumbles or {} do
+		at((c.x0 + c.x1) / 2, function(tile)
+			track(tile, view.crumbles, i, buildCrumble(c, i, tile.folder))
+		end)
+	end
 	for i, o in def.obstacles or {} do
 		at(o.x, function(tile)
 			track(tile, view.obstacles, i, buildObstacle(o, i, tile.folder))
@@ -613,6 +716,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		shards = {},
 		rotors = {},
 		circles = {},
+		crumbles = {},
 		banked = {},
 	}
 	addBuilders(view)
@@ -720,6 +824,10 @@ function LevelView.update(
 			local cx, cy, angle = Track.circlePose(circleDefs[i], simTime)
 			model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
 		end
+	end
+	local crumbled = if state then state.crumbled else nil
+	for i, v in view.crumbles do
+		poseCrumble(v, i, Track.crumbleTouch(crumbled, i), simTime)
 	end
 	local t = os.clock()
 	-- Shards spin; ones picked up this run vanish, ones banked before are faint.

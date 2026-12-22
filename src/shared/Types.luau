@@ -81,6 +81,16 @@ export type CircleDef = {
 	motion: Motion?,
 }
 
+-- A plank of track that crumbles a moment after a wheel touches it, falls away, and
+-- grows back a few seconds later (Config.Crumble). Keep moving and it holds; stop on
+-- it and you drop. Planks sit in gaps of the static ground, usually over a spike pit.
+export type CrumbleDef = {
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+}
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -107,6 +117,7 @@ export type LevelDef = {
 	pits: { { x0: number, x1: number, y: number } }?,
 	loops: { LoopDef }?,
 	circles: { CircleDef }?,
+	crumbles: { CrumbleDef }?,
 }
 
 export type RunStatus = "running" | "crashed" | "finished"
@@ -141,6 +152,9 @@ export type BikeState = {
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
+	-- Crumbling planks touched and not grown back yet, as flat pairs: plank index, tick
+	-- it was first touched. A flat array so it survives being sent in a snapshot.
+	crumbled: { number },
 	finishTick: number?,
 }
 

@@ -540,6 +540,26 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 50)
 		end,
 	},
+	-- Crumbling track: falls a moment after you touch it, grows back later.
+	{
+		name = "crumble bridge",
+		tier = 2,
+		build = function(k)
+			LevelKit.flat(k, 30)
+			LevelKit.crumbleBridge(k, 96, -6)
+			LevelKit.flat(k, 60)
+		end,
+	},
+	{
+		name = "crumble drop",
+		tier = 3,
+		build = function(k)
+			LevelKit.kicker(k, 40, 10)
+			LevelKit.gap(k, 40, -10)
+			LevelKit.crumbleBridge(k, 120, -30)
+			LevelKit.flat(k, 60)
+		end,
+	},
 } :: { Chunk }
 
 -- Tiny deterministic RNG (same numbers on client and server, no Roblox Random needed).
@@ -668,6 +688,7 @@ function Infinite.newGenerator(seed: number): Generator
 		pits = k.pits,
 		loops = k.loops,
 		circles = k.circles,
+		crumbles = k.crumbles,
 	}
 	return {
 		rand = rng(seed),
