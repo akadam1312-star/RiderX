@@ -591,7 +591,7 @@ function InventoryUi.build(hud: Hud.Hud)
 				if c.slot.Visible and (c.sway ~= want or want > 0) then
 					c.sway = UiMotion.approach(c.sway, want, 8, dt)
 					local turn = CFrame.Angles(0, math.sin(clock * 1.8) * 0.55 * c.sway, 0)
-					BikeView.placeStatic(c.view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn)
+					BikeView.placeStatic(c.view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
 				end
 			end
 		elseif currentTab == "win" then
