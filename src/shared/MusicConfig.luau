@@ -12,7 +12,7 @@ local MusicConfig = {}
 
 MusicConfig.tracks = {
 	levels = { 117367694094222 }, -- "PhaseFlipper theme" (original, uploaded by adam)
-	infinite = {},
+	infinite = { 100186803045666 }, -- original breakcore track (tools/compose_infinite_breakcore.py)
 	race = {},
 } :: { [Mode]: { number } }
 
