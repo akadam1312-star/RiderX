@@ -57,6 +57,7 @@ ok("a window is an hour", Market.window(3599) == 0 and Market.window(3600) == 1 
 -- Prices
 local id = Market.stock(start)[1]
 local base = (Vehicles.get(id) :: Vehicles.Vehicle).price
+ok("legendaries start at 250", base == 250)
 ok("starts at the list price", Market.price(id, 0) == base)
 ok("each sale adds 10%", Market.price(id, 1) == math.floor(base * 1.1 + 0.5) and Market.price(id, 2) == math.floor(base * 1.21 + 0.5))
 local last = 0

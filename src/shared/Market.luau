@@ -15,10 +15,10 @@ local Market = {}
 Market.ROTATE_SECONDS = 3600
 Market.SLOTS = 3
 Market.STEP = 1.1 -- how much dearer each sale makes the next one
--- The climb stops at this many times the starting price (reached after about 25 sales).
+-- The climb stops at this many times the starting price (reached after 17 sales).
 -- Without a ceiling a busy hour would price a ride out of everyone's reach: 100 sales
 -- would make it 14,000 times dearer.
-Market.MAX_RISE = 10
+Market.MAX_RISE = 5
 
 -- How many of each ride were sold this hour, by ride id.
 export type Sold = { [string]: number }
