@@ -5,7 +5,11 @@ pedalboard, claps and hats are recordings of a real TR-808 (free sample set by M
 package @fluid-music/tr-808) plus a few public-domain (CC0) hits from Sonic Pi. Kicks and sub bass
 are made here, because the kick's fall and the bass note after it have to fit together.
 
-KIT808 points at the TR808WAV folder, SONICPI at Sonic Pi's samples folder.
+The guitars are recordings of a real electric and a real nylon guitar (npm packages
+tonejs-instrument-guitar-electric-wav and tonejs-instrument-guitar-nylon-mp3, CC BY 3.0), the piano is the
+Salamander Grand Piano by Alexander Holm (npm @audio-samples/piano-mp3-velocity8, CC BY 3.0). Credit both.
+
+INSTRUMENTS points at the folder those three are unpacked in, KIT808 points at the TR808WAV folder, SONICPI at Sonic Pi's samples folder.
 """
 import base64, functools, json, os, subprocess
 
@@ -19,6 +23,7 @@ import compose_infinite_rock as rk
 SR = rk.SR
 eq = rk.eq
 KIT808 = os.environ.get("KIT808", "/tmp/kits/tr-808/package/TR808WAV")
+INSTRUMENTS = os.environ.get("INSTRUMENTS", "/tmp/kits/inst")
 SONICPI = os.environ.get("SONICPI", "/usr/share/sonic-pi/samples")
 
 
@@ -197,6 +202,64 @@ def warp(x, offset):
     k = pos.astype(int)
     u = (pos - k)[:, None]
     return x[k] * (1 - u) + x[k + 1] * u
+
+
+class Recorded:
+    """A real instrument: the nearest recorded note, moved to the wanted pitch, with string bends."""
+
+    KEYS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+    def __init__(self, folder, skip=()):
+        self.takes = {}
+        top = f"{INSTRUMENTS}/{folder}"
+        for path in sorted(os.path.join(a, f) for a, _, fs in os.walk(top) for f in fs if f.endswith((".wav", ".mp3"))):
+            name = os.path.basename(path).split(".")[0].replace("v8", "")
+            pitch = self.KEYS[name[0]] + ("s" in name or "#" in name) + 12 * (int(name[-1]) + 1)
+            if name in skip or pitch < 28: continue
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-t", "7", "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"], capture_output=True, check=True).stdout
+            x = np.frombuffer(raw, "<f4").astype(float)
+            x = x[max(0, np.argmax(np.abs(x) > .02 * np.abs(x).max()) - 40):]
+            self.takes[pitch] = x / np.sqrt((x[:SR // 2] ** 2).mean()) * .12
+
+    def note(self, pitch, n, bend=0.0, push=.07, wow=0.0, other=False):
+        """n samples. bend: starts this many semitones lower and is pushed up. other: use the second nearest take."""
+        near = sorted(self.takes, key=lambda k: abs(k - pitch))
+        take = near[1] if other and abs(near[1] - pitch) < 4 else near[0]
+        t = np.arange(n) / SR
+        curve = np.full(n, float(pitch - take))
+        if bend: curve -= bend * (1 - np.clip((t - .045) / push, 0, 1) ** 1.3)
+        if wow: curve += wow * np.clip((t - .25) / .25, 0, 1) * np.sin(2 * np.pi * 5.1 * t)
+        return warp(self.takes[take][:, None], curve)
+
+
+def play(song, sound, notes, seed=0, loose=.007, wow=0.0, damp=.06, spread=0.0, mute=None):
+    """Played by hand: notes (start, end, pitch, bend, loudness) land a little off the grid and never equally loud.
+    mute: seconds until a palm-muted string dies."""
+    out, rng = song.empty(), np.random.default_rng(seed)
+    for s, e, p, bend, loud in notes:
+        gate = int(e - s)
+        x = sound.note(p, gate + int(.35 * SR), bend, wow=wow, other=rng.random() < .35)[:, 0]
+        t = np.arange(len(x)) / SR
+        x = x * np.exp(-np.maximum(0, t - gate / SR) / damp) * fades(len(x), .0008, .02)
+        if mute: x = eq(x, ("low", 1500)) * np.exp(-t / mute)
+        a = (1 + spread * rng.uniform(-1, 1)) * np.pi / 4
+        song.put(out, x[:, None] * [[np.cos(a) * 1.414, np.sin(a) * 1.414]], s + rng.normal(0, loose) * SR + loose * SR, loud * rng.uniform(.8, 1.08))
+    return out
+
+
+def tape(mix, song, start, stop, source, slow, back=False, muffle=700):
+    """A tape machine getting up to speed (or, with back, slowing down) between two points of the finished mix.
+    Speeding up, it plays the music that leads up to `source`, so the beat arrives in time and in tune."""
+    n, out = stop - start, mix.copy()
+    u = np.linspace(0, 1, n)
+    speed = slow + (1 - slow) * (u ** .85 if not back else 1 - u ** 1.3)
+    pos = source - np.cumsum(speed[::-1])[::-1] if not back else start + np.cumsum(speed)
+    k = np.clip(pos.astype(int), 0, len(mix) - 2)
+    f = (pos - k)[:, None]
+    x = mix[k] * (1 - f) + mix[k + 1] * f
+    ends = [(0, muffle), (int(n * .75), 2500), (n, 16000)] if not back else [(0, 16000), (n, muffle)]
+    out[start:stop] = filtered(x, song, ends) * fades(n, .005, .005)[:, None]
+    return out
 
 
 def line(song, sound, notes, glide=0.0, wow=0.0, vel=.8):

@@ -73,7 +73,7 @@ class Track(d.Song):
         return out
 
 
-def finish(song, low, rest, cuts, drive, gains, out, dump):
+def finish(song, low, rest, cuts, drive, gains, out, dump, effect=None):
     """low and rest: {name: stereo part}. The bottom is clipped on its own first, so it doesn't choke the tune."""
     gate = np.ones(song.loop)
     for s, e in cuts:
@@ -83,6 +83,7 @@ def finish(song, low, rest, cuts, drive, gains, out, dump):
     bottom = d.clip(bottom / np.percentile(np.abs(bottom), 99) , 1.1)
     top = sum(rest.values())
     mix = d.tone(bottom * .62 + top, gains) * gate
+    if effect: mix = effect(mix)
     middle = mix.mean(1, keepdims=True)
     mix = d.clip(middle + .75 * (mix - middle), drive)  # the references are close to mono
     mix *= .93 / np.abs(mix).max()
