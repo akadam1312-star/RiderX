@@ -10,6 +10,7 @@ local DailyCourses = require(ReplicatedStorage.Shared.DailyCourses)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Hud = require("./Hud")
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
+local Look = require("./Look")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Remotes = require("./Remotes")
 local Theme = require("./Theme")
@@ -69,33 +70,37 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	button = b
 	local panel = Hud.panel(hud, "DebugPanel")
 	panel.Size = UDim2.fromScale(0.46, 0.62)
+	-- Their own frame, so that the grid doesn't lay out the panel's backdrop too.
+	local cells = Instance.new("Frame")
+	cells.Name = "Cells"
+	cells.Size = UDim2.fromScale(1, 1)
+	cells.BackgroundTransparency = 1
+	cells.ZIndex = 6
+	cells.Parent = panel
 	local grid = Instance.new("UIGridLayout")
 	grid.CellSize = UDim2.fromScale(0.46, 0.085)
 	grid.CellPadding = UDim2.fromScale(0.03, 0.022)
 	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	grid.VerticalAlignment = Enum.VerticalAlignment.Center
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.Parent = panel
+	grid.Parent = cells
 
 	local order = 0
 	local function add(label: string, onClick: (TextButton) -> ()): TextButton
 		order += 1
 		local a = Instance.new("TextButton")
 		a.LayoutOrder = order
-		a.BackgroundColor3 = Color3.fromRGB(40, 10, 30)
+		a.AutoButtonColor = false
 		a.Text = label
-		a.TextColor3 = Theme.text
-		a.Font = Enum.Font.GothamBlack
+		a.FontFace = Look.NAME
 		a.TextScaled = true
 		a.ZIndex = 6
-		a.Parent = panel
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = Theme.hazardMoving
-		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		stroke.Parent = a
+		a.Parent = cells
+		Look.button(a, Theme.hazardMoving)
+		Look.paint(a, Theme.hazardMoving, false)
 		local pad = Instance.new("UIPadding")
-		pad.PaddingTop = UDim.new(0.2, 0)
-		pad.PaddingBottom = UDim.new(0.2, 0)
+		pad.PaddingTop = UDim.new(0.12, 0)
+		pad.PaddingBottom = UDim.new(0.12, 0)
 		pad.PaddingLeft = UDim.new(0.04, 0)
 		pad.PaddingRight = UDim.new(0.04, 0)
 		pad.Parent = a

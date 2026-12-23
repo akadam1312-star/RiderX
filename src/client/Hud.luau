@@ -13,6 +13,7 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local GlassFx = require("./GlassFx")
+local Look = require("./Look")
 local Motion = require("./Motion")
 local PhaseBar = require("./PhaseBar")
 local Skin = require("./Skin")
@@ -30,8 +31,6 @@ export type Hud = {
 	best: TextLabel,
 	flips: TextLabel,
 	flipScale: UIScale,
-	flipStroke: UIStroke,
-	flipStrokeAlpha: number, -- the stroke's resting transparency
 	flipOffset: Vector2, -- smoothed screen position of the counter
 	flipFades: { Tween },
 	meter: Frame,
@@ -69,8 +68,6 @@ export type Hud = {
 
 local Hud = {}
 
-local FONT = Enum.Font.GothamBlack
-
 local function label(parent: Instance, props: {
 	name: string,
 	size: UDim2,
@@ -81,11 +78,11 @@ local function label(parent: Instance, props: {
 }): TextLabel
 	local l = Instance.new("TextLabel")
 	l.Name = props.name
-	l.Size = props.size
-	l.Position = props.position
-	l.AnchorPoint = props.anchor or Vector2.zero
+	local anchor = props.anchor or Vector2.zero
+	l.Size, l.Position = Look.roomy(props.size, props.position, anchor.Y)
+	l.AnchorPoint = anchor
 	l.BackgroundTransparency = 1
-	l.Font = FONT
+	l.FontFace = Look.NAME
 	l.Text = props.text or ""
 	l.TextScaled = true
 	l.TextColor3 = Theme.text
@@ -109,7 +106,7 @@ function Hud.skinButton(b: TextButton)
 		for _, child in b:GetChildren() do
 			-- Not the outline round its letters (TextOutline looks after that).
 			if child:IsA("UIStroke") and child.Name ~= "TextOutline" then
-				(child :: UIStroke).Color = colors.edge
+				(child :: UIStroke).Color = colors.outline
 			end
 		end
 	end)
@@ -122,22 +119,30 @@ local function panelFrame(gui: ScreenGui, name: string): Frame
 	f.Size = UDim2.fromScale(0.6, 0.7)
 	f.Position = PANEL_HOME
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.BackgroundTransparency = 0.05
+	f.BackgroundTransparency = 0.03
 	f.Active = true -- clicks on the panel don't reach what's under it
 	f.Visible = false
 	f.ZIndex = 5
 	f:SetAttribute("Panel", true)
 	f:SetAttribute("Open", false)
 	f.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.025, 0)
-	corner.Parent = f
+	Look.corner(f, 0.07)
+	Look.drop(f, 40, 12)
+	local halo = Look.halo(f, Theme.outline, 34)
+	halo.Transparency = 0.78
+	local shade = Instance.new("UIGradient")
+	shade.Rotation = 90
+	shade.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(110, 110, 110))
+	shade.Parent = f
+	Look.weave(f, 5, 0.982)
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "Edge"
-	stroke.Thickness = 2
+	stroke.Thickness = 1.5
+	stroke.LineJoinMode = Enum.LineJoinMode.Miter
 	stroke.Parent = f
 	Skin.bind(function(colors)
 		f.BackgroundColor3 = colors.panel
+		halo.Color = colors.outline
 		if not stroke:FindFirstChildOfClass("UIGradient") then
 			stroke.Color = colors.edge -- once it has its running light, that sets the colour
 		end
@@ -145,8 +150,9 @@ local function panelFrame(gui: ScreenGui, name: string): Frame
 	return f
 end
 
--- A "+5" that sits right after a counter's text, wherever that ends.
-local function gainLabel(counter: TextLabel, color: Color3): TextLabel
+-- A "+5" that sits right after a counter's text, wherever that ends. `after` is the gap,
+-- in text heights: shards have the "+" button there (ShardsUi).
+local function gainLabel(counter: TextLabel, color: Color3, after: number): TextLabel
 	local l = label(counter, {
 		name = "Gain",
 		size = UDim2.fromScale(0.4, 1.3),
@@ -157,7 +163,7 @@ local function gainLabel(counter: TextLabel, color: Color3): TextLabel
 	l.TextColor3 = color
 	l.TextTransparency = 1
 	local function follow()
-		l.Position = UDim2.new(0, counter.TextBounds.X + counter.AbsoluteSize.Y * 0.6, 0.5, 0)
+		l.Position = UDim2.new(0, counter.TextBounds.X + counter.AbsoluteSize.Y * after, 0.5, 0)
 	end
 	counter:GetPropertyChangedSignal("TextBounds"):Connect(follow)
 	follow()
@@ -260,13 +266,7 @@ function Hud.new(isTouch: boolean): Hud
 		anchor = Vector2.new(0.5, 0.5),
 		text = "",
 	})
-	flips.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
-	-- Its own stroke, because it fades with the counter; TextOutline leaves it alone.
-	local flipStroke = Instance.new("UIStroke")
-	Skin.bind(function(colors)
-		flipStroke.Color = colors.outline
-	end)
-	flipStroke.Parent = flips
+	flips.FontFace = Look.SLANT
 	local flipScale = Instance.new("UIScale")
 	flipScale.Parent = flips
 	local popup = label(gui, {
@@ -277,7 +277,7 @@ function Hud.new(isTouch: boolean): Hud
 		text = "",
 	})
 	popup.Rotation = -6
-	popup.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
+	popup.FontFace = Look.SLANT
 
 	-- Phase meter. A see-through frame of the bar's size; PhaseBar draws in and around it.
 	local meter = Instance.new("Frame")
@@ -349,7 +349,7 @@ function Hud.new(isTouch: boolean): Hud
 	phaseButton.BackgroundTransparency = 0.2
 	phaseButton.Text = "PHASE"
 	phaseButton.TextColor3 = Theme.text
-	phaseButton.Font = FONT
+	phaseButton.FontFace = Look.NAME
 	phaseButton.TextScaled = true
 	phaseButton.Visible = isTouch
 	phaseButton.Parent = gui
@@ -359,7 +359,7 @@ function Hud.new(isTouch: boolean): Hud
 	corner.CornerRadius = UDim.new(0.5, 0)
 	corner.Parent = phaseButton
 	local buttonStroke = Instance.new("UIStroke")
-	buttonStroke.Thickness = 3
+	buttonStroke.Thickness = 1.5
 	buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	buttonStroke.Parent = phaseButton
 	Skin.bind(function(colors)
@@ -379,18 +379,18 @@ function Hud.new(isTouch: boolean): Hud
 	levelsButton.Size = UDim2.new(0.1, 0, 0.045, 0)
 	levelsButton.Position = UDim2.fromScale(0.98, 0.145)
 	levelsButton.AnchorPoint = Vector2.new(1, 0)
-	levelsButton.BackgroundTransparency = 0.3
+	levelsButton.BackgroundTransparency = 0.2
 	levelsButton.Text = "LEVELS"
 	levelsButton.TextColor3 = Theme.text
-	levelsButton.Font = FONT
+	levelsButton.FontFace = Look.NAME
 	levelsButton.TextScaled = true
 	levelsButton.Parent = gui
-	local levelsStroke = Instance.new("UIStroke")
-	levelsStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	levelsStroke.Parent = levelsButton
+	Look.button(levelsButton, Theme.track)
 	local levelsPad = Instance.new("UIPadding")
-	levelsPad.PaddingTop = UDim.new(0.18, 0)
-	levelsPad.PaddingBottom = UDim.new(0.18, 0)
+	levelsPad.PaddingTop = UDim.new(0.1, 0)
+	levelsPad.PaddingBottom = UDim.new(0.1, 0)
+	levelsPad.PaddingLeft = UDim.new(0.06, 0)
+	levelsPad.PaddingRight = UDim.new(0.06, 0)
 	levelsPad.Parent = levelsButton
 	Motion.centre(levelsButton)
 	Motion.button(levelsButton)
@@ -406,6 +406,8 @@ function Hud.new(isTouch: boolean): Hud
 		align = Enum.TextXAlignment.Left,
 	})
 	levelHeader.ZIndex = 7
+	levelHeader.FontFace = Look.TITLE
+	Look.header(levelPanel, 0.215, 0.12)
 
 	local player = Players.LocalPlayer
 	gui.Parent = player:WaitForChild("PlayerGui")
@@ -417,8 +419,6 @@ function Hud.new(isTouch: boolean): Hud
 		best = best,
 		flips = flips,
 		flipScale = flipScale,
-		flipStroke = flipStroke,
-		flipStrokeAlpha = flipStroke.Transparency,
 		flipOffset = Vector2.zero,
 		flipFades = {},
 		meter = meter,
@@ -439,7 +439,7 @@ function Hud.new(isTouch: boolean): Hud
 		shards = shards,
 		playerLevel = playerLevel,
 		xpFill = xpFill,
-		gains = { shards = gainLabel(shards, Theme.shard), xp = gainLabel(playerLevel, Theme.phaseBright) },
+		gains = { shards = gainLabel(shards, Theme.shard, 1.8), xp = gainLabel(playerLevel, Theme.phaseBright, 0.6) },
 		held = {},
 		waiting = {},
 		heldNotice = nil,
@@ -473,8 +473,8 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	end
 	-- The score sits top centre; in infinite it's the point of the mode, so it's bigger.
 	-- Infinite: bigger and a little lower.
-	hud.score.Size = if infiniteBest then UDim2.new(0.5, 0, 0.11, 0) else UDim2.new(0.3, 0, 0.055, 0)
-	hud.score.Position = UDim2.fromScale(0.5, if infiniteBest then 0.07 else 0.02)
+	hud.score.Size = if infiniteBest then UDim2.new(0.5, 0, 0.135, 0) else UDim2.new(0.3, 0, 0.068, 0)
+	hud.score.Position = UDim2.fromScale(0.5, if infiniteBest then 0.058 else 0.013)
 	local score = if infiniteBest then infiniteScore or state.score else state.score
 	if score > hud.lastScore then
 		-- Punch in harder for bigger gains.
@@ -505,7 +505,7 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 		-- Ready to phase: the button's edge breathes. Phasing: it stays lit.
 		local lit = if phasing then 1 elseif full then pulse else 0
 		hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
-		hud.phaseStroke.Thickness = 3 + 2 * lit
+		hud.phaseStroke.Thickness = 1.5 + 1.5 * lit
 		Motion.scaleOf(hud.phaseButton).Scale = if phasing then 0.94 elseif full then 1 + 0.04 * pulse else 1
 	end
 end
@@ -532,7 +532,6 @@ function Hud.followBike(hud: Hud, state: Types.BikeState?, position: Vector3?, d
 		if chain > 0 then
 			l.Text = if chain == 1 then "1 FLIP" else `{chain}x FLIPS`
 			l.TextTransparency = 0
-			hud.flipStroke.Transparency = hud.flipStrokeAlpha
 			local rest = 1 + 0.1 * math.min(chain - 1, 4)
 			hud.flipScale.Scale = rest * 1.7
 			l.Rotation = if chain % 2 == 0 then 6 else -22
@@ -545,7 +544,6 @@ function Hud.followBike(hud: Hud, state: Types.BikeState?, position: Vector3?, d
 		else
 			local fades = {
 				TweenService:Create(l, FLIP_FADE, { TextTransparency = 1 }),
-				TweenService:Create(hud.flipStroke, FLIP_FADE, { Transparency = 1 }),
 				TweenService:Create(hud.flipScale, FLIP_FADE, { Scale = 0.6 }),
 			}
 			hud.flipFades = fades
@@ -561,9 +559,8 @@ function Hud.followBike(hud: Hud, state: Types.BikeState?, position: Vector3?, d
 	local camera = workspace.CurrentCamera
 	local screen = camera:WorldToViewportPoint(position)
 	local view = camera.ViewportSize
-	local height = math.clamp(view.Y * 0.055, 22, 52)
+	local height = math.clamp(view.Y * 0.066, 26, 62)
 	l.Size = UDim2.fromOffset(height * 6, height)
-	hud.flipStroke.Thickness = math.clamp(height * 0.06, 1, 3)
 	local target = Vector2.new(screen.X - height * 1.8, screen.Y - height * 2)
 	-- Trail the bike a little so it feels loose rather than glued on.
 	local current = if hud.flipOffset == Vector2.zero then target else hud.flipOffset
@@ -884,7 +881,7 @@ local function drawLevelStars(row: TextLabel, stars: number)
 	local n = math.clamp(math.floor(stars), 0, Stars.MAX)
 	local filled = string.rep("★", n)
 	local empty = string.rep("☆", Stars.MAX - n)
-	row.Text = `<font color="#{STAR_HEX}">{filled}</font><font color="#5a7a80">{empty}</font>`
+	row.Text = `<font color="#{STAR_HEX}">{filled}</font><font color="#a9c4c9">{empty}</font>`
 end
 
 -- Show each level's best star rating on the picker.
@@ -936,30 +933,24 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 		slot.ZIndex = 6
 		local b = Instance.new("TextButton")
 		b.Name = "Pick"
-		b.BackgroundColor3 = Color3.fromRGB(0, 30, 34)
+		b.BackgroundColor3 = Look.STEEL
 		b.AutoButtonColor = false
 		b.Text = entry.name
 		b.TextColor3 = Theme.text
-		b.Font = FONT
+		b.FontFace = Look.NAME
 		b.TextScaled = true
 		b.ZIndex = 6
 		Motion.fill(b, slot)
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0.16, 0)
-		corner.Parent = b
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = Theme.trackHalo
-		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		stroke.Parent = b
+		local stroke = Look.button(b, Theme.outline)
 		local pad = Instance.new("UIPadding")
 		pad.PaddingLeft = UDim.new(0.06, 0)
 		pad.PaddingRight = UDim.new(0.06, 0)
-		pad.PaddingTop = UDim.new(0.24, 0)
-		pad.PaddingBottom = UDim.new(0.24, 0)
+		pad.PaddingTop = UDim.new(0.18, 0)
+		pad.PaddingBottom = UDim.new(0.18, 0)
 		pad.Parent = b
 		if LevelRegistry.counts(entry.id) then
 			-- Best star rating, under the name (Hud.setLevelStars fills it in).
-			pad.PaddingTop = UDim.new(0.14, 0)
+			pad.PaddingTop = UDim.new(0.07, 0)
 			pad.PaddingBottom = UDim.new(0.36, 0)
 			local row = Instance.new("TextLabel")
 			row.Name = "Stars"
@@ -967,7 +958,7 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 			row.Position = UDim2.new(0.5, 0, 1, 2)
 			row.AnchorPoint = Vector2.new(0.5, 0)
 			row.BackgroundTransparency = 1
-			row.Font = FONT
+			row.Font = Enum.Font.GothamBlack
 			row.TextScaled = true
 			row.RichText = true
 			row.TextColor3 = Theme.star
@@ -976,14 +967,15 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 			hud.levelStars[entry.id] = row
 			drawLevelStars(row, 0)
 		end
+		Skin.bind(function(colors)
+			stroke.Color = colors.outline
+		end)
 		Motion.button(b, { hover = 1.06 })
 		b.MouseEnter:Connect(function()
-			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Color3.fromRGB(0, 62, 70) })
-			Motion.tween(stroke, Motion.QUICK, { Color = Theme.outline, Thickness = 2 })
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL:Lerp(Skin.colors().outline, 0.45) })
 		end)
 		b.MouseLeave:Connect(function()
-			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Color3.fromRGB(0, 30, 34) })
-			Motion.tween(stroke, Motion.QUICK, { Color = Theme.trackHalo, Thickness = 1 })
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL })
 		end)
 		GlassFx.breakable(b)
 		b.Activated:Connect(function(input: InputObject)
@@ -1113,7 +1105,7 @@ function Hud.popAtWorld(hud: Hud, position: Vector3, text: string)
 	l.AnchorPoint = Vector2.new(0.5, 1)
 	l.Position = UDim2.fromOffset(screen.X + 30, screen.Y - 20)
 	l.BackgroundTransparency = 1
-	l.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium)
+	l.FontFace = Look.BODY
 	l.Text = text
 	l.TextScaled = true
 	l.TextColor3 = Theme.text
@@ -1137,8 +1129,6 @@ function Hud.flipName(flips: number, perfect: boolean): string
 	return if perfect then `perfect {name}` else name
 end
 
-local LANDING_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium, Enum.FontStyle.Italic)
-
 -- Slim, tilted landing text that pops out where you landed and drifts off as it fades.
 -- `power` (0..1, shared/Impact) makes it bigger for bigger landings.
 function Hud.popLanding(hud: Hud, position: Vector3, text: string, power: number)
@@ -1147,14 +1137,14 @@ function Hud.popLanding(hud: Hud, position: Vector3, text: string, power: number
 	if not onScreen then
 		return
 	end
-	local height = math.clamp(camera.ViewportSize.Y * 0.045, 18, 40) * (0.9 + 0.8 * power)
+	local height = math.clamp(camera.ViewportSize.Y * 0.054, 22, 48) * (0.9 + 0.8 * power)
 	local l = Instance.new("TextLabel")
 	l.Name = "LandingText"
 	l.AnchorPoint = Vector2.new(0, 0.5)
 	l.Size = UDim2.fromOffset(height * 10, height)
 	l.Position = UDim2.fromOffset(screen.X - height * 0.5, screen.Y + height * 0.6)
 	l.BackgroundTransparency = 1
-	l.FontFace = LANDING_FONT
+	l.FontFace = Look.SLANT
 	l.Text = text
 	l.TextScaled = true
 	l.TextXAlignment = Enum.TextXAlignment.Left

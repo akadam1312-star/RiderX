@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local FinishShow = require(ReplicatedStorage.Shared.FinishShow)
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Payout = require("./Payout")
 local Sfx = require("./Sfx")
@@ -36,7 +37,7 @@ function FinishUi.build(hud: Hud.Hud)
 	holder.ZIndex = 3 -- over the HUD, under the panels
 	holder.Parent = hud.gui
 	local hint = Payout.text(holder, "Hint", 0.6, 0.036, 1)
-	hint.FontFace = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
+	hint.FontFace = Look.BODY
 	hint.Position = UDim2.fromScale(0.5, 0.635)
 	parts = {
 		hud = hud,
