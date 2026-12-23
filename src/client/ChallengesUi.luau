@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local Hud = require("./Hud")
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
@@ -19,6 +20,7 @@ local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 type Card = {
 	frame: Frame,
 	edge: UIStroke,
+	light: Frame,
 	desc: TextLabel,
 	fill: Frame,
 	count: TextLabel,
@@ -38,15 +40,13 @@ type Toast = { kind: Challenges.Kind, desc: string, reward: number }
 
 local ChallengesUi = {}
 
-local FONT = Enum.Font.GothamBlack
-local CARD_COLOR = Color3.fromRGB(0, 18, 22)
-local DONE_COLOR = Color3.fromRGB(30, 22, 4)
-local BAR_COLOR = Color3.fromRGB(20, 40, 48)
-local SUB_TEXT = Color3.fromRGB(150, 200, 208)
-local EDGE_IDLE = 0.5
+local DONE_COLOR = Color3.fromRGB(38, 31, 14)
+local BAR_COLOR = Color3.fromRGB(8, 11, 14)
+local EDGE_IDLE = 0.3
+local LIGHT = 0.6 -- how strong the light in a finished card is (transparency)
 
 -- Weekly ones wear violet, so the two never get mixed up.
-local LOOK: { [Challenges.Kind]: { title: string, color: Color3, x: number } } = {
+local KINDS: { [Challenges.Kind]: { title: string, color: Color3, x: number } } = {
 	daily = { title = "DAILY", color = Theme.outline, x = 0.03 },
 	weekly = { title = "WEEKLY", color = Theme.zone, x = 0.515 },
 }
@@ -66,48 +66,6 @@ local queue: { Toast } = {}
 local showing = false
 local clockRun = 0 -- bumped every time the panel opens or closes, so an old clock stops
 
-local function text(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, color: Color3?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.Size = size
-	l.Position = pos
-	l.Font = FONT
-	l.TextScaled = true
-	l.TextColor3 = color or Theme.text
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Text = value
-	l.ZIndex = 8
-	l.Parent = parent
-	return l
-end
-
--- Text with its own faint stroke, so the bright outline all other text gets
--- (client/TextOutline) leaves it alone; small letters would turn to mush.
-local function quiet(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, color: Color3?): TextLabel
-	local l = text(parent, name, value, size, pos, color)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.new(0, 0, 0)
-	stroke.Transparency = 0.6
-	stroke.Parent = l
-	return l
-end
-
-local function corner(obj: GuiObject, radius: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(radius, 0)
-	c.Parent = obj
-end
-
-local function edgeOf(obj: GuiObject, color: Color3, transparency: number): UIStroke
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = 1.5
-	s.Transparency = transparency
-	s.Parent = obj
-	return s
-end
-
 -- The shard mark: a small pale square standing on its corner.
 local function gem(parent: Instance, x: number, y: number, height: number): Frame
 	local g = Instance.new("Frame")
@@ -125,16 +83,15 @@ local function gem(parent: Instance, x: number, y: number, height: number): Fram
 end
 
 local function buildCard(panel: Frame, kind: Challenges.Kind, slot: number): Card
-	local look = LOOK[kind]
+	local look = KINDS[kind]
 	local f = Instance.new("Frame")
 	f.Name = `{kind}{slot}`
 	f.Size = UDim2.fromScale(COLUMN_WIDTH, CARD_HEIGHT)
 	f.Position = UDim2.fromScale(look.x, CARD_TOP + (slot - 1) * CARD_PITCH)
-	f.BackgroundColor3 = CARD_COLOR
+	f.BackgroundColor3 = Look.CARD
 	f.ZIndex = 6
 	f.Parent = panel
-	corner(f, 0.1)
-	local edge = edgeOf(f, look.color, EDGE_IDLE)
+	local edge, light = Look.card(f, look.color, 0.2)
 	Motion.centre(f)
 	f.MouseEnter:Connect(function()
 		Motion.sheen(f)
@@ -144,8 +101,8 @@ local function buildCard(panel: Frame, kind: Challenges.Kind, slot: number): Car
 		Motion.tween(Motion.scaleOf(f), Motion.QUICK, { Scale = 1 })
 	end)
 
-	local desc = quiet(f, "Desc", "", UDim2.fromScale(0.7, 0.27), UDim2.fromScale(0.05, 0.18))
-	local reward = quiet(f, "Reward", "", UDim2.fromScale(0.12, 0.34), UDim2.fromScale(0.77, 0.145), Theme.shard)
+	local desc = Look.quiet(f, "Desc", "", UDim2.fromScale(0.7, 0.27), UDim2.fromScale(0.05, 0.18), Theme.text)
+	local reward = Look.text(f, "Reward", "", UDim2.fromScale(0.12, 0.34), UDim2.fromScale(0.77, 0.145), Theme.shard)
 	reward.TextXAlignment = Enum.TextXAlignment.Right
 	local mark = gem(f, 0.93, 0.315, 0.17)
 
@@ -157,7 +114,7 @@ local function buildCard(panel: Frame, kind: Challenges.Kind, slot: number): Car
 	bar.BorderSizePixel = 0
 	bar.ZIndex = 7
 	bar.Parent = f
-	corner(bar, 0.5)
+	Look.corner(bar, 0.5)
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
 	fill.Size = UDim2.fromScale(0, 1)
@@ -165,11 +122,24 @@ local function buildCard(panel: Frame, kind: Challenges.Kind, slot: number): Car
 	fill.BorderSizePixel = 0
 	fill.ZIndex = 8
 	fill.Parent = bar
-	corner(fill, 0.5)
-	local count = quiet(f, "Count", "", UDim2.fromScale(0.27, 0.22), UDim2.fromScale(0.68, 0.62))
+	Look.corner(fill, 0.5)
+	local shine = Instance.new("UIGradient") -- brightest at the end it grows from
+	shine.Color = ColorSequence.new(Color3.new(0.45, 0.45, 0.45), Color3.new(1, 1, 1))
+	shine.Parent = fill
+	local count = Look.text(f, "Count", "", UDim2.fromScale(0.27, 0.22), UDim2.fromScale(0.68, 0.62))
 	count.TextXAlignment = Enum.TextXAlignment.Right
 
-	return { frame = f, edge = edge, desc = desc, fill = fill, count = count, reward = reward, gem = mark, target = 0 }
+	return {
+		frame = f,
+		edge = edge,
+		light = light,
+		desc = desc,
+		fill = fill,
+		count = count,
+		reward = reward,
+		gem = mark,
+		target = 0,
+	}
 end
 
 local function now(): number
@@ -184,9 +154,11 @@ local function drawCard(card: Card, color: Color3, t: Challenges.Track, c: Chall
 	card.reward.Text = `+{t.paid[c.id] or c.reward}`
 	card.count.Text = if done then "DONE" else `{Challenges.number(have)} / {Challenges.number(c.goal)}`
 	card.count.TextColor3 = if done then Theme.star else Theme.text
-	card.frame.BackgroundColor3 = if done then DONE_COLOR else CARD_COLOR
+	card.frame.BackgroundColor3 = if done then DONE_COLOR else Look.CARD
 	card.edge.Color = if done then Theme.star else color
 	card.edge.Transparency = if done then 0.1 else EDGE_IDLE
+	card.light.BackgroundColor3 = if done then Theme.star else color
+	card.light.BackgroundTransparency = if done then LIGHT else 0.85
 	card.fill.BackgroundColor3 = if done then Theme.star else color
 	card.fill.Visible = have > 0 -- its round ends would leave a dot at zero
 	Motion.tween(card.fill, Motion.SLIDE, { Size = UDim2.fromScale(card.target, 1) })
@@ -228,10 +200,10 @@ local function tick(run: number)
 end
 
 local function buildColumn(panel: Frame, kind: Challenges.Kind)
-	local look = LOOK[kind]
-	text(panel, `Title_{kind}`, look.title, UDim2.fromScale(0.25, 0.055), UDim2.fromScale(look.x, 0.155))
+	local look = KINDS[kind]
+	Look.text(panel, `Title_{kind}`, look.title, UDim2.fromScale(0.25, 0.055), UDim2.fromScale(look.x, 0.155), look.color)
 	local clock =
-		quiet(panel, `Clock_{kind}`, "", UDim2.fromScale(0.2, 0.034), UDim2.fromScale(look.x + COLUMN_WIDTH - 0.2, 0.167), SUB_TEXT)
+		Look.quiet(panel, `Clock_{kind}`, "", UDim2.fromScale(0.2, 0.034), UDim2.fromScale(look.x + COLUMN_WIDTH - 0.2, 0.167), Look.SUB)
 	clock.TextXAlignment = Enum.TextXAlignment.Right
 	local cards: { Card } = {}
 	for slot in Challenges.POOLS[kind] do
@@ -250,19 +222,18 @@ local function showNext()
 		return
 	end
 	showing = true
-	local color = LOOK[toast.kind].color
+	local color = KINDS[toast.kind].color
 	local f = Instance.new("Frame")
 	f.Name = "ChallengeDone"
 	f.Size = UDim2.fromScale(0.27, 0.1)
 	f.Position = TOAST_HOME
-	f.BackgroundColor3 = CARD_COLOR
-	f.BackgroundTransparency = 0.08
+	f.BackgroundColor3 = Look.CARD
 	f.ZIndex = 20
-	corner(f, 0.12)
-	local edge = edgeOf(f, color, 0)
-	edge.Thickness = 2
+	Look.card(f, color, 0.25)
+	Look.drop(f, 24, 6)
+	Look.halo(f, color, 22).Transparency = 0.6
 	local function line(name: string, value: string, size: UDim2, pos: UDim2, textColor: Color3): TextLabel
-		local l = quiet(f, name, value, size, pos, textColor)
+		local l = Look.quiet(f, name, value, size, pos, textColor)
 		l.ZIndex = 21
 		return l
 	end
@@ -302,17 +273,19 @@ function ChallengesUi.build(hud: Hud.Hud)
 	local button = Hud.topButton(hud, "ChallengesButton", "CHALLENGES", 7)
 	local panel = Hud.panel(hud, "ChallengesPanel")
 	panel.Size = UDim2.fromScale(0.68, 0.74)
-	text(panel, "Title", "CHALLENGES", UDim2.fromScale(0.4, 0.075), UDim2.fromScale(0.03, 0.03))
+	local title = Look.text(panel, "Title", "CHALLENGES", UDim2.fromScale(0.4, 0.075), UDim2.fromScale(0.03, 0.03))
+	title.FontFace = Look.TITLE
+	Look.header(panel, 0.42, 0.14)
 	for _, kind in Challenges.KINDS do
 		buildColumn(panel, kind)
 	end
-	local foot = quiet(
+	local foot = Look.quiet(
 		panel,
 		"Foot",
 		"Every run counts. Shards are yours the moment you finish one.",
 		UDim2.fromScale(0.94, 0.034),
 		UDim2.fromScale(0.03, 0.915),
-		SUB_TEXT
+		Look.SUB
 	)
 	foot.TextXAlignment = Enum.TextXAlignment.Center
 	draw()

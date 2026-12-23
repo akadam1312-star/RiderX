@@ -983,9 +983,8 @@ end
 local function buildDaily(parent: Instance)
 	local x, width = 0.7, 0.265
 	local heading = quietLabel(parent, "DailyHeading", "DAILY LEVELS", Theme.text)
-	heading.Font = FONT
-	heading.Size = UDim2.fromScale(width * 0.6, 0.034)
-	heading.Position = UDim2.fromScale(x, 0.597)
+	heading.FontFace = Look.NAME
+	heading.Size, heading.Position = Look.roomy(UDim2.fromScale(width * 0.6, 0.034), UDim2.fromScale(x, 0.597))
 	local timer = quietLabel(parent, "DailyTimer", "", SUB_TEXT)
 	timer.TextXAlignment = Enum.TextXAlignment.Right
 	timer.Size = UDim2.fromScale(width * 0.4, 0.024)
