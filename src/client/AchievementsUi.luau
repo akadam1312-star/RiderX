@@ -8,7 +8,9 @@ local TweenService = game:GetService("TweenService")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Hud = require("./Hud")
+local Look = require("./Look")
 local Motion = require("./Motion")
+local Skin = require("./Skin")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -25,6 +27,7 @@ type Row = {
 	frame: Frame,
 	target: number, -- how full the bar should be
 	stroke: UIStroke,
+	light: Frame,
 	fill: Frame,
 	count: TextLabel,
 	name: TextLabel,
@@ -32,33 +35,15 @@ type Row = {
 
 local AchievementsUi = {}
 
-local FONT = Enum.Font.GothamBlack
 local GOLD = Color3.fromRGB(255, 190, 40)
-local ROW_COLOR = Color3.fromRGB(0, 18, 22)
-local DONE_COLOR = Color3.fromRGB(30, 22, 4)
-local DIM = Color3.fromRGB(150, 160, 165)
+local DONE_COLOR = Color3.fromRGB(58, 43, 14)
+local LIGHT = 0.7 -- transparency of a finished row's light
 
 local rows: { Row } = {}
 local header: TextLabel? = nil
 local popupGui: ScreenGui? = nil
 local queue: { Achievements.Achievement } = {}
 local showing = false
-
-local function text(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, color: Color3?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.Size = size
-	l.Position = pos
-	l.Font = FONT
-	l.TextScaled = true
-	l.TextColor3 = color or Theme.text
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Text = value
-	l.ZIndex = 7
-	l.Parent = parent
-	return l
-end
 
 local function rewardText(a: Achievements.Achievement): string?
 	local ride = a.reward and Vehicles.get(a.reward)
@@ -70,7 +55,10 @@ function AchievementsUi.build(hud: Hud.Hud)
 	local button = Hud.topButton(hud, "AchievementsButton", "ACHIEVEMENTS", 5)
 	local panel = Hud.panel(hud, "AchievementsPanel")
 
-	header = text(panel, "Header", "ACHIEVEMENTS", UDim2.fromScale(0.9, 0.06), UDim2.fromScale(0.03, 0.02))
+	local title = Look.text(panel, "Header", "ACHIEVEMENTS", UDim2.fromScale(0.9, 0.065), UDim2.fromScale(0.03, 0.016))
+	title.FontFace = Look.TITLE
+	header = title
+	Look.header(panel, 0.52, 0.095)
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "List"
@@ -105,14 +93,12 @@ function AchievementsUi.build(hud: Hud.Hud)
 			order += 1
 			local f = Instance.new("Frame")
 			f.Name = "Row"
-			f.BackgroundColor3 = ROW_COLOR
+			f.BackgroundColor3 = Look.CARD
 			f.ZIndex = 6
 			local slot = Motion.slot(scroll, a.id, order)
 			slot.ZIndex = 6
 			Motion.fill(f, slot)
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0.12, 0)
-			corner.Parent = f
+			local stroke, light = Look.card(f, GOLD, 0.2)
 			f.MouseEnter:Connect(function()
 				Motion.sheen(f)
 				Motion.tween(Motion.scaleOf(f), Motion.QUICK, { Scale = 1.02 })
@@ -120,28 +106,24 @@ function AchievementsUi.build(hud: Hud.Hud)
 			f.MouseLeave:Connect(function()
 				Motion.tween(Motion.scaleOf(f), Motion.QUICK, { Scale = 1 })
 			end)
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = Theme.trackHalo
-			stroke.Thickness = 1
-			stroke.Parent = f
-			local name = text(f, "Name", string.upper(a.name), UDim2.fromScale(0.62, 0.28), UDim2.fromScale(0.04, 0.08))
-			text(f, "Category", string.upper(a.category), UDim2.fromScale(0.3, 0.18), UDim2.fromScale(0.66, 0.12), DIM).TextXAlignment =
+			local name = Look.text(f, "Name", string.upper(a.name), UDim2.fromScale(0.62, 0.28), UDim2.fromScale(0.04, 0.08))
+			Look.quiet(f, "Category", string.upper(a.category), UDim2.fromScale(0.3, 0.18), UDim2.fromScale(0.66, 0.12), Look.SUB).TextXAlignment =
 				Enum.TextXAlignment.Right
 			local reward = rewardText(a)
-			local desc = text(
+			Look.quiet(
 				f,
 				"Desc",
 				if reward then `{a.desc}  ·  {reward}` else a.desc,
 				UDim2.fromScale(0.92, 0.22),
 				UDim2.fromScale(0.04, 0.4),
-				if reward then GOLD else DIM
+				if reward then GOLD else Look.SUB
 			)
-			desc.Font = Enum.Font.GothamBold
 			local bar = Instance.new("Frame")
 			bar.Name = "Bar"
 			bar.Size = UDim2.fromScale(0.72, 0.1)
 			bar.Position = UDim2.fromScale(0.04, 0.76)
-			bar.BackgroundColor3 = Color3.fromRGB(0, 40, 46)
+			bar.BackgroundColor3 = Color3.fromRGB(8, 11, 14)
+			Look.corner(bar, 0.5)
 			bar.BorderSizePixel = 0
 			bar.ZIndex = 7
 			bar.Parent = f
@@ -151,8 +133,12 @@ function AchievementsUi.build(hud: Hud.Hud)
 			fill.BackgroundColor3 = Theme.track
 			fill.BorderSizePixel = 0
 			fill.ZIndex = 8
+			Look.corner(fill, 0.5)
+			local shine = Instance.new("UIGradient") -- brightest at the end it grows from
+			shine.Color = ColorSequence.new(Color3.new(0.45, 0.45, 0.45), Color3.new(1, 1, 1))
+			shine.Parent = fill
 			fill.Parent = bar
-			local count = text(f, "Count", "", UDim2.fromScale(0.18, 0.2), UDim2.fromScale(0.78, 0.71))
+			local count = Look.text(f, "Count", "", UDim2.fromScale(0.18, 0.2), UDim2.fromScale(0.78, 0.71))
 			count.TextXAlignment = Enum.TextXAlignment.Right
 			table.insert(rows, {
 				ach = a,
@@ -160,6 +146,7 @@ function AchievementsUi.build(hud: Hud.Hud)
 				frame = f,
 				target = 0,
 				stroke = stroke,
+				light = light,
 				fill = fill,
 				count = count,
 				name = name,
@@ -200,12 +187,12 @@ function AchievementsUi.refresh(view: View)
 		end
 		r.target = if unlocked then 1 else Achievements.progress(a, view.stats, view.levelCount)
 		Motion.tween(r.fill, Motion.SLIDE, { Size = UDim2.fromScale(r.target, 1) })
-		r.fill.BackgroundColor3 = if unlocked then GOLD else Theme.track
+		r.fill.BackgroundColor3 = if unlocked then GOLD else Skin.colors().outline
 		r.count.Text = if unlocked then "DONE" else `{have}/{goal}`
 		r.count.TextColor3 = if unlocked then GOLD else Theme.text
-		r.frame.BackgroundColor3 = if unlocked then DONE_COLOR else ROW_COLOR
-		r.stroke.Color = if unlocked then GOLD else Theme.trackHalo
-		r.stroke.Thickness = if unlocked then 2 else 1
+		r.frame.BackgroundColor3 = if unlocked then DONE_COLOR else Look.CARD
+		r.stroke.Color = if unlocked then GOLD else Look.SUB
+		r.light.BackgroundTransparency = if unlocked then LIGHT else 1
 		-- Unlocked ones first within their category.
 		r.slot.LayoutOrder = (r.slot.LayoutOrder % 1000) + (if unlocked then 0 else 1000)
 	end
@@ -231,8 +218,7 @@ local function showNext()
 	f.AnchorPoint = Vector2.new(0.5, 1)
 	f.Size = UDim2.fromScale(0.34, if reward then 0.13 else 0.1)
 	f.Position = UDim2.fromScale(0.5, 0)
-	f.BackgroundColor3 = Color3.fromRGB(14, 10, 2)
-	f.BackgroundTransparency = 0.08
+	f.BackgroundColor3 = DONE_COLOR
 	f.ZIndex = 20
 	f.Parent = gui
 	local ratio = Instance.new("UISizeConstraint")
@@ -240,21 +226,26 @@ local function showNext()
 	ratio.Parent = f
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = GOLD
-	stroke.Thickness = 2
+	stroke.Thickness = 1.5
 	stroke.Parent = f
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.12, 0)
-	corner.Parent = f
+	Look.corner(f, 0.25)
+	Look.weave(f, 20, 0.96)
+	Look.drop(f, 24, 6)
+	Look.halo(f, GOLD, 22).Transparency = 0.6
+	local fall = Instance.new("UIGradient")
+	fall.Rotation = 90
+	fall.Color = ColorSequence.new(Color3.new(0.4, 0.4, 0.4), Color3.new(1, 1, 1))
+	fall.Parent = f
 	local edge = Motion.runningEdge(stroke, GOLD:Lerp(Color3.new(0, 0, 0), 0.35), Color3.fromRGB(255, 245, 210), 1.6)
 	edge:Play()
-	local function line(name: string, value: string, y: number, h: number, color: Color3)
+	local function line(name: string, value: string, y: number, h: number, color: Color3, font: Font)
 		local l = Instance.new("TextLabel")
 		l.Name = name
 		l.BackgroundTransparency = 1
 		l.AnchorPoint = Vector2.new(0.5, 0)
 		l.Size = UDim2.fromScale(0.92, h)
 		l.Position = UDim2.fromScale(0.5, y)
-		l.Font = FONT
+		l.FontFace = font
 		l.TextScaled = true
 		l.TextColor3 = color
 		l.Text = value
@@ -262,11 +253,11 @@ local function showNext()
 		l.Parent = f
 	end
 	local step = if reward then 0.77 else 1
-	line("Kind", "ACHIEVEMENT UNLOCKED", 0.08 * step, 0.2 * step, GOLD)
-	line("Name", string.upper(a.name), 0.32 * step, 0.34 * step, Theme.text)
-	line("Desc", a.desc, 0.7 * step, 0.2 * step, DIM)
+	line("Kind", "ACHIEVEMENT UNLOCKED", 0.08 * step, 0.22 * step, GOLD, Look.BODY)
+	line("Name", string.upper(a.name), 0.29 * step, 0.4 * step, Theme.text, Look.TITLE)
+	line("Desc", a.desc, 0.7 * step, 0.22 * step, Look.SUB, Look.BODY)
 	if reward then
-		line("Reward", `{reward} UNLOCKED!`, 0.8, 0.15, GOLD)
+		line("Reward", `{reward} UNLOCKED!`, 0.78, 0.18, GOLD, Look.NAME)
 	end
 	local inInfo = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local outInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)

@@ -7,13 +7,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local FinishShow = require(ReplicatedStorage.Shared.FinishShow)
 local Hud = require("./Hud")
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Sfx = require("./Sfx")
 local Theme = require("./Theme")
 
 local Payout = {}
-
-local FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic)
 
 export type Payout = {
 	hud: Hud.Hud,
@@ -28,9 +27,9 @@ function Payout.text(parent: Instance, name: string, width: number, height: numb
 	local l = Instance.new("TextLabel")
 	l.Name = name
 	l.AnchorPoint = Vector2.new(0.5, 0.5)
-	l.Size = UDim2.fromScale(width, height)
+	l.Size = UDim2.fromScale(width, height * 1.24) -- see Look.roomy
 	l.BackgroundTransparency = 1
-	l.FontFace = FONT
+	l.FontFace = Look.SLANT
 	l.TextScaled = true
 	l.TextColor3 = Theme.text
 	l.TextTransparency = 1
@@ -70,7 +69,7 @@ function Payout.build(hud: Hud.Hud, holder: Frame): Payout
 		f.Parent = holder
 		local edge = Instance.new("UIStroke")
 		edge.Color = Theme.outline
-		edge.Thickness = 1.5
+		edge.Thickness = 1
 		edge.Parent = f
 		shards[i] = f
 	end

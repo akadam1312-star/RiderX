@@ -226,7 +226,8 @@ local function throwLetters(source: TextLabel, impact: Vector2, height: number)
 		return
 	end
 	local unbounded = Vector2.new(1e5, 1e5)
-	local full = TextService:GetTextSize(text, 100, source.Font, unbounded).X
+	local measure = if source.Font == Enum.Font.Unknown then Enum.Font.Sarpanch else source.Font
+	local full = TextService:GetTextSize(text, 100, measure, unbounded).X
 	if full <= 0 then
 		return
 	end
@@ -244,13 +245,13 @@ local function throwLetters(source: TextLabel, impact: Vector2, height: number)
 			continue
 		end
 		-- Measured up to the letter, so kerning can't pile up.
-		local before = TextService:GetTextSize(string.sub(text, 1, i - 1), 100, source.Font, unbounded).X
-		local own = TextService:GetTextSize(char, 100, source.Font, unbounded).X
+		local before = TextService:GetTextSize(string.sub(text, 1, i - 1), 100, measure, unbounded).X
+		local own = TextService:GetTextSize(char, 100, measure, unbounded).X
 		local l = Instance.new("TextLabel")
 		l.Name = "Letter"
 		l.AnchorPoint = Vector2.new(0.5, 0.5)
 		l.BackgroundTransparency = 1
-		l.Font = source.Font
+		l.FontFace = source.FontFace
 		l.Text = char
 		l.TextSize = size
 		l.TextColor3 = source.TextColor3

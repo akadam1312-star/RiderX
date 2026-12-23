@@ -278,6 +278,14 @@ function Motion.runningEdge(stroke: UIStroke, dim: Color3, bright: Color3, secon
 		ColorSequenceKeypoint.new(0.85, bright),
 		ColorSequenceKeypoint.new(1, dim),
 	})
+	-- Away from the light the edge is barely there, so it reads as light and not as a border.
+	g.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.6),
+		NumberSequenceKeypoint.new(0.35, 0.85),
+		NumberSequenceKeypoint.new(0.6, 0.7),
+		NumberSequenceKeypoint.new(0.85, 0),
+		NumberSequenceKeypoint.new(1, 0.6),
+	})
 	g.Parent = stroke
 	return Motion.loop(g, seconds, { Rotation = 360 }, true)
 end

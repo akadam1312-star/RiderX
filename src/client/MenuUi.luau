@@ -18,6 +18,7 @@ local DebugUi = require("./DebugUi")
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Music = require("./Music")
 local Remotes = require("./Remotes")
@@ -35,7 +36,9 @@ export type Callbacks = {
 
 local MenuUi = {}
 
-local FONT = Enum.Font.GothamBlack
+-- TextService measures letters by Enum.Font, which has no heavy one of this face.
+local MEASURE = Enum.Font.Sarpanch
+local HEAVIER = 1.095 -- how much wider the heavy letters are
 
 -- Everything on the HUD that belongs to riding, hidden while the menu is up. Panels,
 -- the duel invite and notices stay, and so do shards and player level.
@@ -74,17 +77,14 @@ local PANEL_BUTTONS = {
 	{ text = "ACHIEVEMENTS", sub = "Unlock the secret rides", panel = "AchievementsPanel" },
 }
 
--- Look of the menu cards: dark glass with a thin neon edge that lights up under the cursor.
-local CARD = Color3.fromRGB(0, 26, 30)
-local CARD_HOVER = Color3.fromRGB(0, 52, 60)
-local HERO = Color3.fromRGB(0, 70, 80)
-local HERO_HOVER = Color3.fromRGB(0, 100, 112)
-local SUB_TEXT = Color3.fromRGB(150, 215, 222)
-local INDEX_TEXT = Color3.fromRGB(0, 170, 190)
-local EDGE_IDLE = 0.55 -- card border transparency at rest
+local SUB_TEXT = Look.SUB
+local STREAKS_IN, STREAKS_OUT = UDim2.fromScale(0.74, 0.5), UDim2.fromScale(0.78, 0.5)
+local BAR = 3 -- width of the bar on a card's left, in pixels
+local EDGE_IDLE = 0.3 -- card edge transparency at rest
 local QUICK = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-local HALO = 0.84 -- transparency of the title's halo at rest
+local HALO = 0.45 -- transparency of the glow behind the title at rest
+local GLOW = 16 -- how far that glow reaches, in pixels
 local TYPE_SPEED = 0.05 -- seconds per letter as the title flips into place
 local FLIP_TIME = 0.55 -- seconds for a title letter's backflip
 local SWEEP_EVERY = 4.6 -- seconds between light sweeps over the title
@@ -116,8 +116,8 @@ type Mote = {
 
 type Letter = {
 	frame: Frame,
-	labels: { TextLabel },
-	glow: UIStroke,
+	label: TextLabel,
+	glow: UIShadow,
 	stroke: UIStroke,
 	sweep: UIGradient,
 	x: number, -- place on the title line, in pixels
@@ -170,31 +170,24 @@ local rainbowAt = -math.huge
 local devAt = -math.huge
 local buildLabel: TextLabel? = nil
 
--- A label that brings its own faint stroke, so the global bright outline leaves it alone
--- (small grey text with a thick cyan outline turns to mush).
+-- Small text in plain letters.
 local function quietLabel(parent: Instance, name: string, text: string, color: Color3): TextLabel
 	local l = Instance.new("TextLabel")
 	l.Name = name
 	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.GothamBold
+	l.FontFace = Look.BODY
 	l.Text = text
 	l.TextColor3 = color
 	l.TextScaled = true
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.ZIndex = 4
 	l.Parent = parent
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	stroke.Color = Color3.new(0, 0, 0)
-	stroke.Transparency = 0.6
-	stroke.Thickness = 1
-	stroke.Parent = l
 	return l
 end
 
--- A menu card: neon accent bar on the left, a small index number, the name in big white
--- letters and a line under it saying what it does. Hover slides the contents right,
--- lights the edge and widens the bar.
+-- A menu card: dark glass with a lit bar on the left, a small index number, the name and a
+-- line under it saying what it does. Hover slides the contents right, brightens the glass
+-- and widens the bar. The hero card is solid paint in the skin's colour instead.
 local function card(
 	parent: Instance,
 	name: string,
@@ -205,36 +198,32 @@ local function card(
 	pos: UDim2,
 	hero: boolean
 ): TextButton
-	local idle = if hero then HERO else CARD
-	local lit = if hero then HERO_HOVER else CARD_HOVER
+	local idle, lit = Look.CARD, Look.CARD_HOVER -- the hero's follow the skin, below
 
 	local b = Instance.new("TextButton")
 	b.Name = name
 	b.Size = size
 	b.Position = pos
 	b.BackgroundColor3 = idle
-	b.BackgroundTransparency = if hero then 0.1 else 0.2
+	b.BackgroundTransparency = if hero then 0 else 0.15
 	b.AutoButtonColor = false
 	b.Text = ""
 	b.ClipsDescendants = true
 	b.ZIndex = 3
 	b.Parent = parent
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.14, 0)
-	corner.Parent = b
-	local edge = Instance.new("UIStroke")
-	edge.Name = "Edge"
-	edge.Thickness = if hero then 2 else 1.5
-	edge.Transparency = if hero then 0 else EDGE_IDLE
-	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	edge.Parent = b
-	-- Glass: lighter on the left, fading out to the right.
+	Look.corner(b, 0.34)
+	local halo = if hero then Look.halo(b, Theme.outline, 26) else nil
+	local edge = Look.edge(b, Theme.outline, if hero then 0 else EDGE_IDLE)
+	-- Glass: solid on the left, thinning out to the right. Paint only darkens a little.
 	local glass = Instance.new("UIGradient")
-	glass.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0),
-		NumberSequenceKeypoint.new(1, 0.55),
-	})
+	if hero then
+		glass.Rotation = 8
+		glass.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 120, 120))
+	else
+		glass.Transparency = NumberSequence.new(0, 0.6)
+	end
 	glass.Parent = b
+	Look.weave(b, 3, if hero then 0.86 else 0.96)
 
 	-- A soft patch of light that slides to wherever the cursor is (see animate).
 	local spot = Instance.new("Frame")
@@ -244,7 +233,7 @@ local function card(
 	spot.BorderSizePixel = 0
 	spot.ZIndex = 3
 	spot.Parent = b
-	corner:Clone().Parent = spot
+	Look.corner(spot, 0.34)
 	local spotShape = Instance.new("UIGradient")
 	spotShape.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 1),
@@ -257,8 +246,9 @@ local function card(
 
 	local bar = Instance.new("Frame")
 	bar.Name = "Bar"
-	bar.Size = UDim2.new(0, if hero then 6 else 4, 1, 0)
-	bar.BackgroundTransparency = if hero then 0 else 0.35
+	bar.Size = UDim2.new(0, BAR, 1, 0)
+	bar.BackgroundTransparency = 0.35
+	bar.Visible = not hero
 	bar.BorderSizePixel = 0
 	bar.ZIndex = 4
 	bar.Parent = b
@@ -273,66 +263,68 @@ local function card(
 
 	local left = 0.06
 	if index then
-		local n = quietLabel(content, "Index", index, INDEX_TEXT)
-		n.Font = Enum.Font.GothamBlack
-		n.Size = UDim2.fromScale(0.09, 0.32)
-		n.Position = UDim2.fromScale(0.05, 0.34)
+		local n = quietLabel(content, "Index", index, SUB_TEXT)
+		n.FontFace = Look.NAME
+		n.TextTransparency = 0.35
+		n.Size = UDim2.fromScale(0.09, 0.36)
+		n.Position = UDim2.fromScale(0.05, 0.32)
 		left = 0.15
 	end
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
 	label.BackgroundTransparency = 1
-	label.Font = FONT
+	label.FontFace = if hero then Look.TITLE else Look.NAME
 	label.Text = text
-	label.TextColor3 = Theme.text
+	label.TextColor3 = if hero then Look.INK else Theme.text
 	label.TextScaled = true
 	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Size = if sub then UDim2.fromScale(0.78, 0.44) else UDim2.fromScale(0.8, 0.56)
-	label.Position = if sub then UDim2.fromScale(left, if hero then 0.14 else 0.13) else UDim2.fromScale(left, 0.22)
+	label.Size = if sub then UDim2.fromScale(0.78, if hero then 0.62 else 0.54) else UDim2.fromScale(0.8, 0.68)
+	label.Position = if sub then UDim2.fromScale(left, if hero then 0.05 else 0.07) else UDim2.fromScale(left, 0.16)
 	label.ZIndex = 4
 	label.Parent = content
 	if sub then
-		local s = quietLabel(content, "Sub", sub, SUB_TEXT)
-		s.Size = UDim2.fromScale(0.78, if hero then 0.22 else 0.24)
-		s.Position = UDim2.fromScale(left, if hero then 0.64 else 0.62)
+		local s = quietLabel(content, "Sub", sub, if hero then Look.INK else SUB_TEXT)
+		s.Size = UDim2.fromScale(0.78, if hero then 0.28 else 0.3)
+		s.Position = UDim2.fromScale(left, 0.6)
 	end
 
-	local arrow = Instance.new("TextLabel")
-	arrow.Name = "Arrow"
-	arrow.BackgroundTransparency = 1
-	arrow.Font = FONT
-	arrow.Text = ">"
-	arrow.TextTransparency = if hero then 0.2 else 1
-	arrow.TextScaled = true
-	arrow.Size = UDim2.fromScale(0.08, 0.5)
-	arrow.Position = UDim2.fromScale(0.9, 0.25)
-	arrow.ZIndex = 4
-	arrow.Parent = b
-	local arrowStroke = Instance.new("UIStroke")
-	arrowStroke.Transparency = 1
-	arrowStroke.Parent = arrow
+	-- Slanted bars on the right that show where a card leads: always on the hero, on the
+	-- others only under the cursor.
+	local streaks = Look.streaks(b, "Streaks", 4)
+	streaks.BackgroundTransparency = if hero then 0 else 1
+	streaks.Size = UDim2.fromScale(0.2, if hero then 0.5 else 0.4)
+	streaks.Position = STREAKS_IN
+	streaks.AnchorPoint = Vector2.new(0, 0.5)
 
 	Skin.bind(function(colors)
-		edge.Color = if hero then colors.outline else colors.edge
+		edge.Color = if hero then colors.bright else colors.outline
 		spot.BackgroundColor3 = colors.outline
 		bar.BackgroundColor3 = colors.outline
-		arrow.TextColor3 = colors.outline
-		arrowStroke.Color = colors.outline
+		streaks.BackgroundColor3 = if hero then Look.INK else colors.outline
+		if hero then
+			idle = Look.bright(colors.outline)
+			lit = idle:Lerp(Color3.new(1, 1, 1), 0.3)
+			b.BackgroundColor3 = idle
+		end
+		if halo then
+			halo.Color = colors.outline
+			halo.Transparency = 0.5
+		end
 	end)
 
 	local function hover(on: boolean)
 		TweenService:Create(b, QUICK, { BackgroundColor3 = if on then lit else idle }):Play()
 		TweenService:Create(content, QUICK, { Position = UDim2.fromScale(if on then 0.025 else 0, 0) }):Play()
 		TweenService:Create(bar, QUICK, {
-			Size = UDim2.new(0, if on then 9 else (if hero then 6 else 4), 1, 0),
-			BackgroundTransparency = if on or hero then 0 else 0.35,
+			Size = UDim2.new(0, if on then BAR * 2.5 else BAR, 1, 0),
+			BackgroundTransparency = if on then 0 else 0.35,
 		}):Play()
 		if not hero then
 			TweenService:Create(edge, QUICK, { Transparency = if on then 0 else EDGE_IDLE }):Play()
 		end
-		TweenService:Create(arrow, QUICK, {
-			TextTransparency = if on then 0 else (if hero then 0.2 else 1),
-			Position = UDim2.fromScale(if on then 0.91 else 0.89, 0.25),
+		TweenService:Create(streaks, QUICK, {
+			BackgroundTransparency = if on or hero then 0 else 1,
+			Position = if on then STREAKS_OUT else STREAKS_IN,
 		}):Play()
 	end
 	Motion.centre(b)
@@ -358,8 +350,8 @@ local function card(
 	b.Activated:Connect(function()
 		-- A quick flash of the edge so a tap feels like it landed.
 		edge.Transparency = 0
-		edge.Thickness = (if hero then 2 else 1.5) + 2
-		TweenService:Create(edge, QUICK, { Thickness = if hero then 2 else 1.5 }):Play()
+		edge.Thickness = 3
+		TweenService:Create(edge, QUICK, { Thickness = 1 }):Play()
 	end)
 
 	table.insert(cards, {
@@ -383,7 +375,7 @@ local function layoutTitle()
 	local total = 0
 	local widths: { number } = {}
 	for i, l in letters do
-		widths[i] = TextService:GetTextSize(l.labels[1].Text, 100, FONT, Vector2.new(1000, 1000)).X / 100
+		widths[i] = TextService:GetTextSize(l.label.Text, 100, MEASURE, Vector2.new(1000, 1000)).X / 100 * HEAVIER
 		total += widths[i]
 	end
 	local size = area.AbsoluteSize
@@ -396,14 +388,12 @@ local function layoutTitle()
 		-- Roomier than the letter, so its glow isn't cut.
 		l.frame.Size = UDim2.fromOffset(titleSize * 1.4, titleSize * 1.4)
 		l.frame.Position = UDim2.new(0, l.x, 0.5, 0)
-		for _, label in l.labels do
-			label.TextSize = titleSize
-		end
+		l.label.TextSize = titleSize
 	end
 end
 
--- Big title, one element per letter so each can backflip by itself: white with a cyan
--- outline that light sweeps across, over a soft wide halo.
+-- Big title, one element per letter so each can backflip by itself: chrome in the skin's
+-- colour, a hairline edge that light sweeps along, and a soft glow behind.
 local function buildTitle(parent: Instance)
 	local area = Instance.new("Frame")
 	area.Name = "GameName"
@@ -413,6 +403,7 @@ local function buildTitle(parent: Instance)
 	area.ZIndex = 4
 	area.Parent = parent
 	titleArea = area
+	local chromes: { UIGradient } = {}
 
 	for i, char in string.split(string.upper(Config.GAME_NAME), "") do
 		local frame = Instance.new("Frame")
@@ -421,28 +412,28 @@ local function buildTitle(parent: Instance)
 		frame.BackgroundTransparency = 1
 		frame.ZIndex = 4
 		frame.Parent = area
-		local function layer(name: string, thickness: number, transparency: number, z: number): (TextLabel, UIStroke)
-			local l = Instance.new("TextLabel")
-			l.Name = name
-			l.Size = UDim2.fromScale(1, 1)
-			l.BackgroundTransparency = 1
-			l.Font = FONT
-			l.Text = char
-			l.TextColor3 = Theme.text
-			l.ZIndex = z
-			local stroke = Instance.new("UIStroke")
-			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-			stroke.Thickness = thickness
-			stroke.Transparency = transparency
-			stroke.LineJoinMode = Enum.LineJoinMode.Round
-			stroke.Parent = l
-			l.Parent = frame
-			return l, stroke
-		end
-		local halo, glow = layer("Glow", 7, HALO, 3)
-		halo.TextTransparency = 1
-		local face, stroke = layer("Face", 2.5, 0, 4)
+		local face = Instance.new("TextLabel")
+		face.Name = "Face"
+		face.Size = UDim2.fromScale(1, 1)
+		face.BackgroundTransparency = 1
+		face.FontFace = Look.TITLE
+		face.Text = char
+		face.TextColor3 = Theme.text
+		face.ZIndex = 4
+		local chrome = Instance.new("UIGradient")
+		chrome.Rotation = 90
+		-- The letter fills only the middle of its box, so the chrome does too.
+		chrome.Scale = 0.52
+		chrome.Parent = face
+		table.insert(chromes, chrome)
+		local glow = Look.halo(face, Theme.outline, GLOW)
+		glow.Mode = Enum.ApplyShadowMode.Text
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		stroke.Thickness = 1
 		stroke.Color = Color3.new(1, 1, 1)
+		stroke.Parent = face
+		face.Parent = frame
 		-- The skin's colour with a white band; animate() moves the band along the word.
 		local sweep = Instance.new("UIGradient")
 		sweep.Rotation = 20
@@ -450,7 +441,7 @@ local function buildTitle(parent: Instance)
 		sweep.Parent = stroke
 		table.insert(letters, {
 			frame = frame,
-			labels = { face, halo },
+			label = face,
 			glow = glow,
 			stroke = stroke,
 			sweep = sweep,
@@ -473,6 +464,9 @@ local function buildTitle(parent: Instance)
 	Skin.bind(function(colors)
 		local c = colors.outline
 		rule.BackgroundColor3 = c
+		for _, chrome in chromes do
+			chrome.Color = Look.face(c, true)
+		end
 		for _, l in letters do
 			l.glow.Color = c
 			l.sweep.Color = ColorSequence.new({
@@ -493,9 +487,9 @@ local function buildTitle(parent: Instance)
 	fade.Parent = rule
 
 	local tagline = quietLabel(parent, "Tagline", "FLIP   ·   PHASE   ·   LAND", SUB_TEXT)
-	tagline.Font = Enum.Font.GothamBlack
-	tagline.Size = UDim2.fromScale(0.25, 0.026)
-	tagline.Position = UDim2.fromScale(0.047, 0.218)
+	tagline.FontFace = Look.NAME
+	tagline.Size = UDim2.fromScale(0.25, 0.03)
+	tagline.Position = UDim2.fromScale(0.047, 0.216)
 end
 
 local function setRideHud(visible: boolean)
@@ -729,7 +723,7 @@ local function animateTitle(t: number, at: Vector2?)
 		l.stroke.Transparency = 1 - flicker
 		local lit = 1 - HALO + breath + 0.2 * hop + 0.5 * charge + 0.6 * burn - 0.12 * asleep
 		l.glow.Transparency = 1 - math.clamp(lit, 0, 1) * flicker
-		l.glow.Thickness = 7 + 4 * charge + 8 * burn
+		l.glow.BlurRadius = UDim.new(0, GLOW + 8 * charge + 16 * burn)
 		if rainbow then
 			l.glow.Color = Color3.fromHSV((t * 0.6 + i / #letters) % 1, 0.75, 1)
 		elseif burn > 0 then
@@ -737,7 +731,7 @@ local function animateTitle(t: number, at: Vector2?)
 		else
 			l.glow.Color = Skin.colors().outline:Lerp(EGG_PINK, charge)
 		end
-		l.labels[1].TextColor3 = Theme.text:Lerp(Color3.fromRGB(255, 235, 170), burn)
+		l.label.TextColor3 = Theme.text:Lerp(Color3.fromRGB(255, 235, 170), burn)
 	end
 end
 
@@ -870,6 +864,18 @@ local function startAnimation()
 	end)
 end
 
+-- Shards and player level sit beside the cards while those are up, and in their usual
+-- corner otherwise.
+local function moveCounters(beside: boolean)
+	for _, name in ABOVE_SHADE do
+		local g = hudRef.gui:FindFirstChild(name) :: GuiObject?
+		if g then
+			local y = g.Position.Y
+			Motion.tween(g, Motion.QUICK, { Position = UDim2.new(if beside then 0.4 else 0.02, 0, y.Scale, y.Offset) })
+		end
+	end
+end
+
 -- Fade the title and cards out while a panel has the screen, and back in after.
 local function showColumn(show: boolean)
 	local col = column
@@ -877,6 +883,7 @@ local function showColumn(show: boolean)
 		return
 	end
 	columnShown = show
+	moveCounters(show)
 	if show then
 		col.Visible = true
 	end
@@ -1038,9 +1045,11 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		)
 	)
 
-	local size = UDim2.fromScale(width, 0.074)
+	-- However many cards there are, they share the space down to the XP bar.
+	local pitch = 0.528 / (#PANEL_BUTTONS + 1)
+	local size = UDim2.fromScale(width, pitch * 0.84)
 	local function row(i: number): UDim2
-		return UDim2.fromScale(x, 0.41 + (i - 1) * 0.088)
+		return UDim2.fromScale(x, 0.41 + (i - 1) * pitch)
 	end
 	local infinite = card(col, "Infinite", "INFINITE", "Endless run, beat your best", "01", size, row(1), false)
 	GlassFx.breakable(infinite)
@@ -1058,7 +1067,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		)
 	end
 
-	local build = quietLabel(col, "Build", Config.BUILD, INDEX_TEXT)
+	local build = quietLabel(col, "Build", Config.BUILD, SUB_TEXT)
 	buildLabel = build
 	build.Size = UDim2.fromScale(0.2, 0.024)
 	build.Position = UDim2.fromScale(x, 0.962) -- clear of the XP bar
@@ -1072,8 +1081,8 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	local label = b:FindFirstChild("Label", true) :: TextLabel?
 	if label then
 		label.TextXAlignment = Enum.TextXAlignment.Center
-		label.Size = UDim2.fromScale(0.8, 0.56)
-		label.Position = UDim2.fromScale(0.1, 0.22)
+		label.Size = UDim2.fromScale(0.8, 0.68)
+		label.Position = UDim2.fromScale(0.1, 0.16)
 	end
 
 	-- A finger counts as the cursor while it is down.
@@ -1201,6 +1210,7 @@ function MenuUi.close()
 	end
 	setOpen(false)
 	Hud.closePanels(hudRef)
+	moveCounters(false)
 	if back then
 		back.Visible = false
 	end

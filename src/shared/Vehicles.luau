@@ -105,6 +105,16 @@ Vehicles.RARITY_COLORS = {
 	Secret = { 255, 110, 220 },
 } :: { [Rarity]: RGB }
 
+-- The same as a number of ticks on a card, for anyone who can't tell the colours apart.
+Vehicles.RARITY_PIPS = {
+	Common = 1,
+	Rare = 2,
+	Epic = 3,
+	Legendary = 4,
+	Mythic = 5,
+	Secret = 5,
+} :: { [Rarity]: number }
+
 -- How far across the ride a layer reaches (before Vehicle.wide). Each layer is a little
 -- wider than the one before, so details sit proud of the panel behind them.
 local LAYER_DEPTH = 0.9
