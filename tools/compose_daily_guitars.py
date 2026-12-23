@@ -410,7 +410,10 @@ def tape(out, dump):
         intro[:song.at(one)] += bright
         gap = song.at(one) - int(.9 * song.step * SR)
         intro[gap:song.at(one) - 100] *= .02
-        return d.tape(intro, song, song.at(s["end"][0] + 2), song.loop, None, .35, True)
+        stop = song.at(s["end"][0] + 2)
+        done = d.tape(intro, song, stop, song.loop, None, .35, True)
+        done[stop:] *= np.linspace(1, .3, song.loop - stop)[:, None]
+        return done
 
     finish(song, {"kick": level(kick, -9), "bass": level(d.duck(song, bass, hits, .7, .04, .03), -8.5)},
            {"pad": level(d.duck(song, pad, hits, .55), -20.5), "rough": level(d.duck(song, under(rough, voice), hits, .25), -17.5), "voice": level(d.duck(song, voice, hits, .15), -16.5), "pair": level(pair, -22), "gaps": level(gaps, -25), "keys": level(d.duck(song, keys, hits, .5), -19),
