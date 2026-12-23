@@ -75,7 +75,7 @@ local PANEL_BUTTONS = {
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel" },
 	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel" },
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel" },
-	{ text = "ACHIEVEMENTS", sub = "Unlock the secret rides", panel = "AchievementsPanel" },
+	{ text = "ACHIEVEMENTS", sub = "Secret rides and shards", panel = "AchievementsPanel" },
 }
 
 -- Look of the menu cards: dark glass with a thin neon edge that lights up under the cursor.

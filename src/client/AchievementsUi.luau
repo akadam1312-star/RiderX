@@ -65,6 +65,10 @@ local function rewardText(a: Achievements.Achievement): string?
 	return if ride then `SECRET RIDE: {string.upper(ride.name)}` else nil
 end
 
+local function shardText(a: Achievements.Achievement): string?
+	return if a.shards then `+{a.shards} SHARDS` else nil
+end
+
 function AchievementsUi.build(hud: Hud.Hud)
 	popupGui = hud.gui
 	local button = Hud.topButton(hud, "AchievementsButton", "ACHIEVEMENTS", 5)
@@ -124,7 +128,7 @@ function AchievementsUi.build(hud: Hud.Hud)
 			stroke.Color = Theme.trackHalo
 			stroke.Thickness = 1
 			stroke.Parent = f
-			local name = text(f, "Name", string.upper(a.name), UDim2.fromScale(0.62, 0.28), UDim2.fromScale(0.04, 0.08))
+			local name = text(f, "Name", string.upper(a.name), UDim2.fromScale(0.48, 0.28), UDim2.fromScale(0.04, 0.08))
 			text(f, "Category", string.upper(a.category), UDim2.fromScale(0.3, 0.18), UDim2.fromScale(0.66, 0.12), DIM).TextXAlignment =
 				Enum.TextXAlignment.Right
 			local reward = rewardText(a)
@@ -137,6 +141,11 @@ function AchievementsUi.build(hud: Hud.Hud)
 				if reward then GOLD else DIM
 			)
 			desc.Font = Enum.Font.GothamBold
+			local shards = shardText(a)
+			if shards then
+				text(f, "Shards", shards, UDim2.fromScale(0.23, 0.2), UDim2.fromScale(0.52, 0.12), Theme.shard).TextXAlignment =
+					Enum.TextXAlignment.Right
+			end
 			local bar = Instance.new("Frame")
 			bar.Name = "Bar"
 			bar.Size = UDim2.fromScale(0.72, 0.1)
@@ -225,7 +234,8 @@ local function showNext()
 		return
 	end
 	showing = true
-	local reward = rewardText(a)
+	local ride, shards = rewardText(a), shardText(a)
+	local reward: string? = if ride and shards then `{ride}  ·  {shards}` elseif ride then ride else shards
 	local f = Instance.new("Frame")
 	f.Name = "AchievementPopup"
 	f.AnchorPoint = Vector2.new(0.5, 1)
@@ -266,7 +276,7 @@ local function showNext()
 	line("Name", string.upper(a.name), 0.32 * step, 0.34 * step, Theme.text)
 	line("Desc", a.desc, 0.7 * step, 0.2 * step, DIM)
 	if reward then
-		line("Reward", `{reward} UNLOCKED!`, 0.8, 0.15, GOLD)
+		line("Reward", reward, 0.8, 0.15, if ride then GOLD else Theme.shard)
 	end
 	local inInfo = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local outInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)

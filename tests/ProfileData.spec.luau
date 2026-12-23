@@ -246,3 +246,25 @@ do
 	ok("old box prizes stay free and their shards kept", ProfileData.balance(boxed, 0) == shards and next(boxed.paid) == nil)
 	ok("a new profile needs no conversion", ProfileData.read(nil, USER).books == 1)
 end
+
+-- Achievement shards: paid once, and never lost or doubled by saving, merging or loading.
+do
+	local easy = Achievements.get("flip1") :: Achievements.Achievement
+	local hard = Achievements.get("flip5") :: Achievements.Achievement
+	local other = Achievements.get("inf100") :: Achievements.Achievement
+	local worth, otherWorth = hard.shards or 0, other.shards or 0
+	-- Unlocked before achievements paid anything (nothing saved about shards).
+	local p = ProfileData.read({ books = 1, achieved = { easy.id, hard.id } }, USER)
+	ok("an achievement from before gets paid", worth > 0 and ProfileData.payAchievements(p) == worth and ProfileData.balance(p, 0) == worth)
+	ok("only once", ProfileData.payAchievements(p) == 0 and ProfileData.balance(p, 0) == worth)
+	local back = ProfileData.read(ProfileData.toStored(p, nil), USER)
+	ok("not again after a reload", ProfileData.payAchievements(back) == 0 and ProfileData.balance(back, 0) == worth)
+	-- Another server unlocked the same one and one more.
+	local q = ProfileData.new()
+	q.achieved = { hard.id, other.id }
+	ProfileData.payAchievements(q)
+	local m = ProfileData.merge(p, q)
+	ok("merging never doubles or loses them", ProfileData.payAchievements(m) == 0 and ProfileData.balance(m, 0) == worth + otherWorth)
+	local bad = ProfileData.sanitize({ achievementShards = { [hard.id] = -5, [other.id] = "x", gone = 7 } })
+	ok("bad amounts dropped, a removed achievement keeps its shards", ProfileData.balance(bad, 0) == 7)
+end

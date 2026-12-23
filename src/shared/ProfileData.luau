@@ -44,6 +44,7 @@ export type Profile = {
 	ownedSkins: { string }, -- GUI skins bought (shared/HudSkins)
 	equippedSkin: string, -- "" = the classic look
 	achieved: { string }, -- achievement ids unlocked
+	achievementShards: { [string]: number }, -- achievement id -> shards it paid
 	stats: { [string]: number }, -- achievement counters (Achievements.STORED_STATS), only ever grow
 	cleared: { string }, -- level ids finished at least once
 	settings: { [string]: Settings.Value }, -- see shared/Settings; only non-default values
@@ -82,6 +83,7 @@ function ProfileData.new(): Profile
 		ownedSkins = {},
 		equippedSkin = "",
 		achieved = {},
+		achievementShards = {},
 		stats = {},
 		cleared = {},
 		settings = {},
@@ -177,6 +179,15 @@ function ProfileData.sanitize(value: unknown): Profile
 	idList(t.achieved, p.achieved, function(id)
 		return Achievements.get(id) ~= nil
 	end)
+	if typeof(t.achievementShards) == "table" then
+		-- Kept even for an achievement that no longer exists: the shards may be spent.
+		for id, value in t.achievementShards do
+			local n = count(value, MAX_SCORE)
+			if typeof(id) == "string" and n and n > 0 then
+				p.achievementShards[id] = n
+			end
+		end
+	end
 	if typeof(t.stats) == "table" then
 		for _, name in Achievements.STORED_STATS do
 			local n = count(t.stats[name], MAX_SCORE)
@@ -227,7 +238,7 @@ end
 
 -- Shards to spend, given the shards bought with Robux.
 function ProfileData.balance(p: Profile, purchased: number): number
-	local total = p.bonus + p.boxShards + p.infiniteShards + purchased
+	local total = p.bonus + p.boxShards + p.infiniteShards + ProfileData.achievementTotal(p) + purchased
 	for _, list in p.collected do
 		total += #list
 	end
@@ -260,6 +271,30 @@ function ProfileData.spent(p: Profile): number
 	local total = 0
 	for _, n in p.paid do
 		total += n
+	end
+	return total
+end
+
+-- Shards all achievements have paid.
+function ProfileData.achievementTotal(p: Profile): number
+	local total = 0
+	for _, n in p.achievementShards do
+		total += n
+	end
+	return total
+end
+
+-- Pay for every unlocked achievement that gives shards and hasn't paid yet, including
+-- ones unlocked before achievements gave any. Returns the shards paid.
+function ProfileData.payAchievements(p: Profile): number
+	local total = 0
+	for _, id in p.achieved do
+		local a = Achievements.get(id)
+		local n = a and a.shards
+		if n and not p.achievementShards[id] then
+			p.achievementShards[id] = n
+			total += n
+		end
 	end
 	return total
 end
@@ -399,6 +434,9 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		end
 		for k, n in src.paid do
 			out.paid[k] = math.min(out.paid[k] or n, n)
+		end
+		for id, n in src.achievementShards do
+			out.achievementShards[id] = math.max(out.achievementShards[id] or 0, n)
 		end
 		union(out.owned, src.owned)
 		union(out.ownedFx, src.ownedFx)
