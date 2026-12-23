@@ -15,6 +15,7 @@
 -- (say, during a rolling update) never wipes a field a newer one saved.
 
 local Achievements = require("./Achievements")
+local Challenges = require("./Challenges")
 local DailyLevels = require("./DailyLevels")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
@@ -52,6 +53,7 @@ export type Profile = {
 	dailyStars: { [string]: number }, -- daily level id (one per day) -> best stars
 	dailyShards: { [string]: number }, -- daily level id -> shards it has paid
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
+	challenges: Challenges.Progress, -- daily and weekly challenges, and the shards they paid
 }
 
 local ProfileData = {}
@@ -91,6 +93,7 @@ function ProfileData.new(): Profile
 		dailyStars = {},
 		dailyShards = {},
 		eggs = {},
+		challenges = Challenges.new(),
 	}
 end
 
@@ -203,6 +206,7 @@ function ProfileData.sanitize(value: unknown): Profile
 		return EasterEggs.get(id) ~= nil
 	end)
 	p.settings = Settings.sanitize(t.settings)
+	p.challenges = Challenges.sanitize(t.challenges)
 	if typeof(t.stars) == "table" then
 		for id, value in t.stars do
 			local n = count(value, Stars.MAX)
@@ -238,7 +242,7 @@ end
 
 -- Shards to spend, given the shards bought with Robux.
 function ProfileData.balance(p: Profile, purchased: number): number
-	local total = p.bonus + p.boxShards + p.infiniteShards + ProfileData.achievementTotal(p) + purchased
+	local total = p.bonus + p.boxShards + p.infiniteShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + purchased
 	for _, list in p.collected do
 		total += #list
 	end
@@ -462,6 +466,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		then choices.equippedSkin
 		else mine.equippedSkin
 	out.settings = table.clone(choices.settings)
+	out.challenges = Challenges.merge(stored.challenges, mine.challenges)
 	return out
 end
 

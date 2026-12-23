@@ -64,14 +64,25 @@ local RIDE_HUD = {
 	"MusicButton",
 	"AchievementsButton",
 	"InventoryButton",
+	"ChallengesButton",
 	"MenuButton",
 }
 -- These sweep in one after another when a ride starts.
-local TOP_BUTTONS = { "LevelsButton", "ShopButton", "RaceButton", "DebugButton", "MusicButton", "AchievementsButton", "InventoryButton" }
+local TOP_BUTTONS = {
+	"LevelsButton",
+	"ShopButton",
+	"RaceButton",
+	"DebugButton",
+	"MusicButton",
+	"AchievementsButton",
+	"InventoryButton",
+	"ChallengesButton",
+}
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Menu entries that just open an existing panel, by the panel's name.
 local PANEL_BUTTONS = {
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel" },
+	{ text = "CHALLENGES", sub = "New tasks every day and week", panel = "ChallengesPanel" },
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel" },
 	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel" },
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel" },
@@ -1117,9 +1128,11 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		)
 	)
 
-	local size = UDim2.fromScale(width, 0.074)
+	-- However many cards there are, they share the space down to the XP bar.
+	local pitch = 0.528 / (#PANEL_BUTTONS + 1)
+	local size = UDim2.fromScale(width, pitch * 0.84)
 	local function row(i: number): UDim2
-		return UDim2.fromScale(x, 0.41 + (i - 1) * 0.088)
+		return UDim2.fromScale(x, 0.41 + (i - 1) * pitch)
 	end
 	local infinite = card(col, "Infinite", "INFINITE", "Endless run, beat your best", "01", size, row(1), false)
 	GlassFx.breakable(infinite)

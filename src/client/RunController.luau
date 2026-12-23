@@ -39,6 +39,8 @@ local Progression = require(ReplicatedStorage.Shared.Progression)
 local RaceView = require("./RaceView")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
 local AchievementsUi = require("./AchievementsUi")
+local Challenges = require(ReplicatedStorage.Shared.Challenges)
+local ChallengesUi = require("./ChallengesUi")
 local DebugUi = require("./DebugUi")
 local InventoryUi = require("./InventoryUi")
 local Remotes = require("./Remotes")
@@ -107,6 +109,7 @@ type ProfileView = {
 	stats: { [string]: number },
 	stars: { [string]: number }, -- best star rating per level
 	dailyStars: { [string]: number }, -- best stars on today's daily levels
+	challenges: Challenges.Progress,
 	levelCount: number,
 	debug: boolean,
 }
@@ -593,6 +596,7 @@ local function onProfile(data: unknown)
 		stats = if typeof(d.stats) == "table" then d.stats else {},
 		stars = if typeof(d.stars) == "table" then d.stars else {},
 		dailyStars = if typeof(d.dailyStars) == "table" then d.dailyStars else {},
+		challenges = Challenges.sanitize(d.challenges),
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		debug = d.debug == true,
 	}
@@ -610,6 +614,7 @@ local function onProfile(data: unknown)
 	InventoryUi.refresh(view)
 	AchievementsUi.refresh(view)
 	MenuUi.refreshDaily()
+	ChallengesUi.refresh(view.challenges)
 	DebugUi.setAllowed(view.debug)
 	local lv = levelView
 	if lv then
@@ -837,6 +842,7 @@ function RunController.start()
 	ShopUi.build(hud)
 	InventoryUi.build(hud)
 	AchievementsUi.build(hud)
+	ChallengesUi.build(hud)
 	Remotes.Achievement.OnClientEvent:Connect(function(id: unknown)
 		if typeof(id) == "string" and #id <= 32 then
 			AchievementsUi.popup(id)

@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 
 local AchievementService = require("./AchievementService")
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
+local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
@@ -220,6 +221,25 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 		Profiles.debugResetShards(player)
 		return "Shards can be picked up again"
 	end,
+	challengeNext = function(player)
+		local p = Profiles.get(player)
+		if p then
+			Challenges.rollAll(p.challenges, os.time())
+			for _, kind in Challenges.KINDS do
+				local t = Challenges.track(p.challenges, kind)
+				for _, c in Challenges.current(kind, t.period) do
+					if not Challenges.isDone(t, c) then
+						-- The whole goal, not just what is missing: too much never hurts.
+						for _, d in Profiles.bumpChallenge(player, c.stat, c.goal) do
+							Remotes.Challenge:FireClient(player, d.kind, d.challenge.desc, d.challenge.reward)
+						end
+						return `Completed: {c.desc}`
+					end
+				end
+			end
+		end
+		return "Every challenge is done"
+	end,
 	achieveNext = function(player)
 		local p = Profiles.get(player)
 		for _, a in Achievements.LIST do
@@ -245,6 +265,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 	resetAchievements = function(player)
 		Profiles.debugResetAchievements(player)
 		return "Achievements reset"
+	end,
+	resetChallenges = function(player)
+		Profiles.debugResetChallenges(player)
+		return "Challenges start again from zero"
 	end,
 	resetAll = function(player)
 		Profiles.debugResetAll(player)

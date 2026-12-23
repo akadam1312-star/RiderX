@@ -33,6 +33,7 @@ local Remotes = {
 	InfinitePage = event(Net.Names.InfinitePage),
 	BoxOpened = event(Net.Names.BoxOpened),
 	Achievement = event(Net.Names.Achievement),
+	Challenge = event(Net.Names.Challenge),
 }
 
 folder.Parent = ReplicatedStorage

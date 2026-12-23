@@ -36,6 +36,8 @@ local ACTIONS: { Action } = {
 	{ id = "achieveNext", label = "UNLOCK NEXT ACHIEVEMENT" },
 	{ id = "achieveAll", label = "UNLOCK ALL ACHIEVEMENTS" },
 	{ id = "resetAchievements", label = "RESET ACHIEVEMENTS" },
+	{ id = "challengeNext", label = "COMPLETE NEXT CHALLENGE" },
+	{ id = "resetChallenges", label = "RESET CHALLENGES" },
 	{ id = "resetShards", label = "RESET PICKED-UP SHARDS" },
 	{ id = "resetAll", label = "RESET MY PROFILE" },
 }

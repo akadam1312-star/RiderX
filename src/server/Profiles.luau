@@ -16,6 +16,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
+local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
@@ -48,6 +49,7 @@ export type ProfileView = {
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
 	stars: { [string]: number }, -- best star rating per level
 	dailyStars: { [string]: number }, -- best stars on the latest daily levels
+	challenges: Challenges.Progress,
 	levelCount: number,
 	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
@@ -493,7 +495,7 @@ function Profiles.debugResetShards(player: Player)
 	if not p then
 		return
 	end
-	local kept = p.boxShards + ProfileData.achievementTotal(p) + Purchases.total(player.UserId)
+	local kept = p.boxShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + Purchases.total(player.UserId)
 	local spent = math.max(0, ProfileData.spent(p) - kept)
 	p.epoch += 1
 	p.collected = {}
@@ -668,6 +670,35 @@ function Profiles.debugResetAchievements(player: Player)
 	Profiles.save(player)
 end
 
+-- Count something towards the daily and weekly challenges, paying any that it completes.
+-- Returns those. Only saves when something was paid; the rest is saved with the run.
+function Profiles.bumpChallenge(player: Player, stat: Challenges.Stat, amount: number): { Challenges.Completed }
+	local p = profiles[player]
+	if not p then
+		return {}
+	end
+	local done = Challenges.bump(p.challenges, os.time(), stat, amount)
+	unsaved[player] = true
+	if #done > 0 then
+		Profiles.save(player)
+	end
+	return done
+end
+
+-- Debug: today's and this week's challenges start again from zero. Shards already paid
+-- stay (bumps the epoch so other servers' saves don't merge the progress back).
+function Profiles.debugResetChallenges(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	local fresh = Challenges.new()
+	fresh.daily.banked = Challenges.earned(p.challenges)
+	p.epoch += 1
+	p.challenges = fresh
+	Profiles.save(player)
+end
+
 local function settingsView(p: Profile): { [string]: Settings.Value }
 	local out: { [string]: Settings.Value } = {}
 	for name in Settings.DEFAULTS do
@@ -712,6 +743,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		settings = settingsView(p),
 		stars = table.clone(p.stars),
 		dailyStars = recentDailies(p),
+		challenges = Challenges.copy(p.challenges),
 		levelCount = #LevelRegistry.ORDER,
 		saving = Profiles.problem() == nil,
 		debug = isDebug,
