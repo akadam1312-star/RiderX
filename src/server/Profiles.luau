@@ -26,6 +26,7 @@ local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
 local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
@@ -52,6 +53,8 @@ export type ProfileView = {
 	challenges: Challenges.Progress,
 	levelCount: number,
 	tutorialDone: boolean, -- finished the tutorial at least once
+	levelsDone: number, -- levels finished, not counting the tutorial
+	unlocked: { string }, -- menu features (shared/Unlocks)
 	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
 }
@@ -186,6 +189,7 @@ function Profiles.load(player: Player): Profile
 		synced[player] = loaded
 		if not loaded and activeStore and not accessDenied then
 			warn(`[Profiles] couldn't load {player.Name}'s profile; will merge it on the next save`)
+			p.unlocked = Unlocks.upTo() -- may well be an old player: don't lock their menu
 		end
 	end
 	return p
@@ -585,6 +589,19 @@ function Profiles.markCleared(player: Player, levelId: string): boolean
 	return true
 end
 
+-- Open the menu features the player has earned (shared/Unlocks), and save if any are new.
+function Profiles.unlockMenu(player: Player)
+	local p = profiles[player]
+	if p and #ProfileData.unlockMenu(p) > 0 then
+		Profiles.save(player)
+	end
+end
+
+function Profiles.hasFeature(player: Player, feature: Unlocks.Feature): boolean
+	local p = profiles[player]
+	return p ~= nil and table.find(p.unlocked, feature) ~= nil
+end
+
 -- Pay for achievements unlocked before they gave shards. Returns the shards paid.
 function Profiles.payOldAchievements(player: Player): number
 	local p = profiles[player]
@@ -726,6 +743,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 	if not p then
 		return nil
 	end
+	local progress = ProfileData.progress(p)
 	return {
 		-- Can dip below zero for a moment if the profile loads before the purchases do.
 		shards = math.max(0, Profiles.balance(p, player.UserId)),
@@ -746,7 +764,9 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		dailyStars = recentDailies(p),
 		challenges = Challenges.copy(p.challenges),
 		levelCount = #LevelRegistry.ORDER,
-		tutorialDone = table.find(p.cleared, LevelRegistry.DEFAULT_ID) ~= nil,
+		tutorialDone = progress.tutorialDone,
+		levelsDone = progress.levels,
+		unlocked = table.clone(p.unlocked),
 		saving = Profiles.problem() == nil,
 		debug = isDebug,
 	}

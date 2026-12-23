@@ -14,6 +14,7 @@ local Look = require("./Look")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Remotes = require("./Remotes")
 local Theme = require("./Theme")
+local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 local WinFx = require("./WinFx")
 
@@ -21,6 +22,7 @@ export type Callbacks = {
 	playWin: (WinFx.Kind) -> (),
 	playDaily: (string) -> (),
 	testBox: (Progression.Reward) -> (),
+	tryMenu: (number) -> (), -- the menu with this many unlock steps open
 }
 
 local DebugUi = {}
@@ -129,6 +131,18 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 		Hud.setSkin(hud, HudSkins.LIST[skinIndex].id)
 		skinIndex = skinIndex % #HudSkins.LIST + 1
 		self.Text = `TRY SKIN: {string.upper(HudSkins.LIST[skinIndex].name)}`
+	end)
+	-- The main menu as a new player sees it, one unlock step further each click. Only for
+	-- show: your next run puts your own menu back.
+	local function menuLabel(steps: number): string
+		return `TRY MENU: {if steps == 0 then "NEW PLAYER" else `+ {Unlocks.title(Unlocks.STEPS[steps].features)}`}`
+	end
+	local menuStep = 0
+	add(menuLabel(0), function(self)
+		Hud.closePanels(hud)
+		cb.tryMenu(menuStep)
+		menuStep = (menuStep + 1) % (#Unlocks.STEPS + 1)
+		self.Text = menuLabel(menuStep)
 	end)
 	local boxIndex = 1
 	add(`PREVIEW BOX, NO PRIZE: {BOX_PREVIEWS[1].label}`, function(self)

@@ -7,6 +7,7 @@ local LevelRegistry = require("../src/shared/LevelRegistry")
 local ProfileData = require("../src/shared/ProfileData")
 local Progression = require("../src/shared/Progression")
 local Settings = require("../src/shared/Settings")
+local Unlocks = require("../src/shared/Unlocks")
 local Vehicles = require("../src/shared/Vehicles")
 local WinAnims = require("../src/shared/WinAnims")
 
@@ -267,4 +268,24 @@ do
 	ok("merging never doubles or loses them", ProfileData.payAchievements(m) == 0 and ProfileData.balance(m, 0) == worth + otherWorth)
 	local bad = ProfileData.sanitize({ achievementShards = { [hard.id] = -5, [other.id] = "x", gone = 7 } })
 	ok("bad amounts dropped, a removed achievement keeps its shards", ProfileData.balance(bad, 0) == 7)
+end
+
+-- Menu features: new players start with none, players from before keep them all, and
+-- nothing ever closes again.
+do
+	local all = Unlocks.upTo()
+	ok("a new player starts with a bare menu", #ProfileData.read(nil, USER).unlocked == 0)
+	ok("a player from before keeps the whole menu", #ProfileData.read({ xp = 30 }, USER).unlocked == #all)
+	local p = ProfileData.new()
+	ok("nothing opens by itself", #ProfileData.unlockMenu(p) == 0)
+	ok("an empty menu survives a reload", #ProfileData.read(ProfileData.toStored(p, nil), USER).unlocked == 0)
+	table.insert(p.cleared, LevelRegistry.DEFAULT_ID)
+	ok("the tutorial opens the first step", #ProfileData.unlockMenu(p) == #Unlocks.STEPS[1].features)
+	ok("only once", #ProfileData.unlockMenu(p) == 0)
+	local other = ProfileData.new()
+	other.unlocked = { "race" }
+	local m = ProfileData.merge(p, other)
+	ok("merging keeps what either copy opened", #m.unlocked == #p.unlocked + 1 and table.find(m.unlocked, "race") ~= nil)
+	local odd = ProfileData.sanitize({ unlocked = { "shop", "gone", 4, "shop" } })
+	ok("unknown and repeated features dropped", #odd.unlocked == 1 and odd.unlocked[1] == "shop")
 end

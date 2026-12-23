@@ -28,6 +28,7 @@ local Skin = require("./Skin")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
+local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local World = require("./World")
 
 export type Callbacks = {
@@ -60,36 +61,30 @@ local RIDE_HUD = {
 	"SubMessage",
 	"Hint",
 	"PhaseButton",
-	"LevelsButton",
-	"ShopButton",
-	"RaceButton",
-	"DebugButton",
-	"MusicButton",
-	"AchievementsButton",
-	"InventoryButton",
-	"ChallengesButton",
 	"MenuButton",
 }
--- These sweep in one after another when a ride starts.
-local TOP_BUTTONS = {
-	"LevelsButton",
-	"ShopButton",
-	"RaceButton",
-	"DebugButton",
-	"MusicButton",
-	"AchievementsButton",
-	"InventoryButton",
-	"ChallengesButton",
+-- The column at the top right, from the top. They sweep in one after another when a ride
+-- starts. `feature`: only there once it is unlocked (shared/Unlocks).
+local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
+	{ name = "LevelsButton", feature = "levels" },
+	{ name = "ShopButton", feature = "shop" },
+	{ name = "RaceButton", feature = "race" },
+	{ name = "DebugButton" },
+	{ name = "MusicButton" },
+	{ name = "AchievementsButton", feature = "achievements" },
+	{ name = "InventoryButton", feature = "inventory" },
+	{ name = "ChallengesButton", feature = "challenges" },
 }
+local TOP_PITCH = 0.055 -- from one of them to the next
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Menu entries that just open an existing panel, by the panel's name.
-local PANEL_BUTTONS = {
-	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel" },
-	{ text = "CHALLENGES", sub = "New tasks every day and week", panel = "ChallengesPanel" },
-	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel" },
-	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel" },
-	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel" },
-	{ text = "ACHIEVEMENTS", sub = "Secret rides and shards", panel = "AchievementsPanel" },
+local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlocks.Feature } } = {
+	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel", feature = "levels" },
+	{ text = "CHALLENGES", sub = "New tasks every day and week", panel = "ChallengesPanel", feature = "challenges" },
+	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel", feature = "race" },
+	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel", feature = "shop" },
+	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel", feature = "inventory" },
+	{ text = "ACHIEVEMENTS", sub = "Secret rides and shards", panel = "AchievementsPanel", feature = "achievements" },
 }
 
 local SUB_TEXT = Look.SUB
@@ -116,6 +111,8 @@ type Card = {
 	spot: Frame, -- light that follows the cursor
 	spotShape: UIGradient,
 	reset: () -> (), -- back to its unlit, resting look
+	feature: Unlocks.Feature?, -- hidden until this is unlocked
+	tag: TextLabel?, -- "NEW", until you open it
 }
 
 type Mote = {
@@ -150,6 +147,12 @@ local callbacks: Callbacks
 local dailyCards: { TextButton } = {} -- today's easier and harder level, on the right
 local dailyIds: { string } = {}
 local dailyTimer: TextLabel? = nil
+local dailyHeading: TextLabel? = nil
+local unlocked: { string }? = nil -- menu features you have; nil until the profile arrives
+local nextFrame: Frame? = nil -- under the last card: what opens next, and how
+local nextTitle: TextLabel? = nil
+local nextGoal: TextLabel? = nil
+local rowHome: (number) -> UDim2 -- resting place of the n-th card under PLAY
 local dailyMinute = -1 -- what the countdown shows, in minutes
 local loops: { Tween } = {} -- shimmer and pulse, only run while the menu is up
 local opened = false
@@ -512,6 +515,27 @@ local function buildTitle(parent: Instance)
 	tagline.Position = UDim2.fromScale(0.047, 0.216)
 end
 
+local function has(feature: Unlocks.Feature?): boolean
+	return feature == nil or (unlocked ~= nil and table.find(unlocked, feature) ~= nil)
+end
+
+-- Show the top right buttons you have, without gaps between them.
+local function layoutTop(visible: boolean)
+	local top = Motion.home(hudRef.levelsButton) -- always first, so its place is the top one
+	local row = 0
+	for _, entry in TOP_BUTTONS do
+		local b = hudRef.gui:FindFirstChild(entry.name) :: GuiObject?
+		if b then
+			local show = has(entry.feature) and (entry.name ~= "DebugButton" or DebugUi.isAllowed())
+			b.Visible = visible and show
+			if show then
+				Motion.moveHome(b, top + UDim2.fromScale(0, row * TOP_PITCH))
+				row += 1
+			end
+		end
+	end
+end
+
 local function setRideHud(visible: boolean)
 	for _, name in RIDE_HUD do
 		local child = hudRef.gui:FindFirstChild(name)
@@ -519,12 +543,11 @@ local function setRideHud(visible: boolean)
 			local show = visible
 			if name == "PhaseButton" then
 				show = visible and hudRef.isTouch
-			elseif name == "DebugButton" then
-				show = visible and DebugUi.isAllowed()
 			end
 			(child :: GuiObject).Visible = show
 		end
 	end
+	layoutTop(visible)
 end
 
 -- Small neon diamonds that drift up behind the cards.
@@ -986,6 +1009,7 @@ local function buildDaily(parent: Instance)
 	heading.FontFace = Look.NAME
 	heading.Size, heading.Position = Look.roomy(UDim2.fromScale(width * 0.6, 0.034), UDim2.fromScale(x, 0.597))
 	local timer = quietLabel(parent, "DailyTimer", "", SUB_TEXT)
+	dailyHeading = heading
 	timer.TextXAlignment = Enum.TextXAlignment.Right
 	timer.Size = UDim2.fromScale(width * 0.4, 0.024)
 	timer.Position = UDim2.fromScale(x + width * 0.6, 0.606)
@@ -1000,6 +1024,7 @@ local function buildDaily(parent: Instance)
 			end)
 		end)
 		dailyCards[i] = b
+		cards[#cards].feature = "daily"
 	end
 	MenuUi.refreshDaily()
 	-- The countdown, and the new pair at midnight UTC.
@@ -1011,6 +1036,135 @@ local function buildDaily(parent: Instance)
 			end
 		end
 	end)
+end
+
+-- A small bright "NEW" on the right of a card, for something that just opened.
+local function addTag(c: Card)
+	local tag = Instance.new("TextLabel")
+	tag.Name = "New"
+	tag.AnchorPoint = Vector2.new(1, 0.5)
+	tag.Position = UDim2.fromScale(0.955, 0.5)
+	tag.Size = UDim2.fromScale(0.14, 0.46)
+	tag.BorderSizePixel = 0
+	tag.FontFace = Look.NAME
+	tag.Text = "NEW"
+	tag.TextColor3 = Look.INK
+	tag.TextScaled = true
+	tag.Visible = false
+	tag.ZIndex = 5
+	tag.Parent = c.button
+	Look.corner(tag, 0.34)
+	Skin.bind(function(colors)
+		tag.BackgroundColor3 = Look.bright(colors.outline)
+	end)
+	c.tag = tag
+	c.button.Activated:Connect(function()
+		tag.Visible = false
+	end)
+end
+
+-- The slot after the last card: what opens next and what to do for it. Not a button, so
+-- it has no glass, only a faint outline.
+local function buildNext(parent: Instance, size: UDim2)
+	local f = Instance.new("Frame")
+	f.Name = "NextUnlock"
+	f.Size = size
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.BackgroundTransparency = 1
+	f.Visible = false
+	f.ZIndex = 3
+	f.Parent = parent
+	Look.corner(f, 0.34)
+	local edge = Look.edge(f, Theme.outline, 0.75)
+	Skin.bind(function(colors)
+		edge.Color = colors.outline
+	end)
+	local title = quietLabel(f, "Title", "", SUB_TEXT)
+	title.FontFace = Look.NAME
+	title.Size = UDim2.fromScale(0.88, 0.42)
+	title.Position = UDim2.fromScale(0.06, 0.1)
+	nextTitle = title
+	local goal = quietLabel(f, "Goal", "", Theme.text)
+	goal.Size = UDim2.fromScale(0.88, 0.36)
+	goal.Position = UDim2.fromScale(0.06, 0.54)
+	nextGoal = goal
+	nextFrame = f
+end
+
+-- Show the cards you have, stacked without gaps, and the next unlock under them.
+local function layoutCards()
+	local row = 0
+	for _, c in cards do
+		local b = c.button
+		if b.Name == "Back" then
+			continue
+		end
+		b.Visible = has(c.feature)
+		if b.Visible and c.feature and c.feature ~= "daily" then
+			row += 1
+			Motion.moveHome(b, rowHome(row))
+			local index = b:FindFirstChild("Index", true) :: TextLabel?
+			if index then
+				index.Text = string.format("%02d", row)
+			end
+		end
+	end
+	for _, l in { dailyHeading, dailyTimer } do
+		if l then
+			l.Visible = has("daily")
+		end
+	end
+	-- Buying shards belongs to the shop.
+	local plus = hudRef.shards:FindFirstChild("GetShards")
+	if plus then
+		(plus :: GuiObject).Visible = has("shop")
+	end
+	if nextFrame then
+		nextFrame.Visible = unlocked ~= nil and Unlocks.nextStep(unlocked) ~= nil
+		nextFrame.Position = rowHome(row + 1)
+	end
+end
+
+-- Show only these menu features (shared/Unlocks). Returns the ones that weren't there
+-- before, which are marked NEW; none if `silent`.
+function MenuUi.setUnlocked(features: { string }, progress: Unlocks.Progress, silent: boolean): { string }
+	local first = unlocked == nil
+	local before = unlocked or {}
+	unlocked = table.clone(features)
+	local step = Unlocks.nextStep(features)
+	if step and nextTitle and nextGoal then
+		nextTitle.Text = `NEXT   {Unlocks.title(step.features)}`
+		nextGoal.Text = Unlocks.goal(step, progress)
+	end
+	local new: { string } = {}
+	for _, f in Unlocks.upTo() do
+		if not silent and table.find(features, f) and not table.find(before, f) then
+			table.insert(new, f)
+		end
+	end
+	if not first and #features == #before and #new == 0 then
+		return new -- the usual profile update: everything is in place already
+	end
+	layoutCards()
+	if not opened then
+		layoutTop(true)
+	end
+	local arrived = 0
+	for _, c in cards do
+		local f = c.feature
+		if not f then
+			continue
+		end
+		if c.tag then
+			-- Only the latest ones are news.
+			c.tag.Visible = has(f) and (table.find(new, f) ~= nil or (#new == 0 and c.tag.Visible))
+		end
+		if opened and has(f) and not table.find(before, f) then
+			arrived += 1
+			Motion.slideIn(c.button, UDim2.fromScale(if f == "daily" then 0.1 else -0.1, 0), 0.06 * arrived)
+		end
+	end
+	return new
 end
 
 local function fadeWave(show: boolean)
@@ -1140,23 +1294,31 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	local function row(i: number): UDim2
 		return UDim2.fromScale(x, 0.41 + (i - 1) * pitch)
 	end
+	rowHome = function(i: number): UDim2
+		return row(i) + UDim2.fromScale(size.X.Scale / 2, size.Y.Scale / 2) -- cards hang from their centre
+	end
 	local infinite = card(col, "Infinite", "INFINITE", "Endless run, beat your best", "01", size, row(1), false)
+	cards[#cards].feature = "infinite"
+	addTag(cards[#cards])
 	GlassFx.breakable(infinite)
 	infinite.Activated:Connect(function(input: InputObject)
 		launch(infinite, input, cb.infinite)
 	end)
 	for i, entry in PANEL_BUTTONS do
-		card(col, entry.panel, entry.text, entry.sub, string.format("%02d", i + 1), size, row(i + 1), false).Activated:Connect(
-			function()
-				local panel = hud.gui:FindFirstChild(entry.panel)
-				if panel and opened then
-					Hud.openPanel(hud, panel :: Frame)
-				end
+		local b = card(col, entry.panel, entry.text, entry.sub, string.format("%02d", i + 1), size, row(i + 1), false)
+		cards[#cards].feature = entry.feature
+		addTag(cards[#cards])
+		b.Activated:Connect(function()
+			local panel = hud.gui:FindFirstChild(entry.panel)
+			if panel and opened then
+				Hud.openPanel(hud, panel :: Frame)
 			end
-		)
+		end)
 	end
+	buildNext(col, size)
 
 	buildDaily(col)
+	layoutCards()
 
 	local build = quietLabel(col, "Build", Config.BUILD, SUB_TEXT)
 	buildLabel = build
@@ -1286,10 +1448,10 @@ function MenuUi.open(playName: string)
 	for _, c in cards do
 		c.reset()
 		if c.button.Name ~= "Back" then
-			c.button.Visible = true -- the last one picked may still be in pieces
 			table.insert(sliding, c.button)
 		end
 	end
+	layoutCards() -- also shows the last one picked, which may still be in pieces
 	for i, b in sliding do
 		local side = if table.find(dailyCards, b :: any) then 0.1 else -0.1 -- in from the edge it's on
 		Motion.slideIn(b, UDim2.fromScale(side, 0), 0.06 * i)
@@ -1356,8 +1518,8 @@ function MenuUi.close()
 	end)
 	setRideHud(true)
 	-- The riding HUD comes in from the edges.
-	for i, name in TOP_BUTTONS do
-		local b = hudRef.gui:FindFirstChild(name)
+	for i, entry in TOP_BUTTONS do
+		local b = hudRef.gui:FindFirstChild(entry.name)
 		if b then
 			Motion.slideIn(b :: GuiObject, UDim2.fromScale(0.15, 0), UiMotion.stagger(i, 0.05, 0.3))
 		end

@@ -14,8 +14,11 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local ChallengeService = {}
 
 -- Count something for the player. Returns true if a challenge was completed (the shard
--- balance changed).
+-- balance changed). Nothing counts until the player has challenges on their menu.
 local function count(player: Player, stat: Challenges.Stat, amount: number): boolean
+	if not Profiles.hasFeature(player, "challenges") then
+		return false
+	end
 	local done = Profiles.bumpChallenge(player, stat, amount)
 	for _, d in done do
 		Remotes.Challenge:FireClient(player, d.kind, d.challenge.desc, d.challenge.reward)

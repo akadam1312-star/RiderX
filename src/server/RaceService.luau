@@ -245,6 +245,9 @@ local function onRace(player: Player, action: unknown, arg: unknown)
 	if throttled(player) then
 		return
 	end
+	if (action == "join" or action == "duel") and not Profiles.hasFeature(player, "race") then
+		return -- not on their menu yet (shared/Unlocks)
+	end
 	if action == "join" then
 		if raceOf[player] or table.find(queue, player) then
 			return
@@ -261,6 +264,10 @@ local function onRace(player: Player, action: unknown, arg: unknown)
 	elseif action == "duel" then
 		local target = playerById(arg)
 		if not target or target == player then
+			return
+		end
+		if not Profiles.hasFeature(target, "race") then
+			Remotes.Notice:FireClient(player, `{target.DisplayName} hasn't unlocked racing yet`)
 			return
 		end
 		if raceOf[target] or raceOf[player] then
