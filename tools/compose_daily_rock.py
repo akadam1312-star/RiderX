@@ -255,8 +255,8 @@ def ember(out, dump):
     tune += song.bars_song(s["one"], [[(0, 9, 74, 2)], [], [(8, 2, 72), (10, 6, 74, 2)], [(0, 3, 72), (4, 8, 69)]] + [[]] * 0) + song.bars_song(s["one"] + 4, HOOK + HOOK[:4])
     tune += song.bars_song(s["break"], CALM[:3]) + song.phrase(s["two"] - 1, [(8, 1, 69), (9, 1, 72), (10, 2, 74), (12, 2, 76), (14, 2, 79)])
     tune += song.bars_song(s["two"], HIGH + HOOK) + song.bars_song(s["calm"] + 2, CALM) + song.bars_song(s["last"], HIGH[:4] + HOOK[4:])
-    voice = lead(song, tune, 5, 14, .32)
-    second = lead(song, [(a, e, under(p), b, v) for a, e, p, b, v in song.bars_song(s["last"], HIGH[:4] + HOOK[4:]) + song.bars_song(s["two"] + 8, HOOK)], 9, 10, .4, False)
+    voice = styled(song, tune, "twin")  # adam's pick of five; it brings its own harmony
+    voice[song.at(s["last"]):song.at(s["end"])] *= 1.15
 
     chords = [stab(song, b, x, n, 0) for b in song.bars_of("break", "two", "last") for x, n in ((0, 2.4), (6, 2.4))]
     chords += [stab(song, b, x, 1.6, 0) for b in song.bars_of("two", "last") if k(b) == 3 for x in (12, 14)]
@@ -274,7 +274,7 @@ def ember(out, dump):
     big = [s["one"], s["two"], s["two"] + 8, s["last"], s["end"]]
     crash = song.hits(sample("drum_cymbal_hard"), [(b, 0, 1) for b in big[1:]], .2) + sum(riser(song, b) for b in (s["one"], s["two"], s["last"]))
     finish(song, {"kick": level(kick, -9)},
-           {"guitar": level(d.duck(song, guitar, hits, .3), -15.5), "voice": level(d.duck(song, voice, hits, .12), -15.2), "second": level(second, -22.5), "amps": level(d.duck(song, amps, hits, .2), -15.5),
+           {"guitar": level(d.duck(song, guitar, hits, .3), -15.5), "voice": level(d.duck(song, voice, hits, .12), -15.7), "amps": level(d.duck(song, amps, hits, .2), -15.5),
             "snare": level(crack, -15.5), "snap": level(snap, -22), "hat": level(hat, -25), "toms": level(toms, -18), "crash": level(crash, -25)},
            [(song.at(b, 14.6), song.at(b + 1) - 150) for b in (s["two"] - 1, s["last"] - 1)], 1.0, [0, 0, 0, -1, -3, 0, 1, 2, 3], out, dump)
 
