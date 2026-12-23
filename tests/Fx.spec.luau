@@ -50,7 +50,8 @@ Sparks.burst(pool, 10, 5, { count = 12, tint = "cyan", speed = 20, life = 0.4 })
 assert(Sparks.liveCount(pool) == 12, "burst lights 12")
 for _, sp in pool.slots do
 	if sp.alive then
-		local len, _, tr = Sparks.look(sp)
+		local len, _, tr, width, heat = Sparks.look(sp)
+		assert(width == sp.width and heat == 1, "full width and white-hot at birth")
 		assert(len > 0 and tr >= 0 and tr < 1, "visible at birth")
 		assert(sp.vy >= 0, "default burst goes upward")
 	end
@@ -61,7 +62,8 @@ for _ = 1, 10 do
 end
 for _, sp in pool.slots do
 	if sp.alive then
-		local _, _, tr = Sparks.look(sp)
+		local _, _, tr, width, heat = Sparks.look(sp)
+		assert(width > 0 and width < sp.width and heat < 1, "they thin out and cool")
 		lastT = math.max(lastT, tr)
 	end
 end
@@ -175,6 +177,15 @@ Rings.burst(rings, 0, 0, { to = 4, tint = "cyan", arc = math.pi, angle = 0.4 })
 for i = 1, 12 do
 	local mx, my, len = Rings.stroke(rings.slots[1], 4, i, 12)
 	assert(len > 0 and -mx * math.sin(0.4) + my * math.cos(0.4) > 0, "dome sits on the slope")
+end
+assert(Rings.taper(rings.slots[1], 1, 12) < 0.4 and Rings.taper(rings.slots[1], 6, 12) > 0.95, "its ends are fine")
+-- A leaning circle is heaviest the way it leans.
+Rings.clear(rings)
+Rings.burst(rings, 0, 0, { to = 4, tint = "cyan", lean = 0 })
+for i = 1, 12 do
+	local mx = Rings.stroke(rings.slots[1], 4, i, 12)
+	local heavy = Rings.taper(rings.slots[1], i, 12)
+	assert(heavy > 0 and heavy <= 1 and (heavy > 0.4) == (mx > 0.1), "crescent leans right")
 end
 for _ = 1, 10 do
 	Rings.burst(rings, 0, 0, { to = 4, tint = "cyan" })
