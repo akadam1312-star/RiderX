@@ -249,6 +249,7 @@ end
 -- Drop whatever is going on and show the main menu over the start of the last level.
 local function openMenu()
 	RaceUi.leave()
+	Remotes.RequestStart:FireServer("") -- ends the run on the server too, so it counts right away
 	loadLevel(lastLevelId, true)
 	Hud.hideMessage(hud)
 	CameraController.snap()
@@ -473,13 +474,14 @@ local function onRunResult(id: unknown, r: unknown)
 		Hud.gain(hud, "shards", shardsGained)
 	end
 	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
+	-- The server can end a run it couldn't follow while the bike is still going here. Stop
+	-- it, or you'd ride on in a run that no longer counts.
+	local p = predictor
+	if p and p.state.status == "running" and (isInfinite() or res.kind == "invalid") then
+		p.state.status = "crashed"
+		endedAt = os.clock()
+	end
 	if isInfinite() then
-		-- The server can end a run it couldn't follow while the bike is still going here.
-		local p = predictor
-		if p and p.state.status == "running" then
-			p.state.status = "crashed"
-			endedAt = os.clock()
-		end
 		local breakdown = res.infinite
 		if breakdown then
 			local how = res.reason or "Run over"

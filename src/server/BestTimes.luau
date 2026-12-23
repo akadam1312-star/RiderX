@@ -6,6 +6,7 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
@@ -22,6 +23,7 @@ export type Record = {
 local SCHEMA_VERSION = 1
 local STORE_NAME = "PersonalBests_v1"
 local MAX_ATTEMPTS = 4
+local IN_STUDIO = RunService:IsStudio()
 
 local BestTimes = {}
 
@@ -62,7 +64,9 @@ local function withRetries<T>(label: string, fn: () -> T): (boolean, T?)
 		if ok then
 			return true, result
 		end
-		if ProfileData.isAccessDenied(result) then
+		-- Only Studio can lack access for good. A live server that gets such an error
+		-- keeps trying, or it would stop saving for everyone until it shut down.
+		if IN_STUDIO and ProfileData.isAccessDenied(result) then
 			accessDenied = true
 			warn(`[BestTimes] {label} failed, bests won't save here: {result}`)
 			return false, nil
