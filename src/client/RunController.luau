@@ -784,6 +784,7 @@ local function onRender(dt: number)
 			grounded = s.grounded,
 			phasing = s.phaseTime > 0,
 		}, CameraController.focusX(), y)
+		BikeView.steadyGlow(bike, Fx.flashLevel())
 		RaceView.render(dt)
 
 		local g = ghostData

@@ -241,6 +241,11 @@ local function lift(amount: number)
 	flash = math.min(amount, Impact.MAX_FLASH)
 end
 
+-- How strong the flash on screen is right now, for BikeView.steadyGlow.
+function Fx.flashLevel(): number
+	return flash
+end
+
 local function lightEdges(color: Color3, level: number)
 	edgeColor = color
 	edgeLevel = math.max(edgeLevel, level)
@@ -598,9 +603,7 @@ local function drawFlash(dt: number, phasing: boolean)
 	local cc = grade
 	if cc then
 		cc.Enabled = flash > 0.003
-		-- Mostly contrast: the neon flares while the black background stays black.
-		cc.Brightness = flash * 0.3
-		cc.Contrast = flash * 2
+		cc.Brightness, cc.Contrast = Impact.grade(flash)
 		cc.Saturation = flash
 	end
 	local rest = if phasing then PHASE_EDGE else 0

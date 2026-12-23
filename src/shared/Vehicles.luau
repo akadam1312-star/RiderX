@@ -147,13 +147,18 @@ end
 -- than the knee is turned down part of the way: enough to stay under where the bloom starts
 -- (0.9, server Main), while white still reads as white.
 local GLOW_KNEE = 0.65
-local GLOW_KEEP = 0.5 -- how much of the brightness above the knee is left
+local GLOW_KEEP = 0.4 -- how much of the brightness above the knee is left
+
+-- How bright paint looks when it glows, 0..1. Counts vivid colours as well as pale ones.
+function Vehicles.brightness(paint: RGB): number
+	local r, g, b = paint[1] / 255, paint[2] / 255, paint[3] / 255
+	return (0.299 * r + 0.587 * g + 0.114 * b + math.max(r, g, b)) / 2
+end
 
 -- What to multiply a ride's colours by to keep its glow in check: 1 for most rides, lower
--- the brighter `paint` is. Counts vivid colours as well as pale ones.
+-- the brighter `paint` is.
 function Vehicles.glowScale(paint: RGB): number
-	local r, g, b = paint[1] / 255, paint[2] / 255, paint[3] / 255
-	local bright = (0.299 * r + 0.587 * g + 0.114 * b + math.max(r, g, b)) / 2
+	local bright = Vehicles.brightness(paint)
 	if bright <= GLOW_KNEE then
 		return 1
 	end
