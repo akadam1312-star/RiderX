@@ -17,6 +17,7 @@ local CameraController = require("./CameraController")
 local FinishUi = require("./FinishUi")
 local Fx = require("./Fx")
 local GlassFx = require("./GlassFx")
+local Graphics = require("./Graphics")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
@@ -621,6 +622,7 @@ local function onProfile(data: unknown)
 	if firstProfile and typeof(d.settings) == "table" then
 		-- Saved settings apply once on join; after that the client's own toggles lead.
 		Music.applySaved(d.settings)
+		Graphics.applySaved(d.settings)
 	end
 	Hud.setSkin(hud, view.equippedSkin)
 	Hud.setShards(hud, view.shards)
@@ -889,6 +891,17 @@ function RunController.start()
 		end
 	end)
 	Music.start(hud)
+	local graphics = Hud.topButton(hud, "GraphicsButton", "", 8)
+	graphics.Activated:Connect(function()
+		Graphics.setLow(not Graphics.isLow())
+		Remotes.Shop:FireServer("setting", "lowGraphics", Graphics.isLow()) -- saved with the profile
+	end)
+	Graphics.bind(function(low)
+		graphics.Text = if low then "LOW GRAPHICS" else "HIGH GRAPHICS"
+		if levelView then
+			LevelView.repaint(levelView)
+		end
+	end)
 	Sfx.start()
 	GlassFx.start()
 	Fx.start()
