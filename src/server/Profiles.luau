@@ -51,6 +51,7 @@ export type ProfileView = {
 	dailyStars: { [string]: number }, -- best stars on the latest daily levels
 	challenges: Challenges.Progress,
 	levelCount: number,
+	tutorialDone: boolean, -- finished the tutorial at least once
 	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
 }
@@ -745,6 +746,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		dailyStars = recentDailies(p),
 		challenges = Challenges.copy(p.challenges),
 		levelCount = #LevelRegistry.ORDER,
+		tutorialDone = table.find(p.cleared, LevelRegistry.DEFAULT_ID) ~= nil,
 		saving = Profiles.problem() == nil,
 		debug = isDebug,
 	}
