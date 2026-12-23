@@ -30,6 +30,8 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local LevelView = require("./LevelView")
+local MapSketch = require(ReplicatedStorage.Shared.MapSketch)
+local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local MenuUi = require("./MenuUi")
 local Music = require("./Music")
 local RaceUi = require("./RaceUi")
@@ -58,6 +60,13 @@ local RunController = {}
 local HISTORY_TICKS = 300 -- how far back the client can rewind
 local CRASH_RETRY_DELAY = 1.2
 local RESULT_TIMEOUT = 4
+-- The view of a map behind the map select.
+local FLY_SPEED = 55 -- studs/s
+local FLY_RUN_UP = 60 -- studs before the part its tile shows
+local FLY_LOOK = 60 -- studs ahead to look for ground when over a gap
+local FLY_FOLLOW = 3.5 -- how fast the view follows the ground up and down (per second)
+local FLY_DISTANCE = 115
+local FLY_LOWER = 0.13 -- how far below the track to look, as a share of the distance
 local MIN_RETRY_DELAY = 0.35
 local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by then
 
@@ -71,6 +80,10 @@ local raceFinishTicks: number? = nil -- race clock when you crossed the line
 local lastLevelId = levelId -- the level behind the main menu (never infinite or a daily level)
 local dailyTier: DailyLevels.Tier? = nil -- set while on a daily level
 local menuState: Types.BikeState? = nil -- the parked bike behind the main menu
+local startState: Types.BikeState? = nil -- the parked bike during a race countdown
+-- The map flying past behind the map select: where the view is, and the untouched level.
+type Flyover = { x: number, y: number, state: Types.BikeState }
+local flyover: Flyover? = nil
 
 local runId: number? = nil
 local predictor: Prediction.Predictor? = nil
@@ -183,6 +196,8 @@ local stayOnLevel = false -- after a race, a click rides the same level again
 -- `waitForServer`: a race level; the server starts the run itself at GO.
 local function loadLevel(id: string, waitForServer: boolean?)
 	stayOnLevel = false
+	flyover = nil
+	startState = nil
 	WinFx.stop()
 	clearEndScreens()
 	if id == Infinite.ID then
@@ -215,6 +230,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	endedAt = nil
 	result = nil
 	BikeView.reset(bike)
+	BikeView.setVisible(bike, true) -- the map select hides it
 	BikeView.setVisible(ghostBike, false)
 	local name = if isInfinite() then Infinite.NAME else level.def.name
 	Hud.setLevelName(hud, name)
@@ -264,6 +280,39 @@ local function playFromMenu(id: string)
 	loadLevel(id)
 	if not GuiService.ReducedMotionEnabled then
 		CameraController.launch()
+	end
+end
+
+-- Fly past `id` behind the map select, from just before the part that its tile shows.
+local function startFlyover(id: string)
+	local map = LevelRegistry.get(id)
+	if not map then
+		return
+	end
+	showLevel(map)
+	local x = math.max(map.def.startX, MapSketch.frame(map).x0 - FLY_RUN_UP)
+	flyover = { x = x, y = Track.heightAt(map, x, 0) or 0, state = BikeSim.newState(map) }
+	CameraController.snap()
+end
+
+local function flyPast(f: Flyover, dt: number)
+	f.x += FLY_SPEED * dt
+	if f.x > level.def.finishX then
+		f.x = level.def.startX
+		f.y = Track.heightAt(level, f.x, 0) or f.y
+		CameraController.snap()
+	end
+	-- Follow the ground, or what's coming after a gap.
+	local ground = Track.heightAt(level, f.x, 0) or Track.heightAt(level, f.x + FLY_LOOK, 0)
+	if ground then
+		f.y += (ground - f.y) * (1 - math.exp(-FLY_FOLLOW * dt))
+	end
+	local distance = math.max(FLY_DISTANCE, (CameraFrame.target(level, f.x, f.y, true)))
+	-- The tiles cover the bottom of the screen, so the track sits above the middle.
+	CameraController.update(f.x, f.y, dt, nil, distance, distance * FLY_LOWER)
+	local view = levelView
+	if view then
+		LevelView.update(view, f.state, level, CameraController.focusX(), f.y, os.clock())
 	end
 end
 
@@ -751,8 +800,12 @@ local function onRender(dt: number)
 	end
 	maybeRetry()
 
-	local parked = menuState
-	if MenuUi.isOpen() and parked then
+	local flying = flyover
+	if flying then
+		flyPast(flying, dt)
+	end
+	local parked = if MenuUi.isOpen() then menuState elseif p == nil then startState else nil
+	if parked then
 		BikeView.update(bike, parked.x, parked.y, parked.angle, 0, false, dt)
 		CameraController.update(parked.x, parked.y, dt)
 		local view = levelView
@@ -873,6 +926,7 @@ function RunController.start()
 		testBox = function(reward: Progression.Reward)
 			BoxOpening.play(reward)
 		end,
+		testMapSelect = RaceUi.testSelect,
 	})
 	Remotes.BoxOpened.OnClientEvent:Connect(function(reward: unknown)
 		local r = BoxOpening.parse(reward)
@@ -909,11 +963,25 @@ function RunController.start()
 		end
 	end)
 	RaceUi.build(hud, {
-		onCountdown = function(raceLevel: string)
+		onSelect = function(): string
 			RaceView.clear()
 			raceFinishTicks = nil
 			MenuUi.close()
+			local first = if MapVote.isMap(lastLevelId) then lastLevelId else MapVote.MAPS[1]
+			loadLevel(lastLevelId, true) -- off whatever you were riding
+			BikeView.setVisible(bike, false)
+			return first
+		end,
+		onPreview = startFlyover,
+		onCancelled = openMenu,
+		onTested = function(id: string)
+			loadLevel(id)
+		end,
+		onCountdown = function(raceLevel: string)
 			loadLevel(raceLevel, true)
+			-- Everyone waits at the start line, with their ride in view.
+			startState = BikeSim.newState(level)
+			CameraController.snap()
 		end,
 		onEnded = function()
 			RaceView.clear()
