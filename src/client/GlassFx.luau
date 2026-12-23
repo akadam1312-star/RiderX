@@ -226,6 +226,8 @@ local function throwLetters(source: TextLabel, impact: Vector2, height: number)
 		return
 	end
 	local unbounded = Vector2.new(1e5, 1e5)
+	-- Font weights with no Enum.Font can't be measured. Widths are only used as shares of the
+	-- real TextBounds, so a close font will do.
 	local measure = if source.Font == Enum.Font.Unknown then Enum.Font.Sarpanch else source.Font
 	local full = TextService:GetTextSize(text, 100, measure, unbounded).X
 	if full <= 0 then
