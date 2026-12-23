@@ -7,6 +7,7 @@
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -82,7 +83,7 @@ function BestTimes.load(player: Player, levelId: string): Record?
 		cache[player] = playerCache
 	end
 	local activeStore = store
-	if not activeStore then
+	if not activeStore or DailyLevels.parse(levelId) then
 		return playerCache[levelId]
 	end
 	local ok, value = withRetries("load", function(): unknown
@@ -117,8 +118,9 @@ function BestTimes.submit(player: Player, levelId: string, ticks: number, score:
 	local record: Record = { v = SCHEMA_VERSION, ticks = ticks, score = score, ghost = ghost }
 	playerCache[levelId] = record
 
+	-- Daily levels are gone tomorrow, so their bests only last while you're here.
 	local activeStore = store
-	if activeStore then
+	if activeStore and not DailyLevels.parse(levelId) then
 		local k = key(player, levelId)
 		pendingSaves += 1
 		task.spawn(function()

@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Theme = require("./Theme")
 local Curve = require(ReplicatedStorage.Shared.Curve)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Fx = require("./Fx")
 local Scenery = require(ReplicatedStorage.Shared.Scenery)
 local Skin = require("./Skin")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -50,14 +51,22 @@ export type LevelView = {
 -- A background piece that moves: its parts, and where they rest.
 type MovingPiece = { piece: Scenery.Piece, parts: { BasePart }, rest: { CFrame } }
 
--- A crumbling plank as built: its parts and how see-through each one normally is.
+-- One of the chunks a plank breaks into: its parts, about its own middle.
+type Chunk = { model: Model, mid: Vector3, spin: number, drift: number, late: number }
+
+-- A crumbling plank as built: its chunks, and all their parts with how see-through each
+-- one normally is.
 type CrumbleView = {
-	model: Model,
-	mid: Vector3,
+	def: Types.CrumbleDef,
+	chunks: { Chunk },
 	parts: { BasePart },
 	base: { number },
+	crests: { BasePart },
 	fade: number, -- extra transparency currently applied, 0..1
+	heat: number, -- how white-hot its top is, 0..1
 	still: boolean, -- sitting in place, untouched
+	broken: boolean, -- it has gone since it was last touched
+	grit: number, -- run time of its last bit of grit
 }
 
 local LevelView = {}
@@ -448,33 +457,77 @@ end
 
 local CRUMBLE_SEAM = 0.25 -- gap drawn at each end so the planks read as separate pieces
 
+local CHUNK = 2.6 -- studs of plank per chunk, about
+local MAX_CHUNKS = 5
+
+-- A plank is built from its chunks, end to end. Sitting still they read as one piece.
 local function buildCrumble(c: Types.CrumbleDef, index: number, parent: Instance): CrumbleView
-	local model = Instance.new("Model")
-	model.Name = `Crumble{index}`
-	local len = c.x1 - c.x0
-	local k = math.min(CRUMBLE_SEAM, len * 0.2) / len
+	local folder = Instance.new("Model")
+	folder.Name = `Crumble{index}`
 	local dx, dy = c.x1 - c.x0, c.y1 - c.y0
-	local seg: Track.Segment = {
-		x0 = c.x0 + dx * k,
-		y0 = c.y0 + dy * k,
-		x1 = c.x1 - dx * k,
-		y1 = c.y1 - dy * k,
-		slope = math.atan2(dy, dx),
+	local seam = math.min(CRUMBLE_SEAM, dx * 0.2) / dx
+	local slope = math.atan2(dy, dx)
+	local v: CrumbleView = {
+		def = c,
+		chunks = {},
+		parts = {},
+		base = {},
+		crests = {},
+		fade = 0,
+		heat = 0,
+		still = true,
+		broken = false,
+		grit = 0,
 	}
-	buildSegment(seg, index, model, crumbleColors())
-	local mid = Vector3.new((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, 0)
-	model.WorldPivot = CFrame.new(mid)
-	local parts: { BasePart } = {}
-	local base: { number } = {}
-	for _, d in model:GetDescendants() do
-		if d:IsA("BasePart") then
-			local part = d :: BasePart
-			table.insert(parts, part)
-			table.insert(base, part.Transparency)
-		end
+	local n = math.clamp(math.round(dx / CHUNK), 2, MAX_CHUNKS)
+	local function noise(i: number, k: number): number
+		local s = math.sin(index * 12.9898 + i * 78.233 + k * 37.719) * 43758.5453
+		return s - math.floor(s)
 	end
-	model.Parent = parent
-	return { model = model, mid = mid, parts = parts, base = base, fade = 0, still = true }
+	-- Where it splits, as a share of its length: never quite evenly.
+	local function split(i: number): number
+		local at = i / n
+		if i > 0 and i < n then
+			at += (noise(i, 1) - 0.5) * 0.5 / n
+		end
+		return seam + (1 - 2 * seam) * at
+	end
+	for i = 1, n do
+		local a, b = split(i - 1), split(i)
+		local model = Instance.new("Model")
+		model.Name = `Chunk{i}`
+		buildSegment({
+			x0 = c.x0 + dx * a,
+			y0 = c.y0 + dy * a,
+			x1 = c.x0 + dx * b,
+			y1 = c.y0 + dy * b,
+			slope = slope,
+		}, i, model, crumbleColors())
+		local at = (a + b) / 2
+		-- Turn about the middle of the chunk, a little below the surface.
+		local mid = Vector3.new(c.x0 + dx * at, c.y0 + dy * at - 0.8, 0)
+		model.WorldPivot = CFrame.new(mid)
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") then
+				local part = d :: BasePart
+				table.insert(v.parts, part)
+				table.insert(v.base, part.Transparency)
+				if string.sub(part.Name, 1, 5) == "Crest" then
+					table.insert(v.crests, part)
+				end
+			end
+		end
+		model.Parent = folder
+		v.chunks[i] = {
+			model = model,
+			mid = mid,
+			spin = (if noise(i, 2) > 0.5 then 1 else -1) * (0.8 + 2.2 * noise(i, 3)),
+			drift = (at - 0.5) * 7 + (noise(i, 4) - 0.5) * 4,
+			late = 0.09 * noise(i, 5),
+		}
+	end
+	folder.Parent = parent
+	return v
 end
 
 local function setFade(v: CrumbleView, fade: number)
@@ -488,46 +541,96 @@ local function setFade(v: CrumbleView, fade: number)
 	end
 end
 
-local CRUMBLE_FALL = 0.6 -- seconds a falling plank is drawn dropping away
-local CRUMBLE_GROW = 0.4 -- seconds before it's back, it starts to show faintly
+local function setHeat(v: CrumbleView, heat: number)
+	if math.abs(heat - v.heat) < 0.03 then
+		return
+	end
+	v.heat = heat
+	local color = World.colors.crumbleCrest:Lerp(Color3.new(1, 1, 1), heat)
+	for _, p in v.crests do
+		p.Color = color
+	end
+end
 
--- Shake while it's about to go, drop and fade when it falls, glimmer back before it
--- returns. Purely visual: the sim decides when it's solid.
-local function poseCrumble(v: CrumbleView, index: number, touch: number?, simTime: number)
+local function rest(v: CrumbleView)
+	for _, c in v.chunks do
+		c.model:PivotTo(CFrame.new(c.mid))
+	end
+	setHeat(v, 0)
+	setFade(v, 0)
+end
+
+local CRUMBLE_FALL = 0.75 -- seconds the falling chunks are drawn
+local CRUMBLE_GROW = 0.4 -- seconds before it's back, it starts to show faintly
+local GRIT_EVERY = 0.05
+
+-- Crack apart and heat up while it's about to go, break into chunks that tumble away, then
+-- draw back together before it returns. Purely visual: the sim decides when it's solid.
+local function poseCrumble(v: CrumbleView, touch: number?, simTime: number)
 	if not touch then
 		if not v.still then
 			v.still = true
-			v.model:PivotTo(CFrame.new(v.mid))
-			setFade(v, 0)
+			v.broken = false
+			rest(v)
 		end
 		return
 	end
 	v.still = false
+	local def = v.def
 	local age = simTime * Config.TICK_RATE - touch
 	if age < Track.CRUMBLE_DELAY then
-		local k = age / Track.CRUMBLE_DELAY -- shakes harder as it gets closer
-		local jx = math.sin(age * 1.9) * 0.12 * k
-		local jy = math.cos(age * 2.7) * 0.1 * k
-		v.model:PivotTo(CFrame.new(v.mid + Vector3.new(jx, jy, 0)) * CFrame.Angles(0, 0, math.sin(age * 1.3) * 0.03 * k))
+		v.broken = false
+		local k = math.max(0, age / Track.CRUMBLE_DELAY) -- worse as it gets closer
+		local half = (def.x0 + def.x1) / 2
+		for i, c in v.chunks do
+			local jy = math.sin(age * 2.3 + i * 2.1) * 0.07 * k
+			-- The chunks ease apart, so dark cracks open between them.
+			local apart = (c.mid.X - half) * 0.035 * k
+			c.model:PivotTo(
+				CFrame.new(c.mid + Vector3.new(apart, jy - 0.12 * k * k, 0))
+					* CFrame.Angles(0, 0, math.sin(age * 1.7 + i * 1.3) * 0.02 * k + c.spin * 0.015 * k * k)
+			)
+		end
+		setHeat(v, 0.75 * k * k)
 		setFade(v, 0)
+		if simTime - v.grit > GRIT_EVERY or simTime < v.grit then
+			v.grit = simTime
+			Fx.grit(def.x0, def.y0, def.x1, def.y1)
+		end
 	elseif age < Track.CRUMBLE_BACK then
 		local fall = (age - Track.CRUMBLE_DELAY) / Config.TICK_RATE
 		local left = (Track.CRUMBLE_BACK - age) / Config.TICK_RATE
+		if not v.broken then
+			v.broken = true
+			if fall < 0.1 then -- not when a run is joined or rewound part way through
+				Fx.crumble(def.x0, def.y0, def.x1, def.y1)
+			end
+		end
 		if fall < CRUMBLE_FALL then
-			local turn = if index % 2 == 0 then 1 else -1
-			v.model:PivotTo(
-				CFrame.new(v.mid + Vector3.new(0, -0.5 * 60 * fall * fall, 0)) * CFrame.Angles(0, 0, turn * fall * 1.2)
-			)
-			setFade(v, fall / CRUMBLE_FALL)
+			for _, c in v.chunks do
+				local t = math.max(0, fall - c.late)
+				c.model:PivotTo(
+					CFrame.new(c.mid + Vector3.new(c.drift * t, -0.12 - 0.5 * 70 * t * t, 0))
+						* CFrame.Angles(0, 0, c.spin * (0.015 + t))
+				)
+			end
+			setHeat(v, 0.75 * math.max(0, 1 - fall / 0.2))
+			-- Solid as they drop, gone at the end.
+			setFade(v, (fall / CRUMBLE_FALL) ^ 2)
 		elseif left < CRUMBLE_GROW then
-			v.model:PivotTo(CFrame.new(v.mid))
-			setFade(v, 1 - 0.5 * (1 - left / CRUMBLE_GROW))
+			local away = left / CRUMBLE_GROW
+			local half = (def.x0 + def.x1) / 2
+			for _, c in v.chunks do
+				c.model:PivotTo(CFrame.new(c.mid + Vector3.new((c.mid.X - half) * 0.12 * away, -0.8 * away * away, 0)))
+			end
+			setHeat(v, 0)
+			setFade(v, 0.5 + 0.5 * away)
 		else
 			setFade(v, 1)
 		end
-	else
-		v.model:PivotTo(CFrame.new(v.mid))
-		setFade(v, 0)
+	elseif v.broken then
+		v.broken = false
+		rest(v)
 	end
 end
 
@@ -791,7 +894,7 @@ local function buildCircle(c: Types.CircleDef, index: number, parent: Instance):
 end
 
 -- Anti-gravity zone: a faint violet box with a thin outline, behind the track. Lifting
--- zones get rows of up chevrons, floaty ones rows of short dashes.
+-- zones get rows of up chevrons, heavy ones down chevrons, floaty ones short dashes.
 local ZONE_LINE = 0.12
 local function buildZone(z: Types.ZoneDef, parent: Instance)
 	local w, h = z.x1 - z.x0, z.y1 - z.y0
@@ -821,17 +924,18 @@ local function buildZone(z: Types.ZoneDef, parent: Instance)
 		})
 		line.Transparency = 0.45
 	end
-	local lift = z.gravity < 0
+	-- Which way the chevrons point: up, down, or 0 for dashes.
+	local pull = if z.gravity < 0 then 1 elseif z.gravity > 1 then -1 else 0
 	for gy = z.y0 + 8, z.y1 - 6, 14 do
 		for gx = z.x0 + 10, z.x1 - 8, 18 do
 			local x = gx + (if math.floor((gy - z.y0) / 14) % 2 == 0 then 0 else 9)
 			if x < z.x1 - 6 then
-				if lift then
+				if pull ~= 0 then
 					for side = -1, 1, 2 do
 						local arm = basePart({
 							name = "ZoneMark",
 							size = Vector3.new(2.2, ZONE_LINE, 0.1),
-							cframe = CFrame.new(x + side * 0.85, gy, back) * CFrame.Angles(0, 0, -side * math.rad(40)),
+							cframe = CFrame.new(x + side * 0.85, gy, back) * CFrame.Angles(0, 0, -side * pull * math.rad(40)),
 							color = World.colors.zone,
 							parent = parent,
 						})
@@ -871,6 +975,10 @@ end
 local TILE = 100
 local BEHIND = 250 -- studs of level kept built behind the camera
 local AHEAD = 320 -- and ahead of it
+
+-- Things that roam the whole level (the Chase's saw) don't belong to one strip. They go in
+-- this tile, which is always built.
+local ROAMING = -1000000
 
 local function tileOf(x: number): number
 	return math.floor(x / TILE)
@@ -915,7 +1023,8 @@ local function addBuilders(view: LevelView)
 		end)
 	end
 	for i, o in def.obstacles or {} do
-		at(o.x, function(tile)
+		local roams = o.motion ~= nil and math.abs(o.motion.dx) > TILE
+		at(if roams then ROAMING * TILE else o.x, function(tile)
 			track(tile, view.obstacles, i, buildObstacle(o, i, tile.folder))
 			if o.orbit then
 				buildOrbit(o, o.orbit, tile.folder)
@@ -1087,13 +1196,14 @@ local function stream(view: LevelView, cameraX: number)
 		return
 	end
 	for t in view.tiles do
-		if t < first or t > last then
+		if t ~= ROAMING and (t < first or t > last) then
 			dropTile(view, t)
 		end
 	end
 	for t = first, last do
 		makeTile(view, t)
 	end
+	makeTile(view, ROAMING)
 	view.firstTile, view.lastTile = first, last
 end
 
@@ -1136,7 +1246,7 @@ function LevelView.update(
 	end
 	local crumbled = if state then state.crumbled else nil
 	for i, v in view.crumbles do
-		poseCrumble(v, i, Track.crumbleTouch(crumbled, i), simTime)
+		poseCrumble(v, Track.crumbleTouch(crumbled, i), simTime)
 	end
 	local t = os.clock()
 	-- Shards spin; ones picked up this run vanish, ones banked before are faint.

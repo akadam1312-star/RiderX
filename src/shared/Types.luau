@@ -106,7 +106,7 @@ export type CurveDef = {
 
 -- An anti-gravity zone: a box of low (or reversed) gravity that only acts on a bike in
 -- the air. gravity is a multiplier on normal gravity: 0.35 floats, a negative value
--- lifts you up. To stop flip farming, a zone pushes you forward (no hovering in place)
+-- lifts you up, more than 1 slams you down. To stop flip farming, a zone pushes you forward (no hovering in place)
 -- and only counts `flips` flips per run (Config.Zone.maxFlips if unset); spinning past
 -- that inside the zone scores nothing until you leave it.
 export type ZoneDef = {

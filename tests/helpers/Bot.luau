@@ -31,6 +31,17 @@ Bot.lead = 24
 -- holding a steady pace (it still holds on curves, to stick to them). Used to check that a section works at sensible speeds.
 Bot.cruise = nil :: number?
 
+-- When set, every jump is turned this much further than planned (called once a jump), like
+-- a player who doesn't stop the spin at exactly the right moment.
+Bot.slip = nil :: (() -> number)?
+
+-- When set, added to when the bot lets go on a wall and for how long, in ticks.
+Bot.late = nil :: (() -> number)?
+
+-- When true, the bot looks ahead on the ground and eases off if riding on would hit
+-- something, like a player waiting for spikes to go down.
+Bot.reads = false
+
 local function airInput(s: Types.BikeState, target: number): number
 	local coast = s.angVel / Config.Physics.spinDamping
 	return if s.airRotation + coast < target then HOLD else 0
@@ -166,6 +177,32 @@ local function planCurveRelease(level: Track.CompiledLevel, s: Types.BikeState):
 	return works[#works // 2 + 1] or math.huge
 end
 
+-- On a wall where holding on runs into something sliding across it, and there's nowhere to
+-- jump to: when to let go and for how long, so gravity holds the bike back until the way is
+-- clear. Picks the shortest wait that works; nil if none does (or none is needed).
+local function planCurveWait(level: Track.CompiledLevel, s: Types.BikeState): (number?, number)
+	local function getsPast(from: number, len: number): boolean
+		local probe = BikeSim.clone(s)
+		while probe.curve == s.curve and probe.status == "running" and probe.tick < s.tick + 600 do
+			local n = probe.tick - s.tick
+			BikeSim.step(probe, if n >= from and n < from + len then 0 else HOLD, level)
+		end
+		return probe.status == "running" and probe.x > s.x
+	end
+	if getsPast(0, 0) then
+		return nil, 0
+	end
+	for len = 4, 90, 4 do
+		for from = 0, 150, 6 do
+			-- A little early or late has to work too.
+			if getsPast(from, len) and getsPast(from, len + 3) and getsPast(from + 3, len) then
+				return s.tick + from, len
+			end
+		end
+	end
+	return nil, 0
+end
+
 local function inCoast(coasts: { Coast }, x: number): boolean
 	for _, c in coasts do
 		if x >= c.x0 and x <= c.x1 then
@@ -173,6 +210,54 @@ local function inCoast(coasts: { Coast }, x: number): boolean
 		end
 	end
 	return false
+end
+
+-- Is there something ahead that comes and goes, so waiting for it can help?
+local function timedAhead(level: Track.CompiledLevel, x: number): boolean
+	for _, o in level.def.obstacles or {} do
+		local reach = if o.orbit then o.orbit.r elseif o.motion then math.abs(o.motion.dx) else nil
+		if reach and reach < 100 and o.x > x - 10 and o.x - reach < x + 170 then
+			return true
+		end
+	end
+	return false
+end
+
+-- How long to ease off, in ticks, to get past whatever is in the way on the next stretch
+-- of ground: 0 if riding on is fine (or no wait helps). Looks as far as the next jump, one
+-- hazard at a time. The second result says not to phase: the way is clear without it, and
+-- phase speed would only spoil the timing of what comes after.
+local function planEase(level: Track.CompiledLevel, s: Types.BikeState, usePhase: boolean): (number, boolean)
+	if not timedAhead(level, s.x) then
+		return 0, false
+	end
+	local cruise = Bot.cruise
+	local function ride(wait: number, phase: boolean, untilX: number): Types.BikeState
+		local probe = BikeSim.clone(s)
+		for i = 1, 300 do
+			local hold = i > wait and (cruise == nil or probe.loop ~= nil or probe.speed < cruise)
+			local input = if hold then HOLD else 0
+			if phase and probe.meter >= 1 and probe.phaseTime <= 0 and hazardAhead(level, probe) then
+				input += PHASE
+			end
+			BikeSim.step(probe, input, level)
+			if probe.status ~= "running" or probe.x > untilX or (not probe.grounded and i > wait) or probe.curve then
+				break
+			end
+		end
+		return probe
+	end
+	local on = ride(0, false, s.x + 170)
+	if on.status ~= "crashed" then
+		return 0, s.meter >= 1 and on.grounded and not on.curve
+	end
+	local past = on.x + 20
+	for wait = 6, 150, 6 do
+		if ride(wait, false, past).status ~= "crashed" and ride(wait + 4, false, past).status ~= "crashed" then
+			return wait, true
+		end
+	end
+	return 0, false -- can't be waited out: phase, if there's one ready
 end
 
 function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean, coasts: { Coast }): Result
@@ -185,6 +270,9 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 	local releaseAt = math.huge
 	local onCurve: number? = nil
 	local curveReleaseAt = math.huge
+	local easeUntil, lookAt = 0, 0
+	local savePhase = false
+	local waitAt: number?, waitFor = nil, 0
 	local leaping = false -- jumping clear of a curve as planned: no phasing on the way
 	while s.status == "running" and s.tick < 60 * 180 do
 		if wasGrounded and not s.grounded then
@@ -226,6 +314,10 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 				end
 			end
 		end
+		local slip = Bot.slip
+		if wasGrounded and not s.grounded and slip then
+			jumpTarget += slip()
+		end
 		wasGrounded = s.grounded
 		if s.circle ~= onCircle then
 			onCircle = s.circle
@@ -236,19 +328,41 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 			if s.curve then
 				curveReleaseAt = planCurveRelease(level, s)
 				leaping = curveReleaseAt < math.huge
+				waitAt, waitFor = nil, 0
+				if not leaping then
+					waitAt, waitFor = planCurveWait(level, s)
+					local late = Bot.late
+					if waitAt and late then
+						waitAt += late()
+						waitFor += late()
+					end
+				end
 			end
 		end
 		local cruise = Bot.cruise
-		local throttle = not inCoast(coasts, s.x) and (cruise == nil or s.curve ~= nil or s.speed < cruise)
+		if Bot.reads and s.grounded and not (s.curve or s.circle or s.loop) and s.tick >= lookAt then
+			lookAt = s.tick + 8
+			local wait, save = planEase(level, s, usePhase)
+			savePhase = save
+			if wait > 0 then
+				local late = Bot.late
+				easeUntil = s.tick + wait + (if late then late() else 0)
+				lookAt = easeUntil
+			end
+		end
+		local throttle = s.tick >= easeUntil
+			and not inCoast(coasts, s.x)
+			and (cruise == nil or s.curve ~= nil or s.speed < cruise)
 		local input = if s.circle
 			then (if s.tick < releaseAt then HOLD else 0)
 			elseif s.curve and s.tick >= curveReleaseAt then 0
+			elseif s.curve and waitAt and s.tick >= waitAt and s.tick < waitAt + waitFor then 0
 			elseif s.grounded then (if throttle then HOLD else 0)
 			else airInput(s, jumpTarget)
 		if leaping and s.grounded and not s.curve then
 			leaping = false
 		end
-		if usePhase and not leaping and s.meter >= 1 and s.phaseTime <= 0 and hazardAhead(level, s) then
+		if usePhase and not (savePhase and s.grounded) and not leaping and s.meter >= 1 and s.phaseTime <= 0 and hazardAhead(level, s) then
 			input += PHASE
 		end
 		table.insert(inputs, InputCodec.encode(input))

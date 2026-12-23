@@ -19,11 +19,15 @@ local function announce(player: Player, list: { Achievements.Achievement })
 	end
 end
 
--- Unlock whatever is now met. Returns true if anything unlocked (the profile changed).
+-- Unlock whatever is now met. Returns true if the profile changed.
 function AchievementService.check(player: Player): boolean
+	local late = Profiles.payOldAchievements(player)
+	if late > 0 then
+		Remotes.Notice:FireClient(player, `+{late} shards for achievements you already had!`)
+	end
 	local met = Profiles.unlockMet(player)
 	announce(player, met)
-	return #met > 0
+	return #met > 0 or late > 0
 end
 
 -- Sim events from one tick of a server-checked run. Returns true if anything unlocked.
@@ -48,13 +52,12 @@ function AchievementService.onEvents(player: Player, s: Types.BikeState, events:
 end
 
 -- A run ended normally (not cut off for bad input). Records a finished level and saves
--- the counters. Returns true if anything unlocked.
+-- the counters. Returns true if the client's profile is out of date: something unlocked,
+-- or a level was finished for the first time.
 function AchievementService.onRunEnd(player: Player, levelId: string, finished: boolean): boolean
-	if finished then
-		Profiles.markCleared(player, levelId)
-	end
+	local firstClear = finished and Profiles.markCleared(player, levelId)
 	Profiles.save(player)
-	return AchievementService.check(player)
+	return AchievementService.check(player) or firstClear
 end
 
 function AchievementService.onRaceWin(player: Player): boolean

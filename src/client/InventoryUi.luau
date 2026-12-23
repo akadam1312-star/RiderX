@@ -1,5 +1,5 @@
 --!strict
--- The inventory: everything you own, in the same neon glass look as the shop.
+-- The inventory: everything you own, in the same look as the shop (client/Look).
 --   RIDES           every ride you own with a live 3D preview; tap one to ride it.
 --   WIN ANIMATIONS  the plain win plus every win animation you own; hover a card (or
 --                   tap its window on touch) to watch it, press EQUIP to use it.
@@ -15,6 +15,7 @@ local BikeView = require("./BikeView")
 local Hud = require("./Hud")
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local SkinCards = require("./SkinCards")
@@ -42,6 +43,7 @@ type RideCard = {
 	button: TextButton,
 	view: BikeView.BikeView,
 	edge: UIStroke,
+	halo: UIShadow,
 	pill: Frame,
 	pillText: TextLabel,
 	sway: number,
@@ -54,6 +56,7 @@ type WinCard = {
 	slot: Frame,
 	frame: Frame,
 	edge: UIStroke,
+	halo: UIShadow,
 	rig: WinPreviewView.Rig,
 	badge: TextLabel?,
 	action: TextButton,
@@ -64,15 +67,9 @@ type WinCard = {
 
 local InventoryUi = {}
 
-local FONT = Enum.Font.GothamBlack
-local CARD = Color3.fromRGB(0, 26, 30)
-local CARD_HOVER = Color3.fromRGB(0, 52, 60)
-local HERO = Color3.fromRGB(0, 70, 80)
-local RIDING = Color3.fromRGB(0, 60, 50)
-local SUB_TEXT = Color3.fromRGB(150, 215, 222)
-local EDGE_IDLE = 0.55
-local FX_CARD = Color3.fromRGB(26, 18, 4)
-local FX_STROKE = Color3.fromRGB(255, 190, 40)
+local CARD_SWEEP = 0.085 -- the same as in the shop
+local STRIP = 0.15
+local LIGHT = 0.45
 local QUICK = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local TABS: { { id: Tab, label: string, x: number, w: number } } = {
 	{ id = "rides", label = "RIDES", x = 0.03, w = 0.12 },
@@ -93,52 +90,6 @@ local previewRide = Vehicles.STARTER_ID
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
-end
-
-local function corner(parent: Instance, radius: UDim)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = radius
-	c.Parent = parent
-end
-
-local function edge(parent: Instance, color: Color3, thickness: number, transparency: number): UIStroke
-	local s = Instance.new("UIStroke")
-	s.Name = "Edge"
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Color = color
-	s.Thickness = thickness
-	s.Transparency = transparency
-	s.Parent = parent
-	return s
-end
-
-local function text(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, color: Color3?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.Size = size
-	l.Position = pos
-	l.Font = FONT
-	l.TextScaled = true
-	l.TextColor3 = color or Theme.text
-	l.Text = value
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.ZIndex = 8
-	l.Parent = parent
-	return l
-end
-
--- Small text with its own faint stroke, so the bright global outline leaves it alone.
-local function quiet(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, color: Color3): TextLabel
-	local l = text(parent, name, value, size, pos, color)
-	l.Font = Enum.Font.GothamBold
-	local s = Instance.new("UIStroke")
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	s.Color = Color3.new(0, 0, 0)
-	s.Transparency = 0.6
-	s.Thickness = 1
-	s.Parent = l
-	return l
 end
 
 -- A win card at rest. The plain win's window keeps its YOU WON up, since that's all it does.
@@ -165,15 +116,7 @@ local function setTab(tab: Tab)
 	end
 	for t, b in tabButtons do
 		local on = t == tab
-		b.BackgroundColor3 = if on then HERO else CARD
-		b.BackgroundTransparency = if on then 0.05 else 0.35
-		b.TextColor3 = if on then Theme.text else SUB_TEXT
-		local s = b:FindFirstChild("Edge") :: UIStroke?
-		if s then
-			s.Color = if on then Theme.outline else Theme.track
-			s.Transparency = if on then 0 else EDGE_IDLE
-			s.Thickness = if on then 2 else 1.5
-		end
+		Look.setTab(b, on)
 		for _, g in tabPages[t] do
 			g.Visible = on
 			if on and switched then
@@ -196,26 +139,16 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	b.Name = "Card"
 	b.Text = ""
 	b.AutoButtonColor = false
-	b.BackgroundColor3 = CARD
-	b.BackgroundTransparency = 0.15
+	b.BackgroundColor3 = Look.CARD
 	b.ZIndex = 7
 	local slot = Motion.slot(scroll, v.id, order)
 	slot.ZIndex = 7
 	slot.Visible = false -- shown once the profile says you own it
 	Motion.fill(b, slot)
-	corner(b, UDim.new(0.07, 0))
+	local stroke, light = Look.card(b, color, CARD_SWEEP)
+	local halo = Look.halo(b, Theme.giver, 16)
 	Motion.button(b, { hover = 1.03 })
-	local stroke = edge(b, color, 1.5, 0.35)
-
-	local strip = Instance.new("Frame")
-	strip.Name = "Strip"
-	strip.BorderSizePixel = 0
-	strip.BackgroundColor3 = color
-	strip.Size = UDim2.new(0.5, 0, 0, 3)
-	strip.Position = UDim2.fromScale(0.25, 0)
-	strip.ZIndex = 8
-	strip.Parent = b
-	corner(strip, UDim.new(1, 0))
+	Look.pips(b, Vehicles.RARITY_PIPS[v.rarity], color, 9, 9)
 
 	local frame = Instance.new("ViewportFrame")
 	frame.Name = "Preview"
@@ -232,19 +165,22 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	local view = BikeView.new(false, v.id, world)
 	BikeView.placeStatic(view, CFrame.new())
 
-	text(b, "Name", string.upper(v.name), UDim2.fromScale(0.86, 0.1), UDim2.fromScale(0.07, 0.6))
-	quiet(b, "Rarity", string.upper(v.rarity), UDim2.fromScale(0.86, 0.07), UDim2.fromScale(0.07, 0.715), color)
+	Look.text(b, "Name", string.upper(v.name), UDim2.fromScale(0.88, 0.1), UDim2.fromScale(0.06, 0.61))
+	Look.quiet(b, "Rarity", string.upper(v.rarity), UDim2.fromScale(0.86, 0.065), UDim2.fromScale(0.06, 0.735), color)
 
+	-- EQUIP, in a strip along the bottom of the card.
 	local pill = Instance.new("Frame")
 	pill.Name = "Status"
-	pill.Size = UDim2.fromScale(0.86, 0.12)
-	pill.Position = UDim2.fromScale(0.07, 0.83)
-	pill.BackgroundColor3 = HERO
+	pill.Size = UDim2.fromScale(1, STRIP)
+	pill.Position = UDim2.fromScale(0, 1 - STRIP)
+	pill.BorderSizePixel = 0
 	pill.ZIndex = 8
 	pill.Parent = b
-	corner(pill, UDim.new(1, 0))
+	Look.button(pill, Theme.text).Transparency = 0.6
+	local pillCorner = pill:FindFirstChildOfClass("UICorner") :: UICorner
+	pillCorner.BottomRightRadius = UDim.new(CARD_SWEEP * 0.82 / STRIP, 0) -- the card's own corner
 	Motion.centre(pill)
-	local pillText = quiet(pill, "Text", "EQUIP", UDim2.fromScale(0.9, 0.62), UDim2.fromScale(0.05, 0.19), Theme.text)
+	local pillText = Look.text(pill, "Text", "", UDim2.fromScale(0.88, 0.62), UDim2.fromScale(0.06, 0.19), Theme.text)
 	pillText.TextXAlignment = Enum.TextXAlignment.Center
 
 	local card: RideCard = {
@@ -253,6 +189,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		button = b,
 		view = view,
 		edge = stroke,
+		halo = halo,
 		pill = pill,
 		pillText = pillText,
 		sway = 0,
@@ -262,13 +199,13 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	table.insert(rideCards, card)
 	b.MouseEnter:Connect(function()
 		card.hovered = true
-		TweenService:Create(b, QUICK, { BackgroundColor3 = CARD_HOVER }):Play()
-		TweenService:Create(stroke, QUICK, { Transparency = 0 }):Play()
+		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD_HOVER }):Play()
+		TweenService:Create(light, QUICK, { BackgroundTransparency = 0 }):Play()
 	end)
 	b.MouseLeave:Connect(function()
 		card.hovered = false
-		TweenService:Create(b, QUICK, { BackgroundColor3 = CARD }):Play()
-		TweenService:Create(stroke, QUICK, { Transparency = if card.equipped then 0 else 0.35 }):Play()
+		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD }):Play()
+		TweenService:Create(light, QUICK, { BackgroundTransparency = LIGHT }):Play()
 	end)
 	b.Activated:Connect(function()
 		if not card.equipped then
@@ -281,17 +218,16 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 	local anim = WinAnims.get(id)
 	local f = Instance.new("Frame")
 	f.Name = "Card"
-	f.BackgroundColor3 = FX_CARD
-	f.BackgroundTransparency = 0.15
+	f.BackgroundColor3 = Look.CARD
 	f.Active = true
 	f.ZIndex = 7
 	local slot = Motion.slot(grid, "Win_" .. (if id == "" then "basic" else id), order)
 	slot.ZIndex = 7
 	slot.Visible = id == Inventory.BASIC_WIN
 	Motion.fill(f, slot)
-	corner(f, UDim.new(0.06, 0))
-	local color = if anim then rgb(Vehicles.RARITY_COLORS[anim.rarity]) else FX_STROKE
-	local stroke = edge(f, color, 1.5, 0.3)
+	local color = if anim then rgb(Vehicles.RARITY_COLORS[anim.rarity]) else Theme.text
+	local stroke, light = Look.card(f, color, 0.1)
+	local halo = Look.halo(f, Theme.giver, 16)
 
 	local box = Instance.new("Frame")
 	box.Name = "PreviewBox"
@@ -302,14 +238,17 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 	box.ClipsDescendants = true
 	box.ZIndex = 8
 	box.Parent = f
-	corner(box, UDim.new(0.08, 0))
-	edge(box, color, 1, 0.7)
+	Look.corner(box, 0.1)
+	Look.edge(box, color, 0.5)
+	if anim then
+		Look.pips(f, Vehicles.RARITY_PIPS[anim.rarity], color, 14, 16)
+	end
 	-- The plain win has no animation, so its window just shows your ride standing.
 	local rig = WinPreviewView.new(box, if anim then anim.id else "basic", previewRide)
 
 	local badge: TextLabel? = nil
 	if anim then
-		badge = quiet(box, "Badge", "▶  HOVER TO PREVIEW", UDim2.fromScale(0.6, 0.11), UDim2.fromScale(0.04, 0.85), FX_STROKE)
+		badge = Look.quiet(box, "Badge", "▶  HOVER TO PREVIEW", UDim2.fromScale(0.6, 0.11), UDim2.fromScale(0.04, 0.85), Look.SUB)
 		;(badge :: TextLabel).ZIndex = 12
 	end
 	local tap = Instance.new("TextButton")
@@ -320,46 +259,27 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 	tap.ZIndex = 13
 	tap.Parent = box
 
-	text(f, "Name", if anim then string.upper(anim.name) else "PLAIN WIN", UDim2.fromScale(0.58, 0.11), UDim2.fromScale(0.05, 0.69))
-	local blurb = quiet(
+	Look.text(f, "Name", if anim then string.upper(anim.name) else "PLAIN WIN", UDim2.fromScale(0.58, 0.11), UDim2.fromScale(0.05, 0.69))
+	local blurb = Look.quiet(
 		f,
 		"Blurb",
 		if anim then anim.blurb else "Just a big YOU WON, no animation",
 		UDim2.fromScale(0.58, 0.15),
 		UDim2.fromScale(0.05, 0.81),
-		SUB_TEXT
+		Look.SUB
 	)
 	blurb.TextWrapped = true
 	blurb.TextYAlignment = Enum.TextYAlignment.Top
 
-	local action = Instance.new("TextButton")
-	action.Name = "Action"
-	action.Size = UDim2.fromScale(0.31, 0.17)
-	action.Position = UDim2.fromScale(0.66, 0.73)
-	action.BackgroundColor3 = HERO
-	action.AutoButtonColor = false
-	action.Font = FONT
-	action.TextScaled = true
-	action.TextColor3 = Theme.text
-	action.Text = "EQUIP"
-	action.ZIndex = 8
-	action.Parent = f
-	corner(action, UDim.new(0.3, 0))
-	local actionEdge = edge(action, Theme.outline, 1.5, 0)
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0.2, 0)
-	pad.PaddingBottom = UDim.new(0.2, 0)
-	pad.PaddingLeft = UDim.new(0.06, 0)
-	pad.PaddingRight = UDim.new(0.06, 0)
-	pad.Parent = action
-	Motion.centre(action)
-	Motion.button(action)
+	local action, actionEdge =
+		Look.newButton(f, "Action", "EQUIP", UDim2.fromScale(0.31, 0.17), UDim2.fromScale(0.66, 0.73), Theme.text, false)
 
 	local card: WinCard = {
 		id = id,
 		slot = slot,
 		frame = f,
 		edge = stroke,
+		halo = halo,
 		rig = rig,
 		badge = badge,
 		action = action,
@@ -382,6 +302,7 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 		if not on then
 			WinPreviewView.show(rig, 0)
 		end
+		Motion.tween(light, Motion.QUICK, { BackgroundTransparency = if on then 0 else LIGHT })
 		Motion.tween(Motion.scaleOf(f), if on then Motion.BOUNCE else Motion.QUICK, { Scale = if on then 1.02 else 1 })
 	end
 	f.MouseEnter:Connect(function()
@@ -405,20 +326,10 @@ function InventoryUi.build(hud: Hud.Hud)
 	local topButton = Hud.topButton(hud, "InventoryButton", "INVENTORY", 6)
 	local panel = Hud.panel(hud, "InventoryPanel")
 	panel.Size = UDim2.fromScale(0.68, 0.74)
-	panel.BackgroundColor3 = Color3.fromRGB(0, 14, 17)
-	panel.BackgroundTransparency = 0.04
-	local panelStroke = panel:FindFirstChildOfClass("UIStroke") :: UIStroke?
-	if panelStroke then
-		panelStroke.Thickness = 1.5
-		panelStroke.Transparency = 0.15
-	end
-	local shade = Instance.new("UIGradient")
-	shade.Rotation = 90
-	shade.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(90, 90, 90))
-	shade.Parent = panel
+	Look.header(panel, 0.305, 0.205)
 
-	text(panel, "Title", "INVENTORY", UDim2.fromScale(0.3, 0.075), UDim2.fromScale(0.03, 0.025))
-	local count = quiet(panel, "Count", "", UDim2.fromScale(0.42, 0.034), UDim2.fromScale(0.55, 0.045), SUB_TEXT)
+	Look.text(panel, "Title", "INVENTORY", UDim2.fromScale(0.3, 0.08), UDim2.fromScale(0.03, 0.022)).FontFace = Look.TITLE
+	local count = Look.quiet(panel, "Count", "", UDim2.fromScale(0.42, 0.034), UDim2.fromScale(0.55, 0.045), Look.SUB)
 	count.TextXAlignment = Enum.TextXAlignment.Right
 	countLabel = count
 
@@ -428,17 +339,10 @@ function InventoryUi.build(hud: Hud.Hud)
 		b.Size = UDim2.fromScale(t.w, 0.062)
 		b.Position = UDim2.fromScale(t.x, 0.125)
 		b.AutoButtonColor = false
-		b.Font = FONT
-		b.TextScaled = true
 		b.Text = t.label
 		b.ZIndex = 8
 		b.Parent = panel
-		corner(b, UDim.new(0.3, 0))
-		edge(b, Theme.track, 1.5, EDGE_IDLE)
-		local pad = Instance.new("UIPadding")
-		pad.PaddingTop = UDim.new(0.22, 0)
-		pad.PaddingBottom = UDim.new(0.22, 0)
-		pad.Parent = b
+		Look.tab(b)
 		tabButtons[t.id] = b
 		Motion.centre(b)
 		Motion.button(b, { hover = 1.03 })
@@ -446,25 +350,10 @@ function InventoryUi.build(hud: Hud.Hud)
 			setTab(t.id)
 		end)
 	end
-	local rule = Instance.new("Frame")
-	rule.Name = "Rule"
-	rule.BorderSizePixel = 0
-	rule.BackgroundColor3 = Theme.track
-	rule.BackgroundTransparency = 0.6
-	rule.Size = UDim2.new(0.94, 0, 0, 1)
-	rule.Position = UDim2.fromScale(0.03, 0.205)
-	rule.ZIndex = 7
-	rule.Parent = panel
-	local marker = Instance.new("Frame")
-	marker.Name = "TabMarker"
-	marker.BorderSizePixel = 0
-	marker.BackgroundColor3 = Theme.outline
-	marker.ZIndex = 8
-	marker.Parent = panel
-	tabMarker = marker
+	tabMarker = Look.tabLine(panel)
 
 	-- RIDES: a card for every ride, shown only once you own it.
-	local hint = quiet(panel, "Hint", "TAP A RIDE TO RIDE IT", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), SUB_TEXT)
+	local hint = Look.quiet(panel, "Hint", "TAP A RIDE TO RIDE IT", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), Look.SUB)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "Rides"
@@ -508,13 +397,13 @@ function InventoryUi.build(hud: Hud.Hud)
 	tabPages.rides = { hint, scroll }
 
 	-- WIN ANIMATIONS: the plain win and the ones you own, two to a row.
-	local winHint = quiet(
+	local winHint = Look.quiet(
 		panel,
 		"WinHint",
 		"HOVER TO WATCH  ·  TAP ON TOUCH",
 		UDim2.fromScale(0.365, 0.03),
 		UDim2.fromScale(0.61, 0.141),
-		SUB_TEXT
+		Look.SUB
 	)
 	winHint.TextXAlignment = Enum.TextXAlignment.Right
 	local winScroll = Instance.new("ScrollingFrame")
@@ -560,7 +449,7 @@ function InventoryUi.build(hud: Hud.Hud)
 	-- GUI SKINS: the classic look and the ones you own.
 	local skins = SkinCards.new(panel, false)
 	skinCards = skins
-	local skinHint = quiet(panel, "SkinHint", "MORE SKINS IN THE SHOP", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), SUB_TEXT)
+	local skinHint = Look.quiet(panel, "SkinHint", "MORE SKINS IN THE SHOP", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), Look.SUB)
 	skinHint.TextXAlignment = Enum.TextXAlignment.Right
 	tabPages.skins = { skinHint, skins.scroll }
 	setTab("rides")
@@ -651,21 +540,10 @@ function InventoryUi.refresh(view: View)
 		if before and owned and not table.find(before.owned, c.vehicle.id) then
 			Motion.sheen(c.button)
 		end
-		if c.equipped then
-			c.pillText.Text = "RIDING ✓"
-			c.pill.BackgroundColor3 = RIDING
-			c.edge.Color = Theme.giver
-			c.edge.Thickness = 2.5
-			c.edge.Transparency = 0
-		else
-			c.pillText.Text = "EQUIP"
-			c.pill.BackgroundColor3 = HERO
-			c.edge.Color = rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
-			c.edge.Thickness = 1.5
-			if not c.hovered then
-				c.edge.Transparency = 0.35
-			end
-		end
+		c.pillText.Text = if c.equipped then "RIDING ✓" else "EQUIP"
+		c.pill.BackgroundColor3 = if c.equipped then Look.ON else Look.STEEL
+		c.edge.Color = if c.equipped then Theme.giver else rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
+		c.halo.Transparency = if c.equipped then 0.5 else 1
 	end
 
 	-- Win previews play on the ride you're riding.
@@ -685,10 +563,9 @@ function InventoryUi.refresh(view: View)
 			Motion.pop(c.action, 0.8)
 		end
 		c.action.Text = if equipped then "EQUIPPED ✓" else "EQUIP"
-		c.action.BackgroundColor3 = if equipped then RIDING else HERO
-		c.actionEdge.Color = if equipped then Theme.giver else Theme.outline
-		c.edge.Transparency = if equipped then 0 else 0.3
-		c.edge.Thickness = if equipped then 2.5 else 1.5
+		Look.paint(c.action, if equipped then Theme.giver else Theme.text, false)
+		c.actionEdge.Color = if equipped then Theme.giver else Theme.text
+		c.halo.Transparency = if equipped then 0.55 else 1
 	end
 end
 

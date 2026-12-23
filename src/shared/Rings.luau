@@ -11,6 +11,7 @@ export type Ring = {
 	vy: number,
 	angle: number, -- which way "up" leans: 0 = level ground
 	arc: number, -- radians drawn, centred on up (2 pi = a full circle)
+	lean: number?, -- full circles only: the direction it is heaviest in (radians)
 	squash: number, -- height over width; under 1 hugs the ground
 	from: number,
 	to: number,
@@ -29,6 +30,7 @@ export type Options = {
 	from: number?,
 	angle: number?,
 	arc: number?,
+	lean: number?,
 	squash: number?,
 	width: number?,
 	life: number?,
@@ -89,6 +91,7 @@ function Rings.burst(pool: Pool, x: number, y: number, o: Options)
 	r.vx, r.vy = o.vx or 0, o.vy or 0
 	r.angle = o.angle or 0
 	r.arc = o.arc or 2 * math.pi
+	r.lean = o.lean
 	r.squash = o.squash or 1
 	r.from = o.from or 0.8
 	r.to = o.to
@@ -135,6 +138,21 @@ function Rings.stroke(r: Ring, radius: number, i: number, n: number): (number, n
 	local mx, my = (x0 + x1) / 2, (y0 + y1) / 2
 	local dx, dy = x1 - x0, y1 - y0
 	return r.x + mx * c - my * s, r.y + mx * s + my * c, math.sqrt(dx * dx + dy * dy), math.atan2(dy, dx) + r.angle
+end
+
+-- How much of its full width stroke `i` of `n` has. A dome melts into the ground at both
+-- ends. A full circle is even all round, or a crescent when it leans one way: that reads as
+-- a wave thrown in a direction, where an even circle reads as a target.
+function Rings.taper(r: Ring, i: number, n: number): number
+	if r.arc < 2 * math.pi - 1e-3 then
+		return 0.12 + 0.88 * math.sin(math.pi * (i - 0.5) / n) ^ 0.8
+	end
+	local lean = r.lean
+	if not lean then
+		return 1
+	end
+	local a = math.pi / 2 + r.arc * ((i - 0.5) / n - 0.5) + r.angle
+	return 0.1 + 0.9 * (0.5 + 0.5 * math.cos(a - lean)) ^ 1.5
 end
 
 function Rings.clear(pool: Pool)

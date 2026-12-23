@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
 local InfiniteShow = require(ReplicatedStorage.Shared.InfiniteShow)
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Payout = require("./Payout")
 local Sfx = require("./Sfx")
@@ -25,7 +26,6 @@ local UNLIT = Color3.fromRGB(22, 48, 54)
 local UNLIT_GOLD = Color3.fromRGB(72, 58, 26) -- past the old high score
 local REV_NOTES = 8 -- plucks up the scale as the dial climbs
 local NOTICE_AT = UDim2.fromScale(0.5, 0.11) -- a level up shows above the dial
-local STROKE = 0.0055 -- outline of the number, as a share of the screen height
 local WAVE = 0.5 -- times a second the light runs round a gold dial
 
 type Card = { frame: Frame, value: TextLabel, caption: TextLabel, lift: TextLabel }
@@ -38,6 +38,7 @@ type Parts = {
 	mark: Frame,
 	number: TextLabel,
 	numberStroke: UIStroke,
+	numberFace: UIGradient,
 	echo: TextLabel, -- a copy of the number that bursts outwards on a hit
 	unit: TextLabel,
 	reason: TextLabel,
@@ -84,16 +85,11 @@ local function noOutline(l: TextLabel)
 end
 
 local function buildCard(holder: Frame, i: number): Card
-	local f = frame(holder, "Card", Color3.fromRGB(0, 14, 18), 2)
+	local f = frame(holder, "Card", Look.CARD, 2)
 	f.Size = UDim2.fromScale(0.175, 0.115)
-	f.BackgroundTransparency = 0.15
 	f.Visible = false
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.14, 0)
-	corner.Parent = f
-	local edge = Instance.new("UIStroke")
-	edge.Thickness = 2
-	edge.Parent = f
+	local edge = Look.card(f, Theme.text, 0.2)
+	local light = f:FindFirstChild("Light") :: Frame
 	local value = Payout.text(f, "Value", 0.9, 0.56, 2)
 	value.Position = UDim2.fromScale(0.5, 0.36)
 	value.TextTransparency = 0
@@ -106,6 +102,7 @@ local function buildCard(holder: Frame, i: number): Card
 		local c = World.colors
 		local accent = if i == 1 then c.outline elseif i == 2 then c.giver else c.shard
 		edge.Color = accent
+		light.BackgroundColor3 = accent
 		lift.TextColor3 = accent
 	end)
 	return { frame = f, value = value, caption = caption, lift = lift }
@@ -148,13 +145,19 @@ function InfiniteEndUi.build(hud: Hud.Hud, shake: (number) -> ())
 
 	local number = Payout.text(holder, "Number", 0.42, 0.3, 3)
 	number.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	number.FontFace = Look.TITLE
 	local numberStroke = Instance.new("UIStroke")
 	numberStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 	numberStroke.Color = World.colors.outline
 	numberStroke.Transparency = 1
+	numberStroke.Thickness = 1
 	numberStroke.Parent = number
+	local numberFace = Instance.new("UIGradient") -- chrome
+	numberFace.Rotation = 90
+	numberFace.Parent = number
 	local echo = Payout.text(holder, "Echo", 0.42, 0.3, 2)
 	echo.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	echo.FontFace = Look.TITLE
 	echo.Position = UDim2.fromScale(InfiniteShow.CENTER.x, InfiniteShow.CENTER.y)
 
 	local unit = Payout.text(holder, "Unit", 0.2, 0.034, 3)
@@ -184,6 +187,7 @@ function InfiniteEndUi.build(hud: Hud.Hud, shake: (number) -> ())
 		mark = mark,
 		number = number,
 		numberStroke = numberStroke,
+		numberFace = numberFace,
 		echo = echo,
 		unit = unit,
 		reason = reason,
@@ -274,6 +278,7 @@ end
 local function turnGold(p: Parts)
 	gold = true
 	p.numberStroke.Color = GOLD
+	p.numberFace.Color = Look.face(GOLD, true)
 	p.echo.TextColor3 = GOLD
 	p.status.TextColor3 = GOLD
 	p.status.Text = "NEW HIGH SCORE"
@@ -389,7 +394,7 @@ function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: str
 	end
 	p.number.TextColor3 = Theme.text
 	p.numberStroke.Color = World.colors.outline
-	p.numberStroke.Thickness = math.max(2, p.hud.gui.AbsoluteSize.Y * STROKE)
+	p.numberFace.Color = Look.face(World.colors.outline, true)
 	p.echo.TextColor3 = World.colors.outline
 	p.status.TextColor3 = Theme.text
 	p.status.TextTransparency = 1

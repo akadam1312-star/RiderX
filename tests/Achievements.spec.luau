@@ -59,6 +59,30 @@ do
 	ok("progress is clamped", Achievements.progress(all, { cleared = 99 }, LEVELS) == 1 and Achievements.progress(all, {}, LEVELS) == 0)
 end
 
+-- Shards: only the hard ones pay, and of two goals for the same stat the harder one never
+-- pays less.
+do
+	local total, paying = 0, 0
+	for _, a in Achievements.LIST do
+		local n = a.shards
+		if n then
+			assert(n > 0 and n % 1 == 0, `{a.id}: shards must be a whole number above 0`)
+			total += n
+			paying += 1
+		end
+		for _, b in Achievements.LIST do
+			if a.stat == b.stat and a.goal ~= Achievements.ALL_LEVELS and b.goal ~= Achievements.ALL_LEVELS and a.goal > b.goal then
+				assert((a.shards or 0) >= (b.shards or 0), `{a.id} pays less than the easier {b.id}`)
+			end
+		end
+	end
+	ok(`{paying} achievements pay {total} shards in all`, paying > 0 and paying < #Achievements.LIST / 2)
+	for _, id in { "flip1", "perfect1", "phase1", "clear1", "race1", "egg1" } do
+		assert((Achievements.get(id) :: Achievements.Achievement).shards == nil, `{id} is too easy to pay shards`)
+	end
+	ok("first-time achievements pay nothing", true)
+end
+
 -- Every stat an achievement uses is stored or worked out from the profile.
 local derived = { cleared = true, infinite = true, level = true, rides = true, eggs = true }
 for _, a in Achievements.LIST do

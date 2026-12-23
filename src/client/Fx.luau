@@ -4,6 +4,7 @@
 --    pickups, the kick when phase starts and off the back wheel while phasing
 --  * shock rings (shared/Rings): a dome off the ground on a landing, full circles for a
 --    crash, a pickup and phase
+--  * grit and sparks off a crumbling plank as it cracks and breaks
 --  * a white-hot glint for an instant, and a quick lift of the whole picture, on big hits
 --  * speed streaks: cyan lines rushing past while you're over normal top speed
 --  * a cyan glow round the screen edges while phasing, a red one on a crash
@@ -41,13 +42,15 @@ export type Ride = {
 
 local Fx = {}
 
-local POOL_SIZE = 200
+local POOL_SIZE = 240
 local RING_COUNT = 6
-local RING_STROKES = 28
+local RING_STROKES = 40 -- enough that the biggest ring has no corners
 local CARRY = 0.7 -- share of the ride's speed its rings keep, so it doesn't outrun them
 local RING_Z = -2.4 -- behind the track and its glow
 local CORE_LIFE = 0.14
-local FACE_CAMERA = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
+-- The glint is a four-pointed star. Each ray is stacked strokes, longer as they get thinner,
+-- so it narrows to a point: { length, thickness, 0 = along or 1 = across }.
+local GLINT = { { 2.2, 0.28, 0 }, { 1.2, 0.6, 0 }, { 0.55, 1, 0 }, { 1.5, 0.28, 1 }, { 0.8, 0.6, 1 }, { 0.4, 1, 1 } }
 local DOME = math.pi * 1.05 -- a landing ring only shows above the ground
 local FLASH_FADE = 9 -- per second
 local EDGE_FADE = 5
@@ -69,10 +72,10 @@ local parts: { BasePart } = {}
 local motes: { Mote } = {}
 local ringPool = Rings.new(RING_COUNT)
 local ringParts: { { BasePart } } = {}
-local core: { BasePart } = {} -- disc, long streak, cross streak
+local core: { BasePart } = {} -- see GLINT
 local coreAge = CORE_LIFE
 local coreSize = 0
-local coreX, coreY, coreVx, coreAngle = 0, 0, 0, 0
+local coreX, coreY, coreVx, coreAngle, coreCross = 0, 0, 0, 0, 0
 local grade: ColorCorrectionEffect? = nil
 local flash = 0
 local flashedAt = -math.huge
@@ -165,6 +168,8 @@ local function dress()
 	TINTS.streak = c.track
 	TINTS.phase = c.phaseBright
 	TINTS.red = c.hazardMoving
+	TINTS.crumble = c.crumbleCrest
+	TINTS.debris = c.crumble
 	edgeColor = c.outline
 	local look = World.motes()
 	for i, m in motes do
@@ -195,9 +200,9 @@ function Fx.start()
 		end
 		table.insert(ringParts, strokes)
 	end
-	local c = newStroke(f, "Core")
-	c.Shape = Enum.PartType.Cylinder
-	core = { c, newStroke(f, "Glint1"), newStroke(f, "Glint2") }
+	for i = 1, #GLINT do
+		core[i] = newStroke(f, `Glint{i}`)
+	end
 	for _, p in core do
 		p.Color = Color3.new(1, 1, 1)
 	end
@@ -241,10 +246,10 @@ local function lightEdges(color: Color3, level: number)
 	edgeLevel = math.max(edgeLevel, level)
 end
 
--- A white-hot glint that's gone almost before you see it: a small disc with one long
--- streak along the ground and a short one across it. It rides along at `vx`.
-local function burn(x: number, y: number, vx: number, angle: number, size: number)
-	coreX, coreY, coreVx, coreAngle, coreSize, coreAge = x, y, vx, angle, size, 0
+-- A white-hot glint that's gone almost before you see it: a star with its long rays along
+-- `angle` and `cross` as much across it. It rides along at `vx`.
+local function burn(x: number, y: number, vx: number, angle: number, size: number, cross: number)
+	coreX, coreY, coreVx, coreAngle, coreSize, coreCross, coreAge = x, y, vx, angle, size, cross, 0
 end
 
 -- Each flip throws sparks off the spin; the longer the chain, the more of them.
@@ -333,7 +338,7 @@ function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: bo
 			transparency = 0.05,
 		})
 		if hit.flash > 0 then
-			burn(gx, gy, vx, angle, 5 + 6 * p)
+			burn(gx, gy, vx, angle, 5 + 6 * p, 0.4)
 		end
 	end
 	lift(hit.flash)
@@ -341,20 +346,23 @@ end
 
 -- Crash: a white-hot core, two rings, and a long spray thrown on the way you were going.
 function Fx.crash(x: number, y: number, vx: number, hit: Impact.Recipe)
-	burn(x, y, 0, 0, 14)
+	local ahead = if vx >= 0 then 0 else math.pi
+	burn(x, y, 0, 0.5, 13, 0.9) -- tilted, so it doesn't sit square like a gun sight
 	lift(hit.flash)
 	lightEdges(World.colors.hazardMoving, 0.8)
-	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "white", width = 0.7, life = 0.5, transparency = 0.05 })
-	Rings.burst(ringPool, x, y, { to = hit.ring * 1.4, tint = "red", width = 0.4, life = 0.65, delay = 0.08, transparency = 0.2 })
+	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "white", width = 1, lean = ahead, life = 0.45, transparency = 0.05 })
+	Rings.burst(ringPool, x, y, { to = hit.ring * 1.4, tint = "red", width = 0.6, lean = ahead + math.pi, life = 0.6, delay = 0.06, transparency = 0.15 })
 	Sparks.burst(pool, x, y, {
 		count = hit.sparks,
 		tint = "white",
-		speed = 55,
+		speed = 75,
 		spread = math.pi,
-		life = 0.65,
+		life = 0.6,
 		gravity = 35,
+		drag = 3.5,
+		stretch = 0.05,
 		inheritX = vx * 0.35,
-		width = 0.14,
+		width = 0.17,
 		transparency = 0,
 	})
 	Sparks.burst(pool, x, y, {
@@ -389,13 +397,66 @@ function Fx.pickup(x: number, y: number, vx: number, tint: string)
 	})
 end
 
+-- A crumbling plank between two points starts to give: grit trickles off its underside.
+function Fx.grit(x0: number, y0: number, x1: number, y1: number)
+	local at = hash(os.clock() * 31.7, 1)
+	Sparks.burst(pool, x0 + (x1 - x0) * at, y0 + (y1 - y0) * at - 0.9, {
+		count = 1,
+		tint = "debris",
+		speed = 5,
+		angle = -math.pi / 2,
+		spread = 0.6,
+		life = 0.5,
+		gravity = 60,
+		stretch = 0.012,
+		minLength = 0.14,
+		width = 0.13,
+		transparency = 0.1,
+	})
+end
+
+-- The plank breaks: a line of sparks along its top and grit falling with the pieces.
+function Fx.crumble(x0: number, y0: number, x1: number, y1: number)
+	local slope = math.atan2(y1 - y0, x1 - x0)
+	for i = 1, 5 do
+		local at = (i - 0.5) / 5
+		local x, y = x0 + (x1 - x0) * at, y0 + (y1 - y0) * at
+		Sparks.burst(pool, x, y - 0.1, {
+			count = 2,
+			tint = "crumble",
+			speed = 13,
+			angle = slope + math.pi / 2,
+			spread = 1.1,
+			life = 0.4,
+			gravity = 55,
+			width = 0.09,
+			transparency = 0.1,
+			z = -1.9, -- behind the road, so the next plank stays clear
+		})
+		Sparks.burst(pool, x, y - 1.2, {
+			count = 2,
+			tint = "debris",
+			speed = 9,
+			angle = -math.pi / 2,
+			spread = 1.3,
+			life = 0.65,
+			gravity = 55,
+			drag = 1,
+			stretch = 0.01,
+			minLength = 0.18,
+			width = 0.16,
+			transparency = 0.1,
+		})
+	end
+end
+
 -- Phase kicks in: a ring stands up behind the ride and a jet of streaks blasts backwards.
 function Fx.phaseStart(x: number, y: number, vx: number, hit: Impact.Recipe)
 	local back = if vx >= 0 then math.pi else 0
-	burn(x, y, vx, 0, 8)
+	burn(x, y, vx, 0, 9, 0.3)
 	lift(hit.flash)
 	lightEdges(World.colors.outline, 0.7)
-	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "cyan", vx = vx * CARRY, width = 0.5, life = 0.45, transparency = 0.1 })
+	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "cyan", vx = vx * CARRY, width = 0.75, lean = back, life = 0.45, transparency = 0.1 })
 	Sparks.burst(pool, x, y, {
 		count = hit.sparks,
 		tint = "cyan",
@@ -492,8 +553,9 @@ local function drawRings(dt: number)
 			for k, p in strokes do
 				if transparency < 1 then
 					local x, y, len, angle = Rings.stroke(ring, radius, k, RING_STROKES)
+					local w = width * Rings.taper(ring, k, RING_STROKES)
 					p.Color = color
-					p.Size = Vector3.new(len + width * 0.5, width, 0.05)
+					p.Size = Vector3.new(len + w * 0.3, w, 0.05)
 					p.CFrame = CFrame.new(x, y, RING_Z) * CFrame.Angles(0, 0, angle)
 				end
 				p.Transparency = transparency
@@ -508,26 +570,25 @@ end
 
 -- The core, the lift of the picture and the edge glow all just die away.
 local function drawFlash(dt: number, phasing: boolean)
-	local disc, long, cross = core[1], core[2], core[3]
-	if disc then
+	if core[1] then
 		coreAge += dt
 		if coreAge < CORE_LIFE then
 			local t = coreAge / CORE_LIFE
 			coreX += coreVx * dt
 			coreY += coreVx * math.tan(coreAngle) * dt
-			local size = coreSize * 0.35 * (1 - 0.6 * t)
-			local thin = 0.45 * (1 - t) + 0.03
 			local at = CFrame.new(coreX, coreY, RING_Z - 0.2) * CFrame.Angles(0, 0, coreAngle)
-			disc.Size = Vector3.new(0.05, size, size)
-			disc.CFrame = at * FACE_CAMERA
-			long.Size = Vector3.new(coreSize * (1.6 + 2 * t), thin, 0.05)
-			long.CFrame = at
-			cross.Size = Vector3.new(thin, coreSize * (1 + 0.4 * t), 0.05)
-			cross.CFrame = at
-			for _, p in core do
-				p.Transparency = 0.05 + 0.95 * t * t
+			local thick = 0.075 * coreSize * (1 - t) + 0.02
+			for i, p in core do
+				local ray = GLINT[i]
+				if ray[3] == 0 then
+					p.Size = Vector3.new(coreSize * ray[1] * (0.8 + 0.8 * t), thick * ray[2], 0.05)
+				else
+					p.Size = Vector3.new(thick * ray[2], coreSize * coreCross * ray[1] * (1 - 0.3 * t), 0.05)
+				end
+				p.CFrame = at
+				p.Transparency = 0.02 + 0.98 * t * t
 			end
-		elseif disc.Transparency < 1 then
+		elseif core[1].Transparency < 1 then
 			for _, p in core do
 				p.Transparency = 1
 			end
@@ -572,9 +633,10 @@ function Fx.update(dt: number, ride: Ride, camX: number, camY: number)
 	for i, s in pool.slots do
 		local p = parts[i]
 		if s.alive then
-			local len, ang, tr = Sparks.look(s)
-			p.Color = TINTS[s.tint] or TINTS.white
-			p.Size = Vector3.new(len, s.width, 0.05)
+			local len, ang, tr, width, heat = Sparks.look(s)
+			local color = TINTS[s.tint] or TINTS.white
+			p.Color = if s.tint == "streak" or s.tint == "debris" then color else color:Lerp(TINTS.white, 0.8 * heat)
+			p.Size = Vector3.new(len, width, 0.05)
 			p.CFrame = CFrame.new(s.x, s.y, s.z) * CFrame.Angles(0, 0, ang)
 			p.Transparency = tr
 		elseif p.Transparency < 1 then

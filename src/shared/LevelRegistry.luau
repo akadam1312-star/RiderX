@@ -1,6 +1,7 @@
 --!strict
 -- Compiled levels by id, in play order. Add new level modules here.
 
+local DailyLevels = require("./DailyLevels")
 local Track = require("./Track")
 local Types = require("./Types")
 
@@ -51,8 +52,15 @@ end
 LevelRegistry.DEFAULT_ID = order[1]
 LevelRegistry.ORDER = order
 
+-- A level by id. Daily levels are built when they're first asked for.
 function LevelRegistry.get(id: string): Track.CompiledLevel?
-	return compiled[id]
+	return compiled[id] or DailyLevels.course(id)
+end
+
+-- Is this one of the game's own levels? Daily levels aren't in ORDER: they're rated and
+-- paid by themselves, and don't count for "all levels cleared" or races.
+function LevelRegistry.counts(id: string): boolean
+	return table.find(order, id) ~= nil
 end
 
 -- The level after `id`, or nil after the last one.

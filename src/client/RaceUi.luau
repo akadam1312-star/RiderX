@@ -7,8 +7,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Hud = require("./Hud")
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local Skin = require("./Skin")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -21,7 +23,7 @@ export type Callbacks = {
 
 local RaceUi = {}
 
-local FONT = Enum.Font.GothamBlack
+local INDIGO = Color3.fromRGB(140, 112, 255)
 local hudRef: Hud.Hud = nil :: any
 local callbacks: Callbacks = nil :: any
 local joinButton: TextButton? = nil
@@ -37,46 +39,10 @@ local racing = false
 local countdownToken = 0
 local goAt: number? = nil -- os.clock() of this race's GO
 
-local function button(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2, color: Color3): TextButton
-	local b = Instance.new("TextButton")
-	b.Name = name
-	b.Size = size
-	b.Position = pos
-	b.BackgroundColor3 = color
-	b.TextColor3 = Theme.text
-	b.Font = FONT
-	b.TextScaled = true
-	b.Text = text
-	b.ZIndex = 7
-	b.Parent = parent
-	local stroke = Instance.new("UIStroke")
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = Theme.track
-	stroke.Parent = b
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0.15, 0)
-	pad.PaddingBottom = UDim.new(0.15, 0)
-	pad.Parent = b
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.2, 0)
-	corner.Parent = b
-	b.AutoButtonColor = false
-	Motion.centre(b)
-	Motion.button(b)
-	return b
-end
-
 local function label(parent: Instance, text: string, size: UDim2, pos: UDim2): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.Size = size
-	l.Position = pos
-	l.Font = FONT
-	l.TextScaled = true
-	l.TextColor3 = Theme.text
-	l.Text = text
+	local l = Look.text(parent, "Label", text, size, pos)
+	l.TextXAlignment = Enum.TextXAlignment.Center
 	l.ZIndex = 7
-	l.Parent = parent
 	return l
 end
 
@@ -128,13 +94,14 @@ local function refreshPlayers(sweep: boolean)
 			row.Parent = scroll
 			label(row, p.DisplayName, UDim2.fromScale(0.6, 0.8), UDim2.fromScale(0, 0.1)).TextXAlignment =
 				Enum.TextXAlignment.Left
-			local duel = button(
+			local duel = Look.newButton(
 				row,
 				"Duel",
 				"DUEL",
 				UDim2.fromScale(0.3, 0.9),
 				UDim2.fromScale(0.68, 0.05),
-				Color3.fromRGB(22, 12, 60)
+				INDIGO,
+				false
 			)
 			local id = p.UserId
 			duel.Activated:Connect(function()
@@ -275,21 +242,29 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	local panel = Hud.panel(hud, "RacePanel")
 	panel.Size = UDim2.fromScale(0.4, 0.6)
 
-	label(panel, "RACE", UDim2.fromScale(0.9, 0.08), UDim2.fromScale(0.05, 0.03))
-	label(
+	Look.header(panel, 0.245, 0.17)
+	Look.text(panel, "Title", "RACE", UDim2.fromScale(0.9, 0.08), UDim2.fromScale(0.05, 0.022)).FontFace = Look.TITLE
+	Look.quiet(
 		panel,
+		"Pitch",
 		"Everyone in the race rides the same level at once. First to the finish wins.",
 		UDim2.fromScale(0.9, 0.04),
-		UDim2.fromScale(0.05, 0.12)
+		UDim2.fromScale(0.05, 0.115),
+		Look.SUB
 	)
-	local join = button(
+	local join, joinEdge = Look.newButton(
 		panel,
 		"Join",
 		"JOIN RACE",
 		UDim2.fromScale(0.6, 0.09),
-		UDim2.fromScale(0.2, 0.18),
-		Color3.fromRGB(0, 40, 45)
+		UDim2.fromScale(0.2, 0.195),
+		Skin.colors().outline,
+		true
 	)
+	Skin.bind(function(colors)
+		Look.paint(join, colors.outline, true)
+		joinEdge.Color = colors.bright
+	end)
 	join.Activated:Connect(function()
 		if racing or inQueue then
 			Remotes.Race:FireServer("leave")
@@ -298,7 +273,7 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		end
 	end)
 	joinButton = join
-	status = label(panel, "", UDim2.fromScale(0.9, 0.045), UDim2.fromScale(0.05, 0.29))
+	status = label(panel, "", UDim2.fromScale(0.9, 0.045), UDim2.fromScale(0.05, 0.305))
 	label(panel, "DUEL SOMEONE", UDim2.fromScale(0.9, 0.05), UDim2.fromScale(0.05, 0.37))
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Size = UDim2.fromScale(0.9, 0.52)
@@ -323,43 +298,41 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	invite.Size = UDim2.fromScale(0.3, 0.12)
 	invite.Position = UDim2.fromScale(0.5, 0.62)
 	invite.AnchorPoint = Vector2.new(0.5, 0.5)
-	invite.BackgroundColor3 = Color3.fromRGB(12, 6, 34)
+	invite.BackgroundColor3 = Color3.fromRGB(38, 29, 78)
 	invite.Visible = false
 	invite.ZIndex = 8
 	invite.Parent = hud.gui
-	local inviteStroke = Instance.new("UIStroke")
-	inviteStroke.Color = Theme.spinBar
-	inviteStroke.Thickness = 2
-	inviteStroke.Parent = invite
-	local inviteCorner = Instance.new("UICorner")
-	inviteCorner.CornerRadius = UDim.new(0.08, 0)
-	inviteCorner.Parent = invite
+	Look.card(invite, INDIGO, 0.14)
+	Look.drop(invite, 24, 6)
+	Look.halo(invite, INDIGO, 22).Transparency = 0.6
 	local time = Instance.new("Frame")
 	time.Name = "Time"
 	time.AnchorPoint = Vector2.new(0.5, 1)
 	time.Position = UDim2.fromScale(0.5, 1)
 	time.Size = UDim2.new(1, 0, 0, 4)
-	time.BackgroundColor3 = Theme.spinBar
+	time.BackgroundColor3 = INDIGO
 	time.BorderSizePixel = 0
 	time.ZIndex = 8
 	time.Parent = invite
 	inviteTime = time
 	inviteText = label(invite, "", UDim2.fromScale(0.9, 0.35), UDim2.fromScale(0.05, 0.08))
-	local accept = button(
+	local accept = Look.newButton(
 		invite,
 		"Accept",
 		"ACCEPT",
 		UDim2.fromScale(0.4, 0.38),
 		UDim2.fromScale(0.07, 0.52),
-		Color3.fromRGB(0, 60, 50)
+		Theme.giver,
+		true
 	)
-	local decline = button(
+	local decline = Look.newButton(
 		invite,
 		"Decline",
 		"NO THANKS",
 		UDim2.fromScale(0.4, 0.38),
 		UDim2.fromScale(0.53, 0.52),
-		Color3.fromRGB(50, 10, 25)
+		Theme.hazardMoving,
+		false
 	)
 	local function answer(action: string)
 		local from = inviteFrom

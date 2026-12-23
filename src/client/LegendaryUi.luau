@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
+local Look = require("./Look")
 local Market = require(ReplicatedStorage.Shared.Market)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
@@ -25,8 +26,11 @@ type Card = {
 	slot: Frame, -- where the card belongs; the card moves inside it
 	frame: TextButton,
 	edge: UIStroke,
+	light: Frame,
+	halo: UIShadow,
 	view: BikeView.BikeView,
 	preview: ViewportFrame,
+	pips: Frame,
 	name: TextLabel,
 	sold: TextLabel,
 	next: TextLabel,
@@ -40,21 +44,15 @@ type Card = {
 
 local LegendaryUi = {}
 
-local FONT = Enum.Font.GothamBlack
 local GOLD = Color3.fromRGB(255, 190, 40)
-local GOLD_CARD = Color3.fromRGB(34, 23, 3)
-local GOLD_BUTTON = Color3.fromRGB(92, 62, 4)
+local GOLD_CARD = Color3.fromRGB(58, 42, 14)
 local RED = Color3.fromRGB(255, 60, 70) -- mythics
-local RED_CARD = Color3.fromRGB(38, 6, 10)
-local RED_BUTTON = Color3.fromRGB(110, 14, 24)
+local RED_CARD = Color3.fromRGB(64, 14, 20)
 local PITCH = "3 LEGENDARIES EVERY HOUR. EACH ONE SOLD MAKES THE NEXT 10% DEARER."
 local MYTHIC_PITCH = "A MYTHIC IS IN, FOR THIS HOUR ONLY!"
 local RISE = Color3.fromRGB(255, 120, 90) -- the price went up
 local SUB_TEXT = Color3.fromRGB(225, 205, 165)
 local DIM_TEXT = Color3.fromRGB(150, 140, 120)
-local OWNED = Color3.fromRGB(0, 70, 80)
-local RIDING = Color3.fromRGB(0, 60, 50)
-local BLACK = Color3.new(0, 0, 0)
 local BIG_TOP, BIG_HEIGHT = 0.11, 0.6
 local SMALL_TOP, SMALL_HEIGHT = 0.78, 0.22
 local GAP = 0.018
@@ -67,45 +65,6 @@ local state: Market.State = { window = -1, sold = {} }
 local lastView: View? = nil
 local shownWindow = -1
 local clock = 0
-
-local function corner(parent: Instance, radius: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(radius, 0)
-	c.Parent = parent
-end
-
-local function edge(parent: Instance, color: Color3, thickness: number, transparency: number): UIStroke
-	local s = Instance.new("UIStroke")
-	s.Name = "Edge"
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Color = color
-	s.Thickness = thickness
-	s.Transparency = transparency
-	s.Parent = parent
-	return s
-end
-
--- Text with its own thin dark stroke, so the bright global outline leaves it alone.
-local function text(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, color: Color3): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.Size = size
-	l.Position = pos
-	l.Font = FONT
-	l.TextScaled = true
-	l.TextColor3 = color
-	l.Text = value
-	l.ZIndex = 9
-	l.Parent = parent
-	local s = Instance.new("UIStroke")
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	s.Color = BLACK
-	s.Transparency = 0.5
-	s.Thickness = 1
-	s.Parent = l
-	return l
-end
 
 local function isMythic(v: Vehicles.Vehicle): boolean
 	return v.rarity == "Mythic"
@@ -155,11 +114,12 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	f.Text = ""
 	f.AutoButtonColor = false
 	f.BackgroundColor3 = if isMythic(v) then RED_CARD else GOLD_CARD
-	f.BackgroundTransparency = 0.1
 	f.ZIndex = 7
 	Motion.fill(f, slot)
-	corner(f, 0.06)
-	local stroke = edge(f, GOLD, 1.5, 0.35)
+	local color = if isMythic(v) then RED else GOLD
+	local stroke, light = Look.card(f, color, 0.1)
+	local halo = Look.halo(f, color, 22)
+	local pips = Look.pips(f, Vehicles.RARITY_PIPS[v.rarity], color, 9, 9)
 	Motion.button(f, { hover = 1.02 })
 
 	local preview = Instance.new("ViewportFrame")
@@ -176,33 +136,16 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	BikeView.placeStatic(view, CFrame.new())
 
 	local none = UDim2.new()
-	local name = text(f, "Name", string.upper(v.name), none, none, Theme.text)
-	local sold = text(f, "Sold", "", UDim2.fromScale(0.44, 0.06), UDim2.fromScale(0.06, 0.69), SUB_TEXT)
-	sold.TextXAlignment = Enum.TextXAlignment.Left
-	local next = text(f, "Next", "", UDim2.fromScale(0.44, 0.06), UDim2.fromScale(0.5, 0.69), DIM_TEXT)
+	local name = Look.text(f, "Name", string.upper(v.name), none, none, Theme.text)
+	name.TextXAlignment = Enum.TextXAlignment.Center
+	local sold = Look.quiet(f, "Sold", "", UDim2.fromScale(0.44, 0.06), UDim2.fromScale(0.06, 0.69), SUB_TEXT)
+	local next = Look.quiet(f, "Next", "", UDim2.fromScale(0.44, 0.06), UDim2.fromScale(0.5, 0.69), DIM_TEXT)
 	next.TextXAlignment = Enum.TextXAlignment.Right
-	local status = text(f, "Status", "", UDim2.fromScale(0.9, 0.17), UDim2.fromScale(0.05, 0.79), DIM_TEXT)
+	local status = Look.quiet(f, "Status", "", UDim2.fromScale(0.9, 0.17), UDim2.fromScale(0.05, 0.79), DIM_TEXT)
+	status.TextXAlignment = Enum.TextXAlignment.Center
 
-	local action = Instance.new("TextButton")
-	action.Name = "Action"
-	action.Size = UDim2.fromScale(0.88, 0.16)
-	action.Position = UDim2.fromScale(0.06, 0.79)
-	action.BackgroundColor3 = GOLD_BUTTON
-	action.AutoButtonColor = false
-	action.Font = FONT
-	action.TextScaled = true
-	action.TextColor3 = Theme.text
-	action.Text = ""
+	local action, actionEdge = Look.newButton(f, "Action", "", UDim2.fromScale(0.88, 0.16), UDim2.fromScale(0.06, 0.79), color, true)
 	action.ZIndex = 9
-	action.Parent = f
-	corner(action, 0.3)
-	local actionEdge = edge(action, GOLD, 1.5, 0)
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0.2, 0)
-	pad.PaddingBottom = UDim.new(0.2, 0)
-	pad.Parent = action
-	Motion.centre(action)
-	Motion.button(action)
 
 	local card: Card = {
 		vehicle = v,
@@ -210,8 +153,11 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 		slot = slot,
 		frame = f,
 		edge = stroke,
+		light = light,
+		halo = halo,
 		view = view,
 		preview = preview,
+		pips = pips,
 		name = name,
 		sold = sold,
 		next = next,
@@ -261,8 +207,8 @@ local function arrange()
 			c.slot.Position = UDim2.fromScale((place - 1) * (w + GAP), BIG_TOP)
 			c.preview.Size = UDim2.fromScale(0.94, 0.54)
 			c.preview.Position = UDim2.fromScale(0.03, 0.03)
-			c.name.Size = UDim2.fromScale(0.88, 0.1)
-			c.name.Position = UDim2.fromScale(0.06, 0.57)
+			c.name.Size = UDim2.fromScale(0.88, 0.125)
+			c.name.Position = UDim2.fromScale(0.06, 0.56)
 			c.name.Text = string.upper(c.vehicle.name)
 		else
 			local w = (1 - GAP * (waiting - 1)) / math.max(1, waiting)
@@ -270,14 +216,14 @@ local function arrange()
 			c.slot.Position = UDim2.fromScale(at * (w + GAP), SMALL_TOP)
 			c.preview.Size = UDim2.fromScale(0.94, 0.54)
 			c.preview.Position = UDim2.fromScale(0.03, 0.02)
-			c.name.Size = UDim2.fromScale(0.92, 0.22)
+			c.name.Size = UDim2.fromScale(0.92, 0.25)
 			c.name.Position = UDim2.fromScale(0.04, 0.56)
 			-- These cards are narrow: a long name goes on two lines.
 			local name = string.upper(c.vehicle.name)
 			c.name.Text = if #name > 12 then (string.gsub(name, " ", "\n")) else name
 			at += 1
 		end
-		for _, part in { c.sold, c.next, c.action } :: { GuiObject } do
+		for _, part in { c.sold, c.next, c.action, c.pips } :: { GuiObject } do
 			part.Visible = c.big
 		end
 		c.status.Visible = not c.big
@@ -294,10 +240,13 @@ local function draw()
 		local owned, riding = owns(id), view.equipped == id
 		local mythic = isMythic(c.vehicle)
 		local color = if mythic then RED else GOLD
-		c.frame.BackgroundTransparency = if c.big or owned then 0.1 else 0.5
+		-- What's on sale stands in the light; the rest wait in the dark.
+		c.frame.BackgroundTransparency = if c.big or owned then 0 else 0.45
+		c.light.BackgroundTransparency = if c.big then 0.1 elseif owned then 0.45 else 0.85
 		c.edge.Color = if riding then Theme.giver else color
-		c.edge.Thickness = if c.big then 2.5 else 1.5
-		c.edge.Transparency = if c.big or riding then 0 elseif owned then 0.35 else 0.75
+		c.edge.Transparency = if c.big or owned then 0.1 else 0.6
+		c.halo.Color = c.edge.Color
+		c.halo.Transparency = if riding then 0.5 elseif c.big then 0.72 else 1
 		c.preview.ImageTransparency = if c.big or owned then 0 else 0.45
 		c.status.Text = if riding then "RIDING ✓" elseif owned then "RIDE" elseif mythic then "VERY RARE" else "NOT THIS HOUR"
 		c.status.TextColor3 = if owned then Theme.text else DIM_TEXT
@@ -308,22 +257,21 @@ local function draw()
 		c.sold.Text = if sold > 0 then `▲ {sold} SOLD` else "FRESH IN"
 		c.next.Text = if after > price then `THEN {after}` else "TOP PRICE"
 		local action = c.action
+		local paint, loud = color, false
+		action.TextTransparency = 0
 		if riding then
 			action.Text = "RIDING ✓"
-			action.BackgroundColor3 = RIDING
-			c.actionEdge.Color = Theme.giver
-			action.TextTransparency = 0
+			paint = Theme.giver
 		elseif owned then
 			action.Text = "RIDE"
-			action.BackgroundColor3 = OWNED
-			c.actionEdge.Color = Theme.outline
-			action.TextTransparency = 0
+			paint = Theme.text
 		else
+			-- Bright once you can afford it.
+			loud = view.shards >= price
 			action.Text = `{price} SHARDS`
-			action.BackgroundColor3 = if mythic then RED_BUTTON else GOLD_BUTTON
-			c.actionEdge.Color = color
-			action.TextTransparency = if view.shards >= price then 0 else 0.35
 		end
+		Look.paint(action, paint, loud)
+		c.actionEdge.Color = paint
 		if c.big and sold > c.shownSold and not owned then
 			-- Somebody just bought one: the price jumps.
 			Motion.pop(action, 1.15)
@@ -343,7 +291,7 @@ function LegendaryUi.build(hud: Hud.Hud, panel: Frame): Frame
 	p.Position = UDim2.fromScale(0.03, 0.225)
 	p.ZIndex = 6
 	p.Parent = panel
-	local top = text(
+	local top = Look.quiet(
 		p,
 		"Pitch",
 		PITCH,
@@ -351,13 +299,11 @@ function LegendaryUi.build(hud: Hud.Hud, panel: Frame): Frame
 		UDim2.fromScale(0, 0.028),
 		SUB_TEXT
 	)
-	top.TextXAlignment = Enum.TextXAlignment.Left
 	pitch = top
-	local left = text(p, "Timer", "", UDim2.fromScale(0.3, 0.06), UDim2.fromScale(0.7, 0.022), GOLD)
+	local left = Look.text(p, "Timer", "", UDim2.fromScale(0.3, 0.06), UDim2.fromScale(0.7, 0.022), GOLD)
 	left.TextXAlignment = Enum.TextXAlignment.Right
 	timer = left
-	local rest = text(p, "Waiting", "BACK ANOTHER HOUR", UDim2.fromScale(0.4, 0.04), UDim2.fromScale(0, 0.73), DIM_TEXT)
-	rest.TextXAlignment = Enum.TextXAlignment.Left
+	Look.quiet(p, "Waiting", "BACK ANOTHER HOUR", UDim2.fromScale(0.4, 0.04), UDim2.fromScale(0, 0.73), DIM_TEXT)
 
 	for _, v in Vehicles.LIST do
 		if Market.isTraded(v) then

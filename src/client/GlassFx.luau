@@ -1,7 +1,8 @@
 --!strict
 -- The GUI is glass. Press a breakable button and cracks spread from your finger; let go and
--- it bursts into 3D pieces that fly past you, letters and all. Slide off instead and the
--- cracks heal. Every button also gives a small ring and a few sparks where you hit it.
+-- it flashes and bursts into see-through 3D pieces, letters and all: splinters by your
+-- finger, plates further out, each with a bright bevel and a glint as it turns through the
+-- light. Slide off instead and the cracks heal. Every button also gives a small ring and a few sparks where you hit it.
 -- All of it is decoration on its own layer above the HUD: nothing waits for it, it takes
 -- no input, and it does no work while nothing is flying. Pieces are pooled.
 -- With Roblox's Reduced Motion setting on, none of it plays.
@@ -20,19 +21,27 @@ local Theme = require("./Theme")
 
 local GlassFx = {}
 
-local SPARKS = 72
+local SPARKS = 96
 local RINGS = 6
 local MAX_LETTERS = 24
 local FOV = 40
 local WORLD = 100 -- height of the screen in studs, at the depth of the GUI
 local DEPTH = WORLD / 2 / math.tan(math.rad(FOV / 2))
-local RIM = 0.84 -- the dark inside of a piece; the rest is its glowing edge
-local THICK = 0.3 -- studs
+local THICK = 0.06 -- studs; thin, so the joins inside a see-through piece don't show
+local BEVEL = 0.2 -- studs; the bright line along the lit sides of a piece
+local BEVELS = 3 -- lit sides drawn per piece
+local LIT = Vector2.new(-0.45, 0.89) -- light falls from up and to the left
+local GLASS = 0.42 -- how see-through a piece is
+local GLEAM = Color3.fromRGB(235, 255, 255)
+local LETTER_TIME = 0.45 -- seconds until the letters are gone
+local FLASH_TIME = 0.11 -- seconds the button's shape glows as it breaks
 local HEAL = 0.12 -- seconds for cracks to fade
 local MAX_STEP = 1 / 30 -- loading a level can stall a frame; don't let that skip the break
 local FAR_AWAY = CFrame.new(0, 0, 10000)
 
-type Piece = { parts: { BasePart }, offsets: { CFrame } } -- two wedges of edge, two of glass
+type Placed = { part: BasePart, offset: CFrame }
+type Piece = { glass: { Placed }, bevels: { Placed }, glint: number, alpha: number }
+type Side = { from: Vector3, to: Vector3, lit: number }
 type Letter = {
 	label: TextLabel,
 	x: number,
@@ -53,7 +62,15 @@ type Press = {
 
 local root: Frame? = nil
 local viewport: ViewportFrame? = nil
+local wedges: { BasePart } = {} -- shared out between the pieces of each break
+local bevels: { BasePart } = {}
 local pieces: { Piece } = {}
+local glassColor = Color3.new()
+local bevelColor = Color3.new()
+local flashFrame: Frame? = nil
+local flashCorner: UICorner? = nil
+local flashSize = Vector2.zero
+local flashAge = math.huge
 local crackHolder: Frame? = nil
 local crackLines: { Frame } = {}
 local sparkFrames: { Frame } = {}
@@ -67,12 +84,12 @@ local flyingAge = 0
 local connection: RBXScriptConnection? = nil
 local seed = 0
 
-local function newWedge(parent: Instance, edge: boolean): BasePart
-	local p = Instance.new("WedgePart")
-	p.Name = if edge then "Edge" else "Glass"
+local function newPart(parent: Instance, class: string, name: string): BasePart
+	local p = Instance.new(class) :: BasePart
+	p.Name = name
 	p.Anchored = true
 	p.CastShadow = false
-	p.Material = if edge then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	p.Material = Enum.Material.Neon -- flat colour: the glints are worked out here
 	p.CFrame = FAR_AWAY
 	p.Parent = parent
 	return p
@@ -99,9 +116,6 @@ function GlassFx.start()
 	view.Name = "Pieces"
 	view.Size = UDim2.fromScale(1, 1)
 	view.BackgroundTransparency = 1
-	view.Ambient = Color3.fromRGB(120, 150, 160)
-	view.LightColor = Color3.fromRGB(230, 255, 255)
-	view.LightDirection = Vector3.new(-1, -1.5, -2)
 	view.Visible = false
 	view.ZIndex = 2
 	view.Parent = holder
@@ -110,10 +124,24 @@ function GlassFx.start()
 	camera.CFrame = CFrame.new(0, 0, DEPTH)
 	camera.Parent = view
 	view.CurrentCamera = camera
-	for i = 1, Shatter.SHARDS do
-		local parts = { newWedge(view, true), newWedge(view, true), newWedge(view, false), newWedge(view, false) }
-		pieces[i] = { parts = parts, offsets = {} }
+	for i = 1, 2 * Shatter.TRIANGLES do
+		wedges[i] = newPart(view, "WedgePart", "Glass")
 	end
+	for i = 1, BEVELS * Shatter.SHARDS do
+		bevels[i] = newPart(view, "Part", "Bevel")
+	end
+
+	local flash = Instance.new("Frame")
+	flash.Name = "Flash"
+	flash.AnchorPoint = Vector2.new(0.5, 0.5)
+	flash.BorderSizePixel = 0
+	flash.Visible = false
+	flash.ZIndex = 1
+	flash.Parent = holder
+	local rounding = Instance.new("UICorner")
+	rounding.Parent = flash
+	flashFrame = flash
+	flashCorner = rounding
 
 	local cracks = Instance.new("Frame")
 	cracks.Name = "Cracks"
@@ -126,7 +154,7 @@ function GlassFx.start()
 		local line = Instance.new("Frame")
 		line.Name = "Crack"
 		line.AnchorPoint = Vector2.new(0.5, 0.5)
-		line.BackgroundColor3 = Color3.fromRGB(215, 252, 255)
+		line.BackgroundColor3 = GLEAM
 		line.BorderSizePixel = 0
 		line.Parent = cracks
 		crackLines[i] = line
@@ -162,11 +190,7 @@ function GlassFx.start()
 		for _, ring in rings do
 			ring.stroke.Color = colors.outline
 		end
-		for _, piece in pieces do
-			for _, p in piece.parts do
-				p.Color = colors.outline
-			end
-		end
+		flash.BackgroundColor3 = colors.outline:Lerp(GLEAM, 0.35)
 	end)
 
 	root = holder
@@ -177,9 +201,13 @@ end
 
 -- Pieces ---------------------------------------------------------------------------
 
--- Two right-angled wedges that make up the triangle a, b, c (around its own centre).
-local function fitTriangle(piece: Piece, first: number, a: Vector3, b: Vector3, c: Vector3, thick: number)
+-- Add the two right-angled wedges that make up the triangle a, b, c. Returns how many
+-- wedges are in use.
+local function addTriangle(piece: Piece, used: number, a: Vector3, b: Vector3, c: Vector3): number
 	local ab, ac, bc = b - a, c - a, c - b
+	if ab:Cross(ac).Magnitude < 1e-3 then
+		return used -- a sliver with no direction to face
+	end
 	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
 	-- Put the longest side at the bottom (b to c).
 	if abd > acd and abd > bcd then
@@ -192,10 +220,90 @@ local function fitTriangle(piece: Piece, first: number, a: Vector3, b: Vector3, 
 	local up = bc:Cross(right).Unit
 	local back = bc.Unit
 	local height = math.abs(ab:Dot(up))
-	piece.parts[first].Size = Vector3.new(thick, height, math.abs(ab:Dot(back)))
-	piece.offsets[first] = CFrame.fromMatrix((a + b) / 2, right, up, back)
-	piece.parts[first + 1].Size = Vector3.new(thick, height, math.abs(ac:Dot(back)))
-	piece.offsets[first + 1] = CFrame.fromMatrix((a + c) / 2, -right, up, -back)
+	local one, two = wedges[used + 1], wedges[used + 2]
+	one.Size = Vector3.new(THICK, height, math.abs(ab:Dot(back)))
+	two.Size = Vector3.new(THICK, height, math.abs(ac:Dot(back)))
+	table.insert(piece.glass, { part = one, offset = CFrame.fromMatrix((a + b) / 2, right, up, back) })
+	table.insert(piece.glass, { part = two, offset = CFrame.fromMatrix((a + c) / 2, -right, up, -back) })
+	return used + 2
+end
+
+-- A bright line just inside each side of the piece that faces the light, brightest first.
+local function addBevels(piece: Piece, used: number, corners: { Vector3 }): number
+	local sides: { Side } = {}
+	for i, a in corners do
+		local b = corners[i % #corners + 1]
+		local d = b - a
+		if d.Magnitude > BEVEL then
+			-- Corners run clockwise as seen, so this points outwards.
+			local lit = (-d.Y * LIT.X + d.X * LIT.Y) / d.Magnitude
+			if lit > 0.1 then
+				table.insert(sides, { from = a, to = b, lit = lit })
+			end
+		end
+	end
+	table.sort(sides, function(p: Side, q: Side): boolean
+		return p.lit > q.lit
+	end)
+	for i = 1, math.min(#sides, BEVELS) do
+		local side = sides[i]
+		local d = side.to - side.from
+		local width = BEVEL * (0.5 + 0.7 * side.lit)
+		local part = bevels[used + 1]
+		used += 1
+		part.Size = Vector3.new(d.Magnitude, width, THICK)
+		table.insert(piece.bevels, {
+			part = part,
+			offset = CFrame.new((side.from + side.to) / 2)
+				* CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
+				* CFrame.new(0, -width / 2, THICK),
+		})
+	end
+	return used
+end
+
+-- Share the parts out between the pieces of a fresh break.
+local function buildPieces(broken: Shatter.Break, studs: number)
+	table.clear(pieces)
+	local usedWedges, usedBevels = 0, 0
+	for i, s in broken.shards do
+		local piece: Piece = { glass = {}, bevels = {}, glint = -1, alpha = -1 }
+		local corners: { Vector3 } = {}
+		for k, c in s.points do
+			corners[k] = Vector3.new(c.x * studs, -c.y * studs, 0)
+		end
+		for k = 2, #corners - 1 do
+			usedWedges = addTriangle(piece, usedWedges, corners[1], corners[k], corners[k + 1])
+		end
+		usedBevels = addBevels(piece, usedBevels, corners)
+		pieces[i] = piece
+	end
+	for i = usedWedges + 1, #wedges do
+		wedges[i].CFrame = FAR_AWAY
+	end
+	for i = usedBevels + 1, #bevels do
+		bevels[i].CFrame = FAR_AWAY
+	end
+end
+
+-- Colour a piece for how it catches the light and how far it has faded.
+local function shade(piece: Piece, glint: number, alpha: number)
+	if math.abs(glint - piece.glint) < 0.015 and math.abs(alpha - piece.alpha) < 0.015 then
+		return
+	end
+	piece.glint, piece.alpha = glint, alpha
+	-- Through the skin's neon colour to white, so a half-lit piece never looks grey.
+	local glass = glassColor:Lerp(bevelColor, math.min(1, 1.6 * glint)):Lerp(GLEAM, glint * glint)
+	local seeGlass = 1 - (1 - GLASS * (1 - glint)) * alpha
+	for _, g in piece.glass do
+		g.part.Color = glass
+		g.part.Transparency = seeGlass
+	end
+	local bevel = bevelColor:Lerp(GLEAM, 0.3 + 0.7 * glint)
+	for _, b in piece.bevels do
+		b.part.Color = bevel
+		b.part.Transparency = 1 - alpha
+	end
 end
 
 local function placePieces(height: number, width: number)
@@ -205,16 +313,25 @@ local function placePieces(height: number, width: number)
 	end
 	local studs = WORLD / height
 	for i, s in broken.shards do
+		local piece = pieces[i]
+		local alpha = Shatter.alpha(s, flyingAge)
+		if alpha <= 0 and piece.alpha == 0 then
+			continue
+		end
 		local x, y, z, rx, ry, rz = Shatter.pose(s, flyingAge)
 		local cf = CFrame.new(
 			(flyingFrom.X + s.x - width / 2) * studs + x * WORLD,
 			-(flyingFrom.Y + s.y - height / 2) * studs - y * WORLD,
 			z * WORLD
 		) * CFrame.Angles(rx, ry, rz)
-		local piece = pieces[i]
-		for k, part in piece.parts do
-			part.CFrame = cf * piece.offsets[k]
+		for _, g in piece.glass do
+			g.part.CFrame = cf * g.offset
 		end
+		for _, b in piece.bevels do
+			b.part.CFrame = cf * b.offset
+		end
+		local face = cf.ZVector
+		shade(piece, Shatter.glint(face.X, face.Y, face.Z), alpha)
 	end
 end
 
@@ -226,7 +343,10 @@ local function throwLetters(source: TextLabel, impact: Vector2, height: number)
 		return
 	end
 	local unbounded = Vector2.new(1e5, 1e5)
-	local full = TextService:GetTextSize(text, 100, source.Font, unbounded).X
+	-- Font weights with no Enum.Font can't be measured. Widths are only used as shares of the
+	-- real TextBounds, so a close font will do.
+	local measure = if source.Font == Enum.Font.Unknown then Enum.Font.Sarpanch else source.Font
+	local full = TextService:GetTextSize(text, 100, measure, unbounded).X
 	if full <= 0 then
 		return
 	end
@@ -244,13 +364,13 @@ local function throwLetters(source: TextLabel, impact: Vector2, height: number)
 			continue
 		end
 		-- Measured up to the letter, so kerning can't pile up.
-		local before = TextService:GetTextSize(string.sub(text, 1, i - 1), 100, source.Font, unbounded).X
-		local own = TextService:GetTextSize(char, 100, source.Font, unbounded).X
+		local before = TextService:GetTextSize(string.sub(text, 1, i - 1), 100, measure, unbounded).X
+		local own = TextService:GetTextSize(char, 100, measure, unbounded).X
 		local l = Instance.new("TextLabel")
 		l.Name = "Letter"
 		l.AnchorPoint = Vector2.new(0.5, 0.5)
 		l.BackgroundTransparency = 1
-		l.Font = source.Font
+		l.FontFace = source.FontFace
 		l.Text = char
 		l.TextSize = size
 		l.TextColor3 = source.TextColor3
@@ -265,9 +385,9 @@ local function throwLetters(source: TextLabel, impact: Vector2, height: number)
 			label = l,
 			x = x,
 			y = y,
-			vx = (away.X * 3 + 0.12 * side) * height,
-			vy = (away.Y * 3 - 0.55 - 0.1 * (i % 3)) * height,
-			spin = side * (160 + 70 * (i % 3)),
+			vx = (away.X * 5 + 0.15 * side) * height,
+			vy = (away.Y * 5 - 0.9 - 0.2 * (i % 3)) * height,
+			spin = side * (110 + 60 * (i % 3)),
 		})
 	end
 end
@@ -316,9 +436,10 @@ local function stepCracks(dt: number): boolean
 		local dx, dy = (c.to.x - c.from.x) * grown * squash, (c.to.y - c.from.y) * grown * squash
 		line.Visible = grown > 0
 		line.Position = UDim2.new(0.5, c.from.x * squash + dx / 2, 0.5, c.from.y * squash + dy / 2)
-		line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), if i % 3 == 1 then 2 else 1)
+		-- Heavy where you hit it, hairlines at the far end.
+		line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), if c.weight > 0.55 then 2 else 1)
 		line.Rotation = math.deg(math.atan2(dy, dx))
-		line.BackgroundTransparency = 0.15 + 0.85 * fade
+		line.BackgroundTransparency = 1 - (0.4 + 0.6 * c.weight) * (1 - fade)
 	end
 	return true
 end
@@ -335,18 +456,35 @@ local function stepPieces(dt: number, size: Vector2): boolean
 		clearLetters()
 		return false
 	end
-	local alpha = Shatter.alpha(flyingAge)
-	view.ImageTransparency = 1 - alpha
 	placePieces(size.Y, size.X)
+	-- The letters move like the pieces do, and are gone sooner so the next title is clear.
+	local keep = math.exp(-4.5 * dt)
+	local left = math.min(flyingAge / LETTER_TIME, 1)
 	for _, l in letters do
-		l.vy += 1.6 * size.Y * dt
+		l.vx *= keep
+		l.vy = l.vy * keep + 2.2 * size.Y * dt
 		l.x += l.vx * dt
 		l.y += l.vy * dt
 		l.label.Position = UDim2.fromOffset(l.x, l.y)
 		l.label.Rotation += l.spin * dt
-		l.label.TextTransparency = 1 - alpha
+		l.label.TextTransparency = left * left
 	end
 	return true
+end
+
+-- The button's own shape, lit up and swelling a little as it lets go.
+local function stepFlash(dt: number): boolean
+	local f = flashFrame
+	if not f or flashAge >= FLASH_TIME then
+		return false
+	end
+	flashAge += dt
+	local p = math.min(flashAge / FLASH_TIME, 1)
+	local grow = 1 + 0.07 * (1 - (1 - p) ^ 3)
+	f.Size = UDim2.fromOffset(flashSize.X * grow, flashSize.Y * grow)
+	f.BackgroundTransparency = 0.1 + 0.9 * (1 - (1 - p) ^ 2)
+	f.Visible = p < 1
+	return p < 1
 end
 
 local function stepSparks(dt: number, height: number): boolean
@@ -357,13 +495,15 @@ local function stepSparks(dt: number, height: number): boolean
 		f.Visible = s.alive
 		if s.alive then
 			live = true
-			local len, angle, transparency = Sparks.look(s)
+			local len, angle, transparency, width, heat = Sparks.look(s)
 			-- Sparks count y upwards, the screen counts it down.
 			f.Position = UDim2.fromOffset(s.x, height - s.y)
-			f.Size = UDim2.fromOffset(len, s.width)
+			f.Size = UDim2.fromOffset(len, math.max(1, width))
 			f.Rotation = -math.deg(angle)
 			f.BackgroundTransparency = transparency
-			f.BackgroundColor3 = if s.tint == "white" then Theme.text else Skin.colors().outline
+			f.BackgroundColor3 = if s.tint == "white"
+				then Theme.text
+				else Skin.colors().outline:Lerp(Theme.text, heat)
 		end
 	end
 	return live
@@ -380,7 +520,7 @@ local function stepRings(dt: number): boolean
 			local out = 1 - (1 - p) ^ 3
 			r.frame.Visible = p < 1
 			r.frame.Size = UDim2.fromOffset(r.size * out, r.size * out)
-			r.stroke.Thickness = 1 + 3 * (1 - p)
+			r.stroke.Thickness = 0.75 + 2.25 * (1 - p) ^ 2
 			r.stroke.Transparency = 0.2 + 0.8 * p
 			live = live or p < 1
 		end
@@ -399,7 +539,8 @@ local function step(dt: number)
 	local b = stepPieces(dt, size)
 	local c = stepSparks(dt, size.Y)
 	local d = stepRings(dt)
-	if not (a or b or c or d) and connection then
+	local e = stepFlash(dt)
+	if not (a or b or c or d or e) and connection then
 		connection:Disconnect()
 		connection = nil
 	end
@@ -555,28 +696,27 @@ function GlassFx.shatter(b: GuiButton, input: InputObject?): Vector2?
 	end
 
 	local studs = WORLD / screen.Y
-	local glass = b.BackgroundColor3:Lerp(Skin.colors().outline, 0.22)
-	for i, s in broken.shards do
-		local corners = { s.a, s.b, s.c }
-		local v: { Vector3 } = {}
-		for k, c in corners do
-			v[k] = Vector3.new(c.x * studs, -c.y * studs, 0)
-		end
-		local piece = pieces[i]
-		fitTriangle(piece, 1, v[1], v[2], v[3], THICK)
-		-- Slightly thicker than the edge, so it covers the middle from both sides.
-		fitTriangle(piece, 3, v[1] * RIM, v[2] * RIM, v[3] * RIM, THICK * 1.5)
-		piece.parts[3].Color = glass
-		piece.parts[4].Color = glass
-	end
+	local outline = Skin.colors().outline
+	glassColor = b.BackgroundColor3:Lerp(outline, 0.4)
+	bevelColor = outline
+	buildPieces(broken, studs)
 	local centre = b.AbsolutePosition + size / 2 - holder.AbsolutePosition
 	local impact = centre + Vector2.new(broken.impact.x, broken.impact.y)
 	flying = broken
 	flyingFrom = centre
 	flyingAge = 0
-	view.ImageTransparency = 0
 	view.Visible = true
 	placePieces(screen.Y, screen.X)
+
+	local flash, rounding = flashFrame, flashCorner
+	if flash and rounding then
+		local corner = b:FindFirstChildOfClass("UICorner")
+		rounding.CornerRadius = if corner then (corner :: UICorner).CornerRadius else UDim.new(0, 0)
+		flash.Position = UDim2.fromOffset(centre.X, centre.Y)
+		flashSize = size
+		flashAge = 0
+		stepFlash(0)
+	end
 
 	clearLetters()
 	if b:IsA("TextButton") then
@@ -586,10 +726,27 @@ function GlassFx.shatter(b: GuiButton, input: InputObject?): Vector2?
 	if label and label:IsA("TextLabel") then
 		throwLetters(label :: TextLabel, impact, screen.Y)
 	end
-	ringAt(impact, screen.Y * 0.9)
+	ringAt(impact, screen.Y * 0.5)
 	Sfx.play("land3", 1.1, 0.8)
 	Sfx.play("chime", 1.8, 0.5)
-	sparksAt(impact, 40, screen.Y, 0.8)
+	sparksAt(impact, 22, screen.Y, 0.9)
+	-- Glass dust off every piece, thrown the way that piece goes.
+	for i, s in broken.shards do
+		Sparks.burst(pool, centre.X + s.x, screen.Y - (centre.Y + s.y), {
+			count = 2,
+			tint = if i % 3 == 0 then "cyan" else "white",
+			speed = 0.45 * screen.Y,
+			angle = math.atan2(-s.vy, s.vx),
+			spread = 0.7,
+			life = 0.5,
+			gravity = 1.1 * screen.Y,
+			drag = 4,
+			width = 2,
+			stretch = 0.012,
+			minLength = 2,
+			transparency = 0.1,
+		})
+	end
 	wake()
 
 	b.Visible = false

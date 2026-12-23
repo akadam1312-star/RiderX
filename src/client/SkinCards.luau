@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BarArt = require(ReplicatedStorage.Shared.BarArt)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
+local Look = require("./Look")
 local Motion = require("./Motion")
 local PhaseBar = require("./PhaseBar")
 local Remotes = require("./Remotes")
@@ -23,6 +24,8 @@ type Card = {
 	slot: Frame,
 	frame: Frame,
 	edge: UIStroke,
+	light: Frame,
+	halo: UIShadow,
 	bar: PhaseBar.PhaseBar,
 	badge: TextLabel,
 	action: TextButton,
@@ -40,49 +43,22 @@ export type SkinCards = {
 
 local SkinCards = {}
 
-local FONT = Enum.Font.GothamBlack
-local SUB_TEXT = Color3.fromRGB(205, 215, 220)
-local EQUIPPED = Color3.fromRGB(0, 60, 50)
+local LIGHT = 0.6 -- transparency of a card's light at rest
 local BLACK = Color3.new(0, 0, 0)
 local BAR_WIDTH = 0.66 -- of the preview window
 local BAR_ASPECT = 13
 
-local function corner(parent: Instance, radius: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(radius, 0)
-	c.Parent = parent
-end
-
-local function edge(parent: Instance, color: Color3, thickness: number, transparency: number): UIStroke
-	local s = Instance.new("UIStroke")
-	s.Name = "Edge"
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Color = color
-	s.Thickness = thickness
-	s.Transparency = transparency
-	s.Parent = parent
-	return s
-end
-
--- Text with its own stroke, so it keeps this card's colours whatever skin is on.
-local function text(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, stroke: Color3, thickness: number): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.Size = size
-	l.Position = pos
-	l.Font = FONT
-	l.TextScaled = true
-	l.TextColor3 = Theme.text
-	l.Text = value
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.ZIndex = 8
-	l.Parent = parent
-	local s = Instance.new("UIStroke")
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	s.Color = stroke
-	s.Thickness = thickness
-	s.Parent = l
+-- Text lit in this card's colours, whatever skin is on.
+local function text(parent: Instance, name: string, value: string, size: UDim2, pos: UDim2, tint: Color3): TextLabel
+	local l = Look.text(parent, name, value, size, pos)
+	local g = Instance.new("UIGradient")
+	g.Rotation = 90
+	g.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.4, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(1, tint:Lerp(Color3.new(1, 1, 1), 0.35)),
+	})
+	g.Parent = l
 	return l
 end
 
@@ -91,6 +67,7 @@ local function rest(card: Card)
 	card.t = 0
 	card.badge.Visible = true
 	PhaseBar.pose(card.bar, 0.62, false)
+	Motion.tween(card.light, Motion.QUICK, { BackgroundTransparency = LIGHT })
 	Motion.tween(Motion.scaleOf(card.frame), Motion.QUICK, { Scale = 1 })
 end
 
@@ -106,6 +83,7 @@ local function play(list: SkinCards, card: Card, how: "hover" | "tap")
 	end
 	card.playing = how
 	card.badge.Visible = false
+	Motion.tween(card.light, Motion.QUICK, { BackgroundTransparency = 0.1 })
 	Motion.tween(Motion.scaleOf(card.frame), Motion.BOUNCE, { Scale = 1.02 })
 end
 
@@ -113,15 +91,15 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 	local colors = Skin.colorsOf(skin)
 	local f = Instance.new("Frame")
 	f.Name = "Card"
-	f.BackgroundColor3 = colors.panel:Lerp(colors.button, 0.5)
-	f.BackgroundTransparency = 0.1
+	f.BackgroundColor3 = colors.panel:Lerp(colors.button, 0.9)
 	f.Active = true
 	f.ZIndex = 7
 	local slot = Motion.slot(list.scroll, "Skin_" .. (if skin.id == "" then "classic" else skin.id), order)
 	slot.ZIndex = 7
 	Motion.fill(f, slot)
-	corner(f, 0.06)
-	local stroke = edge(f, colors.outline, 1.5, 0.4)
+	local stroke, light = Look.card(f, colors.outline, 0.1)
+	light.BackgroundTransparency = LIGHT
+	local halo = Look.halo(f, Theme.giver, 16)
 
 	-- A CanvasGroup, because Roblox doesn't clip turned shapes inside an ordinary frame:
 	-- they would show outside the scrolling list.
@@ -134,8 +112,8 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 	window.BorderSizePixel = 0
 	window.ZIndex = 8
 	window.Parent = f
-	corner(window, 0.08)
-	local label = text(window, "Label", "PHASE", UDim2.fromScale(0.5, 0.13), UDim2.fromScale(0.25, 0.1), colors.outline, 1.5)
+	Look.corner(window, 0.1)
+	local label = text(window, "Label", "PHASE", UDim2.fromScale(0.5, 0.13), UDim2.fromScale(0.25, 0.1), colors.outline)
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	local holder = Instance.new("Frame")
 	holder.Name = "Bar"
@@ -146,9 +124,8 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 	holder.Parent = window
 	local bar = PhaseBar.new(holder, skin.id)
 
-	local badge = text(window, "Badge", "▶  HOVER TO PREVIEW", UDim2.fromScale(0.5, 0.1), UDim2.fromScale(0.03, 0.87), BLACK, 1)
-	badge.Font = Enum.Font.GothamBold
-	badge.TextColor3 = colors.bright
+	local badge =
+		Look.quiet(window, "Badge", "▶  HOVER TO PREVIEW", UDim2.fromScale(0.5, 0.1), UDim2.fromScale(0.03, 0.87), colors.bright)
 	badge.ZIndex = 12
 	local tap = Instance.new("TextButton")
 	tap.Name = "Tap"
@@ -158,35 +135,13 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 	tap.ZIndex = 13
 	tap.Parent = window
 
-	text(f, "Name", string.upper(skin.name), UDim2.fromScale(0.58, 0.12), UDim2.fromScale(0.05, 0.675), colors.outline, 1.5)
-	local blurb = text(f, "Blurb", skin.blurb, UDim2.fromScale(0.58, 0.15), UDim2.fromScale(0.05, 0.815), BLACK, 1)
-	blurb.Font = Enum.Font.GothamBold
-	blurb.TextColor3 = SUB_TEXT
+	text(f, "Name", string.upper(skin.name), UDim2.fromScale(0.58, 0.12), UDim2.fromScale(0.05, 0.675), colors.outline)
+	local blurb = Look.quiet(f, "Blurb", skin.blurb, UDim2.fromScale(0.58, 0.15), UDim2.fromScale(0.05, 0.815), Look.SUB)
 	blurb.TextWrapped = true
 	blurb.TextYAlignment = Enum.TextYAlignment.Top
 
-	local action = Instance.new("TextButton")
-	action.Name = "Action"
-	action.Size = UDim2.fromScale(0.31, 0.17)
-	action.Position = UDim2.fromScale(0.66, 0.73)
-	action.BackgroundColor3 = colors.button
-	action.AutoButtonColor = false
-	action.Font = FONT
-	action.TextScaled = true
-	action.TextColor3 = Theme.text
-	action.Text = ""
-	action.ZIndex = 8
-	action.Parent = f
-	corner(action, 0.3)
-	local actionEdge = edge(action, colors.outline, 1.5, 0)
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0.2, 0)
-	pad.PaddingBottom = UDim.new(0.2, 0)
-	pad.PaddingLeft = UDim.new(0.06, 0)
-	pad.PaddingRight = UDim.new(0.06, 0)
-	pad.Parent = action
-	Motion.centre(action)
-	Motion.button(action)
+	local action, actionEdge =
+		Look.newButton(f, "Action", "", UDim2.fromScale(0.31, 0.17), UDim2.fromScale(0.66, 0.73), colors.outline, false)
 
 	local card: Card = {
 		skin = skin,
@@ -194,6 +149,8 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 		slot = slot,
 		frame = f,
 		edge = stroke,
+		light = light,
+		halo = halo,
 		bar = bar,
 		badge = badge,
 		action = action,
@@ -337,20 +294,22 @@ function SkinCards.refresh(list: SkinCards, view: View)
 		end
 		local action = card.action
 		action.TextTransparency = 0
-		card.actionEdge.Color = card.colors.outline
-		action.BackgroundColor3 = card.colors.button
+		local color, loud = card.colors.outline, false
 		if equipped then
 			action.Text = "EQUIPPED ✓"
-			action.BackgroundColor3 = EQUIPPED
-			card.actionEdge.Color = Theme.giver
+			color = Theme.giver
 		elseif owned then
 			action.Text = "EQUIP"
 		else
+			-- Bright once you can afford it.
+			loud = view.shards >= card.skin.price
 			action.Text = `{card.skin.price} SHARDS`
-			action.TextTransparency = if view.shards >= card.skin.price then 0 else 0.45
+			action.TextTransparency = if loud then 0 else 0.1
 		end
-		card.edge.Transparency = if equipped then 0 else 0.4
-		card.edge.Thickness = if equipped then 2.5 else 1.5
+		Look.paint(action, color, loud)
+		card.actionEdge.Color = color
+		card.edge.Color = if equipped then Theme.giver else card.colors.outline
+		card.halo.Transparency = if equipped then 0.55 else 1
 	end
 end
 

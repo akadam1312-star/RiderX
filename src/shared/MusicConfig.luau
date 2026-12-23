@@ -19,6 +19,8 @@ export type Mode =
 	| "levels2b"
 	| "levels3"
 	| "infinite"
+	| "dailyEasy"
+	| "dailyHard"
 	| "race"
 
 local MusicConfig = {}
@@ -32,6 +34,8 @@ MusicConfig.tracks = {
 	levels2b = { 91680155741461 }, -- levels 16-20, breakcore version (levels-11-20-breakcore-v1.mp3)
 	levels3 = { 103740084574714 }, -- levels 21-30 and up: breakcore tutorial (levels-21-30-v4.mp3)
 	infinite = { 138379624427998 }, -- breakcore track without crackle (phaseflipper-infinite-breakcore-v2.mp3)
+	dailyEasy = { 102321717228923 }, -- the easier daily level (daily-easy-v6.mp3)
+	dailyHard = { 131009802079573 }, -- the harder daily level (daily-hard-v5.mp3)
 	race = {},
 } :: { [Mode]: { number } }
 

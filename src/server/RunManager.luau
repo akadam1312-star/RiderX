@@ -11,7 +11,9 @@ local RunService = game:GetService("RunService")
 local AchievementService = require("./AchievementService")
 local BestTimes = require("./BestTimes")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
+local ChallengeService = require("./ChallengeService")
 local Config = require(ReplicatedStorage.Shared.Config)
+local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
@@ -34,6 +36,7 @@ type Run = {
 	received: number, -- ticks of input received so far
 	startClock: number,
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
+	daily: ("open" | "debug")?, -- a daily level: one of today's, or another tried from the debug menu
 	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
 }
 
@@ -106,14 +109,21 @@ local function grantXp(player: Player, run: Run, invalid: boolean): number
 	return xp
 end
 
--- Achievement bookkeeping once a run's result is out (none for an invalid run).
-local function runAchievements(player: Player, run: Run, invalidReason: string?)
+-- Count a run towards the daily and weekly challenges, however it ended.
+local function runChallenges(player: Player, run: Run)
+	local score = if run.levelId == Infinite.ID then Infinite.score(run.state, if run.gen then run.gen.layout else nil) else nil
+	ChallengeService.onRunEnd(player, run.state, run.level.def.startX, score)
+end
+
+-- Challenge and achievement bookkeeping once a run's result is out (none for an invalid
+-- run). Always sends the profile: the challenge panel shows the new counts.
+local function runBookkeeping(player: Player, run: Run, invalidReason: string?)
 	if invalidReason then
 		return
 	end
-	if AchievementService.onRunEnd(player, run.levelId, run.state.status == "finished") then
-		ShopService.sendProfile(player)
-	end
+	runChallenges(player, run)
+	AchievementService.onRunEnd(player, run.levelId, run.state.status == "finished")
+	ShopService.sendProfile(player)
 end
 
 -- Bank the shards an infinite run picked up. Every infinite run counts, however it ends:
@@ -126,11 +136,15 @@ end
 local function abandon(player: Player, d: PlayerData)
 	local run = d.run
 	d.run = nil
-	local kept = if run then bankInfinite(player, run) else 0
+	if not run then
+		return
+	end
+	local kept = bankInfinite(player, run)
 	if kept > 0 then
 		Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
-		ShopService.sendProfile(player)
 	end
+	runChallenges(player, run)
+	ShopService.sendProfile(player)
 end
 
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?)
@@ -164,7 +178,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		if isBest or gained > 0 then -- the one sent with the XP was before these
 			ShopService.sendProfile(player)
 		end
-		runAchievements(player, run, invalidReason)
+		runBookkeeping(player, run, invalidReason)
 		return
 	end
 	local best = BestTimes.get(player, run.levelId)
@@ -186,8 +200,17 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local gained = Profiles.bankShards(player, run.levelId, s.shards)
 		-- Stars from this run's score and time; a better rating pays the shard difference.
 		local rate = Stars.rate(run.levelId, s.score, ticks)
-		local starsBefore, starsAfter = Profiles.submitStars(player, run.levelId, rate.stars)
-		local starShards = Stars.shardsFor(starsAfter) - Stars.shardsFor(starsBefore)
+		local starsAfter, starShards = 0, 0
+		if run.daily == nil then
+			local starsBefore, starsNow = Profiles.submitStars(player, run.levelId, rate.stars)
+			starsAfter = starsNow
+			starShards = Stars.shardsFor(starsNow) - Stars.shardsFor(starsBefore)
+		elseif run.daily == "open" then
+			local _, bestStars, paid = Profiles.submitDaily(player, run.levelId, rate.stars)
+			starsAfter, starShards = bestStars, paid
+		else
+			starsAfter = rate.stars -- a debug try: rated, but not saved or paid
+		end
 		gained += starShards
 		result = {
 			kind = "finish",
@@ -204,7 +227,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			timeBonus = rate.timeBonus,
 			rating = rate.rating,
 		}
-		if gained > 0 then -- the one sent with the XP was before these
+		if gained > 0 or run.daily == "open" then -- the one sent with the XP was before these
 			ShopService.sendProfile(player)
 		end
 	else
@@ -221,7 +244,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	Remotes.Snapshot:FireClient(player, run.id, s)
 	Remotes.RunResult:FireClient(player, run.id, result)
 	sendGhostIfChanged(player, d, run.levelId)
-	runAchievements(player, run, invalidReason)
+	runBookkeeping(player, run, invalidReason)
 	local onEnd = RunManager.hooks.onRunEnd
 	if onEnd and not invalidReason then
 		onEnd(player, run.levelId, s, run.startClock)
@@ -263,6 +286,11 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		level = LevelRegistry.get(levelId) :: Track.CompiledLevel
 	end
 
+	local daily: ("open" | "debug")? = nil
+	if DailyLevels.parse(levelId) then
+		daily = if DailyLevels.isOpen(levelId, workspace:GetServerTimeNow()) then "open" else "debug"
+	end
+
 	local runId = d.nextRunId
 	d.nextRunId += 1
 	d.run = {
@@ -276,6 +304,7 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		startClock = now,
 		ghost = if isInfinite then nil else Ghost.newRecording(),
 		gen = gen,
+		daily = daily,
 	}
 	if not isInfinite then
 		ensureLoaded(player, d, levelId)
@@ -304,7 +333,12 @@ local function onRequestStart(player: Player, levelId: unknown)
 		end
 		return
 	end
-	if levelId ~= Infinite.ID and not LevelRegistry.get(levelId) then
+	if DailyLevels.parse(levelId) then
+		-- Only today's (checked before the course is built). Debug users can try any.
+		if not DailyLevels.isOpen(levelId, workspace:GetServerTimeNow()) and not ShopService.isDebugUser(player) then
+			return
+		end
+	elseif levelId ~= Infinite.ID and not LevelRegistry.get(levelId) then
 		return
 	end
 	startRun(player, d, levelId, nil)
@@ -359,7 +393,7 @@ local function onInputs(player: Player, runId: unknown, firstTick: unknown, inpu
 	end
 end
 
--- Sim events from one tick, reused every tick (only achievements read them).
+-- Sim events from one tick, reused every tick (achievements and challenges read them).
 local tickEvents: { Types.SimEvent } = {}
 
 local function advance(player: Player, d: PlayerData, run: Run, now: number)
@@ -372,7 +406,9 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		run.queueHead += 1
 		BikeSim.step(s, input, run.level, tickEvents)
 		if #tickEvents > 0 then
-			if AchievementService.onEvents(player, s, tickEvents) then
+			local paid = ChallengeService.onEvents(player, s, tickEvents)
+			local unlocked = AchievementService.onEvents(player, s, tickEvents)
+			if paid or unlocked then
 				ShopService.sendProfile(player)
 			end
 			table.clear(tickEvents)
@@ -421,7 +457,9 @@ function RunManager.start()
 		local d = players[player]
 		local run = d and d.run
 		if run then
-			bankInfinite(player, run) -- the profile is still there, and saves once more
+			runChallenges(player, run)
+			bankInfinite(player, run)
+			Profiles.save(player) -- the profile is still there
 		end
 		players[player] = nil
 		BestTimes.forget(player)

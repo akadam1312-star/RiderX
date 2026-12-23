@@ -33,4 +33,5 @@ return {
 	InfinitePage = get(Net.Names.InfinitePage),
 	BoxOpened = get(Net.Names.BoxOpened),
 	Achievement = get(Net.Names.Achievement),
+	Challenge = get(Net.Names.Challenge),
 }

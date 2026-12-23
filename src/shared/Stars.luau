@@ -13,6 +13,7 @@
 -- two = 55% of three but at least 11, so a clean finish with no flips is 1 star.
 
 local Config = require("./Config")
+local DailyLevels = require("./DailyLevels")
 
 export type Thresholds = { par: number, two: number, three: number }
 export type Rating = { stars: number, rating: number, timeBonus: number }
@@ -62,7 +63,7 @@ Stars.LEVELS = {
 } :: { [string]: Thresholds }
 
 function Stars.thresholds(levelId: string): Thresholds
-	return Stars.LEVELS[levelId] or Stars.DEFAULT
+	return Stars.LEVELS[levelId] or DailyLevels.thresholds(levelId) or Stars.DEFAULT
 end
 
 -- Rating points for finishing `ticks` sim ticks after the start (whole seconds only).

@@ -135,13 +135,16 @@ function Sparks.step(pool: Pool, dt: number)
 	end
 end
 
--- How a live spark is drawn: stroke length, angle and transparency.
-function Sparks.look(s: Spark): (number, number, number)
+-- How a live spark is drawn: stroke length, angle, transparency, stroke width, and how
+-- white-hot it still is (1 at birth .. 0). It thins to a point instead of only fading, so
+-- the last thing you see is a fine line and not a grey block.
+function Sparks.look(s: Spark): (number, number, number, number, number)
 	local speed = math.sqrt(s.vx * s.vx + s.vy * s.vy)
-	local len = s.minLength + speed * s.stretch
-	local t = s.age / s.life
-	local transparency = s.startTransparency + (1 - s.startTransparency) * t * t
-	return len, math.atan2(s.vy, s.vx), transparency
+	local t = math.min(s.age / s.life, 1)
+	local left = 1 - t * t
+	local len = s.minLength + speed * s.stretch * (0.4 + 0.6 * left)
+	local transparency = s.startTransparency + (1 - s.startTransparency) * t * t * t
+	return len, math.atan2(s.vy, s.vx), transparency, s.width * (0.25 + 0.75 * left), math.max(0, 1 - 3.5 * t)
 end
 
 function Sparks.liveCount(pool: Pool): number
