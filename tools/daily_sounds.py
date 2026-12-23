@@ -6,9 +6,8 @@ package @fluid-music/tr-808) plus a few public-domain (CC0) hits from Sonic Pi. 
 are made here, because the kick's fall and the bass note after it have to fit together.
 
 The guitars are recordings of a real electric and a real nylon guitar (npm packages
-tonejs-instrument-guitar-electric-wav and tonejs-instrument-guitar-nylon-mp3; MIT package, samples described
-as public domain), the piano is the Salamander Grand Piano by Alexander Holm (npm
-@audio-samples/piano-mp3-velocity8, CC BY 3.0, so it needs a credit).
+tonejs-instrument-guitar-electric-wav and tonejs-instrument-guitar-nylon-mp3, samples CC BY 3.0), the piano is the Salamander Grand Piano by Alexander Holm (npm
+@audio-samples/piano-mp3-velocity8, CC BY 3.0). Both need a credit in the game.
 
 INSTRUMENTS points at the folder those three are unpacked in, KIT808 points at the TR808WAV folder, SONICPI at Sonic Pi's samples folder.
 """
