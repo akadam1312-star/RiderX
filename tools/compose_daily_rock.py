@@ -91,6 +91,57 @@ def lead(song, notes, seed=5, gain=17, wet=.26, both=True):
     return d.hall(d.echo(x, song, 3, .20, .35), .72, wet)
 
 
+def wah(x, song, low=420, high=2100):
+    """A foot rocking a wah pedal: a narrow peak that opens on each attack and sweeps back slowly."""
+    fast = eq(np.abs(x), ("low", 6))
+    push = np.clip(fast / (np.percentile(fast, 95) + 1e-9), 0, 1)
+    rock = .5 + .5 * np.sin(2 * np.pi * np.arange(len(x)) / (8 * song.step * SR) - np.pi / 2)
+    where = np.log2(low) + (np.log2(high) - np.log2(low)) * np.clip(.45 * push + .6 * rock, 0, 1)
+    marks = np.linspace(np.log2(low), np.log2(high), 9)
+    place, out = (where - marks[0]) / (marks[1] - marks[0]), np.zeros(len(x))
+    for i, m in enumerate(marks):
+        out += eq(x, ("peak", 2 ** m, 3.0, 20), ("low", 2 ** m * 2.2)) * np.clip(1 - np.abs(place - i), 0, 1)
+    return out
+
+
+def fuzz(x):
+    """Two transistors turned all the way up: nearly square, lopsided, with the octave above leaking in."""
+    x = x / (np.percentile(np.abs(x[np.abs(x) > 1e-4]), 95) + 1e-9)
+    gate = np.clip(eq(np.abs(x), ("low", 25)) / .05, 0, 1) ** 2
+    up = d.signal.resample_poly(eq(x, ("high", 110), ("low", 2600)), 4, 1)
+    y = np.tanh(40 * up + 6) + .35 * np.tanh(12 * (np.abs(up) - .35))
+    y = d.signal.resample_poly(y, 1, 4) * gate
+    return eq(y, ("high", 120), ("peak", 260, .8, 5), ("peak", 900, .7, -7), ("peak", 2600, .9, 5), ("low", 5200), ("low", 6500))
+
+
+def styled(song, notes, style, seed=5):
+    """The lead guitars adam can pick from for the easier track. Same tune, different guitar, amp and player."""
+    middle = lambda x: np.stack([x, x], 1) / x.std()
+    if style == "crunch":  # seventies: an amp just breaking up, hard picking, dry little room
+        x = middle(rk.amp(string(song, notes, seed, .22), 4.5, mids=7, dark=6200))
+        x = d.fx(x, pb.HighpassFilter(170), pb.PeakFilter(1200, 4, .7), pb.HighShelfFilter(2200, 7), pb.Compressor(-10, 3, 12, 120))
+        return d.hall(x + .3 * np.roll(x, int(.09 * SR), 0) * [[.3, 1]], .35, .16)
+    if style == "singing":  # neck pickup, tone knob down, endless sustain, long echoes
+        x = middle(rk.amp(eq(evened(string(song, notes, seed, .42)), ("low", 1100)), 13, mids=8, dark=2700))
+        x = d.fx(x, pb.HighpassFilter(200), pb.PeakFilter(850, 4, .8), pb.Compressor(-10, 3, 8, 200))
+        return d.hall(d.echo(x, song, 6, .34, .45), .88, .42)
+    if style == "fuzz":
+        return d.hall(d.fx(middle(fuzz(evened(string(song, notes, seed, .25)))), pb.HighpassFilter(140), pb.Compressor(-8, 2, 8, 120)), .45, .14)
+    if style == "wah":
+        x = middle(rk.amp(wah(evened(string(song, notes, seed, .3)), song), 8, mids=3, dark=6000))
+        return d.hall(d.echo(d.fx(x, pb.HighpassFilter(220), pb.HighShelfFilter(2000, 4)), song, 3, .16, .3), .6, .2)
+    if style == "twin":  # eighties: two players in harmony, bright, wide, chorus
+        sides = []
+        for k, tune in enumerate((notes, [(a, e, under(p), b, v) for a, e, p, b, v in notes])):
+            y = rk.amp(evened(string(song, tune, seed + 30 * k, .3, .004)), 24, mids=0, dark=6500)
+            sides.append(y / y.std())
+        a, b = sides
+        x = np.stack([a + .35 * b, .35 * a + .95 * b], 1)
+        x = d.fx(x, pb.HighpassFilter(210), pb.HighShelfFilter(2400, 8), pb.Chorus(.7, .18, 8, 0, .35), pb.Compressor(-8, 2.5, 6, 120))
+        return d.hall(d.echo(x, song, 3, .24, .4), .85, .34)
+    raise KeyError(style)
+
+
 def evened(x):
     """Sustain: the string's fading is mostly undone before the amp."""
     slow = np.sqrt(eq(x * x, ("low", 9)).clip(1e-9))
