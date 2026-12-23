@@ -1,18 +1,25 @@
-"""Instruments for the daily level soundtracks (compose_daily_levels.py): everything is synthesised.
+"""Instruments and mixing for the daily level soundtracks (compose_daily_levels.py). No voices.
 
-The set follows what was measured in adam's references: kicks that fall from a high click to a deep
-tail, a nearly pure sub bass, hazy detuned chords, a whistle that slides into its notes, and a
-sung lead. The voice is built like a real one (a buzzing source through moving throat resonances)
-with its pitch snapped to the notes, so it behaves as an instrument that sounds like tuned vocals.
+Melodic sounds are played by the Vital synthesizer (Python package vita), effects come from
+pedalboard, claps and hats are recordings of a real TR-808 (free sample set by Michael Fischer, npm
+package @fluid-music/tr-808) plus a few public-domain (CC0) hits from Sonic Pi. Kicks and sub bass
+are made here, because the kick's fall and the bass note after it have to fit together.
+
+KIT808 points at the TR808WAV folder, SONICPI at Sonic Pi's samples folder.
 """
+import base64, functools, json, os, subprocess
+
 import numpy as np
-from numba import njit
+import pedalboard as pb
+import vita
 from scipy import signal
 
 import compose_infinite_rock as rk
 
 SR = rk.SR
-eq, pan = rk.eq, rk.pan
+eq = rk.eq
+KIT808 = os.environ.get("KIT808", "/tmp/kits/tr-808/package/TR808WAV")
+SONICPI = os.environ.get("SONICPI", "/usr/share/sonic-pi/samples")
 
 
 def hz(p):
@@ -20,28 +27,27 @@ def hz(p):
 
 
 class Song:
-    """Tempo, length and swing of a track, and the buffers its parts are written into."""
+    """Tempo, length and swing of a track. Bars count from 1, steps are 16ths."""
 
     def __init__(self, bpm, bars, swing=0.5):
         rk.configure(bpm, bars)
-        self.bpm, self.bars, self.swing = bpm, bars, swing
-        self.loop, self.total, self.step = rk.LOOP, rk.TOTAL, 15 / bpm
+        self.bpm, self.bars, self.swing, self.step = bpm, bars, swing, 15 / bpm
+        self.loop, self.total = rk.LOOP, rk.TOTAL
 
     def at(self, bar, step=0.0):
-        """Sample index of a 16th in a bar (bars count from 1); swing delays every second 16th."""
-        whole = np.floor(step / 2) * 2
-        late = step - whole
+        pair = np.floor(step / 2) * 2
+        late = step - pair
         late = late * self.swing * 2 if late < 1 else 2 * self.swing + (late - 1) * 2 * (1 - self.swing)
-        return int(((bar - 1) * 16 + whole + late) * self.step * SR)
+        return int(((bar - 1) * 16 + pair + late) * self.step * SR)
 
-    def empty(self, stereo=True):
-        return np.zeros((self.total, 2) if stereo else self.total)
+    def empty(self):
+        return np.zeros((self.total, 2))
 
     def put(self, out, x, s, gain=1.0):
         s = max(0, int(s))
         n = min(len(x), len(out) - s)
         if n > 0:
-            out[s:s + n] += x[:n] * gain
+            out[s:s + n] += (x[:n] if x.ndim > 1 else x[:n, None]) * gain
 
 
 def fades(n, attack, release):
@@ -49,275 +55,228 @@ def fades(n, attack, release):
     return np.clip(t / attack, 0, 1) * np.clip((n / SR - t) / release, 0, 1)
 
 
-# ====================================================================== drums and bass
+# ====================================================================== recorded hits
 
 
-def kick(kind="round", tail=37.0):
-    """Falls from a click to a deep tail. tail: frequency in Hz it settles on."""
-    long = {"round": 0.24, "hard": 0.20, "slide": 0.30}[kind]
-    t = np.arange(int(long * SR)) / SR
-    if kind == "slide":  # slow audible fall, driven hard: this one doubles as the bass
-        f = tail + 55 * np.exp(-t / 0.040) + 260 * np.exp(-t / 0.0075)
-        body = np.sin(2 * np.pi * np.cumsum(f) / SR)
-        x = np.tanh(3.2 * body * np.exp(-t / 0.22)) * 0.95
-    else:
-        f = tail + 45 * np.exp(-t / 0.013) + 330 * np.exp(-t / 0.0062)
-        body = np.sin(2 * np.pi * np.cumsum(f) / SR)
-        x = np.tanh((2.6 if kind == "hard" else 1.5) * body * np.exp(-t / (0.11 if kind == "hard" else 0.09)))
-    click = eq(np.random.default_rng(1).normal(size=len(t)), ("high", 1800), ("low", 9000)) * np.exp(-t / 0.0035)
-    return (x + (0.16 if kind != "round" else 0.08) * click) * fades(len(t), 0.0004, 0.05)
+@functools.lru_cache(None)
+def sample(name, tune=0.0, seconds=None):
+    path = f"{SONICPI}/{name}.flac" if "/" not in name else f"{KIT808}/{name}.WAV"
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, "<f4").reshape(-1, 2).astype(float)
+    x = x[np.argmax(np.abs(x).max(1) > 0.02 * np.abs(x).max()):]
+    if tune:
+        pos = np.arange(0, len(x) - 1, 2 ** (tune / 12))
+        x = np.stack([np.interp(pos, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
+    if seconds:
+        x = x[:int(seconds * SR)]
+    return x / np.abs(x).max() * fades(len(x), 0.0002, min(0.02, len(x) / SR / 3))[:, None]
 
 
-def clap(soft=False):
-    rng = np.random.default_rng(2)
-    t = np.arange(int(0.34 * SR)) / SR
-    out = []
-    for side in range(2):
-        n = eq(rng.normal(size=len(t)), ("high", 750), ("peak", 1400, 1.0, 6), ("low", 6000 if soft else 10000))
-        env = sum(np.exp(-np.clip(t - d, 0, None) / 0.0045) * (t >= d) for d in (0, .009 + .001 * side, .019)) * 0.7 + 0.9 * np.exp(-t / 0.075) * (t > .019)
-        out.append(n * env)
-    return np.stack(out, 1) * 0.3 * fades(len(t), 0.0003, 0.08)[:, None]
+# ====================================================================== kick and sub bass
 
 
-def snap():
-    """Dry rim/finger snap."""
-    t = np.arange(int(0.12 * SR)) / SR
-    n = np.random.default_rng(3).normal(size=len(t))
-    x = 0.6 * np.sin(2 * np.pi * 1720 * t) * np.exp(-t / 0.009) + 0.4 * np.sin(2 * np.pi * 860 * t) * np.exp(-t / 0.014)
-    return (x + 0.5 * eq(n, ("high", 2200), ("low", 9000)) * np.exp(-t / 0.018)) * fades(len(t), 0.0003, 0.03)
+def kick(tail=37.0, fall=0.013, length=0.20, drive=2.5, click=0.15):
+    """Falls from a click to a deep tail. A slow fall (0.04) makes the kick sing like a bass."""
+    t = np.arange(int(length * SR)) / SR
+    f = tail + (45 if fall < .02 else 62) * np.exp(-t / fall) + 330 * np.exp(-t / 0.0062)
+    x = np.tanh(drive * np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / (length * .6)))
+    top = eq(np.random.default_rng(1).normal(size=len(t)), ("high", 1800), ("low", 9000)) * np.exp(-t / 0.0035)
+    return (x + click * top) * fades(len(t), 0.0004, 0.04)
 
 
-def hat(ring=0.022, seed=4):
-    t = np.arange(int(min(0.4, ring * 8) * SR)) / SR
-    metal = sum(np.sign(np.sin(2 * np.pi * f * t)) for f in (3170, 4210, 5330, 6470, 7930, 9110)) / 6
-    n = np.random.default_rng(seed).normal(size=len(t))
-    return eq(0.5 * metal + 0.6 * n, ("high", 7200), ("high", 6000)) * np.exp(-t / ring) * fades(len(t), 0.0003, 0.02)
-
-
-def tom(p=45):
-    """Short tuned knock around 110 Hz that doubles the off-beat kicks."""
-    t = np.arange(int(0.2 * SR)) / SR
-    f = hz(p) * (1 + 1.4 * np.exp(-t / 0.012))
-    return np.tanh(2 * np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / 0.10)) * fades(len(t), 0.001, 0.05)
-
-
-def crash(seconds=2.2):
-    t = np.arange(int(seconds * SR)) / SR
-    n = np.random.default_rng(5).normal(size=(len(t), 2))
-    return eq(n, ("high", 3200), ("low", 12000)) * (np.exp(-t / 0.5) * fades(len(t), 0.002, 0.3))[:, None] * 0.5
-
-
-def sub(song, notes, grit=0.25, late=0.0, glide=0.03, fade=0.02):
-    """808: nearly a sine. notes: (start sample, end sample, pitch, slide in semitones at the end)."""
+def sub(song, notes, drive=1.6, grit=0.3, decay=1.8, glide=0.03):
+    """808 bass. notes: (start sample, end sample, pitch, slide in semitones at the end)."""
     curve, level, now, before = np.full(song.total, 36.0), np.zeros(song.total), None, 0
     for s, e, p, slide in sorted(notes):
-        s += int(late * SR)
-        if s - before > 0.09 * SR: now = None  # after a rest it starts on its own pitch
+        if s - before > 0.09 * SR: now = None
+        n = min(e, song.total) - s
         before = e
-        n = e - s
         if n < 400: continue
         t = np.arange(n) / SR
         c = p + ((now if now is not None else p) - p) * np.exp(-t / glide)
         if slide: c = c + slide * np.clip((t - t[-1] * .45) / (t[-1] * .4), 0, 1) ** 1.5
-        curve[s:e], curve[e:], now = c, c[-1], p
-        level[s:e] = np.clip(t / 0.004, 0, 1) * np.exp(-t / 1.6) * np.clip((t[-1] - t) / fade, 0, 1)
-    x = np.sin(2 * np.pi * np.cumsum(hz(curve)) / SR) * level
-    return np.tanh(1.5 * x) + grit * eq(np.tanh(6 * x) , ("high", 90), ("low", 900))
-
-
-# ====================================================================== synths
-
-
-def saw(freq, start=0.0):
-    """Saw with a moving pitch, smoothed at the jump so it doesn't alias."""
-    dt = freq / SR
-    ph = (np.cumsum(dt) + start) % 1
-    w = 2 * ph - 1
-    a, b = ph < dt, ph > 1 - dt
-    w[a] -= 2 * ph[a] / dt[a] - (ph[a] / dt[a]) ** 2 - 1
-    w[b] -= ((ph[b] - 1) / dt[b]) ** 2 + 2 * (ph[b] - 1) / dt[b] + 1
-    return w
-
-
-def pad(song, chords, seed, wow=0.22, rate=1.8, bright=1800, attack=0.05, release=0.18, voices=4, spread=0.10):
-    """Held detuned chords that waver together, like a stretched old sample. chords: (start, end, pitches, level)."""
-    rng, out = np.random.default_rng(seed), song.empty()
-    t_all = np.arange(song.total) / SR
-    cycles = max(1, round(rate * song.loop / SR))  # a whole number per loop keeps the seam clean
-    waver = wow * np.sin(2 * np.pi * cycles * t_all / (song.loop / SR)) * (0.8 + 0.2 * np.sin(2 * np.pi * 7 * t_all / (song.loop / SR)))
-    for s, e, pitches, level in chords:
-        n = min(e - s + int(release * SR), song.total - s)
-        env = fades(n, attack, release) * level
-        for i, p in enumerate(pitches):
-            for k in range(voices):
-                det = spread * (k - (voices - 1) / 2) / ((voices - 1) / 2) + rng.normal(0, .01)
-                x = saw(hz(p + det + waver[s:s + n]), rng.random())
-                out[s:s + n] += pan(x * env, 0.85 * (k - (voices - 1) / 2) / ((voices - 1) / 2) * (1 if i % 2 else -1)) / voices
-    return eq(out, ("high", 140), ("low", bright), ("low", bright * 1.7))
-
-
-def whistle(song, notes, breath=0.03, octave=0.12):
-    """A pure lead that slides up into its notes. notes: (start, end, pitch, scoop in semitones)."""
-    out = song.empty(False)
-    rng = np.random.default_rng(9)
-    for s, e, p, scoop in notes:
-        n = min(e - s + int(0.05 * SR), song.total - s)
-        t = np.arange(n) / SR
-        c = p - scoop * (1 - np.clip((t - 0.05) / 0.055, 0, 1) ** 1.3) if scoop else np.full(n, float(p))
-        c = c + 0.12 * np.clip((t - .25) / .2, 0, 1) * np.sin(2 * np.pi * 5.4 * t)
-        ph = 2 * np.pi * np.cumsum(hz(c)) / SR
-        x = np.sin(ph) + octave * np.sin(2 * ph) + 0.05 * np.sin(3 * ph)
-        x += breath * eq(rng.normal(size=n), ("high", 2500), ("low", 8000))
-        out[s:s + n] += x * fades(n, 0.008, 0.06) * (0.75 + 0.25 * np.exp(-t / 0.12))
-    return out
-
-
-def bell(p, seconds=0.9, index=1.6, ratio=3.0):
-    """Soft FM pluck between a bell and a toy piano."""
-    t = np.arange(int(seconds * SR)) / SR
-    f = float(hz(p))
-    m = np.sin(2 * np.pi * f * ratio * t) * index * np.exp(-t / 0.06)
-    x = np.sin(2 * np.pi * f * t + m) + 0.35 * np.sin(2 * np.pi * 2 * f * t) * np.exp(-t / 0.12)
-    return x * np.exp(-t / (seconds * .3)) * fades(len(t), 0.0015, 0.1)
-
-
-def buzz(song, notes, glide=0.018, cut=2600, q=1.4):
-    """Hard synth lead: stacked saws and a square through a filter that snaps open on every note."""
-    curve, level, opened, now = np.full(song.total, 60.0), np.zeros(song.total), np.zeros(song.total), None
-    for s, e, p, bend in sorted(notes):
-        n = min(e, song.total) - s
-        t = np.arange(n) / SR
-        c = p + ((now if now is not None else p) - p) * np.exp(-t / glide)
-        if bend: c = c + bend * np.clip((t - t[-1] * .35) / (t[-1] * .5), 0, 1) ** 2
         curve[s:s + n], curve[s + n:], now = c, c[-1], p
-        level[s:s + n] = fades(n, 0.002, 0.02) * (0.7 + 0.3 * np.exp(-t / 0.08))
-        opened[s:s + n] = np.exp(-t / 0.10)
-    out = song.empty()
-    for k, det in enumerate((-0.16, -0.06, 0.05, 0.15)):
-        out += pan(saw(hz(curve + det), .23 * k) * level, (-.8, -.3, .3, .8)[k])
-    square = np.tanh(6 * np.sin(2 * np.pi * np.cumsum(hz(curve - 12)) / SR)) * level
-    out += 0.5 * pan(square, 0)
-    dark, light = eq(out, ("low", cut * .55, q)), eq(out, ("low", cut * 2.2, q))
-    mix = signal.sosfiltfilt(rk.biquad("low", 60)[None], opened)[:, None].clip(0, 1)
-    return np.tanh(0.9 * (dark * (1 - mix) + light * mix))
+        level[s:s + n] = np.clip(t / 0.004, 0, 1) * np.exp(-t / decay) * np.clip((t[-1] - t) / 0.014, 0, 1)
+    x = np.sin(2 * np.pi * np.cumsum(hz(curve)) / SR) * level
+    x = np.tanh(drive * x) + grit * eq(np.tanh(7 * x), ("high", 95), ("low", 1100))
+    return np.stack([x, x], 1)
 
 
-# ====================================================================== the voice
-# throat resonances in Hz for each vowel
-VOWELS = {"a": (760, 1180, 2550), "e": (560, 1850, 2600), "i": (330, 2350, 3050), "o": (560, 900, 2500), "u": (350, 900, 2350),
-          "A": (690, 1720, 2520), "@": (520, 1450, 2500), "m": (260, 1100, 2200)}
-WIDTHS = np.array([75.0, 95.0, 140.0, 220.0, 300.0])
+# ====================================================================== the synthesizer
 
 
-@njit(cache=True, fastmath=True)
-def throat(x, formants, widths, hop):
-    """Five resonators in a row whose centres move, as the mouth changes shape."""
-    y1, y2, out = np.zeros(5), np.zeros(5), np.empty(len(x))
-    a, b, c = np.zeros(5), np.zeros(5), np.zeros(5)
-    for i in range(len(x)):
-        if i % hop == 0:
-            k = i // hop
-            for j in range(5):
-                r = np.exp(-np.pi * widths[j] / 44100)
-                c[j] = -r * r
-                b[j] = 2 * r * np.cos(2 * np.pi * formants[k, j] / 44100)
-                a[j] = 1 - b[j] - c[j]
-        v = x[i]
-        for j in range(5):
-            v = a[j] * v + b[j] * y1[j] + c[j] * y2[j]
-            y2[j], y1[j] = y1[j], v
-        out[i] = v
+def wave(harmonics):
+    """One cycle built from overtone strengths, as a wavetable Vital can load."""
+    t = np.arange(2048) / 2048
+    x = sum(a * np.sin(2 * np.pi * (h + 1) * t) for h, a in enumerate(harmonics) if a)
+    return base64.b64encode((x / np.abs(x).max()).astype("<f4").tobytes()).decode()
+
+
+SAW = [1 / h for h in range(1, 400)]
+SQUARE = [1 / h if h % 2 else 0 for h in range(1, 400)]
+WAVES = {"saw": SAW, "square": SQUARE, "sine": [1], "glass": [1, .10, .05, .05, 0, .02], "keys": [1, .55, .10, .22, .05, .02, .06, .03],
+         "reed": [1, .15, .55, .12, .30, .08, .14, .04, .08, .02, .05], "warm": [1, .6, .35, .2, .12, .08, .05, .03]}
+
+
+class Patch:
+    """A Vital preset written as settings; notes are rendered once and reused."""
+
+    def __init__(self, waves, **settings):
+        self.synth = vita.Synth()
+        self.synth.set_sample_rate(SR)
+        state = json.loads(self.synth.to_json())
+        for i, name in enumerate(waves):
+            state["settings"]["wavetables"][i]["groups"][0]["components"][0]["keyframes"][0]["wave_data"] = wave(WAVES[name])
+        self.synth.load_json(json.dumps(state))
+        controls, base = self.synth.get_controls(), {}
+        for i in range(len(waves)):
+            base[f"osc_{i + 1}_on"] = 1
+            base[f"osc_{i + 1}_level"] = 0.6
+        for link in settings.pop("links", ()):  # (source, destination, amount)
+            assert self.synth.connect_modulation(link[0], link[1])
+            n = sum(1 for k in base if k.startswith("modulation_")) + 1
+            base[f"modulation_{n}_amount"] = link[2]
+        for k, v in {**base, **settings}.items():
+            controls[k].set(v)
+        self.tail = settings.get("env_1_release", .55) ** 4 + .12
+        self.cache = {}
+
+    def note(self, pitch, seconds, vel=.8):
+        key = pitch, round(seconds, 3), vel
+        if key not in self.cache:
+            x = np.array(self.synth.render(int(pitch), vel, float(seconds), float(seconds + self.tail)), float).T
+            x[-600:] *= np.linspace(1, 0, 600)[:, None]
+            self.cache[key] = x
+        return self.cache[key]
+
+
+def env(attack, decay, sustain, release, n=1):
+    """Vital keeps times as their fourth root."""
+    return {f"env_{n}_attack": attack ** .25, f"env_{n}_decay": decay ** .25, f"env_{n}_sustain": sustain, f"env_{n}_release": release ** .25}
+
+
+def unison(osc, voices, detune, spread=1.0, level=0.6, transpose=0):
+    return {f"osc_{osc}_unison_voices": voices, f"osc_{osc}_unison_detune": detune, f"osc_{osc}_stereo_spread": spread, f"osc_{osc}_level": level, f"osc_{osc}_transpose": transpose}
+
+
+def lowpass(cutoff_hz, resonance=.2, style=1, model=0, drive=0, track=.4):
+    return {"filter_1_on": 1, "filter_1_cutoff": float(69 + 12 * np.log2(cutoff_hz / 440)), "filter_1_resonance": resonance, "filter_1_style": style,
+            "filter_1_model": model, "filter_1_drive": drive, "filter_1_keytrack": track}
+
+
+def patch(name):
+    if name == "glass":  # the clean sliding lead
+        return Patch(["glass", "sine"], **env(.004, .9, .55, .12), **unison(1, 1, 0, 0, .7), **unison(2, 1, 0, 0, .12, 12))
+    if name == "keys":  # soft electric piano
+        return Patch(["keys", "sine"], **env(.003, 1.6, .25, .25), **unison(1, 2, 2.0, .7, .6), **unison(2, 1, 0, 0, .3, -12), **lowpass(1700), **env(.002, .5, .15, .2, 2),
+                     links=[("env_2", "filter_1_cutoff", .22)])
+    if name == "haze":  # held chords with a soft top
+        return Patch(["saw", "warm"], **env(.05, 1, 1, .20), **unison(1, 7, 2.6, 1, .38), **unison(2, 3, 1.6, .5, .55), **lowpass(1900, .1),
+                     chorus_on=1, chorus_dry_wet=.35)
+    if name == "dark":  # still, glassy bed
+        return Patch(["warm", "reed"], **env(.04, 1, 1, .15), **unison(1, 5, 2.2, 1, .6), **unison(2, 3, 1.8, .8, .25), **lowpass(2600, .1), chorus_on=1, chorus_dry_wet=.3)
+    if name == "cry":  # bright sustained lead in three octaves
+        return Patch(["saw", "saw", "square"], **env(.012, .5, .8, .10), **unison(1, 5, 1.9, .55, .5), **unison(2, 5, 2.2, .7, .34, 12), **unison(3, 1, 0, 0, .28, -12),
+                     **lowpass(3400, .12, drive=4), **env(.004, .35, .35, .2, 2), links=[("env_2", "filter_1_cutoff", .16)],
+                     distortion_on=1, distortion_type=0, distortion_drive=7, distortion_mix=.6)
+    if name == "stab":  # short sharp lead
+        return Patch(["saw", "square"], **env(.001, .28, .35, .06), **unison(1, 7, 2.8, .9, .55), **unison(2, 1, 0, 0, .35, -12), **lowpass(1900, .38, drive=6, model=1),
+                     **env(.001, .16, .10, .08, 2), links=[("env_2", "filter_1_cutoff", .42)], distortion_on=1, distortion_type=0, distortion_drive=9, distortion_mix=.7)
+    if name == "pluck":
+        return Patch(["saw", "sine"], **env(.001, .30, 0, .20), **unison(1, 3, 1.8, .8, .5), **unison(2, 1, 0, 0, .5), **lowpass(1000, .25), **env(.001, .12, 0, .1, 2),
+                     links=[("env_2", "filter_1_cutoff", .40)])
+    if name == "reed":  # hollow second lead, between a flute and an old organ
+        return Patch(["reed", "sine"], **env(.02, .6, .75, .14), **unison(1, 2, 1.4, .5, .55), **unison(2, 1, 0, 0, .4), **lowpass(2200, .1), chorus_on=1, chorus_dry_wet=.2)
+    raise KeyError(name)
+
+
+def warp(x, offset):
+    """Replays a recording with a pitch curve (semitones per sample)."""
+    pos = np.concatenate([[0], np.cumsum(2 ** (offset / 12))])[:len(offset)]
+    pos = pos[pos < len(x) - 1]
+    k = pos.astype(int)
+    u = (pos - k)[:, None]
+    return x[k] * (1 - u) + x[k + 1] * u
+
+
+def line(song, sound, notes, glide=0.0, wow=0.0, vel=.8):
+    """One instrument playing a tune. notes: (start, end, pitch, scoop); glide: seconds to slide from a joined note."""
+    out, last, end = song.empty(), None, -9e9
+    turns = max(1, round(5.2 * song.loop / SR))
+    for s, e, p, scoop in sorted(notes):
+        joined = glide and last is not None and s - end < 0.03 * SR
+        bend = (last - p) if joined else -scoop
+        x = sound.note(p, (e - s) / SR * (1.25 if bend else 1.02), vel)
+        n = min(len(x), int(e - s + sound.tail * SR))
+        t = np.arange(n) / SR
+        curve = np.zeros(n)
+        if bend: curve += bend * (np.exp(-t / max(glide, .01)) if joined else 1 - np.clip((t - .03) / .07, 0, 1) ** 1.4)
+        if wow: curve += wow * np.clip((t - .18) / .2, 0, 1) * np.sin(2 * np.pi * turns * (s + np.arange(n)) / song.loop)
+        y = warp(x, curve) if bend or wow else x[:n].copy()
+        gate = int(e - s)
+        if len(y) > gate:  # let go when the written note ends, even after stretching
+            y[gate:] *= np.exp(-np.arange(len(y) - gate) / SR / .05)[:, None]
+        y *= fades(len(y), .002, .01)[:, None]
+        song.put(out, y, s)
+        last, end = p, e
     return out
 
 
-def sing(song, notes, seed=1, size=1.0, tune=0.016, breath=0.035, detune=0.0, vibrato=0.18):
-    """One singer. notes: (start, end, pitch, syllable).
-
-    A syllable is a consonant (h s t d n w y l k, or none) and one or two vowels it moves through;
-    '<' in front slides up into the note, '>' at the end lets it fall. size: >1 = smaller throat."""
-    rng = np.random.default_rng(seed)
-    HOP, n = 64, song.total
-    pitch, voiced, noise, hiss = np.full(n, 60.0), np.zeros(n), np.zeros(n), np.zeros(n)
-    keys, now, before = [(0, VOWELS["@"])], None, -9e9
-    for s, e, p, text in sorted(notes):
-        s = max(0, s + int(rng.normal(0, 0.004) * SR))
-        e = min(e, n)
-        scoop, fall = text.startswith("<"), text.endswith(">")
-        text = text.strip("<>")
-        cons, vow = (text[0], text[1:]) if text[0] in "hstdnwylk" else ("", text)
-        m, t = e - s, np.arange(e - s) / SR
-        if m < 600: continue
-        tied = s - before < 0.03 * SR and not cons
-        start = now if now is not None and s - before < 0.12 * SR else p - (0 if tied else 0.6)
-        c = p + (start - p) * np.exp(-t / tune)  # snaps to the note, the way pitch correction does
-        if scoop: c = c - 3.0 * np.exp(-t / 0.05)
-        c = c + vibrato * np.clip((t - 0.28) / 0.25, 0, 1) * np.sin(2 * np.pi * 5.3 * t + rng.uniform(0, 6))
-        if fall: c = c - 7 * np.clip((t - t[-1] * .5) / (t[-1] * .5), 0, 1) ** 1.6
-        pitch[s:e], pitch[e:], now = c + detune + rng.normal(0, .02), c[-1] + detune, p
-        gap = {"": 0.0, "h": 0.045, "s": 0.075, "t": 0.03, "k": 0.032, "d": 0.018}.get(cons, 0.0)
-        env = np.clip((t - gap) / (0.004 if tied else 0.014), 0, 1) * np.clip((t[-1] - t) / 0.035, 0, 1) * (0.86 + 0.14 * np.exp(-t / .1))
-        if cons in "nml" and cons: env *= 0.45 + 0.55 * np.clip((t - .04) / .03, 0, 1)
-        if fall: env *= np.clip(1.6 * (1 - t / t[-1]), 0, 1)
-        voiced[s:e] = env
-        noise[s:e] += breath * env
-        if cons == "h": noise[s:e] += 0.30 * np.exp(-((t - .03) / .022) ** 2)
-        if cons == "s": hiss[s:e] += 0.22 * np.exp(-((t - .04) / .026) ** 2)
-        if cons in ("t", "k", "d"): hiss[s:e] += (0.34 if cons != "d" else .14) * np.exp(-np.clip(t - .006, 0, None) / 0.009) * (t > .006)
-        lead = {"w": "u", "y": "i", "n": "m", "l": "@"}.get(cons)
-        a = VOWELS[vow[0]]
-        if lead:
-            keys += [(s, VOWELS[lead]), (s + int(.03 * SR), VOWELS[lead])]
-        keys += [(s + int((.075 if lead else .012) * SR), a), (s + int(m * .55), a)]
-        if len(vow) > 1: keys.append((s + int(m * .82), VOWELS[vow[1]]))
-        before = e
-    keys.sort(key=lambda k: k[0])
-    grid = np.arange(0, n + HOP, HOP)
-    F = np.stack([np.interp(grid, [k[0] for k in keys], [k[1][j] for k in keys]) for j in range(3)] + [np.full(len(grid), 3500.0), np.full(len(grid), 4400.0)], 1) * size
-    f0 = hz(pitch)
-    F[:, 0] = np.maximum(F[:, 0], 1.03 * f0[np.minimum(grid, n - 1)])  # singers open their mouth on high notes
-    F[:, 1] = np.maximum(F[:, 1], F[:, 0] + 250)
-    source = eq(saw(f0, rng.random()), ("low", 7000, 0.6)) * voiced
-    air = rng.normal(size=n)
-    x = throat(source + air * noise * 1.6, F, WIDTHS, HOP)
-    x = eq(x, ("peak", 3200, 0.6, 10), ("high", 150))
-    return x + eq(air, ("high", 4800), ("low", 11000)) * hiss * 0.5
+def chords(song, sound, blocks, vel=.7, strum=0.0):
+    """blocks: (start, end, pitches, loudness)."""
+    out = song.empty()
+    for s, e, pitches, loud in blocks:
+        for i, p in enumerate(pitches):
+            song.put(out, sound.note(p, (e - s) / SR, vel), s + int(i * strum * SR), loud)
+    return out
 
 
-def vocal(song, notes, seed=1, size=1.0, harmony=(), octave=0.0, width=0.6, drive=2.2, shine=0.16, **how):
-    """A finished lead vocal: main take, two doubles left and right, optional harmonies.
-
-    harmony: functions that turn a (start sample, pitch) into another pitch."""
-    main = sing(song, notes, seed, size, **how)
-    out = pan(main, 0)
-    for k, side in ((1, -width), (2, width)):
-        double = [(s + int(.011 * k * SR), e, p, t) for s, e, p, t in notes]
-        out += 0.42 * pan(sing(song, double, seed + 10 * k, size * (1 + .02 * k), detune=.07 * (-1) ** k, **how), side)
-    for k, f in enumerate(harmony):
-        part = [(s, e, f(s, p), t) for s, e, p, t in notes]
-        for side in (-1, 1):
-            out += 0.40 * pan(sing(song, part, seed + 50 + 7 * k + side, size, detune=.05 * side, **how), side * (.45 + .3 * k))
-    if octave:
-        out += octave * pan(sing(song, [(s, e, p - 12, t) for s, e, p, t in notes], seed + 90, size * .96, **how), 0)
-    out /= np.percentile(np.abs(out[np.abs(out) > 1e-4]), 98)
-    out = rk.squash(np.tanh(drive * out) / drive, 0.12, 3, 0.01, 0.0004)
-    # the airy top of a close, bright vocal recording
-    return out + shine * eq(np.tanh(7 * eq(out, ("high", 2300))), ("high", 5200), ("high", 4200), ("low", 13000))
+# ====================================================================== effects and mixing
 
 
-# ====================================================================== mixing
+def fx(x, *plugins):
+    return pb.Pedalboard(list(plugins))(x.T.astype("f4"), SR).T.astype(float)
 
 
-def duck(song, x, hits, depth, hold=0.09, back=0.10):
-    """Pushes a part down whenever a kick lands. hits: sample positions."""
+def hall(x, size=.7, amount=.3, damping=.5):
+    tail = fx(eq(x, ("high", 260)), pb.Reverb(room_size=size, damping=damping, wet_level=1, dry_level=0, width=1))
+    return x + amount * tail
+
+
+def echo(x, song, steps=3, amount=.3, repeats=.4):
+    late = fx(eq(x, ("high", 350), ("low", 4500)), pb.Delay(delay_seconds=steps * song.step, feedback=repeats, mix=1.0))
+    return x + amount * late
+
+
+def worn(x, song, depth=.0012, rate=.8):
+    """Slow tape-like pitch drift over a whole part."""
+    turns = max(1, round(rate * song.loop / SR))
+    t = np.arange(len(x))
+    pos = np.clip(t - SR * depth * (1 + np.sin(2 * np.pi * turns * t / song.loop)), 0, len(x) - 1)
+    return np.stack([np.interp(pos, t, x[:, c]) for c in (0, 1)], 1)
+
+
+def filtered(x, song, points):
+    """Low-pass that opens and closes. points: (sample, cutoff in Hz)."""
+    where, cut = zip(*points)
+    curve = np.interp(np.arange(len(x)), where, np.log2(cut))
+    layers = [250, 500, 1000, 2000, 4000, 8000]
+    done = [eq(x, ("low", c), ("low", c)) for c in layers] + [x]
+    place = np.clip(curve - np.log2(250), 0, len(layers))
+    out = np.zeros_like(x)
+    for i, y in enumerate(done):
+        out += y * np.clip(1 - np.abs(place - i), 0, 1)[:, None]
+    return out
+
+
+def duck(song, x, hits, depth, hold=0.08, back=0.13):
+    """Pushes a part down whenever a kick lands."""
     t = np.arange(int((hold + back) * SR)) / SR
-    dip = 1 - depth * np.clip((hold + back - t) / back, 0, 1)
-    gain = np.ones(len(x))
+    dip, gain = 1 - depth * np.clip((hold + back - t) / back, 0, 1), np.ones(len(x))
     for s in hits:
-        s %= song.loop
         n = min(len(dip), len(x) - s)
         gain[s:s + n] = np.minimum(gain[s:s + n], dip[:n])
-    gain = signal.sosfiltfilt(rk.biquad("low", 90)[None], gain)
-    return x * (gain[:, None] if x.ndim > 1 else gain)
+    return x * signal.sosfiltfilt(rk.biquad("low", 90)[None], gain)[:, None]
 
 
 def tone(x, gains):
@@ -325,3 +284,11 @@ def tone(x, gains):
     f = np.fft.rfftfreq(len(x), 1 / SR)
     curve = np.interp(np.log2(np.maximum(f, 20)), np.log2([40, 90, 180, 370, 750, 1500, 3000, 6000, 12000]), gains)
     return np.fft.irfft(np.fft.rfft(x, axis=0) * (10 ** (curve / 20))[:, None], len(x), axis=0)
+
+
+def clip(x, drive):
+    """Loud the way the references are: pushed into a rounded ceiling (at 4x rate, so it stays clean)."""
+    lap = np.concatenate([x[-SR // 4:], x, x[:SR // 4]])
+    y = signal.resample_poly(lap * drive, 4, 1)
+    y = signal.resample_poly(np.tanh(y * (1 + .12 * y * y)), 1, 4)
+    return y[SR // 4:SR // 4 + len(x)]
