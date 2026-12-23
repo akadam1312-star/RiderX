@@ -14,9 +14,11 @@ local InfiniteShow = require(ReplicatedStorage.Shared.InfiniteShow)
 local Look = require("./Look")
 local Motion = require("./Motion")
 local Payout = require("./Payout")
+local RankUi = require("./RankUi")
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
+local Types = require(ReplicatedStorage.Shared.Types)
 local World = require("./World")
 
 local InfiniteEndUi = {}
@@ -26,6 +28,9 @@ local UNLIT = Color3.fromRGB(22, 48, 54)
 local UNLIT_GOLD = Color3.fromRGB(72, 58, 26) -- past the old high score
 local REV_NOTES = 8 -- plucks up the scale as the dial climbs
 local NOTICE_AT = UDim2.fromScale(0.5, 0.11) -- a level up shows above the dial
+local NOTICE_UNDER = UDim2.fromScale(0.5, 0.725) -- or under it, when your rank is up there
+local REASON_Y = 0.055 -- how the run ended
+local REASON_UNDER = 0.948
 local WAVE = 0.5 -- times a second the light runs round a gold dial
 
 type Card = { frame: Frame, value: TextLabel, caption: TextLabel, lift: TextLabel }
@@ -46,12 +51,14 @@ type Parts = {
 	hint: TextLabel,
 	cards: { Card },
 	payout: Payout.Payout,
+	rank: RankUi.Plate, -- your place on the leaderboard, across the top
 	shake: (number) -> (),
 }
 
 local parts: Parts? = nil
 local connection: RBXScriptConnection? = nil
 local plan: InfiniteShow.Plan? = nil
+local standing: Types.Standing? = nil
 local clock = 0
 local nextBeat = 1
 local notesPlayed = 0
@@ -166,7 +173,7 @@ function InfiniteEndUi.build(hud: Hud.Hud, shake: (number) -> ())
 	local status = Payout.text(holder, "Status", 0.5, 0.058, 3)
 	status.Position = UDim2.fromScale(0.5, 0.665)
 	local reason = Payout.text(holder, "Reason", 0.6, 0.034, 3)
-	reason.Position = UDim2.fromScale(0.5, 0.055)
+	reason.Position = UDim2.fromScale(0.5, REASON_Y)
 	local hint = Payout.text(holder, "Hint", 0.6, 0.036, 3)
 	hint.Position = UDim2.fromScale(0.5, 0.905)
 
@@ -195,6 +202,7 @@ function InfiniteEndUi.build(hud: Hud.Hud, shake: (number) -> ())
 		hint = hint,
 		cards = cards,
 		payout = Payout.build(hud, holder),
+		rank = RankUi.build(holder, UDim2.fromScale(0.52, 0.135), UDim2.fromScale(0.5, 0.08), 4),
 		shake = shake,
 	}
 end
@@ -285,6 +293,10 @@ local function turnGold(p: Parts)
 	p.status.TextTransparency = 0
 end
 
+local function placeNotice(p: Parts)
+	p.hud.notice.Position = if standing then NOTICE_UNDER else NOTICE_AT
+end
+
 local function onBeat(p: Parts, show: InfiniteShow.Plan, beat: InfiniteShow.Beat)
 	if beat.kind == "open" then
 		Hud.hideMessage(p.hud)
@@ -325,12 +337,15 @@ local function onBeat(p: Parts, show: InfiniteShow.Plan, beat: InfiniteShow.Beat
 			Motion.pop(p.status, 1.5)
 		end
 	elseif beat.kind == "hint" then
+		if standing then
+			RankUi.show(p.rank, standing)
+		end
 		fadeIn(p.hint)
 		Motion.slideIn(p.hint, UDim2.fromScale(0, 0.03))
 	elseif beat.kind == "xp" or beat.kind == "shard" then
 		Payout.land(p.payout, beat.kind, beat.n)
 		if beat.kind == "xp" then
-			p.hud.notice.Position = NOTICE_AT
+			placeNotice(p)
 		end
 	end
 end
@@ -350,6 +365,7 @@ function InfiniteEndUi.clear()
 	end
 	stop()
 	Payout.hide(p.payout)
+	RankUi.hide(p.rank)
 	Hud.release(p.hud, "xp")
 	Hud.release(p.hud, "shards")
 	if not plan then
@@ -370,16 +386,20 @@ function InfiniteEndUi.clear()
 	Hud.setRunHud(p.hud, true)
 end
 
--- Show the end of an infinite run. `reason` is how it ended, `hint` what a click does.
-function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: string)
+-- Show the end of an infinite run. `reason` is how it ended, `hint` what a click does,
+-- `place` where it puts you on the leaderboard (nil if that isn't known).
+function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: string, place: Types.Standing?)
 	local p = parts
 	if not p then
 		return
 	end
 	stop()
 	Payout.hide(p.payout)
+	RankUi.hide(p.rank)
 	local show = InfiniteShow.plan(input)
 	plan = show
+	standing = place
+	p.reason.Position = UDim2.fromScale(0.5, if place then REASON_UNDER else REASON_Y)
 	clock = 0
 	nextBeat = 1
 	notesPlayed = 0
@@ -423,7 +443,10 @@ function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: str
 		end
 		draw(p, show, clock)
 		Payout.now(p.payout)
-		p.hud.notice.Position = NOTICE_AT
+		placeNotice(p)
+		if standing then
+			RankUi.set(p.rank, standing)
+		end
 		return
 	end
 

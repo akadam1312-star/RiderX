@@ -17,6 +17,8 @@ local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
+local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
+local Leaderboards = require("./Leaderboards")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Profiles = require("./Profiles")
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -159,6 +161,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local score = Infinite.score(s, layout)
 		local before = Profiles.get(player)
 		local previousBest = if before then before.bestInfinite else 0
+		local standing = Leaderboards.finish(player, Leaderboard.INFINITE, score)
 		local isBest = Profiles.submitInfinite(player, score)
 		local gained = bankInfinite(player, run)
 		local p = Profiles.get(player)
@@ -172,6 +175,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			shardsGained = gained,
 			xpGained = xpGained,
 			infinite = Infinite.breakdown(s, layout, previousBest),
+			standing = standing,
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)
 		Remotes.RunResult:FireClient(player, run.id, result)
@@ -201,6 +205,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		-- Stars from this run's score and time; a better rating pays the shard difference.
 		local rate = Stars.rate(run.levelId, s.score, ticks)
 		local starsAfter, starShards = 0, 0
+		local standing: Types.Standing? = nil
 		if run.daily == nil then
 			local starsBefore, starsNow = Profiles.submitStars(player, run.levelId, rate.stars)
 			starsAfter = starsNow
@@ -208,6 +213,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		elseif run.daily == "open" then
 			local _, bestStars, paid = Profiles.submitDaily(player, run.levelId, rate.stars)
 			starsAfter, starShards = bestStars, paid
+			standing = Leaderboards.finish(player, run.levelId, Leaderboard.dailyValue(rate.rating, ticks))
 		else
 			starsAfter = rate.stars -- a debug try: rated, but not saved or paid
 		end
@@ -226,6 +232,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			starShards = starShards,
 			timeBonus = rate.timeBonus,
 			rating = rate.rating,
+			standing = standing,
 		}
 		if gained > 0 or run.daily == "open" then -- the one sent with the XP was before these
 			ShopService.sendProfile(player)
@@ -289,6 +296,13 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 	local daily: ("open" | "debug")? = nil
 	if DailyLevels.parse(levelId) then
 		daily = if DailyLevels.isOpen(levelId, workspace:GetServerTimeNow()) then "open" else "debug"
+	end
+
+	-- Know your place on its leaderboard by the time the run ends.
+	if isInfinite then
+		Leaderboards.prepare(player, Leaderboard.INFINITE)
+	elseif daily == "open" then
+		Leaderboards.prepare(player, levelId)
 	end
 
 	local runId = d.nextRunId

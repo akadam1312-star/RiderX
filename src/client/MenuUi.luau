@@ -68,6 +68,7 @@ local RIDE_HUD = {
 	"AchievementsButton",
 	"InventoryButton",
 	"ChallengesButton",
+	"LeaderboardButton",
 	"MenuButton",
 }
 -- These sweep in one after another when a ride starts.
@@ -80,12 +81,14 @@ local TOP_BUTTONS = {
 	"AchievementsButton",
 	"InventoryButton",
 	"ChallengesButton",
+	"LeaderboardButton",
 }
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Menu entries that just open an existing panel, by the panel's name.
 local PANEL_BUTTONS = {
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel" },
 	{ text = "CHALLENGES", sub = "New tasks every day and week", panel = "ChallengesPanel" },
+	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel" },
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel" },
 	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel" },
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel" },

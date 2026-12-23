@@ -100,6 +100,7 @@ src/server
   Receipts       the rules for handing out a purchase exactly once (pure, tested)
   ShopService    profile on join, shop and debug requests (all validated here)
   BestTimes      personal best + ghost in a DataStore (UpdateAsync keeps the faster)
+  Leaderboards   infinite and daily level boards: rank, riders beaten, top list
   RaceService    race queue, duel invites, countdown, rider positions, standings
 src/client
   RunController  input -> prediction -> HUD/effects; rewinds on server mismatch
@@ -148,9 +149,8 @@ The headless checker can't type the giant `Enum` table, so it treats `Enum.*` as
 
 - Levels 1 to 30 are checked by a bot in the simulation, not by a person. Expect to retune gaps and hazard timing after play-testing.
 - Races and duels are within one server; no cross-server matchmaking yet.
-- An infinite mode leaderboard (high scores are saved per player only).
 - Sound and music.
 - A start countdown. A run starts as soon as a level loads.
 - Phase can be used anywhere when the meter is full. The design doc leaves "anywhere vs. set zones" open.
-- A bot that sends perfect inputs at real-time speed would still be accepted. Input-only authority can't stop that; leaderboards would need extra checks.
+- A bot that sends perfect inputs at real-time speed would still be accepted. Input-only authority can't stop that; it would also get onto the leaderboards.
 - Trademark check on the name.
