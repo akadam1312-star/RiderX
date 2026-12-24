@@ -376,7 +376,8 @@ function Hud.new(isTouch: boolean): Hud
 	-- Level picker: a LEVELS button opens a grid with one button per level.
 	local levelsButton = Instance.new("TextButton")
 	levelsButton.Name = "LevelsButton"
-	levelsButton.Size = UDim2.new(0.1, 0, 0.045, 0)
+	-- The pixels keep it big enough for a thumb on a phone.
+	levelsButton.Size = UDim2.new(0.08, 28, 0.03, 24)
 	levelsButton.Position = UDim2.fromScale(0.98, 0.145)
 	levelsButton.AnchorPoint = Vector2.new(1, 0)
 	levelsButton.BackgroundTransparency = 0.2
@@ -387,8 +388,8 @@ function Hud.new(isTouch: boolean): Hud
 	levelsButton.Parent = gui
 	Look.button(levelsButton, Theme.track)
 	local levelsPad = Instance.new("UIPadding")
-	levelsPad.PaddingTop = UDim.new(0.1, 0)
-	levelsPad.PaddingBottom = UDim.new(0.1, 0)
+	levelsPad.PaddingTop = UDim.new(0.2, 0)
+	levelsPad.PaddingBottom = UDim.new(0.2, 0)
 	levelsPad.PaddingLeft = UDim.new(0.06, 0)
 	levelsPad.PaddingRight = UDim.new(0.06, 0)
 	levelsPad.Parent = levelsButton
@@ -706,12 +707,16 @@ function Hud.showNotice(hud: Hud, text: string)
 	TweenService:Create(l, info, { TextTransparency = 1 }):Play()
 end
 
--- A small button in the top-right column, under LEVELS (row 1, 2, ...).
-function Hud.topButton(hud: Hud, name: string, text: string, row: number): TextButton
+-- From one button in the top-right column to the next.
+Hud.TOP_PITCH = UDim2.new(0, 0, 0.034, 27)
+
+-- A button in the top-right column, under LEVELS (MenuUi puts it in its row). Only for
+-- what you need while riding; everything else belongs on the main menu.
+function Hud.topButton(hud: Hud, name: string, text: string): TextButton
 	local b = hud.levelsButton:Clone() :: TextButton
 	b.Name = name
 	b.Text = text
-	b.Position = hud.levelsButton.Position + UDim2.fromScale(0, row * 0.055)
+	b.Position = hud.levelsButton.Position + Hud.TOP_PITCH
 	b.Parent = hud.gui
 	Motion.button(b)
 	Hud.skinButton(b)
@@ -842,6 +847,21 @@ function Hud.togglePanel(hud: Hud, panel: Frame)
 	else
 		Hud.openPanel(hud, panel)
 	end
+end
+
+-- A button in a panel's header that goes to the panel it shares a menu card with.
+function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, size: UDim2, pos: UDim2)
+	local b, edge = Look.newButton(panel, "Link", text, size, pos, Skin.colors().outline, false)
+	Skin.bind(function(colors)
+		Look.paint(b, colors.outline, false)
+		edge.Color = colors.outline
+	end)
+	b.Activated:Connect(function()
+		local other = hud.gui:FindFirstChild(target)
+		if other then
+			Hud.openPanel(hud, other :: Frame)
+		end
+	end)
 end
 
 -- Run `fn` each time the panel opens.

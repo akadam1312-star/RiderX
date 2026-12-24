@@ -354,12 +354,12 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 end
 
 function InventoryUi.build(hud: Hud.Hud)
-	local topButton = Hud.topButton(hud, "InventoryButton", "INVENTORY", 6)
 	local panel = Hud.panel(hud, "InventoryPanel")
 	panel.Size = UDim2.fromScale(0.68, 0.74)
 	Look.header(panel, 0.305, 0.205)
 
 	Look.text(panel, "Title", "INVENTORY", UDim2.fromScale(0.3, 0.08), UDim2.fromScale(0.03, 0.022)).FontFace = Look.TITLE
+	Hud.panelLink(hud, panel, "SHOP", "ShopPanel", UDim2.fromScale(0.13, 0.085), UDim2.fromScale(0.43, 0.02))
 	local count = Look.quiet(panel, "Count", "", UDim2.fromScale(0.42, 0.034), UDim2.fromScale(0.55, 0.045), Look.SUB)
 	count.TextXAlignment = Enum.TextXAlignment.Right
 	countLabel = count
@@ -494,9 +494,6 @@ function InventoryUi.build(hud: Hud.Hud)
 	tabPages.skins = { skinHint, skins.scroll }
 	setTab("rides")
 
-	topButton.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
-	end)
 	inventoryPanel = panel
 	Hud.onPanelOpen(panel, function()
 		applyWaiting()

@@ -1,5 +1,5 @@
 --!strict
--- Race and duel screens: a RACE button opens a panel to join the race queue or
+-- Race and duel screens: RACE on the main menu opens a panel to join the race queue or
 -- challenge someone in the server to a duel. Shows duel invites, the map select
 -- (client/MapSelectUi), the countdown and the final standings. The server runs the race; this only asks and shows.
 
@@ -323,7 +323,6 @@ end
 function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	hudRef = hud
 	callbacks = cb
-	local top = Hud.topButton(hud, "RaceButton", "RACE", 2)
 	local panel = Hud.panel(hud, "RacePanel")
 	panel.Size = UDim2.fromScale(0.4, 0.6)
 
@@ -435,9 +434,6 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	end)
 	inviteFrame = invite
 
-	top.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
-	end)
 	-- Also opened from the main menu, so fill the list whenever it shows.
 	Hud.onPanelOpen(panel, function()
 		refreshPlayers(true)
@@ -461,9 +457,10 @@ function RaceUi.goTime(): number?
 	return if racing then goAt else nil
 end
 
--- Leave the queue or the race (e.g. picking a level from the menu).
+-- Leave the race (e.g. picking a level from the menu). You stay in the queue, so you can
+-- ride while you wait for others.
 function RaceUi.leave()
-	if racing or inQueue then
+	if racing then
 		Remotes.Race:FireServer("leave")
 	end
 	if beforeGo then

@@ -33,7 +33,6 @@ local World = require("./World")
 
 export type Callbacks = {
 	play: () -> (),
-	infinite: () -> (),
 	menu: () -> (), -- the in-game MENU button
 	daily: (string) -> (), -- ride a daily level, by id
 	dailyStars: (string) -> number, -- your best stars on one
@@ -63,32 +62,24 @@ local RIDE_HUD = {
 	"PhaseButton",
 	"MenuButton",
 }
--- The column at the top right, from the top. They sweep in one after another when a ride
--- starts. `feature`: only there once it is unlocked (shared/Unlocks).
+-- The column at the top right, from the top: only what you need while riding, so nothing is
+-- in the way of a thumb. Everything else is on this menu. They sweep in one after another
+-- when a ride starts. `feature`: only there once it is unlocked (shared/Unlocks).
 local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
 	{ name = "LevelsButton", feature = "levels" },
-	{ name = "ShopButton", feature = "shop" },
-	{ name = "RaceButton", feature = "race" },
 	{ name = "DebugButton" },
-	{ name = "MusicButton" },
-	{ name = "GraphicsButton" },
-	{ name = "AchievementsButton", feature = "achievements" },
-	{ name = "InventoryButton", feature = "inventory" },
-	{ name = "ChallengesButton", feature = "challenges" },
-	{ name = "LeaderboardButton", feature = "leaderboard" },
 }
-local TOP_PITCH = 0.055 -- from one of them to the next
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
--- Menu entries that just open an existing panel, by the panel's name.
+-- Entries of the column that just open an existing panel, by the panel's name. Keep it
+-- short: they share the height, and each must stay big enough for a thumb on a phone.
 local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlocks.Feature } } = {
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel", feature = "levels" },
-	{ text = "CHALLENGES", sub = "New tasks every day and week", panel = "ChallengesPanel", feature = "challenges" },
+	{ text = "ACHIEVEMENTS", sub = "And daily and weekly challenges", panel = "AchievementsPanel", feature = "achievements" },
 	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel", feature = "race" },
-	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel", feature = "shop" },
-	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel", feature = "inventory" },
-	{ text = "ACHIEVEMENTS", sub = "Secret rides and shards", panel = "AchievementsPanel", feature = "achievements" },
 }
+-- The cards on the right, away from the column: shop, daily levels, settings.
+local RIGHT_X, RIGHT_WIDTH = 0.7, 0.265
 
 local SUB_TEXT = Look.SUB
 local STREAKS_IN, STREAKS_OUT = UDim2.fromScale(0.74, 0.5), UDim2.fromScale(0.78, 0.5)
@@ -115,6 +106,7 @@ type Card = {
 	spotShape: UIGradient,
 	reset: () -> (), -- back to its unlit, resting look
 	feature: Unlocks.Feature?, -- hidden until this is unlocked
+	place: "column" | "right" | nil, -- in the stack under PLAY, or on the right
 	tag: TextLabel?, -- "NEW", until you open it
 }
 
@@ -532,10 +524,18 @@ local function layoutTop(visible: boolean)
 			local show = has(entry.feature) and (entry.name ~= "DebugButton" or DebugUi.isAllowed())
 			b.Visible = visible and show
 			if show then
-				Motion.moveHome(b, top + UDim2.fromScale(0, row * TOP_PITCH))
+				Motion.moveHome(b, top + UDim2.new(0, 0, row * Hud.TOP_PITCH.Y.Scale, row * Hud.TOP_PITCH.Y.Offset))
 				row += 1
 			end
 		end
+	end
+end
+
+-- The + beside the shard count belongs to the shop, and isn't for while you ride.
+local function showGetShards()
+	local plus = hudRef.shards:FindFirstChild("GetShards")
+	if plus then
+		(plus :: GuiObject).Visible = opened and has("shop")
 	end
 end
 
@@ -551,6 +551,7 @@ local function setRideHud(visible: boolean)
 		end
 	end
 	layoutTop(visible)
+	showGetShards()
 end
 
 -- Small neon diamonds that drift up behind the cards.
@@ -1004,10 +1005,10 @@ function MenuUi.refreshDaily()
 	end
 end
 
--- Two cards at the bottom right, away from the column: these are courses of the day, not
--- another menu entry.
+-- Two cards on the right, away from the column: these are courses of the day, not another
+-- menu entry.
 local function buildDaily(parent: Instance)
-	local x, width = 0.7, 0.265
+	local x, width = RIGHT_X, RIGHT_WIDTH
 	local heading = quietLabel(parent, "DailyHeading", "DAILY LEVELS", Theme.text)
 	heading.FontFace = Look.NAME
 	heading.Size, heading.Position = Look.roomy(UDim2.fromScale(width * 0.6, 0.034), UDim2.fromScale(x, 0.597))
@@ -1028,6 +1029,7 @@ local function buildDaily(parent: Instance)
 		end)
 		dailyCards[i] = b
 		cards[#cards].feature = "daily"
+		cards[#cards].place = "right"
 	end
 	MenuUi.refreshDaily()
 	-- The countdown, and the new pair at midnight UTC.
@@ -1103,7 +1105,7 @@ local function layoutCards()
 			continue
 		end
 		b.Visible = has(c.feature)
-		if b.Visible and c.feature and c.feature ~= "daily" then
+		if b.Visible and c.place == "column" then
 			row += 1
 			Motion.moveHome(b, rowHome(row))
 			local index = b:FindFirstChild("Index", true) :: TextLabel?
@@ -1117,11 +1119,7 @@ local function layoutCards()
 			l.Visible = has("daily")
 		end
 	end
-	-- Buying shards belongs to the shop.
-	local plus = hudRef.shards:FindFirstChild("GetShards")
-	if plus then
-		(plus :: GuiObject).Visible = has("shop")
-	end
+	showGetShards()
 	if nextFrame then
 		nextFrame.Visible = unlocked ~= nil and Unlocks.nextStep(unlocked) ~= nil
 		nextFrame.Position = rowHome(row + 1)
@@ -1164,7 +1162,7 @@ function MenuUi.setUnlocked(features: { string }, progress: Unlocks.Progress, si
 		end
 		if opened and has(f) and not table.find(before, f) then
 			arrived += 1
-			Motion.slideIn(c.button, UDim2.fromScale(if f == "daily" then 0.1 else -0.1, 0), 0.06 * arrived)
+			Motion.slideIn(c.button, UDim2.fromScale(if c.place == "right" then 0.1 else -0.1, 0), 0.06 * arrived)
 		end
 	end
 	return new
@@ -1292,7 +1290,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	)
 
 	-- However many cards there are, they share the space down to the XP bar.
-	local pitch = 0.528 / (#PANEL_BUTTONS + 1)
+	local pitch = 0.528 / #PANEL_BUTTONS
 	local size = UDim2.fromScale(width, pitch * 0.84)
 	local function row(i: number): UDim2
 		return UDim2.fromScale(x, 0.41 + (i - 1) * pitch)
@@ -1300,27 +1298,34 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	rowHome = function(i: number): UDim2
 		return row(i) + UDim2.fromScale(size.X.Scale / 2, size.Y.Scale / 2) -- cards hang from their centre
 	end
-	local infinite = card(col, "Infinite", "INFINITE", "Endless run, beat your best", "01", size, row(1), false)
-	cards[#cards].feature = "infinite"
-	addTag(cards[#cards])
-	GlassFx.breakable(infinite)
-	infinite.Activated:Connect(function(input: InputObject)
-		launch(infinite, input, cb.infinite)
-	end)
-	for i, entry in PANEL_BUTTONS do
-		local b = card(col, entry.panel, entry.text, entry.sub, string.format("%02d", i + 1), size, row(i + 1), false)
-		cards[#cards].feature = entry.feature
-		addTag(cards[#cards])
+	local function opens(b: TextButton, panelName: string)
 		b.Activated:Connect(function()
-			local panel = hud.gui:FindFirstChild(entry.panel)
+			local panel = hud.gui:FindFirstChild(panelName)
 			if panel and opened then
 				Hud.openPanel(hud, panel :: Frame)
 			end
 		end)
 	end
+	for i, entry in PANEL_BUTTONS do
+		local b = card(col, entry.panel, entry.text, entry.sub, string.format("%02d", i), size, row(i), false)
+		cards[#cards].feature = entry.feature
+		cards[#cards].place = "column"
+		addTag(cards[#cards])
+		opens(b, entry.panel)
+	end
 	buildNext(col, size)
 
+	local shopSize, shopPos = UDim2.fromScale(RIGHT_WIDTH, 0.115), UDim2.fromScale(RIGHT_X, 0.455)
+	local shop = card(col, "ShopPanel", "SHOP / INVENTORY", "Rides, win animations, GUI skins", nil, shopSize, shopPos, false)
+	cards[#cards].feature = "shop"
+	cards[#cards].place = "right"
+	addTag(cards[#cards])
+	opens(shop, "ShopPanel")
 	buildDaily(col)
+	local settingsPos = UDim2.fromScale(RIGHT_X, 0.88)
+	local settings = card(col, "SettingsPanel", "SETTINGS", nil, nil, UDim2.fromScale(RIGHT_WIDTH, 0.085), settingsPos, false)
+	cards[#cards].place = "right"
+	opens(settings, "SettingsPanel")
 	layoutCards()
 
 	local build = quietLabel(col, "Build", Config.BUILD, SUB_TEXT)
@@ -1328,7 +1333,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	build.Size = UDim2.fromScale(0.2, 0.024)
 	build.Position = UDim2.fromScale(x, 0.962) -- clear of the XP bar
 
-	local b = card(frame, "Back", "BACK", nil, nil, UDim2.fromScale(0.16, 0.06), UDim2.fromScale(0.42, 0.9), false)
+	local b = card(frame, "Back", "BACK", nil, nil, UDim2.fromScale(0.18, 0.085), UDim2.fromScale(0.41, 0.89), false)
 	b.Visible = false
 	b.Activated:Connect(function()
 		Hud.closePanels(hud)
@@ -1395,7 +1400,8 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	menuButton.Name = "MenuButton"
 	menuButton.Text = "MENU"
 	menuButton.AnchorPoint = Vector2.zero
-	menuButton.Position = UDim2.fromScale(0.02, 0.065)
+	-- Clear of Roblox's own buttons in the top corner, which are a fixed size in pixels.
+	menuButton.Position = UDim2.new(0.02, 0, 0.03, GuiService:GetGuiInset().Y)
 	Motion.centre(menuButton)
 	menuButton.Parent = hud.gui
 	Motion.button(menuButton)
@@ -1447,17 +1453,15 @@ function MenuUi.open(playName: string)
 	columnShown = false
 	showColumn(true)
 	refreshPanels()
-	local sliding: { GuiObject } = {}
 	for _, c in cards do
 		c.reset()
-		if c.button.Name ~= "Back" then
-			table.insert(sliding, c.button)
-		end
 	end
 	layoutCards() -- also shows the last one picked, which may still be in pieces
-	for i, b in sliding do
-		local side = if table.find(dailyCards, b :: any) then 0.1 else -0.1 -- in from the edge it's on
-		Motion.slideIn(b, UDim2.fromScale(side, 0), 0.06 * i)
+	for i, c in cards do
+		if c.button.Name ~= "Back" then
+			local side = if c.place == "right" then 0.1 else -0.1 -- in from the edge it's on
+			Motion.slideIn(c.button, UDim2.fromScale(side, 0), 0.06 * i)
+		end
 	end
 	if not Motion.reduced() then
 		for _, t in loops do
@@ -1492,7 +1496,7 @@ function MenuUi.close()
 			local throw = UDim2.fromScale(x / distance * BLAST, y / distance * BLAST)
 			Motion.slideOut(c.button, throw, 0.08 * distance)
 		else
-			local side = if table.find(dailyCards, c.button) then 0.2 else -0.2
+			local side = if c.place == "right" then 0.2 else -0.2
 			Motion.slideOut(c.button, UDim2.fromScale(side, 0), 0.015 * (i - 1))
 		end
 	end

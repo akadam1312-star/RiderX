@@ -71,7 +71,7 @@ local function winLabel(kind: WinFx.Kind): string
 end
 
 function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
-	local b = Hud.topButton(hud, "DebugButton", "DEBUG", 3)
+	local b = Hud.topButton(hud, "DebugButton", "DEBUG")
 	b.Visible = false
 	button = b
 	local panel = Hud.panel(hud, "DebugPanel")
