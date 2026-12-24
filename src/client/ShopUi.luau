@@ -470,7 +470,6 @@ function ShopUi.build(hud: Hud.Hud)
 
 	-- Header: title, shard balance, GET SHARDS.
 	Look.text(panel, "Title", "SHOP", UDim2.fromScale(0.2, 0.08), UDim2.fromScale(0.03, 0.022)).FontFace = Look.TITLE
-	Hud.panelLink(hud, panel, "INVENTORY", "InventoryPanel", UDim2.fromScale(0.19, 0.085), UDim2.fromScale(0.29, 0.02))
 	local pill = Instance.new("Frame")
 	pill.Name = "BalancePill"
 	pill.Size = UDim2.fromScale(0.2, 0.06)

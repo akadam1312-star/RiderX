@@ -74,6 +74,7 @@ local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- short: they share the height, and each must stay big enough for a thumb on a phone.
 local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlocks.Feature } } = {
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel", feature = "levels" },
+	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel", feature = "inventory" },
 	{ text = "ACHIEVEMENTS", sub = "And daily and weekly challenges", panel = "AchievementsPanel", feature = "achievements" },
 	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel", feature = "race" },
@@ -1315,8 +1316,9 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	end
 	buildNext(col, size)
 
-	local shopSize, shopPos = UDim2.fromScale(RIGHT_WIDTH, 0.115), UDim2.fromScale(RIGHT_X, 0.455)
-	local shop = card(col, "ShopPanel", "SHOP / INVENTORY", "Rides, win animations, GUI skins", nil, shopSize, shopPos, false)
+	-- Level with PLAY, so the two sides line up.
+	local shopSize, shopPos = UDim2.fromScale(RIGHT_WIDTH, 0.115), UDim2.fromScale(RIGHT_X, 0.275)
+	local shop = card(col, "ShopPanel", "SHOP", "Rides, win animations, GUI skins", nil, shopSize, shopPos, false)
 	cards[#cards].feature = "shop"
 	cards[#cards].place = "right"
 	addTag(cards[#cards])
