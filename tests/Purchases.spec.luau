@@ -30,6 +30,12 @@ do
 		assert(ShardPacks.get(p.id) == p, `get {p.id}`)
 	end
 	ok("packs are valid and bigger ones are better value", true)
+	-- The products on the Creator Hub: a mix-up here would hand out the wrong amount.
+	for productId, shards in { [3751653027] = 50, [3751653373] = 130, [3751654005] = 375, [3751654887] = 850 } do
+		local pack = ShardPacks.byProduct(productId)
+		assert(pack and pack.shards == shards, `product {productId} should give {shards} shards`)
+	end
+	ok("every product on the Creator Hub gives the shards it was sold as", true)
 	ok("a pack that isn't set up never matches a receipt", ShardPacks.byProduct(0) == nil)
 	ok("unknown pack is nil", ShardPacks.get("nope") == nil)
 	ok("the first pack is the yardstick", ShardPacks.bonus(ShardPacks.LIST[1]) == 0 and ShardPacks.bonus(ShardPacks.LIST[2]) > 0)

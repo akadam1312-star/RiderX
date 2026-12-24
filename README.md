@@ -135,7 +135,7 @@ Shard packs are listed in `src/shared/ShardPacks.luau`: 50 shards for 49 Robux, 
 
 1. Publish the game, then open it on the [Creator Hub](https://create.roblox.com/dashboard/creations) and go to **Monetization > Developer Products**.
 2. Create one product per pack and set its price there. That is the price players pay.
-3. Copy each product's id into `productId` in `ShardPacks.luau`. Packs with id 0 show as COMING SOON.
+3. Copy each product's id into `productId` in `ShardPacks.luau`. Packs with id 0 show as COMING SOON. All four packs have theirs since v1.24.
 
 Purchases are saved in their own DataStore (`Purchases_v1`), one entry per purchase id, and Roblox is only told a purchase went through after that save worked. A repeated receipt never pays twice. To test in Studio, turn on **Game Settings > Security > Enable Studio Access to API Services**; purchases made in Studio are free.
 
