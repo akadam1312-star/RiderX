@@ -30,8 +30,12 @@ local FIELDS = {
 	"thrust",
 	"front",
 	"jets",
+	"cuts",
+	"dragon",
+	"roar",
+	"eyes",
 }
-local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust", "front", "jets" }
+local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust", "front", "jets", "cuts", "dragon", "roar", "eyes" }
 
 local function get(p: WinPreview.Pose, k: string): number
 	return (p :: any)[k] :: number
@@ -48,6 +52,7 @@ for _, a in WinAnims.LIST do
 	local kind = a.id
 	local maxBurst, maxFlash, maxWon, minSy, maxSx, maxTilt, maxBreak, maxFire, maxSwing =
 		0, 0, 0, math.huge, 0, 0, 0, 0, 0
+	local maxCuts, maxDragon, maxRoar = 0, 0, 0
 	local maxFront, maxJets, frontAtWon = 0, 0, 0
 	local maxRing, maxFw, maxVortex, maxThrust, maxY, maxShells, maxBursts, spin = 0, 0, 0, 0, 0, 0, 0, 0
 	local lastAngle = 0
@@ -82,6 +87,9 @@ for _, a in WinAnims.LIST do
 		maxSwing = math.max(maxSwing, math.abs(p.angle))
 		maxFront = math.max(maxFront, p.front)
 		maxJets = math.max(maxJets, p.jets)
+		maxCuts = math.max(maxCuts, p.cuts)
+		maxDragon = math.max(maxDragon, p.dragon)
+		maxRoar = math.max(maxRoar, p.roar)
 		if p.won > 0.99 then
 			frontAtWon = math.max(frontAtWon, p.front)
 		end
@@ -143,6 +151,12 @@ for _, a in WinAnims.LIST do
 	elseif kind == "blackhole" then
 		assert(maxVortex > 0.99, "blackhole: the hole opens")
 		assert(WinPreview.pose(kind, 1.4).hide > 0.99, "blackhole: the ride is swallowed")
+	elseif kind == "cuts" then
+		assert(maxCuts > 0.99 and maxBreak > 0.99, "cuts: the whole storm, then the bar blows up")
+		assert(WinPreview.pose(kind, 1).hide > 0.99, "cuts: the ride is out of sight during the storm")
+	elseif kind == "dragon" then
+		assert(maxDragon > 0.99 and maxRoar > 0.99 and maxBreak > 0.99, "dragon: flies its whole path and roars")
+		assert(maxY > 4, "dragon: it carries the ride up")
 	end
 end
 

@@ -6,7 +6,7 @@ local Vehicles = require("./Vehicles")
 
 local WinAnims = {}
 
-export type Id = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon"
+export type Id = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "cuts" | "dragon"
 
 export type WinAnim = {
 	id: Id,
@@ -27,7 +27,9 @@ WinAnims.LIST = {
 	{ id = "slam", name = "Stunt Slam", rarity = "Epic", price = 210, blurb = "Leap up, triple backflip, slam the ground" },
 	{ id = "monster", name = "Monster Truck", rarity = "Legendary", price = 300, blurb = "Grow into a huge glowing monster truck" },
 	{ id = "headon", name = "Head On", rarity = "Legendary", price = 420, blurb = "Seen from the front: charge right at the camera" },
-	{ id = "blackhole", name = "Black Hole", rarity = "Legendary", price = 600, blurb = "Get sucked into a black hole, spat back out" },
+	{ id = "blackhole", name = "Black Hole", rarity = "Legendary", price = 600, blurb = "Swallowed by a black hole, thrown out by a supernova" },
+	{ id = "cuts", name = "Thousand Cuts", rarity = "Mythic", price = 850, blurb = "Stop time and slice the gate to pieces" },
+	{ id = "dragon", name = "Dragon Rider", rarity = "Mythic", price = 1200, blurb = "Loop the sky on the neck of a giant dragon" },
 } :: { WinAnim }
 
 local byId: { [string]: WinAnim } = {}
