@@ -26,17 +26,50 @@ print("  hazard groups fit in one phase: ok")
 
 -- Easy sections first, hard ones later.
 assert(Infinite.difficulty(0) < 1.2 and Infinite.difficulty(100) > 3.8, "difficulty curve")
+for score = 1, 200 do
+	assert(Infinite.difficultyForScore(score) >= Infinite.difficultyForScore(score - 1), "gets easier")
+end
 
--- The bot has to get through short courses: some from the start, and some that begin
--- deeper in (where the hard sections show up), so every section type gets ridden.
+-- What a rider actually meets: ride many live courses page by page, and look at the
+-- sections reached around a score. Levels 21-30 stuff by 70, the hardest dailies by 150.
+do
+	local function share(at: number, tier: number): number
+		local hits, total = 0, 0
+		local tiers: { [string]: number } = {}
+		for _, c in Infinite.CHUNKS do
+			tiers[c.name] = c.tier
+		end
+		for seed = 1, 60 do
+			local _, gen = Infinite.newCourse(seed * 7919)
+			local score, i = 0, 1
+			while score < at + 15 do
+				if Infinite.needsPage(gen, gen.layout[i].x) then
+					Infinite.addPage(gen, score)
+				end
+				if math.abs(score - at) <= 10 then
+					total += 1
+					hits += if tiers[gen.layout[i].name] >= tier then 1 else 0
+				end
+				score += gen.layout[i].points + 1 -- a flip a section
+				i += 1
+			end
+		end
+		return hits / total
+	end
+	local early, at70, at150, hardest = share(12, 4), share(70, 5), share(150, 5), share(150, 6)
+	print(string.format("  hard sections: %.0f%% at 12, %.0f%% at 70, %.0f%% at 150 (%.0f%% hardest)", early * 100, at70 * 100, at150 * 100, hardest * 100))
+	assert(early < 0.15, "too hard too soon")
+	assert(at70 > 0.6, "not at levels 21-30 by 70")
+	assert(at150 > 0.9 and hardest > 0.6, "not at the hardest daily levels by 150")
+end
+
+-- The bot has to get through short courses from the start (InfiniteDeep.spec does the ones
+-- that begin deeper in).
 local failed = {}
 local t0 = os.clock()
 local cases = {}
 for seed = 1, 8 do
 	table.insert(cases, { seed = seed, skip = 0, count = 14 })
-end
-for seed = 9, 20 do
-	table.insert(cases, { seed = seed, skip = if seed % 2 == 0 then 60 else 25, count = 10 })
 end
 for _, case in cases do
 	local def, layout = Infinite.generate(case.seed, case.count, case.skip)
