@@ -71,6 +71,7 @@ local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
 	{ name = "RaceButton", feature = "race" },
 	{ name = "DebugButton" },
 	{ name = "MusicButton" },
+	{ name = "GraphicsButton" },
 	{ name = "AchievementsButton", feature = "achievements" },
 	{ name = "InventoryButton", feature = "inventory" },
 	{ name = "ChallengesButton", feature = "challenges" },

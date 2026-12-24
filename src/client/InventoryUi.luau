@@ -41,7 +41,8 @@ type RideCard = {
 	vehicle: Vehicles.Vehicle,
 	slot: Frame,
 	button: TextButton,
-	view: BikeView.BikeView,
+	view: BikeView.BikeView?, -- built the first time the card is looked at
+	world: WorldModel,
 	edge: UIStroke,
 	halo: UIShadow,
 	pill: Frame,
@@ -77,6 +78,9 @@ local TABS: { { id: Tab, label: string, x: number, w: number } } = {
 	{ id = "skins", label = "GUI SKINS", x = 0.43, w = 0.16 },
 }
 
+local inventoryPanel: Frame? = nil
+local waiting: View? = nil -- news that came while the panel was closed
+local applyWaiting: () -> ()
 local rideCards: { RideCard } = {}
 local winCards: { WinCard } = {}
 local tabButtons: { [Tab]: TextButton } = {}
@@ -99,6 +103,29 @@ local function still(c: WinCard)
 	WinPreviewView.show(c.rig, 0)
 	if c.id == Inventory.BASIC_WIN then
 		c.rig.won.TextTransparency = 0
+	end
+end
+
+-- Put the next missing ride in its window, one a frame (see ShopUi).
+local function fillPreviews()
+	if currentTab == "rides" then
+		for _, c in rideCards do
+			if not c.view and c.slot.Visible then
+				local view = BikeView.new(false, c.vehicle.id, c.world)
+				BikeView.placeStatic(view, CFrame.new())
+				c.view = view
+				return
+			end
+		end
+	elseif currentTab == "win" then
+		for _, c in winCards do
+			if c.slot.Visible and WinPreviewView.fill(c.rig, c.t) then
+				if not c.playing then
+					still(c)
+				end
+				return
+			end
+		end
 	end
 end
 
@@ -162,8 +189,6 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	local world = Instance.new("WorldModel")
 	world.Parent = frame
 	BikeView.previewCamera(frame)
-	local view = BikeView.new(false, v.id, world)
-	BikeView.placeStatic(view, CFrame.new())
 
 	Look.text(b, "Name", string.upper(v.name), UDim2.fromScale(0.88, 0.1), UDim2.fromScale(0.06, 0.61))
 	Look.quiet(b, "Rarity", string.upper(v.rarity), UDim2.fromScale(0.86, 0.065), UDim2.fromScale(0.06, 0.735), color)
@@ -187,7 +212,8 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		vehicle = v,
 		slot = slot,
 		button = b,
-		view = view,
+		view = nil,
+		world = world,
 		edge = stroke,
 		halo = halo,
 		pill = pill,
@@ -457,7 +483,9 @@ function InventoryUi.build(hud: Hud.Hud)
 	topButton.Activated:Connect(function()
 		Hud.togglePanel(hud, panel)
 	end)
+	inventoryPanel = panel
 	Hud.onPanelOpen(panel, function()
+		applyWaiting()
 		scroll.CanvasPosition = Vector2.zero
 		winScroll.CanvasPosition = Vector2.zero
 		local shown: { GuiObject } = {}
@@ -491,14 +519,16 @@ function InventoryUi.build(hud: Hud.Hud)
 			return
 		end
 		clock += dt
+		fillPreviews()
 		if currentTab == "rides" and not Motion.reduced() then
 			-- The ride under the cursor and the one you're riding turn in their windows.
 			for _, c in rideCards do
 				local want = if c.hovered then 1 elseif c.equipped then 0.55 else 0
-				if c.slot.Visible and (c.sway ~= want or want > 0) then
+				local view = c.view
+				if view and c.slot.Visible and (c.sway ~= want or want > 0) then
 					c.sway = UiMotion.approach(c.sway, want, 8, dt)
 					local turn = CFrame.Angles(0, math.sin(clock * 1.8) * 0.55 * c.sway, 0)
-					BikeView.placeStatic(c.view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
+					BikeView.placeStatic(view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
 				end
 			end
 		elseif currentTab == "win" then
@@ -514,7 +544,7 @@ function InventoryUi.build(hud: Hud.Hud)
 	end)
 end
 
-function InventoryUi.refresh(view: View)
+local function apply(view: View)
 	local before = lastView
 	lastView = view
 	local r, rTotal, f, fTotal = Inventory.counts(view.owned, view.ownedFx)
@@ -550,10 +580,7 @@ function InventoryUi.refresh(view: View)
 	if view.equipped ~= previewRide and Vehicles.get(view.equipped) then
 		previewRide = view.equipped
 		for _, c in winCards do
-			WinPreviewView.setVehicle(c.rig, previewRide, c.t)
-			if not c.playing then
-				still(c)
-			end
+			WinPreviewView.setVehicle(c.rig, previewRide)
 		end
 	end
 	for _, c in winCards do
@@ -566,6 +593,25 @@ function InventoryUi.refresh(view: View)
 		Look.paint(c.action, if equipped then Theme.giver else Theme.text, false)
 		c.actionEdge.Color = if equipped then Theme.giver else Theme.text
 		c.halo.Transparency = if equipped then 0.55 else 1
+	end
+end
+
+-- The profile changed. Drawn when the panel is next opened, if it's closed (see ShopUi).
+function InventoryUi.refresh(view: View)
+	local panel = inventoryPanel
+	if panel and Hud.isPanelOpen(panel) then
+		waiting = nil
+		apply(view)
+	else
+		waiting = view
+	end
+end
+
+applyWaiting = function()
+	local view = waiting
+	if view then
+		waiting = nil
+		apply(view)
 	end
 end
 

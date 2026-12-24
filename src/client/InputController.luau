@@ -59,9 +59,15 @@ end
 
 -- Hook up the on-screen phase button (mobile).
 function InputController.bindPhaseButton(button: GuiButton)
-	button.Activated:Connect(function()
-		phaseLatched = true
-		pressCount += 1
+	-- On the way down: Activated only comes when the finger lifts. A finger that slides
+	-- onto the button isn't a press (its state is Change, not Begin).
+	button.InputBegan:Connect(function(input: InputObject)
+		local t = input.UserInputType
+		local press = t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1
+		if press and input.UserInputState == Enum.UserInputState.Begin then
+			phaseLatched = true
+			pressCount += 1
+		end
 	end)
 end
 

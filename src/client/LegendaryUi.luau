@@ -28,7 +28,8 @@ type Card = {
 	edge: UIStroke,
 	light: Frame,
 	halo: UIShadow,
-	view: BikeView.BikeView,
+	view: BikeView.BikeView?, -- built the first time the tab is looked at
+	world: WorldModel,
 	preview: ViewportFrame,
 	pips: Frame,
 	name: TextLabel,
@@ -132,8 +133,6 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	local world = Instance.new("WorldModel")
 	world.Parent = preview
 	BikeView.previewCamera(preview).FieldOfView = PREVIEW_FOV
-	local view = BikeView.new(false, v.id, world)
-	BikeView.placeStatic(view, CFrame.new())
 
 	local none = UDim2.new()
 	local name = Look.text(f, "Name", string.upper(v.name), none, none, Theme.text)
@@ -155,7 +154,8 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 		edge = stroke,
 		light = light,
 		halo = halo,
-		view = view,
+		view = nil,
+		world = world,
 		preview = preview,
 		pips = pips,
 		name = name,
@@ -344,9 +344,24 @@ function LegendaryUi.cascade()
 	Motion.cascade(list, UDim2.fromScale(0, 0.4))
 end
 
+-- Put the next missing ride in its window, one a frame, the ones on sale first.
+local function fillPreviews()
+	for _, big in { true, false } do
+		for _, c in cards do
+			if c.big == big and not c.view then
+				local view = BikeView.new(false, c.vehicle.id, c.world)
+				BikeView.placeStatic(view, CFrame.new())
+				c.view = view
+				return
+			end
+		end
+	end
+end
+
 -- Every frame while the tab is showing.
 function LegendaryUi.step(dt: number)
 	clock += dt
+	fillPreviews()
 	local now = workspace:GetServerTimeNow()
 	local label = timer
 	if label then
@@ -368,10 +383,11 @@ function LegendaryUi.step(dt: number)
 	-- The three on sale turn slowly on show, each at its own moment; the others only
 	-- under the cursor, which keeps them cheap to draw.
 	for _, c in cards do
-		if c.big or c.hovered then
+		local view = c.view
+		if view and (c.big or c.hovered) then
 			local t = clock + c.order * 1.7
 			local turn = CFrame.Angles(0, math.sin(t * 0.9) * 0.75, 0)
-			BikeView.placeStatic(c.view, CFrame.new(0, math.sin(t * 2.4) * 0.06, 0) * turn, 1, t)
+			BikeView.placeStatic(view, CFrame.new(0, math.sin(t * 2.4) * 0.06, 0) * turn, 1, t)
 		end
 	end
 end

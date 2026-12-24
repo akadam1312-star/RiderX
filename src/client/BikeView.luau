@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Graphics = require("./Graphics")
 local Theme = require("./Theme")
 local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Impact = require(ReplicatedStorage.Shared.Impact)
@@ -66,6 +67,7 @@ export type BikeView = {
 	wheelParts: { BasePart },
 	wheelAxles: { Vector3 },
 	wheelSpokes: { BasePart },
+	spokeOf: { [number]: number }, -- part index -> spoke index
 	spokeWheel: { number }, -- wheel index of each spoke
 	spokeAt: { Vector3 }, -- centre of each spoke
 	spokeAngle: { number }, -- resting angle of each spoke
@@ -82,6 +84,7 @@ export type BikeView = {
 	trailParts: { BasePart }, -- WheelFire puffs, wheel by wheel
 	trailShown: boolean,
 	shells: { Shell },
+	spareShells: { { BasePart } }, -- outline strokes of shells that are done, to use again
 	echoes: { Echo }, -- phase afterimages (made on first phase)
 	nextEcho: number,
 	echoAt: number, -- when the last afterimage was dropped
@@ -211,6 +214,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
+		spokeOf = {},
 		spokeWheel = {},
 		spokeAt = {},
 		spokeAngle = {},
@@ -228,6 +232,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		trailParts = {},
 		trailShown = false,
 		shells = {},
+		spareShells = {},
 		echoes = {},
 		nextEcho = 1,
 		echoAt = 0,
@@ -442,6 +447,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 				local at = axle + Vector3.new(0, 0, z)
 				addPart(view, spoke, CFrame.new(at) * CFrame.Angles(0, 0, angle), false)
 				table.insert(view.wheelSpokes, spoke)
+				view.spokeOf[#view.parts] = #view.wheelSpokes
 				table.insert(view.spokeWheel, i)
 				table.insert(view.spokeAt, at)
 				table.insert(view.spokeAngle, angle)
@@ -744,6 +750,17 @@ local function addShell(
 		lifetime = lifetime,
 		startTransparency = startTransparency,
 	}
+	-- Every outline of a ride has the same strokes, so the ones of a finished one do again:
+	-- making and destroying them on every flip makes a phone stutter.
+	local spare = table.remove(view.spareShells)
+	if spare then
+		for _, p in spare do
+			p.Color = color
+		end
+		shell.parts = spare
+		table.insert(view.shells, shell)
+		return
+	end
 	for _ in shell.edges do
 		local p = Instance.new("Part")
 		p.Name = "Outline"
@@ -800,15 +817,20 @@ local function updateDip(view: BikeView, dt: number)
 	end
 end
 
+local function putAway(view: BikeView, shell: Shell)
+	for _, p in shell.parts do
+		p.Transparency = 1
+	end
+	table.insert(view.spareShells, shell.parts)
+end
+
 local function updateShells(view: BikeView)
 	local now = os.clock()
 	for i = #view.shells, 1, -1 do
 		local shell = view.shells[i]
 		local age = now - shell.born
 		if age >= shell.lifetime then
-			for _, p in shell.parts do
-				p:Destroy()
-			end
+			putAway(view, shell)
 			table.remove(view.shells, i)
 		elseif age >= 0 then
 			local t = age / shell.lifetime
@@ -923,9 +945,7 @@ function BikeView.reset(view: BikeView)
 	view.dipSpeed = 0
 	HeadWobble.reset(view.head)
 	for _, shell in view.shells do
-		for _, p in shell.parts do
-			p:Destroy()
-		end
+		putAway(view, shell)
 	end
 	table.clear(view.shells)
 	hideEchoes(view)
@@ -1017,9 +1037,8 @@ function BikeView.update(
 	local dip = CFrame.new(0, -view.dip, 0)
 	local sunk = math.abs(view.dip) > 0.002
 	local cframes = view.cframes
-	for i, part in view.parts do
-		local o = view.offsets[i]
-		local spokeIndex = table.find(view.wheelSpokes, part)
+	for i, o in view.offsets do
+		local spokeIndex = view.spokeOf[i]
 		if spokeIndex then
 			-- Smaller wheels turn faster for the same distance.
 			local w = view.spokeWheel[spokeIndex]
@@ -1047,7 +1066,7 @@ function BikeView.update(
 	updateFlames(view, pivot)
 	setPhasing(view, phasing)
 	if not view.isGhost then
-		updateEchoes(view, phasing)
+		updateEchoes(view, phasing and not Graphics.isLow())
 	end
 	updateShells(view)
 end

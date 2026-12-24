@@ -214,6 +214,17 @@ local function endRace(race: Race)
 	end
 end
 
+-- Has everyone still in the race crossed the line? (Riders who left don't count, whether
+-- they had finished or not.)
+local function allFinished(race: Race): boolean
+	for _, p in race.players do
+		if race.finishTicks[p] == nil then
+			return false
+		end
+	end
+	return true
+end
+
 local function leaveRace(player: Player)
 	local race = raceOf[player]
 	if not race then
@@ -235,8 +246,8 @@ local function leaveRace(player: Player)
 		races[race.id] = nil
 		raceOf[last] = nil
 		send(last, "left", { notice = `{player.DisplayName} left, so the race is off` })
-	elseif race.started and #race.players == 1 and #race.finishOrder == 0 then
-		-- Everyone else left: the last rider wins by default.
+	elseif allFinished(race) or (race.started and #race.players == 1 and #race.finishOrder == 0) then
+		-- Nobody left to wait for, or everyone else left: the last rider wins by default.
 		endRace(race)
 	end
 end
@@ -264,7 +275,7 @@ local function onRunEnd(player: Player, levelId: string, s: Types.BikeState, run
 			end
 			race.endsAt = math.min(race.endsAt, os.clock() + R.afterFirst)
 		end
-		if #race.finishOrder >= #race.players then
+		if allFinished(race) then
 			endRace(race)
 		end
 	end

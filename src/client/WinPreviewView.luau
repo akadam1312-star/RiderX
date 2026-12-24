@@ -16,6 +16,7 @@ export type Rig = {
 	frame: ViewportFrame,
 	world: WorldModel,
 	bike: BikeView.BikeView?,
+	wanted: string?, -- the ride to put in, once someone looks (see WinPreviewView.fill)
 	parts: { BasePart }, -- the ride's visible parts
 	offsets: { CFrame },
 	sizes: { Vector3 },
@@ -199,6 +200,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		frame = frame,
 		world = world,
 		bike = nil,
+		wanted = vehicleId,
 		parts = {},
 		offsets = {},
 		sizes = {},
@@ -219,7 +221,6 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		flash = flash,
 		won = won,
 	}
-	setRide(rig, vehicleId)
 	WinPreviewView.show(rig, WinPreview.POSTER_T)
 	Skin.bind(function()
 		ground.Color = World.colors.track
@@ -228,13 +229,23 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	return rig
 end
 
--- Swap the ride (the shop shows your equipped one).
-function WinPreviewView.setVehicle(rig: Rig, vehicleId: string, t: number)
-	if rig.bike and rig.bike.vehicleId == vehicleId then
-		return
+-- Swap the ride (the shop shows your equipped one). It's built by the next `fill`.
+function WinPreviewView.setVehicle(rig: Rig, vehicleId: string)
+	rig.wanted = if rig.bike and rig.bike.vehicleId == vehicleId then nil else vehicleId
+end
+
+-- Build the ride if it isn't there yet, posed at `t`. Returns true if there was something
+-- to build. A ride is over a hundred parts, so call this for one rig a frame, and only
+-- for rigs on screen.
+function WinPreviewView.fill(rig: Rig, t: number): boolean
+	local wanted = rig.wanted
+	if not wanted then
+		return false
 	end
-	setRide(rig, vehicleId)
+	rig.wanted = nil
+	setRide(rig, wanted)
 	WinPreviewView.show(rig, t)
+	return true
 end
 
 -- Pose everything `t` seconds into the loop.

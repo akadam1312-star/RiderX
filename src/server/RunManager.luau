@@ -23,6 +23,7 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Profiles = require("./Profiles")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Remotes = require("./Remotes")
+local RunClock = require(ReplicatedStorage.Shared.RunClock)
 local ShopService = require("./ShopService")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -37,6 +38,7 @@ type Run = {
 	queueHead: number,
 	received: number, -- ticks of input received so far
 	startClock: number,
+	forgiven: number, -- seconds of lag forgiven so far (see shared/RunClock)
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
 	daily: ("open" | "debug")?, -- a daily level: one of today's, or another tried from the debug menu
 	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
@@ -90,13 +92,10 @@ local function sendGhostIfChanged(player: Player, d: PlayerData, levelId: string
 	Remotes.Ghost:FireClient(player, levelId, if best then best.ghost else nil, if best then best.ticks else nil)
 end
 
--- XP for a finished or crashed run (none for an invalid one). Tells the player about a
--- level up and sends the updated profile.
-local function grantXp(player: Player, run: Run, invalid: boolean): number
+-- XP for a run, however it ended. Tells the player about a level up and sends the updated
+-- profile.
+local function grantXp(player: Player, run: Run): number
 	local s = run.state
-	if invalid then
-		return 0
-	end
 	local isInfinite = run.levelId == Infinite.ID
 	local xp = Progression.runXp(s.totalFlips, s.status == "finished", s.maxX - run.level.def.startX, isInfinite)
 	if xp <= 0 then
@@ -111,19 +110,15 @@ local function grantXp(player: Player, run: Run, invalid: boolean): number
 	return xp
 end
 
--- Count a run towards the daily and weekly challenges, however it ended.
-local function runChallenges(player: Player, run: Run)
-	local score = if run.levelId == Infinite.ID then Infinite.score(run.state, if run.gen then run.gen.layout else nil) else nil
-	ChallengeService.onRunEnd(player, run.state, run.level.def.startX, score)
+local function infiniteScore(run: Run): number
+	return Infinite.score(run.state, if run.gen then run.gen.layout else nil)
 end
 
--- Challenge and achievement bookkeeping once a run's result is out (none for an invalid
--- run). Always sends the profile: the challenge panel shows the new counts.
-local function runBookkeeping(player: Player, run: Run, invalidReason: string?)
-	if invalidReason then
-		return
-	end
-	runChallenges(player, run)
+-- Challenge and achievement bookkeeping for a run that is over, however it ended. Always
+-- sends the profile: the challenge panel shows the new counts.
+local function runBookkeeping(player: Player, run: Run)
+	local score = if run.levelId == Infinite.ID then infiniteScore(run) else nil
+	ChallengeService.onRunEnd(player, run.state, run.level.def.startX, score)
 	AchievementService.onRunEnd(player, run.levelId, run.state.status == "finished")
 	ShopService.sendProfile(player)
 end
@@ -134,31 +129,41 @@ local function bankInfinite(player: Player, run: Run): number
 	return if run.levelId == Infinite.ID then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
 end
 
--- Drop the player's run without a result (left for the menu, another level or a race).
+-- End the player's run without a result screen (left for another level, a race or the
+-- game). What they did up to here counts as if they had crashed.
 local function abandon(player: Player, d: PlayerData)
 	local run = d.run
 	d.run = nil
 	if not run then
 		return
 	end
-	local kept = bankInfinite(player, run)
-	if kept > 0 then
-		Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
+	grantXp(player, run)
+	if run.levelId == Infinite.ID then
+		local score = infiniteScore(run)
+		local isBest = Profiles.submitInfinite(player, score)
+		local kept = bankInfinite(player, run)
+		if isBest then
+			Remotes.Notice:FireClient(player, `New best in your last run: {score}!`)
+		elseif kept > 0 then
+			Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
+		end
 	end
-	runChallenges(player, run)
-	ShopService.sendProfile(player)
+	runBookkeeping(player, run)
 end
 
-local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?)
+-- `invalidReason`: the server cut the run off. `counts`: what was ridden before that still
+-- gives XP and challenge progress (too much lag); without it, it doesn't (bad input).
+local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?, counts: boolean?)
 	d.run = nil
 	local s = run.state
-	local xpGained = grantXp(player, run, invalidReason ~= nil)
+	local earned = invalidReason == nil or counts == true
+	local xpGained = if earned then grantXp(player, run) else 0
 	local result: Types.RunResult
 	if run.levelId == Infinite.ID then
 		-- No timer in infinite: the score is flip points plus distance, and a run that
 		-- ended early on bad input still counts up to where it got.
 		local layout = if run.gen then run.gen.layout else nil
-		local score = Infinite.score(s, layout)
+		local score = infiniteScore(run)
 		local before = Profiles.get(player)
 		local previousBest = if before then before.bestInfinite else 0
 		local standing = Leaderboards.finish(player, Leaderboard.INFINITE, score)
@@ -182,7 +187,9 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		if isBest or gained > 0 then -- the one sent with the XP was before these
 			ShopService.sendProfile(player)
 		end
-		runBookkeeping(player, run, invalidReason)
+		if earned then
+			runBookkeeping(player, run)
+		end
 		return
 	end
 	local best = BestTimes.get(player, run.levelId)
@@ -251,7 +258,9 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	Remotes.Snapshot:FireClient(player, run.id, s)
 	Remotes.RunResult:FireClient(player, run.id, result)
 	sendGhostIfChanged(player, d, run.levelId)
-	runBookkeeping(player, run, invalidReason)
+	if earned then
+		runBookkeeping(player, run)
+	end
 	local onEnd = RunManager.hooks.onRunEnd
 	if onEnd and not invalidReason then
 		onEnd(player, run.levelId, s, run.startClock)
@@ -316,6 +325,7 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		queueHead = 1,
 		received = 0,
 		startClock = now,
+		forgiven = 0,
 		ghost = if isInfinite then nil else Ghost.newRecording(),
 		gen = gen,
 		daily = daily,
@@ -332,6 +342,10 @@ local function onRequestStart(player: Player, levelId: unknown)
 		return
 	end
 	local d = dataFor(player)
+	if levelId == "" then
+		abandon(player, d) -- back to the menu
+		return
+	end
 	if os.clock() - d.lastStart < NetCfg.startCooldown then
 		return
 	end
@@ -412,6 +426,7 @@ local tickEvents: { Types.SimEvent } = {}
 
 local function advance(player: Player, d: PlayerData, run: Run, now: number)
 	local s = run.state
+	local before = s.tick
 	local elapsed = now - run.startClock
 	local allowed = math.floor(elapsed * Config.TICK_RATE) + NetCfg.tickSlack
 	local q = run.queue
@@ -435,7 +450,7 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		-- score so far calls for. The client is told the score so it builds the same page.
 		local gen = run.gen
 		if gen and Infinite.needsPage(gen, s.x) then
-			local score = Infinite.score(s, if run.gen then run.gen.layout else nil)
+			local score = infiniteScore(run)
 			Infinite.extend(run.level, gen, score)
 			Remotes.InfinitePage:FireClient(player, run.id, #gen.pages, score)
 		end
@@ -449,10 +464,12 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		run.queueHead = 1
 	end
 
+	local lag = elapsed - s.tick / Config.TICK_RATE
+	run.forgiven = RunClock.forgive(run.forgiven, lag, s.tick - before)
 	if s.status ~= "running" then
 		endRun(player, d, run, nil)
-	elseif elapsed - s.tick / Config.TICK_RATE > NetCfg.maxLagSeconds then
-		endRun(player, d, run, "Connection too slow")
+	elseif RunClock.isTooFarBehind(run.forgiven, lag) then
+		endRun(player, d, run, "Connection too slow", true)
 	end
 end
 
@@ -469,11 +486,8 @@ function RunManager.start()
 	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		local d = players[player]
-		local run = d and d.run
-		if run then
-			runChallenges(player, run)
-			bankInfinite(player, run)
-			Profiles.save(player) -- the profile is still there
+		if d then
+			abandon(player, d) -- saves; the profile is still there
 		end
 		players[player] = nil
 		BestTimes.forget(player)

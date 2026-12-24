@@ -60,7 +60,7 @@ type Card = {
 	order: number,
 	slot: Frame, -- what the grid places; the card moves inside it
 	button: TextButton,
-	view: BikeView.BikeView,
+	view: BikeView.BikeView?, -- built the first time the card is looked at
 	preview: ViewportFrame,
 	mystery: Mystery, -- the big "?" over a locked secret ride
 	nameLabel: TextLabel,
@@ -98,6 +98,8 @@ local STRIP = 0.15 -- height of the price strip, of the card
 local LIGHT = 0.45 -- transparency of a card's light at rest
 local QUICK = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
+local shopPanel: Frame? = nil
+local applyWaiting: () -> ()
 local cards: { Card } = {}
 local fxCards: { FxCard } = {}
 local balance: TextLabel? = nil
@@ -120,7 +122,8 @@ local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
 end
 
-local function ridePreview(parent: Instance, vehicleId: string): BikeView.BikeView
+-- The window a ride is shown in. The ride itself comes later (see fillPreviews).
+local function ridePreview(parent: Instance): ViewportFrame
 	local frame = Instance.new("ViewportFrame")
 	frame.Name = "Preview"
 	frame.Size = UDim2.fromScale(0.94, 0.54)
@@ -133,9 +136,28 @@ local function ridePreview(parent: Instance, vehicleId: string): BikeView.BikeVi
 	local world = Instance.new("WorldModel")
 	world.Parent = frame
 	BikeView.previewCamera(frame)
-	local view = BikeView.new(false, vehicleId, world)
-	BikeView.placeStatic(view, CFrame.new())
-	return view
+	return frame
+end
+
+-- Put the next missing ride in its window, one a frame: a ride is over a hundred parts, and
+-- building all of them as you join makes phones slow to start.
+local function fillPreviews()
+	if currentTab == "rides" then
+		for _, c in cards do
+			if not c.view and c.preview.Visible then
+				local view = BikeView.new(false, c.vehicle.id, c.preview:FindFirstChildOfClass("WorldModel"))
+				BikeView.placeStatic(view, CFrame.new())
+				c.view = view
+				return
+			end
+		end
+	elseif currentTab == "win" then
+		for _, c in fxCards do
+			if WinPreviewView.fill(c.rig, c.t) then
+				return
+			end
+		end
+	end
 end
 
 local function setTab(tab: Tab)
@@ -289,8 +311,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	Motion.button(b, { hover = 1.03 })
 	Look.pips(b, Vehicles.RARITY_PIPS[v.rarity], color, 9, 9)
 
-	local view = ridePreview(b, v.id)
-	local preview = b:FindFirstChild("Preview") :: ViewportFrame
+	local preview = ridePreview(b)
 	-- A locked secret ride hides behind a big glowing "?" until it's unlocked.
 	local mystery = buildMystery(b, color)
 	local nameLabel = Look.text(b, "Name", string.upper(v.name), UDim2.fromScale(0.88, 0.1), UDim2.fromScale(0.06, 0.61))
@@ -316,7 +337,7 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		order = order,
 		slot = slot,
 		button = b,
-		view = view,
+		view = nil,
 		preview = preview,
 		mystery = mystery,
 		nameLabel = nameLabel,
@@ -622,7 +643,9 @@ function ShopUi.build(hud: Hud.Hud)
 	topButton.Activated:Connect(function()
 		Hud.togglePanel(hud, panel)
 	end)
+	shopPanel = panel
 	Hud.onPanelOpen(panel, function()
+		applyWaiting()
 		-- Cards in sight rise into place one after another.
 		scroll.CanvasPosition = Vector2.zero
 		local sorted = table.clone(cards)
@@ -662,6 +685,9 @@ function ShopUi.build(hud: Hud.Hud)
 	local clock = 0
 	RunService.Heartbeat:Connect(function(dt)
 		clock += dt
+		if panel.Visible then
+			fillPreviews()
+		end
 		if panel.Visible and currentTab == "rides" and not Motion.reduced() then
 			-- The ride under the cursor and the one you're riding turn and hover in their
 			-- windows; the rest keep still, which also keeps them cheap to draw.
@@ -671,10 +697,11 @@ function ShopUi.build(hud: Hud.Hud)
 					moveMystery(c.mystery, clock + c.order * 1.3, scroll)
 				end
 				local want = if c.hovered then 1 elseif c.equipped then 0.55 else 0
-				if c.sway ~= want or want > 0 then
+				local view = c.view
+				if view and (c.sway ~= want or want > 0) then
 					c.sway = UiMotion.approach(c.sway, want, 8, dt)
 					local turn = CFrame.Angles(0, math.sin(clock * 1.8) * 0.55 * c.sway, 0)
-					BikeView.placeStatic(c.view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
+					BikeView.placeStatic(view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
 				end
 			end
 			-- An unopened loot box rattles every couple of seconds.
@@ -699,13 +726,15 @@ function ShopUi.build(hud: Hud.Hud)
 	end)
 end
 
+local waiting: View? = nil -- news that came while the shop was closed
+
 local function setPill(c: Card, label: string, bg: Color3, fg: Color3)
 	c.pillText.Text = label
 	c.pillText.TextColor3 = fg
 	c.pill.BackgroundColor3 = bg
 end
 
-function ShopUi.refresh(view: View)
+local function apply(view: View)
 	local before = lastView
 	lastView = view
 	local money = balance
@@ -731,7 +760,7 @@ function ShopUi.refresh(view: View)
 	if view.equipped ~= previewRide and Vehicles.get(view.equipped) then
 		previewRide = view.equipped
 		for _, c in fxCards do
-			WinPreviewView.setVehicle(c.rig, previewRide, c.t)
+			WinPreviewView.setVehicle(c.rig, previewRide)
 		end
 	end
 	for _, c in fxCards do
@@ -814,6 +843,26 @@ function ShopUi.refresh(view: View)
 		end
 		c.edge.Color = edgeColor
 		c.halo.Transparency = if c.equipped then 0.5 else 1
+	end
+end
+
+-- The profile changed. While the shop is closed nothing is redrawn: a profile comes in
+-- after every run, and all these cards take a while on a phone.
+function ShopUi.refresh(view: View)
+	local panel = shopPanel
+	if panel and Hud.isPanelOpen(panel) then
+		waiting = nil
+		apply(view)
+	else
+		waiting = view
+	end
+end
+
+applyWaiting = function()
+	local view = waiting
+	if view then
+		waiting = nil
+		apply(view)
 	end
 end
 

@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v1.02"
+Config.BUILD = "v1.03"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -106,6 +106,7 @@ Config.Net = {
 	tickSlack = 30, -- how far ahead of wall clock a client may run, in ticks
 	maxQueuedTicks = 600, -- buffered input beyond this invalidates the run
 	maxLagSeconds = 5, -- a run this far behind wall clock is ended (stops slow-motion play)
+	lagForgiven = 0.1, -- seconds of lag forgiven per second ridden, for phones that stutter
 	startCooldown = 0.5,
 }
 

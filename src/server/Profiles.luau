@@ -8,12 +8,14 @@
 -- player has collected or bought (see Purchases) minus what they paid for what they own
 -- (see ProfileData.balance).
 --
--- When it saves: right after anything changes (in the background, coalesced), on an
+-- When it saves: soon after anything changes (in the background, and at most every
+-- SAVE_EVERY seconds, so nobody can use up the save allowance all servers share), on an
 -- autosave every minute for anything not yet written, when the player leaves, and for
 -- everyone still in the server when it shuts down (BindToClose).
 
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Challenges = require(ReplicatedStorage.Shared.Challenges)
@@ -63,6 +65,10 @@ export type ProfileView = {
 
 local STORE_NAME = "Profiles_v1"
 local MAX_ATTEMPTS = 4
+local IN_STUDIO = RunService:IsStudio()
+local SETTLE_SECONDS = 0.5 -- wait this long after a change, so everything a run's end changes is one write
+local SAVE_EVERY = 6 -- seconds between two writes of the same profile
+local LEAVE_TRIES = 4 -- a leaving player's save is tried this many times over
 local MAX_BONUS = ProfileData.MAX_BONUS
 local MAX_SCORE = ProfileData.MAX_SCORE
 local AUTOSAVE_SECONDS = 60
@@ -91,6 +97,8 @@ local synced: { [Player]: boolean } = {} -- true once the profile matches what's
 local unsaved: { [Player]: boolean } = {} -- changed (or a save failed) since the last good save
 local dirty: { [Player]: boolean } = {}
 local saving: { [Player]: boolean } = {}
+local leaving: { [Player]: boolean } = {} -- saves of a leaving player don't wait
+local lastWrite: { [Player]: number } = {} -- os.clock() of the last write started
 local pendingSaves = 0
 local accessDenied = false
 local closing = false
@@ -112,7 +120,9 @@ local function withRetries<T>(label: string, fn: () -> T): (boolean, T?)
 		if ok then
 			return true, result
 		end
-		if ProfileData.isAccessDenied(result) then
+		-- Only Studio can lack access for good. A live server that gets such an error
+		-- keeps trying, or it would stop saving for everyone until it shut down.
+		if IN_STUDIO and ProfileData.isAccessDenied(result) then
 			accessDenied = true
 			warn(`[Profiles] {label} failed: {result}`)
 			warn(`[Profiles] {ACCESS_HELP}`)
@@ -210,7 +220,8 @@ function Profiles.touch(player: Player)
 	end
 end
 
--- Save in the background. Changes made while a save is running are saved right after.
+-- Save in the background. Changes made before the write starts go with it; changes made
+-- while it runs go in the next one.
 -- After each write the live profile picks up anything another server saved meanwhile.
 function Profiles.save(player: Player)
 	local p = profiles[player]
@@ -230,6 +241,11 @@ function Profiles.save(player: Player)
 	pendingSaves += 1
 	task.spawn(function()
 		while dirty[player] and not accessDenied do
+			local due = math.max(os.clock() + SETTLE_SECONDS, (lastWrite[player] or -math.huge) + SAVE_EVERY)
+			while os.clock() < due and not leaving[player] and not closing do
+				task.wait(0.1)
+			end
+			lastWrite[player] = os.clock()
 			dirty[player] = nil
 			unsaved[player] = nil
 			local current = profiles[player] or p
@@ -778,11 +794,21 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 end
 
 function Profiles.release(player: Player)
+	leaving[player] = true
 	Profiles.save(player)
 	task.spawn(function()
-		while saving[player] do
-			task.wait(0.5)
+		for try = 1, LEAVE_TRIES do
+			while saving[player] do
+				task.wait(0.5)
+			end
+			if not unsaved[player] or not store or accessDenied or closing or try == LEAVE_TRIES then
+				break
+			end
+			task.wait(10) -- it failed; this is the last chance to keep their progress
+			Profiles.save(player)
 		end
+		leaving[player] = nil
+		lastWrite[player] = nil
 		profiles[player] = nil
 		synced[player] = nil
 		unsaved[player] = nil

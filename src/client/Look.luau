@@ -8,6 +8,9 @@
 -- titles, and those are chromed (client/TextOutline does it for all text).
 -- Everything here is a gradient, a corner or a shadow. No images to load or upload.
 
+local CollectionService = game:GetService("CollectionService")
+
+local Graphics = require("./Graphics")
 local Motion = require("./Motion")
 local Skin = require("./Skin")
 
@@ -76,6 +79,19 @@ function Look.edge(parent: Instance, color: Color3, transparency: number): UIStr
 	return s
 end
 
+-- Blurred shadows cost the most of all this to draw, so low graphics goes without them.
+local SHADOW_TAG = "GuiShadow"
+local function shadow(h: UIShadow, parent: Instance)
+	h.Enabled = not Graphics.isLow()
+	CollectionService:AddTag(h, SHADOW_TAG)
+	h.Parent = parent
+end
+Graphics.bind(function(low)
+	for _, h in CollectionService:GetTagged(SHADOW_TAG) do
+		(h :: UIShadow).Enabled = not low
+	end
+end)
+
 -- Light round something, in its colour. Starts dark; see Look.glow.
 function Look.halo(parent: Instance, color: Color3, blur: number): UIShadow
 	local h = Instance.new("UIShadow")
@@ -83,7 +99,7 @@ function Look.halo(parent: Instance, color: Color3, blur: number): UIShadow
 	h.Color = color
 	h.BlurRadius = UDim.new(0, blur)
 	h.Transparency = 1
-	h.Parent = parent
+	shadow(h, parent)
 	return h
 end
 
@@ -96,7 +112,7 @@ function Look.drop(parent: Instance, blur: number, down: number)
 	h.Offset = UDim2.fromOffset(0, down)
 	h.Transparency = 0.35
 	h.ZIndex = -2
-	h.Parent = parent
+	shadow(h, parent)
 end
 
 -- A layer that covers `parent` with the same corners and takes no input.

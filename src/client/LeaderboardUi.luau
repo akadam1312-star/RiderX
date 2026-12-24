@@ -238,7 +238,7 @@ local function onView(data: unknown)
 end
 
 function LeaderboardUi.build(hud: Hud.Hud)
-	local button = Hud.topButton(hud, "LeaderboardButton", "RANKS", 8)
+	local button = Hud.topButton(hud, "LeaderboardButton", "RANKS", 9)
 	local panel = Hud.panel(hud, "LeaderboardPanel")
 	panel.Size = UDim2.fromScale(0.56, 0.8)
 	local title = Look.text(panel, "Title", "LEADERBOARD", UDim2.fromScale(0.5, 0.07), UDim2.fromScale(0.03, 0.03))

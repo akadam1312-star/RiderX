@@ -8,6 +8,7 @@ local Settings = {}
 
 Settings.DEFAULTS = {
 	music = true, -- music on
+	lowGraphics = false, -- fewer effects and no scenery, for slower phones
 } :: { [string]: Value }
 
 -- Returns the value if `name` is a known setting and `value` fits it, else nil.
