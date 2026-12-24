@@ -41,6 +41,7 @@ export type Show = {
 	distance: number,
 	view: CFrame?, -- set by an animation that places the camera itself
 	shakeUntil: number,
+	jolt: Vector3, -- shoves the camera by this much, on top of any shake (Z = roll, radians)
 	hiddenFinish: { BasePart },
 	hiddenSigns: { BillboardGui },
 	bike: BikeView.BikeView,

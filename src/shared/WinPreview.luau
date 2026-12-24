@@ -40,6 +40,7 @@ export type Pose = {
 	cuts: number, -- the storm of cuts through the bar (WinPreview.CUTS), 0 = none .. 1 = all of them
 	dragon: number, -- how far along its path the dragon's head is (WinPreview.DRAGON), 0 = not there .. 1
 	roar: number, -- the fire it breathes, 0..1
+	eyes: number, -- before it comes, its eyes under the ground: 0 = not there, opening .. 1 = about to burst out
 }
 
 -- One firework: a rocket climbing to (x, y) and then bursting there.
@@ -117,6 +118,7 @@ local function rest(): Pose
 		cuts = 0,
 		dragon = 0,
 		roar = 0,
+		eyes = 0,
 	}
 end
 
@@ -160,6 +162,7 @@ local function towardsRest(p: Pose, u: number): Pose
 		cuts = 0,
 		dragon = 0,
 		roar = 0,
+		eyes = 0,
 	}
 end
 
@@ -453,12 +456,19 @@ local function cuts(t: number): Pose
 	return p
 end
 
--- A dragon comes up out of the ground, scoops you up, goes round a loop and roars.
+-- Two eyes open under the ground, then a dragon comes up out of it, scoops you up, goes round a loop and roars.
 local function dragon(t: number): Pose
 	local p = rest()
 	local path = WinPreview.DRAGON
-	local reared = 2.3
-	p.dragon = clamp01(t / reared)
+	local rise, reared = 0.75, 2.55
+	if t < rise then
+		p.eyes = clamp01(t / rise)
+		-- It knocks from below.
+		local d = t - 0.5
+		p.y += if d > 0 then math.max(0, 5 * d - 24 * d * d) else 0
+		return p
+	end
+	p.dragon = clamp01((t - rise) / (reared - rise))
 	local head = WinPreview.dragonHead(p.dragon)
 	local neck = DragonRide.NECK * path.k
 	local along = head - neck - path.pick
@@ -488,8 +498,7 @@ end
 
 -- How far along its path the dragon's head is, `u` (0..1) of the way through its flight.
 function WinPreview.dragonHead(u: number): number
-	local path = WinPreview.DRAGON
-	return path.surface * 0.6 + (path.finish - path.surface * 0.6) * (1 - (1 - u) ^ 1.4)
+	return DragonRide.flight(WinPreview.DRAGON, u)
 end
 
 local POSES: { [string]: (number) -> Pose } = {

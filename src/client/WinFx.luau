@@ -980,6 +980,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 		distance = CAMERA_DISTANCE,
 		view = nil,
 		shakeUntil = 0,
+		jolt = Vector3.zero,
 		hiddenFinish = {},
 		hiddenSigns = {},
 		bike = ctx.bike,
@@ -1022,6 +1023,8 @@ function WinFx.play(kind: Kind, ctx: Context)
 			local m = math.min(1, left * 3) * 1.2
 			offset = Vector3.new(rng:NextNumber(-m, m), rng:NextNumber(-m, m), 0)
 		end
+		local jolt = fx.jolt
+		offset += Vector3.new(jolt.X, jolt.Y, 0)
 		local camera = workspace.CurrentCamera
 		camera.CameraType = Enum.CameraType.Scriptable
 		local target: CFrame
@@ -1036,6 +1039,9 @@ function WinFx.play(kind: Kind, ctx: Context)
 				focus = Vector3.new(focus.X, math.max(focus.Y, ground + GROUND_DROP * viewHeight + offset.Y), focus.Z)
 			end
 			target = CFrame.lookAt(focus + Vector3.new(0, 2, smoothDistance), focus)
+		end
+		if jolt.Z ~= 0 then
+			target *= CFrame.Angles(0, 0, jolt.Z)
 		end
 		-- Ease over from wherever the camera was instead of cutting.
 		local e = clamp01(t / CAMERA_EASE)

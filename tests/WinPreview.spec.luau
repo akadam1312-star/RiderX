@@ -33,8 +33,9 @@ local FIELDS = {
 	"cuts",
 	"dragon",
 	"roar",
+	"eyes",
 }
-local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust", "front", "jets", "cuts", "dragon", "roar" }
+local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust", "front", "jets", "cuts", "dragon", "roar", "eyes" }
 
 local function get(p: WinPreview.Pose, k: string): number
 	return (p :: any)[k] :: number

@@ -21,6 +21,7 @@ export type Path = {
 	finish: number, -- how far its head goes
 	rollFrom: number, -- between these it turns over, so its back is up both ways
 	rollTo: number,
+	flight: { number }, -- where its head is at even steps of time, from the road to the end
 }
 
 local DragonRide = {}
@@ -39,6 +40,41 @@ local WAY = {
 	{ 46, -46, -5 }, { 44, -24, -5 }, { 42, -4, -5 }, { 38, 16, -4.5 }, { 27, 31, -4 }, { 9, 36, -3.5 }, { -11, 32, -3 }, { -25, 21, -2 }, { -25, 9, -1 }, { -14, 3.2, 0 },
 	{ 0, 2.5, 0.5 }, { 14, 4, 1 }, { 25, 11, 1.5 }, { 28, 22, 2 }, { 21, 31, 2.5 }, { 9, 32, 3 }, { 0, 24, 3.5 }, { 1, 13, 4 }, { 9.5, 7.5, 4.5 }, { 21, 9, 5 }, { 31, 14, 5.5 }, { 38, 22, 6 }, { 45, 28.5, 6 }, { 55, 30, 6 },
 }
+
+local FLIGHT_STEPS = 240
+
+-- It is heavy: thrown out of the road, it slows as it climbs, hangs at the top and picks up
+-- speed as it falls, and it has to brake before it can stop.
+local function timeFlight(ys: { number }, step: number, k: number, from: number, to: number): { number }
+	local function height(s: number): number
+		return math.max(0, ys[math.clamp(math.floor(s / step) + 1, 1, #ys)])
+	end
+	local at, times = { from }, { 0 }
+	local s, time = from, 0
+	while s < to - 1e-6 do
+		local ds = math.min(step / 2, to - s)
+		local mid = s + ds / 2
+		-- What counts is how high the weight of its body is, not just its nose.
+		local up = (height(mid) + height(mid - 10 * k) + height(mid - 22 * k)) / (3 * k)
+		local speed = math.sqrt(math.max(0.19, 1 - 0.84 * up / 32))
+		speed *= 1 + 0.7 * (1 - Ink.smooth((s - from) / (34 * k)))
+		speed = math.min(speed, math.sqrt((to - mid) / (30 * k)))
+		time += ds / speed
+		s += ds
+		table.insert(at, s)
+		table.insert(times, time)
+	end
+	local flight = {}
+	local i = 1
+	for n = 0, FLIGHT_STEPS do
+		local t = time * n / FLIGHT_STEPS
+		while i < #times - 1 and times[i + 1] < t do
+			i += 1
+		end
+		flight[n + 1] = at[i] + (at[i + 1] - at[i]) * math.clamp((t - times[i]) / (times[i + 1] - times[i]), 0, 1)
+	end
+	return flight
+end
 
 function DragonRide.path(k: number): Path
 	local xs: { number }, ys: { number }, zs: { number } = {}, {}, {}
@@ -93,7 +129,37 @@ function DragonRide.path(k: number): Path
 			break
 		end
 	end
-	return { k = k, step = step, xs = xs, ys = ys, zs = zs, length = length, surface = surface, pick = pick, finish = length, rollFrom = rollFrom, rollTo = rollTo }
+	return {
+		k = k,
+		step = step,
+		xs = xs,
+		ys = ys,
+		zs = zs,
+		length = length,
+		surface = surface,
+		pick = pick,
+		finish = length,
+		rollFrom = rollFrom,
+		rollTo = rollTo,
+		flight = timeFlight(ys, step, k, surface, length),
+	}
+end
+
+-- Where its head is, `u` (0..1) of the way through its flight.
+function DragonRide.flight(p: Path, u: number): number
+	local f = math.clamp(u, 0, 1) * FLIGHT_STEPS + 1
+	local i = math.min(math.floor(f), FLIGHT_STEPS)
+	return p.flight[i] + (p.flight[i + 1] - p.flight[i]) * (f - i)
+end
+
+-- And back: how far through its flight its head is at `s`.
+function DragonRide.when(p: Path, s: number): number
+	for i = 1, FLIGHT_STEPS do
+		if p.flight[i + 1] >= s then
+			return (i - 1 + math.clamp((s - p.flight[i]) / math.max(p.flight[i + 1] - p.flight[i], 1e-6), 0, 1)) / FLIGHT_STEPS
+		end
+	end
+	return 1
 end
 
 local function onPath(p: Path, s: number): (number, number, number)
@@ -120,14 +186,23 @@ local function roll(p: Path, s: number): number
 end
 
 -- A point of the body: `d` studs behind the head, `off` studs out toward its back. `sway`
--- is how much it ripples (it does once it has come to rest). Returns x, y, depth.
-function DragonRide.body(p: Path, head: number, d: number, off: number, t: number, sway: number): (number, number, number)
+-- is how much it ripples (it does once it has come to rest). `stopped` is how long ago it
+-- pulled up: its weight carries on, down its body as a wave, and it sinks and springs back.
+-- Returns x, y, depth.
+function DragonRide.body(p: Path, head: number, d: number, off: number, t: number, sway: number, stopped: number?): (number, number, number)
 	local s = math.max(0, head - d)
 	local x, y, z = onPath(p, s)
 	local dx, dy = heading(p, s)
 	local ripple = sway * p.k * (0.35 + 0.65 * Ink.smooth((d / p.k - 14) / 20)) * math.sin(d / p.k * 0.17 - t * 2.4)
+	local sag = 0
+	if stopped and stopped > 0 then
+		local wave = math.exp(-1.5 * stopped) * Ink.smooth(stopped / 0.25)
+		ripple += 2.6 * p.k * wave * math.exp(-((d / p.k - 62 * stopped) / 11) ^ 2)
+		-- The coil on the ground stays put; what is up in the air drops.
+		sag = 4.2 * p.k * math.exp(-3 * stopped) * math.sin(8 * stopped) * Ink.smooth((y / p.k - 7) / 20)
+	end
 	off = off * roll(p, s) + ripple
-	return x - dy * off, y + dx * off, z
+	return x - dy * off, y + dx * off - sag, z
 end
 
 -- Which way the body runs there, as an angle.
@@ -145,9 +220,12 @@ function DragonRide.halfAt(p: Path, d: number): number
 	return p.k * half(math.clamp(d / (BODY * p.k), 0, 1))
 end
 
-local function headFrame(p: Path, head: number, t: number, sway: number): (number, number, number, number, number, number)
-	local x, y, z = DragonRide.body(p, head, 0, 0, t, sway)
+local function headFrame(p: Path, head: number, t: number, sway: number, stopped: number?): (number, number, number, number, number, number)
+	local x, y, z = DragonRide.body(p, head, 0, 0, t, sway, stopped)
 	local a = DragonRide.angle(p, head, 0) + sway * 0.06 * math.sin(t * 2.4)
+	if stopped and stopped > 0 then
+		a -= 0.3 * math.exp(-3 * stopped) * math.sin(8 * stopped - 0.5) * Ink.smooth(stopped / 0.15) -- it nods
+	end
 	local over = roll(p, head)
 	-- Never seen edge on: it snaps over like in a cartoon.
 	over = if over < 0 then math.min(over, -0.4) else math.max(over, 0.4)
@@ -155,8 +233,8 @@ local function headFrame(p: Path, head: number, t: number, sway: number): (numbe
 end
 
 -- Its mouth, and the way it points.
-function DragonRide.mouth(p: Path, head: number, t: number, sway: number): (number, number, number, number)
-	local x, y, z, c, s = headFrame(p, head, t, sway)
+function DragonRide.mouth(p: Path, head: number, t: number, sway: number, stopped: number?): (number, number, number, number)
+	local x, y, z, c, s = headFrame(p, head, t, sway, stopped)
 	local size = HEAD * p.k
 	return x + size * (2.1 * c + 0.25 * s), y + size * (2.1 * s - 0.25 * c), z, math.atan2(s, c) - 0.1
 end
@@ -198,6 +276,7 @@ export type Look = {
 	roar: number, -- its mouth opens
 	charge: number, -- power runs up its body, tail to head; 0 and 1 = none on the way
 	spark: number, -- lightning crawling over it
+	stopped: number?, -- seconds since it pulled up (see `body`)
 }
 
 -- Draw it with its head `head` studs along the path. What is under the ground isn't drawn.
@@ -213,7 +292,7 @@ function DragonRide.draw(line: Ink.Line, p: Path, head: number, t: number, look:
 		end
 	end
 	local function point(d: number, off: number): (number, number, number)
-		return DragonRide.body(p, head, d, off, t, sway)
+		return DragonRide.body(p, head, d, off, t, sway, look.stopped)
 	end
 	-- How strongly the power running up it lights this bit.
 	local function lit(u: number): number
@@ -327,7 +406,7 @@ function DragonRide.draw(line: Ink.Line, p: Path, head: number, t: number, look:
 	end
 
 	-- The head.
-	local hx, hy, hz, c, s, over = headFrame(p, head, t, sway)
+	local hx, hy, hz, c, s, over = headFrame(p, head, t, sway, look.stopped)
 	local size = HEAD * k
 	local function on(x: number, y: number): (number, number)
 		y *= over
@@ -479,6 +558,96 @@ function DragonRide.draw(line: Ink.Line, p: Path, head: number, t: number, look:
 					Ink.bolt(line, ax, ay, bx, by, z + 0.9, 0.28 * k, look.spark, "hot", 6, 0.22, beat % 71 + i)
 				end
 			end
+		end
+	end
+end
+
+-- Its eyes, seen from the front, in the dark before it comes. `size` is half as wide as one
+-- eye. `open` 0..1 (a bit over 1 = glaring), `glance` -1..1 = which way it looks, `gleam`
+-- 0..1 = a flash of light passing over them.
+function DragonRide.eyes(line: Ink.Line, x: number, y: number, z: number, size: number, open: number, glance: number, gleam: number, t: number, detail: boolean)
+	if open <= 0.01 then
+		return
+	end
+	local cols = if detail then 17 else 9
+	for side = -1, 1, 2 do
+		-- u: -1 = the inner corner, 1 = the outer one, which sits higher. v: up.
+		local function at(u: number, v: number): (number, number)
+			return x + side * (1.75 + u) * size, y + (0.4 * u + v) * size
+		end
+		local function lid(u: number): number
+			return math.max(0, 1 - u * u) ^ 0.75
+		end
+		-- A red glow round it, in thin uprights too so its edge stays smooth.
+		local bands = if detail then 26 else 10
+		for i = 1, if detail then 3 else 1 do
+			local far = 1.08 + 0.17 * i
+			for n = 1, bands do
+				local u = (n - 0.5) / bands * 2 - 1
+				local h = math.sqrt(1 - u * u) * (0.3 + 0.2 * i) * (0.35 + 0.65 * open)
+				local ax, ay = at(u * far + 0.08, -h)
+				local bx, by = at(u * far + 0.08, h * 0.9)
+				line(ax, ay, bx, by, z - 0.1 - 0.1 * i, 2 * far * size / bands, 0.055 * math.min(1, open * 2), "eye")
+			end
+		end
+		-- The eye, one thin upright at a time: red, burning orange in the middle.
+		local wide = 2 * size / cols * 1.15
+		for i = 1, cols do
+			local u = (i - 0.5) / cols * 2 - 1
+			local h = lid(u) * open
+			local ax, ay = at(u, -0.36 * h)
+			local bx, by = at(u, 0.5 * h * (0.75 + 0.12 * (u + 1)))
+			line(ax, ay, bx, by, z, wide, 1, "eye")
+			local core = math.max(0, 1 - ((u - 0.35 * side * glance) / 0.62) ^ 2)
+			if core > 0.05 then
+				ax, ay = at(u, -0.24 * h * core)
+				bx, by = at(u, 0.3 * h * core)
+				line(ax, ay, bx, by, z + 0.05, wide, 1, "ember")
+			end
+		end
+		-- The slit of its pupil, and a glint in it.
+		local px, py = at(0.35 * side * glance, 0.42 * open)
+		local qx, qy = at(0.35 * side * glance, -0.33 * open)
+		Ink.sliver(line, px, py, qx, qy, z + 0.1, size * 0.34, 1, "deep", 11)
+		px, py = at(0.35 * side * glance - 0.16 * side, 0.24 * open)
+		qx, qy = at(0.35 * side * glance - 0.1 * side, 0.1 * open)
+		Ink.sliver(line, px, py, qx, qy, z + 0.11, size * 0.1, math.min(1, open), "hot", 3)
+		-- Lids of light, and a heavy brow.
+		local ax, ay = at(-1, 0)
+		local cx, cy = at(-1, 0)
+		local n = if detail then 10 else 6
+		for i = 1, n do
+			local u = i / n * 2 - 1
+			local bx, by = at(u, 0.5 * lid(u) * open * (0.75 + 0.12 * (u + 1)))
+			line(ax, ay, bx, by, z + 0.12, size * 0.09, math.min(1, open * 3), "warm")
+			ax, ay = bx, by
+			bx, by = at(u, -0.36 * lid(u) * open)
+			line(cx, cy, bx, by, z + 0.12, size * 0.06, math.min(1, open * 3), "ember")
+			cx, cy = bx, by
+		end
+		ax, ay = at(-1.45, 0.16 + 0.2 * open)
+		cx, cy = at(1.75, 0.2 + 0.42 * open)
+		Ink.sliver(line, ax, ay, cx, cy, z + 0.15, size * 0.24, math.min(1, open * 1.5), "deep", 7, side * 0.22 * size)
+		Ink.sliver(line, ax, ay + 0.1 * size, cx, cy + 0.1 * size, z + 0.16, size * 0.1, math.min(1, open * 1.5), "edge", 7, side * 0.22 * size)
+		-- Red fire trailing off the outer corner.
+		for i = 1, if detail then 5 else 2 do
+			local long = (1 + 0.45 * Ink.hash(i, 15)) * open
+			local wave = 0.16 * math.sin(t * 9 + i * 2.1)
+			ax, ay = at(0.85, 0.05 * i - 0.1)
+			cx, cy = at(0.95 + long, 0.25 * i - 0.1 + wave)
+			Ink.sliver(line, ax, ay, cx, cy, z - 0.05, size * 0.2, 0.75, if i % 2 == 0 then "ember" else "eye", 5, side * (0.25 + wave) * size)
+		end
+	end
+	if gleam > 0 and gleam < 1 then
+		-- Light runs along both of them, and a long glint turns on one.
+		local on = math.sin(math.pi * gleam ^ 0.55)
+		Ink.sliver(line, x - 6.5 * size * on, y + 0.12 * size, x + 6.5 * size * on, y + 0.12 * size, z + 0.4, size * 0.16 * on, on, "hot", 12)
+		Ink.sliver(line, x - 4.5 * size * on, y + 0.12 * size, x + 4.5 * size * on, y + 0.12 * size, z + 0.3, size * 0.6 * on, 0.3 * on, "eye", 12)
+		local gx, gy = x - 1.3 * size, y + 0.1 * size
+		for i = 0, 2 do
+			local a = 1.15 + 0.5 * gleam + i * 2.2
+			local r = size * on * (if i == 0 then 2.9 else 1.3)
+			Ink.sliver(line, gx - math.cos(a) * r, gy - math.sin(a) * r, gx + math.cos(a) * r, gy + math.sin(a) * r, z + 0.5, size * 0.2 * on, on, "hot", 7)
 		end
 	end
 end

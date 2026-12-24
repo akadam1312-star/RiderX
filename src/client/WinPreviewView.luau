@@ -10,6 +10,7 @@ local BikeView = require("./BikeView")
 local Brush = require("./Brush")
 local CutStorm = require(ReplicatedStorage.Shared.CutStorm)
 local DragonRide = require(ReplicatedStorage.Shared.DragonRide)
+local Ink = require(ReplicatedStorage.Shared.Ink)
 local Skin = require("./Skin")
 local Theme = require("./Theme")
 local WinPreview = require(ReplicatedStorage.Shared.WinPreview)
@@ -359,7 +360,14 @@ function WinPreviewView.show(rig: Rig, t: number)
 		CutStorm.draw(brush.line, cuts, p.cuts * CutStorm.length(cuts), 1.5, 0.3, 0, p.barBreak * 2, false)
 	end
 
-	-- The dragon, and its fire.
+	-- The dragon: its eyes under the ground, then all of it, and its fire.
+	if p.eyes > 0 then
+		local path = WinPreview.DRAGON
+		local hole = DragonRide.body(path, path.surface, 0, 0, 0, 0)
+		local wide = math.clamp((p.eyes - 0.5) / 0.08, 0, 1)
+		brush.start(WinPreview.DRAGON_X, 0)
+		DragonRide.eyes(brush.line, hole - 0.4, -1.3, 2, 0.62, 0.22 * Ink.smooth(p.eyes / 0.25) + 0.78 * wide, -wide, (p.eyes - 0.5) / 0.45, now, false)
+	end
 	if p.dragon > 0 then
 		local path = WinPreview.DRAGON
 		local head = WinPreview.dragonHead(p.dragon)
