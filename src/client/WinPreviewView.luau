@@ -42,8 +42,8 @@ local WinPreviewView = {}
 
 local WHITE = Color3.new(1, 1, 1)
 local BAR_PIECES = 3
-local FIRE = Color3.fromRGB(255, 120, 30)
-local FIRE_HOT = Color3.fromRGB(255, 210, 90)
+local FIRE = Color3.fromRGB(150, 165, 180) -- white fire, like the wheels'
+local FIRE_HOT = Color3.fromRGB(235, 240, 245)
 local CAMERA_AT = Vector3.new(0.5, 2.2, 0)
 local SPARKS = 12 -- per firework
 -- Firework colours (WinPreview.Shell.color indexes this).
@@ -73,13 +73,8 @@ local function neon(name: string, color: Color3, parent: Instance): Part
 	return p
 end
 
-local function setRide(rig: Rig, vehicleId: string)
-	local old = rig.bike
-	if old then
-		BikeView.destroy(old)
-	end
-	local view = BikeView.new(false, vehicleId, rig.world)
-	rig.bike = view
+-- Note the ride's parts and which way each flies when it blows apart.
+local function takeParts(rig: Rig, view: BikeView.BikeView)
 	table.clear(rig.parts)
 	table.clear(rig.offsets)
 	table.clear(rig.sizes)
@@ -104,6 +99,16 @@ local function setRide(rig: Rig, vehicleId: string)
 		table.insert(rig.dirs, out.Unit * rng:NextNumber(4.5, 7.5))
 		table.insert(rig.spins, rng:NextNumber(-6, 6))
 	end
+end
+
+local function setRide(rig: Rig, vehicleId: string)
+	local old = rig.bike
+	if old then
+		BikeView.destroy(old)
+	end
+	local view = BikeView.new(false, vehicleId, rig.world)
+	rig.bike = view
+	takeParts(rig, view)
 end
 
 -- A preview window inside `parent`, showing `vehicleId` doing the `kind` win animation.
@@ -251,6 +256,10 @@ end
 -- Pose everything `t` seconds into the loop.
 function WinPreviewView.show(rig: Rig, t: number)
 	local p = WinPreview.pose(rig.kind, t)
+	local bike = rig.bike
+	if bike and BikeView.refresh(bike) then
+		takeParts(rig, bike) -- it has just turned into its smooth model
+	end
 
 	local round = p.front * math.pi / 2
 	rig.camera.CFrame = CFrame.lookAt(
