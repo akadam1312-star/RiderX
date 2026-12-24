@@ -49,6 +49,7 @@ export type Show = {
 	quick: number?, -- how fast the camera follows focus and distance (6 if not set)
 	undo: (() -> ())?, -- gives back what an animation changed outside its folder
 	shakeUntil: number,
+	jolt: Vector3, -- shoves the camera by this much, on top of any shake (Z = roll, radians)
 	hiddenFinish: { BasePart },
 	hiddenSigns: { BillboardGui },
 	bike: BikeView.BikeView,

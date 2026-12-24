@@ -99,6 +99,43 @@ for _, k in { 1, 0.52, 0.143 } do
 	assert(turned > 2 * math.pi - 0.3 and turned < 2 * math.pi + 1.2, `once round the loop ({turned})`)
 	assert(math.abs(lastA) < 1, `the right way up at the end ({lastA})`)
 	assert(highest > 20 * k, "up into the sky")
+	-- It is heavy: slowest where it is highest, fast down by the road, and it brakes to a stop.
+	local function speed(u: number): number
+		return (DragonRide.flight(path, u + 0.005) - DragonRide.flight(path, u - 0.005)) / k
+	end
+	assert(math.abs(DragonRide.flight(path, 0) - path.surface) < 1e-6 and math.abs(DragonRide.flight(path, 1) - path.finish) < 1e-6)
+	local last = 0
+	local slowest = math.huge
+	for i = 1, 99 do
+		local head = DragonRide.flight(path, i / 100)
+		assert(head > last, "always onward")
+		assert(math.abs(DragonRide.when(path, head) - i / 100) < 1e-3, "when() undoes flight()")
+		last = head
+		if head < path.pick then
+			slowest = math.min(slowest, speed(i / 100))
+		end
+	end
+	assert(speed(DragonRide.when(path, path.pick)) > 1.8 * slowest, "it falls faster than it climbs")
+	assert(speed(0.99) < 0.5 * speed(0.8), "it brakes at the end")
+	-- Pulling up shoves it about, but only a little, and it settles.
+	for i = 0, 300 do
+		local x0, y0 = DragonRide.body(path, path.finish, neck, 0, 0, 0, i / 100)
+		local x1, y1 = DragonRide.body(path, path.finish, neck, 0, 0, 0, (i + 1) / 100)
+		assert(math.abs(x1 - x0) + math.abs(y1 - y0) < 0.7 * k, "no jump as it pulls up")
+		if i == 300 then
+			local x, y = DragonRide.body(path, path.finish, neck, 0, 0, 0)
+			assert(math.abs(x1 - x) + math.abs(y1 - y) < 0.1 * k, "it settles")
+		end
+	end
+	for i = 0, 20 do
+		local full = counted(function()
+			DragonRide.eyes(check, 40, -9, 3, 3 * k, 1.3 * i / 20, -1, i / 20, i, true)
+		end)
+		local few = counted(function()
+			DragonRide.eyes(check, 40, -9, 3, 3 * k, 1.3 * i / 20, -1, i / 20, i, false)
+		end)
+		assert(full <= 420 and few <= 205, `eye strokes: {full}, low graphics {few}`)
+	end
 	for i = 0, 30 do
 		local full = counted(function()
 			DragonRide.draw(check, path, path.finish * i / 30, i * 0.2, { sway = i / 30, roar = i / 30, charge = i / 30, spark = 1 }, true)
