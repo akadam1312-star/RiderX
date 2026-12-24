@@ -65,6 +65,39 @@ export type Shape = {
 	flat: boolean?, -- a bar with square ends
 	studs: boolean?, -- z and d are final, not to be widened with the ride (riders)
 	narrow: number?, -- drawn this share of the ride's width (a car's cabin over its body)
+	-- What the shape was cut from, for the smooth version of the ride (shared/RideMesh):
+	loft: Loft?,
+	plate: Ribbon?,
+	form: Form?,
+	role: Role?,
+	pose: Pose?,
+}
+
+-- A side profile between two lines, before `hull` cuts it into boxes and triangles.
+export type Loft = { c: ColorKey, top: { number }, bottom: { number } }
+-- A plate laid along a line, before it is cut into bars.
+export type Ribbon = { c: ColorKey, on: { number }, from: number, to: number, lift: number }
+-- How a car's body narrows: at the cabin, the nose and the tail.
+export type Form = {
+	belt: number, -- height of the window line
+	cabinBack: number,
+	cabinFront: number,
+	cabinWidth: number,
+	tail: number, -- where the body ends
+	nose: number,
+	backWheel: number,
+	frontWheel: number,
+	round: boolean, -- an egg: round from every side
+}
+-- "window" and "glass" are the two halves of a car's window, "driver" whoever sits in it,
+-- "figure" a piece of the rider on an open ride, "arch" the dark gap round a car's wheel.
+export type Role = "window" | "glass" | "driver" | "figure" | "arch"
+-- Where a rider's (or driver's) joints are.
+export type Pose = {
+	hip: { number },
+	hand: { number },
+	foot: { number },
+	leg: number, -- how far out the legs are
 }
 
 export type Room = { back: number, front: number, up: number, down: number }
@@ -231,6 +264,7 @@ local function rider(hipX: number, hipY: number, handX: number, handY: number, f
 		end
 	end
 	local neck = { shX + 0.05, shY + 0.1 }
+	local pose: Pose = { hip = { hipX, hipY }, hand = { handX, handY }, foot = { footX, footY }, leg = leg }
 	paint(11, 0, 0.48, { bar(hipX, hipY, shX, shY, 0.42, "suit") }) -- torso
 	paint(12, leg, 0.26, {
 		bar(hipX, hipY, kneeX, kneeY, 0.3, "rider"), -- thigh
@@ -248,6 +282,9 @@ local function rider(hipX: number, hipY: number, handX: number, handY: number, f
 	paint(13, 0, 0.66, { helmet }, neck)
 	paint(13, 0, 0.36, { bar(headX, headY - 0.17, headX + 0.18, headY - 0.14, 0.26, "accent") }, neck) -- chin guard
 	paint(14, 0, 0.56, { bar(headX + 0.1, headY + 0.07, headX + 0.27, headY + 0.05, 0.17, "visor") }, neck)
+	for _, sh in list do
+		sh.role, sh.pose = "figure", pose
+	end
 	return list
 end
 
@@ -314,6 +351,10 @@ local function hull(c: ColorKey, top: { number }, bottom: { number }): { Shape }
 	end
 	for i = 2, #xs do
 		slice(xs[i - 1], xs[i], 3)
+	end
+	local loft: Loft = { c = c, top = top, bottom = bottom }
+	for _, sh in list do
+		sh.loft = loft
 	end
 	return list
 end
@@ -411,6 +452,7 @@ local function plate(p: Plate): { Shape }
 	local z = p.z or 0
 	local list: { Shape } = {}
 	local walked = 0
+	local whole: Ribbon = { c = p.c, on = on, from = p.from or 0, to = p.to or 1, lift = p.lift or SKIN_LIFT }
 	for i = 3, #on, 2 do
 		local x0, y0, x1, y1 = on[i - 2], on[i - 1], on[i], on[i + 1]
 		local len = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
@@ -420,6 +462,7 @@ local function plate(p: Plate): { Shape }
 			for _, side in if z > 0 then { -1, 1 } else { 0 } do
 				local sh = bar(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, t, p.c)
 				sh.flat = true
+				sh.plate = whole
 				sh.z, sh.d = z * side, p.d or SKIN_WIDTH
 				table.insert(list, sh)
 			end
@@ -440,6 +483,7 @@ type CarDef = {
 	plates: { Plate }?, -- hood, windscreen, grille and lights, seen from the front
 	trim: { Shape }, -- pillars, seams and lights
 	badge: { { Shape } }?,
+	round: boolean?, -- round from every side, like an egg
 }
 
 -- A car's cabin is narrower than its body, as on a real one. Everything above the window
@@ -531,12 +575,21 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 		for _, w in wheelList do
 			table.insert(wells, disc(w.x, w.r - 1 + 0.07, 2 * w.r + 0.14, "dark"))
 		end
+		for _, sh in wells do
+			sh.role = "arch"
+		end
 		paint(pair(wells, WELL_WIDTH)) -- one per side: right across, they look like barrels
 	end
 	local trim: { Shape } = {}
 	if cabin then
-		paint(narrowed(hull("dark", cabin.top, cabin.bottom), cabinWidth))
-		paint(narrowed(hull("glass", cabin.top, cabin.bottom), cabinWidth))
+		local window = hull("dark", cabin.top, cabin.bottom)
+		local glass = hull("glass", cabin.top, cabin.bottom)
+		for i, sh in window do
+			sh.role = "window"
+			glass[i].role = "glass"
+		end
+		paint(narrowed(window, cabinWidth))
+		paint(narrowed(glass, cabinWidth))
 		local x = def.driver
 		if x then
 			-- The driver leans in the open window, with a helmet as big as it allows.
@@ -570,7 +623,11 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 				sh.neck = { x, y - r * 0.8 }
 				sh.room = room
 			end
-			paint(narrowed({ box(x - 0.04, (y + sill) / 2, size * 0.75, math.max(0.05, y - sill), "suit") }, cabinWidth))
+			local chest = box(x - 0.04, (y + sill) / 2, size * 0.75, math.max(0.05, y - sill), "suit")
+			for _, sh in { chest, helmet, visor } do
+				sh.role = "driver"
+			end
+			paint(narrowed({ chest }, cabinWidth))
 			paint(narrowed({ helmet }, cabinWidth))
 			paint(narrowed({ visor }, cabinWidth))
 			-- The door's top edge, so a nodding head dips behind it.
@@ -592,6 +649,32 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 			tuck(sh)
 			table.insert(shapes, sh)
 		end
+	end
+	local tail, nose = math.huge, -math.huge
+	for _, lists in { def.hull, def.under or {} } do
+		for _, list in lists do
+			for _, sh in list do
+				local loft = sh.loft
+				if loft and not sh.z then
+					tail = math.min(tail, loft.top[1])
+					nose = math.max(nose, loft.top[#loft.top - 1])
+				end
+			end
+		end
+	end
+	local form: Form = {
+		belt = if belt == -math.huge then math.huge else belt,
+		cabinBack = cabinBack,
+		cabinFront = cabinFront,
+		cabinWidth = cabinWidth,
+		tail = tail,
+		nose = nose,
+		backWheel = wheelList[1].x,
+		frontWheel = wheelList[#wheelList].x,
+		round = def.round == true,
+	}
+	for _, sh in shapes do
+		sh.form = form
 	end
 	return shapes
 end
@@ -2500,6 +2583,7 @@ local LIST: { Vehicle } = {
 		wide = 2.4,
 		hub = "accent",
 		shapes = car(EGG_WHEELS, {
+			round = true,
 			hull = {
 				hull(
 					"body",

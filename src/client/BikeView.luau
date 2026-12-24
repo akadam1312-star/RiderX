@@ -1,5 +1,6 @@
 --!strict
--- The bike's look: a cyan neon frame and rider on two ring wheels.
+-- The bike's look: the smooth model of the ride (client/RideModels), or a version built from
+-- plain blocks while that isn't ready and for ghosts.
 -- Also owns the bike's effects: subtle cyan flip outlines, a white outline burst on a
 -- perfect landing, white flames round the wheels at 3+ flips in a chain (the wheels
 -- themselves keep their dim glow), phase shimmer (mythics turn into a
@@ -9,12 +10,14 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local FlameView = require("./FlameView")
 local Graphics = require("./Graphics")
 local Theme = require("./Theme")
 local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local PhaseSpirit = require(ReplicatedStorage.Shared.PhaseSpirit)
+local RideModels = require("./RideModels")
 local SpiritAura = require(ReplicatedStorage.Shared.SpiritAura)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
@@ -44,19 +47,17 @@ type Debris = {
 	spin: Vector3,
 }
 
--- Wheel fire, per wheel: a burning band hugging the back of the rim, flame tongues
--- streaming back off it (an outer soft layer and a bright core), embers, and a
--- short trail of puffs left behind. shared/WheelFire says which way the air blows
--- them; this file draws it.
-type Flame = { wheel: number, index: number, left: WedgePart, right: WedgePart, core: boolean, tip: boolean }
-type Band = { wheel: number, index: number, part: BasePart }
-type Ember = { wheel: number, index: number, part: BasePart }
+-- How a ride is built: "auto" is smooth as soon as it can be, "blocks" stays blocky.
+export type Build = "auto" | "blocks"
 
 export type BikeView = {
 	model: Model,
 	home: Instance,
 	isGhost: boolean,
 	vehicleId: string,
+	smooth: RideModels.Kit?, -- what it is built from; nil = blocks
+	waiting: boolean, -- swaps its blocks for the smooth model when that is ready
+	splinters: { BasePart }, -- little bits that fly off a smooth ride when it crashes
 	baseTransparency: { number },
 	paint: { Color3 }, -- each part's own colour
 	paintBright: { number }, -- and how bright that is, 0..1
@@ -74,18 +75,15 @@ export type BikeView = {
 	spokeWheel: { number }, -- wheel index of each spoke
 	spokeAt: { Vector3 }, -- centre of each spoke
 	spokeAngle: { number }, -- resting angle of each spoke
+	spokeFace: { [number]: boolean }, -- spokes (whole smooth wheels) turned round to face away
 	speedX: number, -- smoothed world velocity, for which way flames stream
 	speedY: number,
 	wheelSpin: number,
 	lastX: number,
-	flames: { Flame },
-	bands: { Band },
-	embers: { Ember },
-	flameParts: { BasePart },
-	flamesLit: boolean,
-	fire: WheelFire.State,
-	trailParts: { BasePart }, -- WheelFire puffs, wheel by wheel
-	trailShown: boolean,
+	flamesLit: boolean, -- wheel fire: shared/WheelFire says which way the air blows it,
+	fire: WheelFire.State, -- client/FlameView draws it
+	flames: FlameView.FlameView?, -- made the first time they burn
+	flameDepth: { number }, -- how far in front of the ride's middle each wheel's outer face is
 	shells: { Shell },
 	spareShells: { { BasePart } }, -- outline strokes of shells that are done, to use again
 	echoes: { Echo }, -- phase afterimages (made on first phase)
@@ -142,14 +140,13 @@ local DIP_MAX = 0.24 -- studs; the belly rides 0.3 off the ground
 local CRASH_HANG = 0.1 -- seconds of near stillness
 local CRASH_RAMP = 0.3 -- then this long to get back to full speed
 local CRASH_SLOW = 0.08
+local SPLINTERS = 26
 local OUTLINE_WIDTH = 0.07 -- flip outline stroke: slim, clean lines
 local OUTLINE_GAP = 0.1 -- how far in front of the ride they float
-local FLAME_TONGUES = 6
-local FLAME_BAND = 9 -- pieces in the burning band round the rim
-local FLAME_EMBERS = 5
 local RIM_SEGMENTS = 18
 local TAU = 2 * math.pi
 local HALF_PI = math.pi / 2
+local HALF_TURN = CFrame.Angles(0, math.pi, 0)
 
 local function newPart(model: Model, name: string, size: Vector3, color: Color3, shape: Enum.PartType?): Part
 	local p = Instance.new("Part")
@@ -209,82 +206,13 @@ local function wheelDepthOf(wide: number?): number
 	return if wide then Vehicles.trackWidth(wide) else WHEEL_DEPTH
 end
 
--- Builds the ride `vehicleId` (see shared/Vehicles). `parent` defaults to the workspace;
--- the shop passes a ViewportFrame's WorldModel for previews.
-function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): BikeView
-	local spec = Vehicles.get(vehicleId or Vehicles.STARTER_ID) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
-	local model = Instance.new("Model")
-	model.Name = if isGhost then "GhostBike" else "Bike"
-	local view: BikeView = {
-		model = model,
-		home = parent or workspace,
-		isGhost = isGhost,
-		vehicleId = spec.id,
-		parts = {},
-		offsets = {},
-		baseTransparency = {},
-		paint = {},
-		paintBright = {},
-		white = WHITE,
-		glowFlash = 0,
-		outlineParts = {},
-		outlineEdges = nil,
-		spirit = nil,
-		aura = nil,
-		auraParts = {},
-		auraShown = false,
-		spiritParts = {},
-		spiritColors = {},
-		spiritShown = false,
-		veil = 0,
-		glowing = {},
-		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
-		wheelParts = {},
-		wheelAxles = {},
-		wheelSpokes = {},
-		spokeOf = {},
-		spokeWheel = {},
-		spokeAt = {},
-		spokeAngle = {},
-		speedX = 0,
-		speedY = 0,
-		wheelSpin = 0,
-		wheelRadii = {},
-		lastX = 0,
-		flames = {},
-		bands = {},
-		embers = {},
-		flameParts = {},
-		flamesLit = false,
-		fire = WheelFire.new(0),
-		trailParts = {},
-		trailShown = false,
-		shells = {},
-		spareShells = {},
-		echoes = {},
-		nextEcho = 1,
-		echoAt = 0,
-		debris = nil,
-		debrisAge = 0,
-		bodyParts = 0,
-		dip = 0,
-		dipSpeed = 0,
-		pivot = CFrame.new(),
-		cframes = {},
-		scale = 1,
-		baseSizes = {},
-		headParts = {},
-		head = HeadWobble.new(),
-		lastY = 0,
-		lastAngle = 0,
-		moved = false,
-	}
+-- What each part of a ride is painted, and how far bright paint is turned down.
+local function paints(spec: Vehicles.Vehicle): ({ [Vehicles.ColorKey]: Color3 }, number)
 	-- White and very bright rides are turned down so they don't outglow everything else. The
 	-- tones below all follow, so panels keep their contrast. Headlights stay the brightest
 	-- part, but just under where the bloom starts; so do the white effects drawn on the ride.
 	local bodyGlow = Vehicles.glowScale(spec.body)
 	local accentGlow = if bodyGlow < 1 then Vehicles.glowScale(spec.accent) else 1 -- trim on a dim ride is fine
-	view.white = BLACK:Lerp(WHITE, bodyGlow)
 	local function body(toward: Color3, amount: number): Color3
 		return BLACK:Lerp(rgb(spec.body):Lerp(toward, amount), bodyGlow)
 	end
@@ -309,20 +237,12 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		tail = TAIL,
 		glow = accent(BLACK, 0.35),
 	}
+	return colors, bodyGlow
+end
 
-	-- A spirit takes its colours from its ride, so a repainted ride has one to match.
-	if spec.spirit and not isGhost then
-		local function share(c: Color3): { number }
-			return { c.R, c.G, c.B }
-		end
-		local look = PhaseSpirit.palette(share(rgb(spec.body)), share(colors.accent))
-		for tint, c in look.colors do
-			view.spiritColors[tint] = Color3.new(c[1], c[2], c[3])
-		end
-		view.spirit = PhaseSpirit.new(spec.spirit, look.solid, look.density)
-		view.aura = SpiritAura.new()
-	end
-
+-- The ride from plain blocks: ghosts always, and others until the smooth model is ready.
+local function buildBlocks(view: BikeView, spec: Vehicles.Vehicle, colors: { [Vehicles.ColorKey]: Color3 })
+	local isGhost, model = view.isGhost, view.model
 	local wide = spec.wide or 1
 	local wheelDepth = wheelDepthOf(spec.wide)
 	local seeThrough = spec.seeThrough or 0
@@ -434,8 +354,6 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 	for i, w in spec.wheels do
 		local r = w.r
 		local axle = Vector3.new(w.x, r - R, 0)
-		table.insert(view.wheelAxles, axle)
-		table.insert(view.wheelRadii, r)
 		local rimT = math.clamp(0.2 * r, 0.16, 0.32)
 		-- Where the wheel's faces are across the ride: bikes have one narrow wheel (or one
 		-- each side, for trikes and carts), cars a separate tyre on each side.
@@ -502,193 +420,214 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			end
 		end
 	end
+end
 
-	-- White fire on each wheel, lit at a 3+ flip chain (hidden until then).
-	if not isGhost then
-		local function firePart(name: string, wedge: boolean): BasePart
-			local p: BasePart = if wedge then Instance.new("WedgePart") else Instance.new("Part")
-			p.Name = name
-			p.Anchored = true
-			p.CanCollide = false
-			p.CanQuery = false
-			p.CanTouch = false
-			p.CastShadow = false
-			p.Material = Enum.Material.Neon
-			p.Color = view.white
-			p.Transparency = 1
-			p.Size = Vector3.new(0.3, 0.3, 0.3)
-			p.Parent = model
-			table.insert(view.flameParts, p)
-			return p
+-- The smooth model. Every piece of a wheel's turns as one, like a spoke does.
+local function buildSmooth(view: BikeView, spec: Vehicles.Vehicle, kit: RideModels.Kit)
+	local function add(p: RideModels.Piece): BasePart
+		local part = p.template:Clone() :: BasePart
+		part.Parent = view.model
+		addPart(view, part, CFrame.new(p.at), false)
+		local base = if p.glass then part.Transparency else 0
+		view.baseTransparency[#view.parts] = math.max(base, spec.seeThrough or 0)
+		return part
+	end
+	for _, p in kit.pieces do
+		if not p.wheel then
+			add(p)
+			local neck = p.neck
+			if neck then
+				view.headParts[#view.parts] = { neck = neck, room = p.room }
+			end
+			view.glowing[#view.parts] = p.lit or nil
 		end
-		for w = 1, #view.wheelAxles do
-			for k = 1, FLAME_BAND do
-				table.insert(view.bands, { wheel = w, index = k, part = firePart(`Band{w}_{k}`, false) })
-			end
-			-- Each tongue is two wedges back to back (a triangle in side view); every
-			-- other one is a short bright core inside a softer outer flame.
-			-- A tongue is a wide base with a narrower tip on top that bends further up,
-			-- so it curls like a flame.
-			for t = 1, FLAME_TONGUES do
-				for _, core in { false, true } do
-					for _, tip in { false, true } do
-						local left = firePart(`Flame{w}_{t}`, true) :: WedgePart
-						local right = firePart(`Flame{w}_{t}`, true) :: WedgePart
-						table.insert(view.flames, { wheel = w, index = t, left = left, right = right, core = core, tip = tip })
-					end
-				end
-			end
-			for k = 1, FLAME_EMBERS do
-				table.insert(view.embers, { wheel = w, index = k, part = firePart(`Ember{w}_{k}`, false) })
-			end
-		end
-		-- The trail outlives the flames by a moment, so it isn't in flameParts.
-		view.fire = WheelFire.new(#view.wheelAxles)
-		for w = 1, #view.wheelAxles do
-			for k = 1, WheelFire.PUFFS_PER_WHEEL do
-				local p = firePart(`Trail{w}_{k}`, false) :: Part
-				table.remove(view.flameParts)
-				p.Shape = Enum.PartType.Ball
-				table.insert(view.trailParts, p)
+	end
+	view.bodyParts = #view.parts
+	for _, p in kit.pieces do
+		local wheel = p.wheel
+		if wheel then
+			local part = add(p)
+			table.insert(view.wheelParts, part)
+			table.insert(view.wheelSpokes, part)
+			local index = #view.wheelSpokes
+			view.spokeOf[#view.parts] = index
+			table.insert(view.spokeWheel, wheel)
+			table.insert(view.spokeAt, p.at)
+			table.insert(view.spokeAngle, 0)
+			if p.turned then
+				view.spokeFace[index] = true
+				view.offsets[#view.parts] = CFrame.new(p.at) * HALF_TURN
 			end
 		end
 	end
+end
 
+-- Notes how each part looks when nothing is happening to it.
+local function settle(view: BikeView)
+	local isGhost, kit = view.isGhost, view.smooth
 	for i, p in view.parts do
 		local base = view.baseTransparency[i] or 0
 		if isGhost then
 			base = math.max(base, 0.7)
 		end
 		view.baseTransparency[i] = base
-		local c = p.Color
-		view.paint[i] = c
+		view.paint[i] = p.Color
+		-- A smooth part is painted in its vertices, so go by the ride's main colour.
+		local c = if kit then kit.colors[1] else p.Color
 		view.paintBright[i] = Vehicles.brightness({ c.R * 255, c.G * 255, c.B * 255 })
 		p.Transparency = base
 	end
+end
+
+-- Swap the blocks for the smooth model once that is made. Returns true if it did, so anyone
+-- holding on to the parts can pick up the new ones.
+function BikeView.refresh(view: BikeView): boolean
+	if not view.waiting or view.debris then
+		return false
+	end
+	local kit = RideModels.get(view.vehicleId)
+	if not kit then
+		return false
+	end
+	view.waiting = false
+	for _, p in view.parts do
+		p:Destroy()
+	end
+	for _, list in { view.parts, view.offsets, view.cframes, view.baseSizes, view.outlineParts, view.wheelParts, view.wheelSpokes, view.spokeWheel, view.spokeAt, view.spokeAngle } :: { { any } } do
+		table.clear(list)
+	end
+	for _, map in { view.spokeOf, view.headParts, view.glowing, view.baseTransparency, view.paint, view.paintBright } :: { { [number]: any } } do
+		table.clear(map)
+	end
+	view.smooth = kit
+	buildSmooth(view, Vehicles.get(view.vehicleId) :: Vehicles.Vehicle, kit)
+	settle(view)
+	view.glowFlash = 0
+	if view.scale ~= 1 then
+		BikeView.setScale(view, view.scale)
+	end
+	return true
+end
+
+-- Builds the ride `vehicleId` (see shared/Vehicles). `parent` defaults to the workspace;
+-- the shop passes a ViewportFrame's WorldModel for previews.
+-- It starts smooth if that model has been made, or turns smooth when it is.
+function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, build: Build?): BikeView
+	local spec = Vehicles.get(vehicleId or Vehicles.STARTER_ID) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
+	local model = Instance.new("Model")
+	model.Name = if isGhost then "GhostBike" else "Bike"
+	local view: BikeView = {
+		model = model,
+		home = parent or workspace,
+		isGhost = isGhost,
+		vehicleId = spec.id,
+		parts = {},
+		offsets = {},
+		smooth = nil,
+		waiting = false,
+		splinters = {},
+		baseTransparency = {},
+		paint = {},
+		paintBright = {},
+		white = WHITE,
+		glowFlash = 0,
+		outlineParts = {},
+		outlineEdges = nil,
+		spirit = nil,
+		aura = nil,
+		auraParts = {},
+		auraShown = false,
+		spiritParts = {},
+		spiritColors = {},
+		spiritShown = false,
+		veil = 0,
+		glowing = {},
+		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
+		wheelParts = {},
+		wheelAxles = {},
+		wheelSpokes = {},
+		spokeOf = {},
+		spokeWheel = {},
+		spokeAt = {},
+		spokeAngle = {},
+		spokeFace = {},
+		speedX = 0,
+		speedY = 0,
+		wheelSpin = 0,
+		wheelRadii = {},
+		lastX = 0,
+		flamesLit = false,
+		fire = WheelFire.new(#spec.wheels),
+		flames = nil,
+		flameDepth = {},
+		shells = {},
+		spareShells = {},
+		echoes = {},
+		nextEcho = 1,
+		echoAt = 0,
+		debris = nil,
+		debrisAge = 0,
+		bodyParts = 0,
+		dip = 0,
+		dipSpeed = 0,
+		pivot = CFrame.new(),
+		cframes = {},
+		scale = 1,
+		baseSizes = {},
+		headParts = {},
+		head = HeadWobble.new(),
+		lastY = 0,
+		lastAngle = 0,
+		moved = false,
+	}
+	local colors, bodyGlow = paints(spec)
+	view.white = BLACK:Lerp(WHITE, bodyGlow)
+
+	-- A spirit takes its colours from its ride, so a repainted ride has one to match.
+	if spec.spirit and not isGhost then
+		local function share(c: Color3): { number }
+			return { c.R, c.G, c.B }
+		end
+		local look = PhaseSpirit.palette(share(rgb(spec.body)), share(colors.accent))
+		for tint, c in look.colors do
+			view.spiritColors[tint] = Color3.new(c[1], c[2], c[3])
+		end
+		view.spirit = PhaseSpirit.new(spec.spirit, look.solid, look.density)
+		view.aura = SpiritAura.new()
+	end
+
+	-- A wheel of radius r sits at y = r - R so it still meets the ground.
+	for _, w in spec.wheels do
+		table.insert(view.wheelAxles, Vector3.new(w.x, w.r - R, 0))
+		table.insert(view.wheelRadii, w.r)
+		table.insert(view.flameDepth, (w.w or wheelDepthOf(spec.wide)) / 2 + (w.z or 0))
+	end
+	local smooth = not isGhost and build ~= "blocks"
+	local kit = if smooth then RideModels.get(spec.id) else nil
+	local inWorld = parent == nil or parent:IsDescendantOf(workspace)
+	if kit then
+		view.smooth = kit
+		buildSmooth(view, spec, kit)
+	else
+		buildBlocks(view, spec, colors)
+		if smooth and (inWorld or RideModels.inWindows()) then
+			view.waiting = true
+			RideModels.load(spec.id, inWorld)
+		end
+	end
+
+	settle(view)
 	model.Parent = view.home
 	return view
 end
 
-local function setFlames(view: BikeView, on: boolean)
-	if view.flamesLit == on then
+-- Feed the ride's motion into the fire and draw it.
+local function updateFire(view: BikeView, pivot: CFrame, lit: boolean, dt: number)
+	view.flamesLit = lit
+	if view.isGhost or not (lit or view.flames) then
 		return
 	end
-	view.flamesLit = on
-	if not on then
-		for _, p in view.flameParts do
-			p.Transparency = 1
-		end
-	end
-end
-
-local function hash(a: number, b: number): number
-	local v = math.sin(a * 12.9898 + b * 78.233) * 43758.5453
-	return v - math.floor(v)
-end
-
--- Animate the fire. Everything is laid out in world space (flames rise and stream
--- back the way you came, whatever the bike's angle) and keeps changing shape.
-local function updateFlames(view: BikeView, pivot: CFrame)
-	if not view.flamesLit then
-		return
-	end
-	local t = os.clock()
-	-- Which way the air blows the fire (WheelFire): the base and the lagging tips,
-	-- how long the flames are stretched and how far spin drags them round the rim.
-	local fire = view.fire
-	local bx, by = WheelFire.direction(fire)
-	local tx, ty = WheelFire.tipDirection(fire)
-	local trail = Vector3.new(bx, by, 0)
-	local tipTrail = Vector3.new(tx, ty, 0)
-	local stretch = fire.stretch
-	local backAngle = math.atan2(by, bx) + fire.swirl
-	local cframes = table.create(#view.flameParts) :: { CFrame }
-	local centres = table.create(#view.wheelAxles) :: { Vector3 }
-	for w, axle in view.wheelAxles do
-		centres[w] = (pivot * CFrame.new(axle * view.scale)).Position
-	end
-
-	-- Burning band: thick flickering pieces round the trailing side of the rim.
-	for _, b in view.bands do
-		local r = view.wheelRadii[b.wheel] * view.scale
-		local u = (b.index - 0.5) / FLAME_BAND
-		local a = backAngle + (u - 0.5) * math.rad(170)
-		local n = math.noise(t * 6, b.index * 0.9, b.wheel * 2.3)
-		local thick = r * (0.22 + 0.16 * (n + 0.5)) * (1 - math.abs(u - 0.5) * 0.9)
-		local rr = r + thick / 2 - 0.05
-		local len = TAU * rr / FLAME_BAND * 1.25
-		b.part.Size = Vector3.new(len, math.max(0.05, thick), 0.25)
-		b.part.Transparency = 0.15 + 0.35 * math.abs(u - 0.5) * 2 + 0.15 * n
-		local dir = Vector3.new(math.cos(a), math.sin(a), 0)
-		table.insert(cframes, CFrame.new(centres[b.wheel] + dir * rr + Vector3.new(0, 0, 0.3)) * CFrame.Angles(0, 0, a + HALF_PI))
-	end
-
-	-- Tongues: leave the rim on the trailing side, bend back and up, keep stretching
-	-- and swaying. Cores are shorter, narrower and brighter.
-	local up = Vector3.new(0, 1, 0)
-	for _, f in view.flames do
-		local r = view.wheelRadii[f.wheel] * view.scale
-		local u = (f.index - 0.5) / FLAME_TONGUES
-		local seed = f.index * 1.7 + (if f.core then 5.3 else 0)
-		local n = math.noise(t * 7, seed, f.wheel * 3.1)
-		local a = backAngle + (u - 0.5) * math.rad(130) + n * 0.3
-		local radial = Vector3.new(math.cos(a), math.sin(a), 0)
-		local root = centres[f.wheel] + radial * (r * 0.9)
-		local dir1 = (radial * 0.55 + trail * 0.6).Unit
-		local middle = 1 - math.abs(u - 0.5) * 1.4
-		local flick = 0.55 + 0.45 * (math.noise(t * 11, seed, f.wheel) + 0.5)
-		local len = r * (0.8 + 1.0 * middle) * flick * stretch * (if f.core then 0.55 else 1)
-		local halfW = r * (if f.core then 0.15 else 0.28) * (0.8 + 0.4 * middle)
-		local dir = dir1
-		if f.tip then
-			-- The tip starts partway up the base and follows the lagging tip direction
-			-- (so a swing curls it), still lifting a little with the heat.
-			root += dir1 * (len * 0.45)
-			dir = (dir1 * 0.35 + up * 0.25 + tipTrail * 0.7).Unit
-			halfW *= 0.55
-		end
-		local segLen = len * 0.6
-		local da = math.atan2(dir.Y, dir.X)
-		local base = CFrame.new(root + dir * (segLen / 2) + Vector3.new(0, 0, if f.core then 0.45 else 0.35))
-			* CFrame.Angles(0, 0, da - HALF_PI)
-		local size = Vector3.new(0.2, math.max(0.1, segLen), halfW)
-		f.left.Size = size
-		f.right.Size = size
-		local fade = (if f.core then 0.05 else 0.35) + 0.25 * math.abs(n)
-		f.left.Transparency = fade
-		f.right.Transparency = fade
-		table.insert(cframes, base * CFrame.new(-halfW / 2, 0, 0) * CFrame.Angles(0, HALF_PI, 0))
-		table.insert(cframes, base * CFrame.new(halfW / 2, 0, 0) * CFrame.Angles(0, -HALF_PI, 0))
-	end
-
-	-- Embers: little sparks that leave the rim, drift back and up, shrink and fade.
-	for _, e in view.embers do
-		local r = view.wheelRadii[e.wheel] * view.scale
-		local life = 0.55
-		local phase = t / life + e.index / FLAME_EMBERS + e.wheel * 0.37
-		local cycle = math.floor(phase)
-		local age = phase - cycle
-		local a = backAngle + (hash(cycle, e.index + e.wheel * 7) - 0.5) * math.rad(160)
-		local start = centres[e.wheel] + Vector3.new(math.cos(a), math.sin(a), 0) * r
-		local drift = tipTrail * (age * r * 3.2 * stretch) + Vector3.new(0, age * age * r * 1.5, 0)
-		local size = (0.22 * (1 - age) + 0.04) * view.scale
-		e.part.Size = Vector3.new(size, size, size)
-		e.part.Transparency = 0.1 + 0.9 * age
-		table.insert(cframes, CFrame.new(start + drift + Vector3.new(0, 0, 0.5)) * CFrame.Angles(0, 0, age * 4 + e.index))
-	end
-	workspace:BulkMoveTo(view.flameParts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
-end
-
--- Feed the ride's motion into the fire and draw the trail of puffs: each starts as a
--- soft ball at the back of the rim, drifts and lifts, shrinks and burns out fast.
--- Kept faint so the track behind and below stays readable.
-local TRAIL_Z = 0.25 -- just behind the flames
-local function updateFire(view: BikeView, pivot: CFrame, dt: number)
-	local fire = view.fire
 	local wheels = #view.wheelAxles
-	if #fire.puffs ~= wheels then
-		return -- the ghost has no fire
-	end
 	local centres = table.create(wheels * 2) :: { number }
 	local radii = table.create(wheels) :: { number }
 	for w, axle in view.wheelAxles do
@@ -698,41 +637,22 @@ local function updateFire(view: BikeView, pivot: CFrame, dt: number)
 		radii[w] = view.wheelRadii[w] * view.scale
 	end
 	-- The wheels roll at the ride's speed; anticlockwise is +.
-	local spin = -view.speedX / R
-	WheelFire.step(fire, view.speedX, view.speedY, spin, centres, radii, view.flamesLit, dt)
-
-	local any = false
-	local cframes = table.create(#view.trailParts) :: { CFrame }
-	for w, ring in fire.puffs do
-		for k, puff in ring do
-			local p = view.trailParts[(w - 1) * WheelFire.PUFFS_PER_WHEEL + k]
-			local fade = WheelFire.puffFade(puff)
-			if fade < 1 then
-				any = true
-				local size = math.max(0.05, puff.size * (1 - fade * 0.85))
-				p.Size = Vector3.new(size, size, size)
-				p.Transparency = 0.45 + 0.55 * fade * fade
-				table.insert(cframes, CFrame.new(puff.x, puff.y, TRAIL_Z))
-			else
-				if p.Transparency < 1 then
-					p.Transparency = 1
-				end
-				table.insert(cframes, p.CFrame)
-			end
-		end
+	WheelFire.step(view.fire, view.speedX, view.speedY, -view.speedX / R, centres, radii, lit, dt)
+	local flames = view.flames
+	if not flames then
+		local spec = Vehicles.get(view.vehicleId)
+		flames = FlameView.new(view.model, view.flameDepth, not (spec and spec.solidWheels))
+		view.flames = flames
 	end
-	if any or view.trailShown then
-		workspace:BulkMoveTo(view.trailParts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
-	end
-	view.trailShown = any
+	FlameView.update(flames :: FlameView.FlameView, view.fire, centres, radii, view.scale, lit, dt)
 end
 
-local function hideTrail(view: BikeView)
+local function putOut(view: BikeView)
+	view.flamesLit = false
 	WheelFire.reset(view.fire)
-	for _, p in view.trailParts do
-		p.Transparency = 1
+	if view.flames then
+		FlameView.clear(view.flames)
 	end
-	view.trailShown = false
 end
 
 -- Keep bright paint from flaring up with a screen flash of strength `flash` (0 = none).
@@ -1065,7 +985,20 @@ function BikeView.explode(view: BikeView)
 	end
 	local debris: { Debris } = {}
 	local rng = Random.new()
-	for _, p in view.parts do
+	local flying = view.parts
+	local kit = view.smooth
+	if kit then
+		-- A smooth ride comes apart in a few big pieces, so little ones fly off with them.
+		flying = table.clone(flying)
+		for i = 1, SPLINTERS do
+			local size = Vector3.new(rng:NextNumber(0.12, 0.5), rng:NextNumber(0.08, 0.22), rng:NextNumber(0.08, 0.3)) * view.scale
+			local p = newPart(view.model, "Splinter", size, kit.colors[(i - 1) % #kit.colors + 1])
+			p.CFrame = view.pivot * CFrame.new(rng:NextNumber(-1.8, 1.8) * view.scale, rng:NextNumber(-0.6, 1.4) * view.scale, rng:NextNumber(-0.5, 0.5)) * CFrame.Angles(0, 0, rng:NextNumber(0, TAU))
+			table.insert(view.splinters, p)
+			table.insert(flying, p)
+		end
+	end
+	for _, p in flying do
 		table.insert(debris, {
 			part = p,
 			-- Thrown every way, but mostly on the way the ride was already going.
@@ -1075,14 +1008,17 @@ function BikeView.explode(view: BikeView)
 	end
 	view.debris = debris
 	view.debrisAge = 0
-	setFlames(view, false)
-	hideTrail(view)
+	putOut(view)
 	hideEchoes(view)
 	hideSpirit(view)
 end
 
 function BikeView.reset(view: BikeView)
 	view.debris = nil
+	for _, p in view.splinters do
+		p:Destroy()
+	end
+	table.clear(view.splinters)
 	view.wheelSpin = 0
 	view.moved = false
 	view.dip = 0
@@ -1094,8 +1030,7 @@ function BikeView.reset(view: BikeView)
 	table.clear(view.shells)
 	hideEchoes(view)
 	hideSpirit(view)
-	setFlames(view, false)
-	hideTrail(view)
+	putOut(view)
 	setPhasing(view, false)
 	view.model.Parent = view.home
 end
@@ -1162,6 +1097,7 @@ function BikeView.update(
 		return
 	end
 
+	BikeView.refresh(view)
 	local dx = x - view.lastX
 	view.wheelSpin += dx / R
 	view.lastX = x
@@ -1189,6 +1125,9 @@ function BikeView.update(
 			local w = view.spokeWheel[spokeIndex]
 			local turn = view.wheelSpin * R / view.wheelRadii[w]
 			o = CFrame.new(view.spokeAt[spokeIndex]) * CFrame.Angles(0, 0, view.spokeAngle[spokeIndex] - turn)
+			if view.spokeFace[spokeIndex] then
+				o *= HALF_TURN
+			end
 		else
 			local piece = view.headParts[i]
 			if piece then
@@ -1206,9 +1145,7 @@ function BikeView.update(
 	end
 	workspace:BulkMoveTo(view.parts, world, Enum.BulkMoveMode.FireCFrameChanged)
 
-	setFlames(view, chain >= Config.Score.flameChain)
-	updateFire(view, pivot, dt)
-	updateFlames(view, pivot)
+	updateFire(view, pivot, chain >= Config.Score.flameChain, dt)
 	local spirit = view.spirit
 	if spirit then
 		updateSpirit(view, spirit, x, y, phasing, dt)
@@ -1259,6 +1196,7 @@ end
 -- Pose the ride once at `cframe` without the per-frame machinery (shop previews).
 -- `bob` (0..1) rocks the head by that much, `t` seconds into the rocking.
 function BikeView.placeStatic(view: BikeView, cframe: CFrame, bob: number?, t: number?)
+	BikeView.refresh(view)
 	if bob then
 		HeadWobble.rock(view.head, t or 0, bob)
 	end
