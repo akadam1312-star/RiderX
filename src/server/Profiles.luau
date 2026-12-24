@@ -22,6 +22,7 @@ local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
 local Leaderboards = require("./Leaderboards")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
@@ -515,6 +516,19 @@ function Profiles.debugUnlockAll(player: Player)
 	Profiles.save(player)
 end
 
+function Profiles.debugUnlockRecolors(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	for _, v in Vehicles.RECOLORS do
+		if not table.find(p.owned, v.id) then
+			table.insert(p.owned, v.id)
+		end
+	end
+	Profiles.save(player)
+end
+
 -- Forget banked shards and star ratings so every level's shards and stars can be won again.
 function Profiles.debugResetShards(player: Player)
 	local p = profiles[player]
@@ -552,7 +566,7 @@ function Profiles.stats(p: Profile): Achievements.Stats
 	out.cleared = #p.cleared
 	out.infinite = p.bestInfinite
 	out.level = (Progression.levelOf(p.xp))
-	out.rides = #p.owned
+	out.rides = Inventory.models(p.owned)
 	out.eggs = EasterEggs.countFound(p.eggs)
 	return out
 end

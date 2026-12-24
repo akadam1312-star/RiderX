@@ -2,6 +2,7 @@
 -- The hourly legendary market: which three are in, and how prices climb.
 
 local Market = require("../src/shared/Market")
+local Recolors = require("../src/shared/Recolors")
 local Vehicles = require("../src/shared/Vehicles")
 
 print("Market")
@@ -32,6 +33,7 @@ local seen: { [string]: number } = {}
 local HOURS = 3000
 local start = Market.window(1.77e9) -- about now
 local before: { string } = {}
+local recolored = 0
 for w = start, start + HOURS - 1 do
 	local stock = Market.stock(w)
 	assert(#stock == Market.SLOTS, `hour {w} has {#stock} rides`)
@@ -40,11 +42,23 @@ for w = start, start + HOURS - 1 do
 		local v = Vehicles.get(id) :: Vehicles.Vehicle
 		assert(v and Market.isTraded(v), `{id} doesn't belong in the market`)
 		assert(table.find(stock, id) == i, `{id} is in twice`)
+		if v.recolorOf then
+			recolored += 1
+		end
+		id = Vehicles.baseId(id)
+		stock[i] = id -- the rules below are about the ride, whatever colour it's in
 		assert(not table.find(before, id), `{id} is in two hours in a row`)
 		seen[id] = (seen[id] or 0) + 1
 	end
 	before = stock
 end
+print(string.format("      %.1f%% of the stock is a recolor", 100 * recolored / (HOURS * Market.SLOTS)))
+ok("about 5% of the stock is a recolor", math.abs(recolored / (HOURS * Market.SLOTS) - Recolors.MARKET_CHANCE) < 0.01)
+for _, r in Vehicles.RECOLORS do
+	assert(not Market.isAlwaysSold(r), `{r.id} must not be for sale outside the market`)
+	assert(Market.price(r.id, 0) == (Vehicles.get(Vehicles.baseId(r.id)) :: Vehicles.Vehicle).price, `{r.id} starts at its ride's price`)
+end
+ok("recolors are only sold when they're in the market", true)
 ok("three new rides every hour, never the same one twice running", true)
 for _, v in Vehicles.LIST do
 	if v.rarity == "Legendary" then
@@ -55,7 +69,7 @@ end
 ok("every legendary gets its fair share of hours", true)
 do
 	local hoursUsed: { [number]: boolean } = {}
-	local different, last = 0, ""
+	local different, last, mythicRecolors = 0, "", 0
 	local firstDay = start // Market.MYTHIC_EVERY
 	for day = firstDay, firstDay + 199 do
 		local found = 0
@@ -64,11 +78,15 @@ do
 			local mythic = Market.mythic(w)
 			for i, id in Market.stock(w) do
 				local isMythic = (Vehicles.get(id) :: Vehicles.Vehicle).rarity == "Mythic"
-				assert(isMythic == (mythic == id), `{id} is in at the wrong time`)
+				assert(isMythic == (mythic == Vehicles.baseId(id)), `{id} is in at the wrong time`)
 				if isMythic then
 					found += 1
-					assert(i == Market.MYTHIC_SLOT and id ~= last, "mythics take turns in the middle")
-					last = id
+					local base = Vehicles.baseId(id)
+					assert(i == Market.MYTHIC_SLOT and base ~= last, "mythics take turns in the middle")
+					last = base
+					if base ~= id then
+						mythicRecolors += 1
+					end
 				end
 			end
 			if mythic and not hoursUsed[hour] then
@@ -79,6 +97,7 @@ do
 		assert(found == 1, `{found} mythic hours in a day`)
 	end
 	ok("a mythic is in for one hour a day, at any time of day", different >= 20)
+	ok(`mythics can be in as a recolor ({mythicRecolors} days in 200)`, mythicRecolors > 0 and mythicRecolors < 25)
 	ok("mythics start at 600 and climb too", Market.price(last, 0) == 600 and Market.price(last, 1) == 660)
 end
 ok("a window is an hour", Market.window(3599) == 0 and Market.window(3600) == 1 and Market.secondsLeft(3590) == 10)

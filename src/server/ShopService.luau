@@ -203,6 +203,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 		Profiles.debugUnlockAll(player)
 		return "All rides unlocked"
 	end,
+	unlockRecolors = function(player)
+		Profiles.debugUnlockRecolors(player)
+		return "All recolors unlocked"
+	end,
 	unlockFx = function(player)
 		Profiles.debugUnlockAllFx(player)
 		return "All win animations unlocked"

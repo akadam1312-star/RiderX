@@ -6,6 +6,7 @@
 -- servers never hand out different prizes for the same box. The prize is saved when the
 -- box is opened (ProfileData.openBox).
 
+local Recolors = require("./Recolors")
 local Vehicles = require("./Vehicles")
 
 export type Reward = { kind: "shards", amount: number } | {
@@ -54,7 +55,8 @@ end
 
 -- Box odds: mostly shards, sometimes a ride. Rarer rides are rarer. A rarity that isn't
 -- listed (Secret) never comes from a box. With the upgrade below, about 1 box in 370
--- holds a mythic and 1 in 210 a legendary.
+-- holds a mythic and 1 in 210 a legendary. Any of them can turn out to be a recolor
+-- (Recolors.BOX_CHANCE).
 Progression.RIDE_CHANCE = 0.3
 Progression.RIDE_ODDS = { Common = 60, Rare = 28, Epic = 10, Legendary = 2, Mythic = 0.5 } :: { [Vehicles.Rarity]: number }
 -- A box that comes up legendary gets one more roll: this often it holds a mythic instead.
@@ -67,8 +69,9 @@ Progression.DUPLICATE = { Common = 4, Rare = 6, Epic = 12, Legendary = 40, Mythi
 
 type Pool = { rarity: Vehicles.Rarity, odds: number, ids: { string } }
 
--- `upgrade` = how often a legendary turns into a mythic.
-local function roll(userId: number, box: number, pools: { Pool }, upgrade: number): Reward
+-- `upgrade` = how often a legendary turns into a mythic, `recolor` = how often a ride is its
+-- recolor.
+local function roll(userId: number, box: number, pools: { Pool }, upgrade: number, recolor: number): Reward
 	local state = (math.abs(math.floor(userId)) * 31 + box * 9973 + 12345) % 2147483647
 	if state <= 0 then
 		state += 2147483646
@@ -103,7 +106,12 @@ local function roll(userId: number, box: number, pools: { Pool }, upgrade: numbe
 		end
 	end
 	local ids = pool.ids
-	return { kind = "ride", id = ids[1 + math.floor(rand() * #ids) % #ids] }
+	local id = ids[1 + math.floor(rand() * #ids) % #ids]
+	local repaint = Vehicles.recolorOf(id)
+	if repaint and recolor > 0 and rand() < recolor then
+		id = repaint.id
+	end
+	return { kind = "ride", id = id }
 end
 
 -- What box number `box` holds with today's rides and odds. Only call this to open a box:
@@ -123,7 +131,7 @@ function Progression.reward(userId: number, box: number): Reward
 			table.insert(pools, { rarity = rarity, odds = odds, ids = ids })
 		end
 	end
-	return roll(userId, box, pools, Progression.MYTHIC_UPGRADE)
+	return roll(userId, box, pools, Progression.MYTHIC_UPGRADE, Recolors.BOX_CHANCE)
 end
 
 -- The rides and odds up to v0.78, when profiles only saved how many boxes were opened.
@@ -136,7 +144,7 @@ local OLD_POOLS: { Pool } = {
 }
 
 function Progression.oldReward(userId: number, box: number): Reward
-	return roll(userId, box, OLD_POOLS, 0)
+	return roll(userId, box, OLD_POOLS, 0, 0)
 end
 
 return Progression

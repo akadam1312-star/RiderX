@@ -2,6 +2,7 @@
 -- The ride list is plain data; check it is complete and well formed.
 
 local Impact = require("../src/shared/Impact")
+local Recolors = require("../src/shared/Recolors")
 local Vehicles = require("../src/shared/Vehicles")
 
 print("Vehicles")
@@ -139,3 +140,32 @@ print("  ok  open rides and riders")
 
 assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 9 and counts.Mythic == 2 and counts.Secret == 8, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)
+
+-- Recolors: one for every ride you can win or buy, told apart from it and from each other.
+do
+	local names: { [string]: boolean } = {}
+	for _, v in Vehicles.LIST do
+		names[v.name] = true
+		local can = v.id ~= Vehicles.STARTER_ID and v.rarity ~= "Secret"
+		assert((Vehicles.recolorOf(v.id) ~= nil) == can, `{v.id}: recolor`)
+		assert(Vehicles.baseId(v.id) == v.id and not v.recolorOf and not v.rims, `{v.id} is no recolor`)
+	end
+	for id in Recolors.BY_RIDE do
+		assert(Vehicles.get(id), `a recolor of an unknown ride {id}`)
+	end
+	local function apart(a: Vehicles.RGB, b: Vehicles.RGB): number
+		return math.abs(a[1] - b[1]) + math.abs(a[2] - b[2]) + math.abs(a[3] - b[3])
+	end
+	for _, r in Vehicles.RECOLORS do
+		local base = Vehicles.get(Vehicles.baseId(r.id)) :: Vehicles.Vehicle
+		assert(Vehicles.get(r.id) == r and Vehicles.recolorOf(base.id) == r, `{r.id}: look-up`)
+		assert(#r.id <= 32, `{r.id}: the server refuses longer ids`)
+		assert(not names[r.name], `two rides called {r.name}`)
+		names[r.name] = true
+		assert(r.shapes == base.shapes and r.rarity == base.rarity and r.price == base.price and r.noBox == base.noBox, `{r.id}: only the paint differs`)
+		local rims = r.rims :: Vehicles.RGB
+		assert(apart(r.body, base.body) > 100, `{r.id}: the body hardly changed`)
+		assert(apart(rims, { 170, 182, 182 }) > 60, `{r.id}: the wheels look ordinary`)
+	end
+	print(`  ok  {#Vehicles.RECOLORS} recolors`)
+end

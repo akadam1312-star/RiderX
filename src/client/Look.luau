@@ -287,6 +287,33 @@ function Look.quiet(parent: Instance, name: string, value: string, size: UDim2, 
 	return l
 end
 
+-- RECOLOR, in a slanted flag in the top left corner of a card, painted in the recolor's own
+-- two colours.
+function Look.recolorTag(card: GuiObject, z: number): Frame
+	local tag = Instance.new("Frame")
+	tag.Name = "RecolorTag"
+	tag.Size = UDim2.fromScale(0.42, 0.085)
+	tag.BorderSizePixel = 0
+	tag.BackgroundColor3 = WHITE
+	tag.ZIndex = z
+	local paint = Instance.new("UIGradient")
+	paint.Name = "Paint"
+	paint.Transparency = NumberSequence.new({ key(0, 0), key(0.8, 0), key(1, 1) })
+	paint.Parent = tag
+	tag.Parent = card
+	local l = Look.text(tag, "Text", "RECOLOR", UDim2.fromScale(0.72, 0.8), UDim2.fromScale(0.08, 0.1), Look.INK)
+	l.FontFace = Look.LOUD
+	l.ZIndex = z + 1
+	return tag
+end
+
+-- Give a tag the colours of the recolor it's on.
+function Look.paintRecolorTag(tag: Frame, rims: Color3, accent: Color3)
+	local paint = tag:FindFirstChild("Paint") :: UIGradient
+	-- Lifted towards white, so the dark letters read on any paint.
+	paint.Color = ColorSequence.new(rims:Lerp(WHITE, 0.3), accent:Lerp(WHITE, 0.3))
+end
+
 -- A finished button that moves. Recolour it with Look.paint, and the edge it returns by hand.
 function Look.newButton(
 	parent: Instance,
