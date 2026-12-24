@@ -34,6 +34,7 @@ local RunService = game:GetService("RunService")
 
 local BikeView = require("./BikeView")
 local FlameView = require("./FlameView")
+local Sfx = require("./Sfx")
 local LevelArt = require(ReplicatedStorage.Shared.LevelArt)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
@@ -943,6 +944,7 @@ function WinFx.stop()
 		return
 	end
 	current = nil
+	Sfx.stopWin()
 	RunService:UnbindFromRenderStep(RENDER_NAME)
 	for _, view in fx.extraViews do
 		BikeView.destroy(view)
@@ -1009,6 +1011,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
 	local cameraFrom = workspace.CurrentCamera.CFrame
 	fx.step = BUILDERS[kind](fx, ctx)
+	Sfx.playWin(kind, fx.started)
 	local smoothFocus = fx.focus
 	local smoothDistance = fx.distance
 	-- After the normal camera, so this one wins.

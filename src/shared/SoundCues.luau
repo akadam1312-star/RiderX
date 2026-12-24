@@ -74,4 +74,14 @@ function SoundCues.region(name: string): (number?, number?)
 	return nil, nil
 end
 
+-- Start and length (seconds) of a win animation's sound in its own file, or nil if it has none.
+function SoundCues.winRegion(kind: string): (number?, number?)
+	for i, fx in SfxConfig.win.effects do
+		if fx.name == kind then
+			return (i - 1) * SfxConfig.win.slot, fx.length
+		end
+	end
+	return nil, nil
+end
+
 return SoundCues
