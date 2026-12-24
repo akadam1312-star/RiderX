@@ -15,6 +15,7 @@ local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local PhaseSpirit = require(ReplicatedStorage.Shared.PhaseSpirit)
+local SpiritAura = require(ReplicatedStorage.Shared.SpiritAura)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
 local World = require("./World")
@@ -102,6 +103,9 @@ export type BikeView = {
 	headParts: { [number]: HeadPart },
 	spirit: PhaseSpirit.State?, -- mythic rides: what they turn into while phasing
 	spiritParts: { BasePart }, -- its strokes, made on the first phase
+	aura: SpiritAura.State?, -- and what drifts off that
+	auraParts: { BasePart },
+	auraShown: boolean,
 	spiritColors: { [PhaseSpirit.Tint]: Color3 },
 	spiritShown: boolean,
 	veil: number, -- 0..1: how far a mythic's body has faded into its spirit
@@ -126,7 +130,6 @@ local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
 local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
 -- A mythic's body fades into the dark while its eyes, gills or horns stay lit, with a soft
 -- band of light running back along it: smooth, where other rides flicker.
-local SPIRIT_LINE = 0.55 -- how far the spirit's outline is from the paint towards white
 local VEIL = 0.72 -- how see-through the body gets
 local VEIL_IN = 7 -- per second
 local VEIL_OUT = 14 -- back to solid quickly: you can crash again
@@ -226,7 +229,10 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		glowFlash = 0,
 		outlineParts = {},
 		outlineEdges = nil,
-		spirit = if spec.spirit and not isGhost then PhaseSpirit.new(spec.spirit) else nil,
+		spirit = nil,
+		aura = nil,
+		auraParts = {},
+		auraShown = false,
 		spiritParts = {},
 		spiritColors = {},
 		spiritShown = false,
@@ -305,12 +311,17 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 	}
 
 	-- A spirit takes its colours from its ride, so a repainted ride has one to match.
-	view.spiritColors = {
-		line = rgb(spec.body):Lerp(WHITE, SPIRIT_LINE):Lerp(rgb(spec.accent), 0.08),
-		fine = rgb(spec.body):Lerp(WHITE, SPIRIT_LINE * 0.7),
-		fill = rgb(spec.body):Lerp(WHITE, SPIRIT_LINE * 0.3),
-		accent = colors.accent,
-	}
+	if spec.spirit and not isGhost then
+		local function share(c: Color3): { number }
+			return { c.R, c.G, c.B }
+		end
+		local look = PhaseSpirit.palette(share(rgb(spec.body)), share(colors.accent))
+		for tint, c in look.colors do
+			view.spiritColors[tint] = Color3.new(c[1], c[2], c[3])
+		end
+		view.spirit = PhaseSpirit.new(spec.spirit, look.solid, look.density)
+		view.aura = SpiritAura.new()
+	end
 
 	local wide = spec.wide or 1
 	local wheelDepth = wheelDepthOf(spec.wide)
@@ -736,34 +747,65 @@ function BikeView.steadyGlow(view: BikeView, flash: number)
 	end
 end
 
+-- Draw a spirit's or its aura's strokes on `parts`, which are made the first time.
+local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, parts: { BasePart })
+	if #parts == 0 then
+		for _, st in strokes do
+			local shape = if st.round then Enum.PartType.Cylinder else nil
+			local p = newPart(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), view.spiritColors[st.tint], shape)
+			p.Transparency = 1
+			table.insert(parts, p)
+		end
+	end
+	local low = Graphics.isLow()
+	local moved: { BasePart } = {}
+	local cframes: { CFrame } = {}
+	for i, st in strokes do
+		local p = parts[i]
+		if st.alpha > 0 and not (low and st.detail) then
+			local at = CFrame.new(st.x, st.y, st.z)
+			if st.round then
+				p.Size = Vector3.new(0.05, st.width, st.width)
+				at *= WHEEL_TURN
+			else
+				p.Size = Vector3.new(st.len, st.width, 0.05)
+				at *= CFrame.Angles(0, 0, st.angle)
+			end
+			p.Transparency = 1 - st.alpha
+			table.insert(moved, p)
+			table.insert(cframes, at)
+		elseif p.Transparency < 1 then
+			p.Transparency = 1
+		end
+	end
+	workspace:BulkMoveTo(moved, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+local function hideStrokes(parts: { BasePart })
+	for _, p in parts do
+		p.Transparency = 1
+	end
+end
+
 -- The mythic version of setPhasing, plus the spirit itself.
 local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number, y: number, phasing: boolean, dt: number)
 	PhaseSpirit.step(spirit, x, y, phasing, dt)
 	if spirit.shown then
-		if #view.spiritParts == 0 then
-			for _, st in spirit.strokes do
-				local p = newPart(view.model, "Spirit", Vector3.new(0.1, 0.1, 0.05), view.spiritColors[st.tint])
-				p.Transparency = 1
-				table.insert(view.spiritParts, p)
-			end
-		end
-		local low = Graphics.isLow()
-		for i, st in spirit.strokes do
-			local p = view.spiritParts[i]
-			if st.alpha > 0 and not (low and st.detail) then
-				p.Size = Vector3.new(st.len, st.width, 0.05)
-				p.CFrame = CFrame.new(st.x, st.y, st.z) * CFrame.Angles(0, 0, st.angle)
-				p.Transparency = 1 - st.alpha
-			elseif p.Transparency < 1 then
-				p.Transparency = 1
-			end
-		end
+		drawStrokes(view, spirit.strokes, view.spiritParts)
 	elseif view.spiritShown then
-		for _, p in view.spiritParts do
-			p.Transparency = 1
-		end
+		hideStrokes(view.spiritParts)
 	end
 	view.spiritShown = spirit.shown
+	local aura = view.aura
+	if aura then
+		SpiritAura.step(aura, spirit, x, y, dt)
+		if aura.shown then
+			drawStrokes(view, aura.strokes, view.auraParts)
+		elseif view.auraShown then
+			hideStrokes(view.auraParts)
+		end
+		view.auraShown = aura.shown
+	end
 
 	local before = view.veil
 	view.veil += ((if phasing then 1 else 0) - before) * (1 - math.exp(-(if phasing then VEIL_IN else VEIL_OUT) * dt))
@@ -791,10 +833,13 @@ local function hideSpirit(view: BikeView)
 		PhaseSpirit.reset(spirit)
 	end
 	view.veil = 0
-	view.spiritShown = false
-	for _, p in view.spiritParts do
-		p.Transparency = 1
+	if view.aura then
+		SpiritAura.reset(view.aura)
 	end
+	view.spiritShown = false
+	view.auraShown = false
+	hideStrokes(view.spiritParts)
+	hideStrokes(view.auraParts)
 end
 
 local function setPhasing(view: BikeView, phasing: boolean)

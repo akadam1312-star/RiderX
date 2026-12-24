@@ -5,11 +5,13 @@
 --  * dragon (Jade Wyrm): runs out from the car and coils round it, then unwinds and flies on.
 -- A spirit lies along the path the ride has taken, not on the ride itself, so it bends over
 -- hills and round loops and doesn't spin when the ride flips.
+-- shared/SpiritAura adds what drifts off it.
 -- Pure maths so it can be tested headless; client/BikeView draws the strokes.
 
 export type Kind = "shark" | "dragon"
--- line = the body's outline, fine = quieter details, fill = the body inside, accent = the ride's own bright colour
-export type Tint = "line" | "fine" | "fill" | "accent"
+-- line = the body's outline, fine = quieter details, fill = the body inside, accent = the ride's own bright colour,
+-- halo = the glow round the body; mist and mote = the wisps and specks that come off it
+export type Tint = "line" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote"
 
 export type Stroke = {
 	x: number,
@@ -21,6 +23,7 @@ export type Stroke = {
 	alpha: number, -- 0 = not drawn
 	tint: Tint,
 	detail: boolean, -- left out with low graphics
+	round: boolean?, -- a disc `width` across
 }
 
 export type State = {
@@ -38,6 +41,11 @@ export type State = {
 	turn: number, -- how sharply it is bending, radians a stud, smoothed
 	turnRaw: number, -- the same, smoothed once: twice is what keeps a kink in the road from jerking it
 	lag: number, -- studs the smoothed direction is behind the real one
+	solid: number, -- how solid the body is...
+	density: number, -- ...and the aura: a black spirit needs more of both to show
+	eyeX: number,
+	eyeY: number,
+	eyeAlpha: number,
 	spineX: { number }, -- the path every SPINE_STEP studs, from SPINE_AHEAD in front
 	spineY: { number },
 }
@@ -152,6 +160,36 @@ do
 	curve(s, { 0.7, 4.0, -0.2, 4.9, -0.95, 5.6 }, 2, 0.07, 0.45, "fine", true)
 end
 
+-- Once round the silhouette from the nose over the back, for the glow outside it: each point
+-- and which way is out there. The glow is bands laid edge to edge: wide strokes along the
+-- outline would overlap and show as blocks.
+local SHARK_RIM: { { number } } = {}
+do
+	-- The sharp tips are two points each, or the bands would gape there.
+	local around = {
+		9.35, 1.75, 9.2, 2.1, 8.4, 2.4, 6.6, 3.0, 4.4, 3.5, 2.2, 3.7, 1.2, 4.6, 0.1, 5.7, -1.0, 6.45, -1.4, 6.25,
+		-1.1, 5.4, -1.2, 4.4, -1.9, 3.45, -4.2, 3.0, -6.3, 2.4, -8.6, 1.85, -9.8, 2.7, -10.8, 4.0, -11.7, 5.3, -12.0, 5.1,
+		-11.3, 3.6, -10.7, 2.3, -10.6, 1.4, -10.8, 0.4, -11.3, -0.4, -11.0, -0.6, -10.0, 0.4, -8.6, 1.15,
+		-5.6, 0.2, -2.2, -0.45, 1.4, -0.6, 4.4, -0.15, 5.9, 0.1, 7.1, 0.5, 7.8, 1.15, 8.9, 1.55,
+	}
+	local n = #around // 2
+	local function side(i: number): (number, number)
+		local a, b = (i - 1) % n + 1, i % n + 1
+		local dx, dy = around[b * 2 - 1] - around[a * 2 - 1], around[b * 2] - around[a * 2]
+		local m = math.sqrt(dx * dx + dy * dy)
+		return dy / m, -dx / m
+	end
+	for i = 1, n do
+		local ax, ay = side(i - 1)
+		local bx, by = side(i)
+		local ox, oy = ax + bx, ay + by
+		local m = math.max(math.sqrt(ox * ox + oy * oy), 0.01)
+		-- Further out at a corner, so the bands stay as wide going round it, within reason.
+		local far = math.min(2 / m, 1.6)
+		SHARK_RIM[i] = { around[i * 2 - 1], around[i * 2], ox / m * far, oy / m * far }
+	end
+end
+
 local HEAD_SIZE = 1.45
 local DRAGON_HEAD: { Line } = {}
 do
@@ -185,7 +223,67 @@ local WHISKER = 9 -- strokes in each of the two
 
 ---------------------------------------------------------------------------------------
 
-function PhaseSpirit.new(kind: Kind): State
+-- The glow round the body: layers reaching this far past it (studs), and how strong each is.
+local HALO = { { 0.6, 0.17 }, { 1.3, 0.1 }, { 2.2, 0.05 } }
+
+-- What colours a ride's spirit is, from its paint: a black ride's is black smoke with a pale
+-- edge, a white one's is white all through, and the rest glow in their own colour.
+-- Colours and shares are 0..1; `solid` and `density` go to PhaseSpirit.new.
+type Rgb = { number }
+export type Palette = { colors: { [Tint]: Rgb }, solid: number, density: number }
+function PhaseSpirit.palette(body: Rgb, accent: Rgb): Palette
+	local function mix(a: Rgb, b: Rgb, t: number): Rgb
+		return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
+	end
+	local white, black = { 1, 1, 1 }, { 0, 0, 0 }
+	local top = math.max(body[1], body[2], body[3])
+	local low = math.min(body[1], body[2], body[3])
+	if top < 0.25 then
+		local smoke = mix(body, black, 0.65)
+		return {
+			solid = 2.4,
+			density = 1.7,
+			colors = {
+				line = mix(mix(body, white, 0.42), accent, 0.1),
+				fine = mix(body, white, 0.22),
+				fill = mix(body, black, 0.8),
+				accent = accent,
+				halo = smoke,
+				mist = mix(mix(body, white, 0.12), accent, 0.14),
+				mote = mix(mix(body, white, 0.3), accent, 0.2),
+			},
+		}
+	elseif low > 0.6 then
+		return {
+			solid = 0.75,
+			density = 0.85,
+			colors = {
+				line = mix(body, white, 0.8),
+				fine = mix(body, white, 0.6),
+				fill = mix(body, white, 0.8),
+				accent = accent,
+				halo = mix(body, white, 0.7),
+				mist = mix(body, white, 0.85),
+				mote = white,
+			},
+		}
+	end
+	return {
+		solid = 1,
+		density = 1,
+		colors = {
+			line = mix(mix(body, white, 0.55), accent, 0.08),
+			fine = mix(body, white, 0.39),
+			fill = mix(body, white, 0.17),
+			accent = accent,
+			halo = mix(body, white, 0.1),
+			mist = mix(body, white, 0.3),
+			mote = mix(body, white, 0.6),
+		},
+	}
+end
+
+function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 	local strokes: { Stroke } = {}
 	local function add(tint: Tint, detail: boolean)
 		table.insert(strokes, { x = 0, y = 0, z = 0, angle = 0, len = 0.1, width = 0.1, alpha = 0, tint = tint, detail = detail })
@@ -196,6 +294,9 @@ function PhaseSpirit.new(kind: Kind): State
 		end
 		for _ in SHARK_FILL do
 			add("fill", true)
+		end
+		for _ = 1, #HALO * #SHARK_RIM do
+			add("halo", true)
 		end
 	else
 		for _ = 1, BODY do
@@ -217,6 +318,9 @@ function PhaseSpirit.new(kind: Kind): State
 		for _ in HEAD_FILL do
 			add("fill", true)
 		end
+		for _ = 1, #HALO * BODY // 2 do
+			add("halo", true)
+		end
 	end
 	return {
 		kind = kind,
@@ -233,6 +337,11 @@ function PhaseSpirit.new(kind: Kind): State
 		turn = 0,
 		turnRaw = 0,
 		lag = 0,
+		solid = solid or 1,
+		density = density or 1,
+		eyeX = 0,
+		eyeY = 0,
+		eyeAlpha = 0,
 		spineX = {},
 		spineY = {},
 	}
@@ -242,6 +351,7 @@ function PhaseSpirit.reset(s: State)
 	s.shown = false
 	s.appear = 0
 	s.leave = 1
+	s.eyeAlpha = 0
 	s.turn = 0
 	s.turnRaw = 0
 	s.lag = 0
@@ -367,6 +477,7 @@ local function draw(o: Stroke, ax: number, ay: number, bx: number, by: number, z
 end
 
 local SHARK_LINE = 1.7 -- stroke width, as a multiple of the drawing's
+local SHARK_BAND = 0.42 -- width of each band of its glow
 local FILL = 0.34
 local FLAT: Line = { ax = 0, ay = 0, bx = 0, by = 0, w = 0, a = 0, tint = "fill", detail = true, jaw = false }
 
@@ -411,8 +522,32 @@ local function drawShark(s: State)
 		local lx, ly = bend(FLAT, f[1] - f[4] / 2, (f[2] + f[3]) / 2)
 		local rx, ry = bend(FLAT, f[1] + f[4] / 2, (f[2] + f[3]) / 2)
 		local wide = math.sqrt((rx - lx) ^ 2 + (ry - ly) ^ 2)
-		draw(s.strokes[#SHARK + i], ax, ay, bx, by, PhaseSpirit.BACK_Z - 0.1, wide, FILL * fade * reach(f[1]) * (0.55 + 0.45 * (f[1] + 8.4) / 17), true)
+		draw(s.strokes[#SHARK + i], ax, ay, bx, by, PhaseSpirit.BACK_Z - 0.1, wide, math.min(FILL * s.solid, 0.82) * fade * reach(f[1]) * (0.7 + 0.3 * (f[1] + 8.4) / 17), true)
 	end
+	local rim = #SHARK_RIM
+	for h, halo in HALO do
+		local function around(i: number): (number, number)
+			local p = SHARK_RIM[(i - 1) % rim + 1]
+			-- It breathes, in a slow wave from nose to tail.
+			local out = SHARK_BAND * (h - 0.5) * (0.85 + 0.2 * math.sin(s.time * 5 + p[1] * 0.6))
+			return bend(FLAT, p[1] + p[3] * out, p[2] + p[4] * out)
+		end
+		local ax, ay = around(1)
+		for i = 1, rim do
+			local bx, by = around(i + 1)
+			draw(
+				s.strokes[#SHARK + #SHARK_FILL + (h - 1) * rim + i],
+				ax, ay, bx, by,
+				PhaseSpirit.BACK_Z - 0.1,
+				SHARK_BAND * SHARK_SIZE,
+				1.7 * halo[2] * s.density * fade * reach(SHARK_RIM[i][1]),
+				true
+			)
+			ax, ay = bx, by
+		end
+	end
+	s.eyeX, s.eyeY = bend(FLAT, 7.15, 2.27)
+	s.eyeAlpha = fade * reach(7.15)
 end
 
 -- Slides from behind the ride to in front of it: a jump would tear the body apart on screen.
@@ -483,7 +618,7 @@ local function drawDragon(s: State)
 			depthOf(near) - 0.1,
 			2 * half((u0 + u1) / 2),
 			-- Fainter in front of the ride, so you can still see it.
-			seen(u1) * FILL * (1.05 - 0.25 * near),
+			seen(u1) * math.min(FILL * s.solid, 0.6) * (1.05 - 0.25 * near),
 			true
 		)
 	end
@@ -537,8 +672,20 @@ local function drawDragon(s: State)
 		local ax, ay = onHead(f[1], f[2])
 		local bx, by = onHead(f[1], f[3])
 		n += 1
-		draw(strokes[n], ax, ay, bx, by, FRONT_Z - 0.1, 0.5 * HEAD_SIZE, FILL * 0.9 * fade, true)
+		draw(strokes[n], ax, ay, bx, by, FRONT_Z - 0.1, 0.5 * HEAD_SIZE, math.min(FILL * s.solid, 0.6) * 0.9 * fade, true)
 	end
+	for h, halo in HALO do
+		for i = 1, BODY // 2 do
+			local u0, u1 = (i - 1) * 2 / BODY, i * 2 / BODY
+			local ax, ay = edge(u0 * length, 0)
+			local bx, by = edge(u1 * length, 0)
+			local reachOut = halo[1] * (0.8 + 0.3 * math.sin(s.time * 5 - u0 * 14 + h)) * (1 - 0.5 * u0)
+			n += 1
+			draw(strokes[n], ax, ay, bx, by, PhaseSpirit.BACK_Z - 0.2 - 0.05 * h, 2 * (half((u0 + u1) / 2) + reachOut), halo[2] * s.density * seen(u1), true)
+		end
+	end
+	s.eyeX, s.eyeY = onHead(0.95, 0.4)
+	s.eyeAlpha = fade
 end
 
 -- Call every frame, phasing or not: the spirit needs to know the way the ride came.
