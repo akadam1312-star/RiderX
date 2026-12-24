@@ -4,8 +4,8 @@
 --
 -- shared/WheelFire says which way the air blows; this turns that into smooth curves, and
 -- client/FlameView draws each curve as a few soft bands of light over each other, from a
--- wide red glow to a thin white-hot core. Pure maths, so it can be tested and previewed
--- headless.
+-- wide faint glow to a thin white core, over a black outline. Pure maths, so it can be tested
+-- and previewed headless.
 
 local WheelFire = require("./WheelFire")
 
@@ -26,6 +26,7 @@ export type Layer = {
 	color: { { number } }, -- {along, r, g, b}
 	alpha: { { number } }, -- {along, opacity}
 	emission: number, -- 1 = adds its light to what is behind it
+	outline: boolean?, -- goes behind the light of every flame
 	detail: boolean?, -- left out on low graphics
 }
 
@@ -35,60 +36,63 @@ FlameShape.TONGUES = 10 -- per wheel, always burning
 FlameShape.LOOSE = 5 -- per wheel, torn off
 FlameShape.EMBERS = 14
 
-local RED, ORANGE, AMBER, GOLD, PALE = { 0.8, 0.07, 0.02 }, { 1, 0.3, 0.03 }, { 1, 0.52, 0.09 }, { 1, 0.74, 0.24 }, { 1, 0.96, 0.8 }
+local BLACK, SMOKE, SILVER, PALE, WHITE = { 0.01, 0.02, 0.03 }, { 0.42, 0.47, 0.53 }, { 0.68, 0.73, 0.78 }, { 0.86, 0.9, 0.93 }, { 1, 1, 1 }
 local function stop(at: number, c: { number }): { number }
 	return { at, c[1], c[2], c[3] }
 end
 
+-- White fire disappears against pale things and has no colour to tell one flame from the next.
+-- So all of it stands on black outlines, and each lick goes from a smoky edge to a white core.
+-- The light layers only ever add (emission 1), so it doesn't matter which is drawn first.
 FlameShape.LAYERS = {
-	{ -- glow round the flame
-		width = 2.6,
+	{ -- outline
+		width = 1.5,
 		len = 1,
-		color = { stop(0, ORANGE), stop(1, RED) },
-		alpha = { { 0, 0 }, { 0.2, 0.07 }, { 0.55, 0.05 }, { 1, 0 } },
-		emission = 1,
-		detail = true,
+		color = { stop(0, BLACK), stop(1, BLACK) },
+		alpha = { { 0, 0.1 }, { 0.15, 0.7 }, { 0.6, 0.66 }, { 1, 0 } },
+		emission = 0,
+		outline = true,
 	},
-	{
-		width = 1.55,
+	{ -- glow over its edge, so it melts into the dark
+		width = 1.3,
 		len = 1,
-		color = { stop(0, ORANGE), stop(1, RED) },
-		alpha = { { 0, 0 }, { 0.15, 0.17 }, { 0.6, 0.13 }, { 1, 0 } },
+		color = { stop(0, SMOKE), stop(1, SMOKE) },
+		alpha = { { 0, 0 }, { 0.15, 0.1 }, { 0.6, 0.12 }, { 1, 0 } },
 		emission = 1,
 		detail = true,
 	},
 	{ -- the flame itself
-		width = 1.05,
+		width = 0.98,
 		len = 0.98,
-		color = { stop(0, AMBER), stop(0.4, ORANGE), stop(1, RED) },
-		alpha = { { 0, 0.05 }, { 0.12, 0.36 }, { 0.55, 0.34 }, { 1, 0 } },
-		emission = 0.75,
+		color = { stop(0, SILVER), stop(0.5, SMOKE), stop(1, SMOKE) },
+		alpha = { { 0, 0.05 }, { 0.12, 0.2 }, { 0.55, 0.32 }, { 1, 0 } },
+		emission = 1,
 	},
 	{
-		width = 0.74,
+		width = 0.7,
 		len = 0.88,
-		color = { stop(0, GOLD), stop(0.45, AMBER), stop(1, ORANGE) },
-		alpha = { { 0, 0.1 }, { 0.12, 0.4 }, { 0.55, 0.32 }, { 1, 0 } },
-		emission = 0.85,
+		color = { stop(0, PALE), stop(0.5, SILVER), stop(1, SMOKE) },
+		alpha = { { 0, 0.1 }, { 0.12, 0.24 }, { 0.55, 0.32 }, { 1, 0 } },
+		emission = 1,
 	},
 	{
-		width = 0.48,
+		width = 0.45,
 		len = 0.72,
-		color = { stop(0, GOLD), stop(0.6, GOLD), stop(1, AMBER) },
-		alpha = { { 0, 0.1 }, { 0.12, 0.45 }, { 0.55, 0.36 }, { 1, 0 } },
-		emission = 0.9,
+		color = { stop(0, WHITE), stop(0.6, PALE), stop(1, SILVER) },
+		alpha = { { 0, 0.1 }, { 0.12, 0.3 }, { 0.55, 0.38 }, { 1, 0 } },
+		emission = 1,
 		detail = true,
 	},
 	{ -- white-hot core
-		width = 0.25,
+		width = 0.28,
 		len = 0.54,
-		color = { stop(0, PALE), stop(0.55, PALE), stop(1, GOLD) },
-		alpha = { { 0, 0.1 }, { 0.15, 0.7 }, { 0.6, 0.5 }, { 1, 0 } },
+		color = { stop(0, WHITE), stop(1, WHITE) },
+		alpha = { { 0, 0.1 }, { 0.15, 0.62 }, { 0.6, 0.6 }, { 1, 0 } },
 		emission = 1,
 	},
 } :: { Layer }
 
-FlameShape.EMBER_COLOR = { stop(0, PALE), stop(0.35, GOLD), stop(0.75, ORANGE), stop(1, RED) }
+FlameShape.EMBER_COLOR = { stop(0, WHITE), stop(0.4, PALE), stop(1, SMOKE) }
 
 local ARC = math.rad(205) -- how far round the tyre the fire goes
 local WAVE = 9 -- radians a second the flames sway at

@@ -29,6 +29,7 @@ local FLARE = 9 -- per second, lighting up
 local DIE = 7 -- and going out
 local SEGMENTS = 14
 local SEGMENTS_LOW = 7
+local LIFT = 0.35 -- studs the light of the flames is drawn in front of their outlines
 local FIRST_LOOSE = FlameShape.TONGUES + 1
 local FIRST_TRAIL = FIRST_LOOSE + FlameShape.LOOSE
 
@@ -74,7 +75,7 @@ local function newBand(holder: Part, foot: Attachment, index: number): Band
 	beam.FaceCamera = true
 	beam.Segments = SEGMENTS
 	beam.Width1 = 0
-	beam.ZOffset = index * 0.02 -- cores over their glow
+	beam.ZOffset = if layer.outline then 0 else LIFT
 	beam.Enabled = false
 	beam.Parent = holder
 	return { beam = beam, tip = tip, layer = index, on = false, level = 0 }
@@ -232,7 +233,7 @@ function FlameView.update(view: FlameView, fire: WheelFire.State, centres: { num
 		for i, l in wheel.licks do
 			-- Round a car the fire burns outside both wheels, round a bike mostly behind it.
 			local z = if view.inside
-				then (if l.front then face + 0.12 else -0.1)
+				then (if l.front then face + 0.12 else -LIFT)
 				else (if l.front then -face - 0.12 else face + 0.12)
 			drawLick(wheel.streaks[i], l, i >= FIRST_LOOSE, ox, oy, z, low)
 		end

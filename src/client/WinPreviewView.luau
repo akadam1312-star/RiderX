@@ -42,8 +42,8 @@ local WinPreviewView = {}
 
 local WHITE = Color3.new(1, 1, 1)
 local BAR_PIECES = 3
-local FIRE = Color3.fromRGB(255, 120, 30)
-local FIRE_HOT = Color3.fromRGB(255, 210, 90)
+local FIRE = Color3.fromRGB(150, 165, 180) -- white fire, like the wheels'
+local FIRE_HOT = Color3.fromRGB(235, 240, 245)
 local CAMERA_AT = Vector3.new(0.5, 2.2, 0)
 local SPARKS = 12 -- per firework
 -- Firework colours (WinPreview.Shell.color indexes this).
