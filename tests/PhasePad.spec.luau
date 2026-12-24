@@ -89,7 +89,7 @@ for _ = 1, 6000 do
 	for i = 1, canvas.count do
 		local q = canvas.shapes[i]
 		for _, v in { q.x, q.y, q.w, q.h, q.alpha, q.round, q.rot, q.ring, q.alpha2 } do
-			assert(v == v and math.abs(v) < 1e5, "bad number")
+			assert(v == v and math.abs(v) < 1e5, `bad number {v} in shape {i}: {q.x} {q.y} {q.w} {q.h} {q.alpha} {q.round} {q.rot} {q.ring}, down {s.down}`)
 		end
 		for _, v in { q.r, q.g, q.b, q.r2, q.g2, q.b2 } do
 			assert(v >= 0 and v <= 255, "bad colour")

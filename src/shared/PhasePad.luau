@@ -55,9 +55,9 @@ local WHITE: Rgb = { 255, 255, 255 }
 local WARN: Rgb = { 255, 95, 90 }
 local INK: Rgb = { 3, 9, 13 }
 
-local CAP = 0.8 -- radius of the part that moves
+local CAP = 0.75 -- radius of the part that moves
 local RING = 0.93 -- radius of the ring
-local PIECES = 30 -- in the ring
+local PIECES = 22 -- in the ring
 local TAP_SECONDS = 0.07
 local DENY_SECONDS = 0.45
 local BURST_SECONDS = 0.5
@@ -238,8 +238,8 @@ function PhasePad.paint(c: Canvas, s: State, look: Look)
 	local x, y, scale = PhasePad.cap(s)
 
 	-- Light behind it.
-	for i = 1, 4 do
-		dot(c, 0, 0, r * 2 * (1 + 0.1 * i + 0.03 * i * breath * s.ready), look.color, 0.13 * lit + 0.1 * flash)
+	for i = 1, 6 do
+		dot(c, 0, 0, r * 2 * (1 + (0.065 + 0.02 * breath * s.ready) * i), look.color, 0.085 * lit + 0.07 * flash)
 	end
 
 	-- The socket it sits in.
@@ -250,7 +250,7 @@ function PhasePad.paint(c: Canvas, s: State, look: Look)
 	local blink = warn * (0.6 + 0.4 * cos(s.sinceDeny * 28))
 	local low = if s.phasing and s.fill < LOW then 0.5 + 0.5 * cos(t * 30) else 1
 	local on = mix(look.color, look.bright, 0.25 + 0.6 * max(lit, flash))
-	local long, thick = r * RING * TAU / PIECES * 0.72, r * 0.1
+	local long, thick = r * RING * TAU / PIECES * 0.8, r * 0.09
 	for i = 1, PIECES do
 		local a = (i - 0.5) / PIECES * TAU
 		local part = clamp(s.fill * PIECES - (i - 1), 0, 1)
@@ -282,13 +282,8 @@ function PhasePad.paint(c: Canvas, s: State, look: Look)
 	local bottom = mix(look.dark, mix(look.color, INK, 0.42), lit)
 	dot(c, x, y + depth, size, mix(bottom, INK, 0.55), 1)
 	disc(c, x, y, size, mix(top, look.bright, flash * 0.8), 1, mix(bottom, look.bright, flash * 0.6), 1)
-	-- Shine on the upper half, gone when it's pushed in.
-	local shine = put(c, x, y - size * 0.24, size * 0.62, size * 0.34, WHITE, 1, size)
-	if shine then
-		shine.grad = 2
-		shine.alpha = 0.3 * clamp(1 - 0.7 * s.down, 0, 1)
-		shine.r2, shine.g2, shine.b2, shine.alpha2 = 255, 255, 255, 0
-	end
+	-- Light from above, gone when it's pushed in.
+	disc(c, x, y, size * 0.92, WHITE, 0.26 * clamp(1 - 0.7 * s.down, 0, 1), WHITE, 0)
 	ring(c, x, y, size, size, look.bright, 0.25 + 0.45 * lit, r * 0.025, size / 2)
 	-- Light under the finger.
 	local under = clamp(s.down, 0, 1)
@@ -302,9 +297,9 @@ function PhasePad.paint(c: Canvas, s: State, look: Look)
 	if s.sincePress < 0.35 then
 		wave(c, r, s.sincePress, 0.35, 0.8, 1.3, 0.07, look.bright)
 	end
-	wave(c, r, s.sinceReady, BURST_SECONDS, 0.9, 1.75, 0.14, look.bright)
-	wave(c, r, s.sinceFire, BURST_SECONDS, 0.8, 2, 0.22, look.bright)
-	wave(c, r, s.sinceFire - 0.08, BURST_SECONDS, 0.8, 1.6, 0.12, look.color)
+	wave(c, r, s.sinceReady, BURST_SECONDS, 0.9, 1.75, 0.09, look.bright)
+	wave(c, r, s.sinceFire, BURST_SECONDS, 0.8, 1.9, 0.13, look.bright)
+	wave(c, r, s.sinceFire - 0.08, BURST_SECONDS, 0.8, 1.55, 0.1, look.color)
 	local p = s.sinceFire / BURST_SECONDS
 	if p < 1 then
 		for i = 1, SPARKS do
@@ -321,7 +316,7 @@ function PhasePad.paint(c: Canvas, s: State, look: Look)
 			for i = 0, 2 do
 				local a = -t * 11 + k * TAU / 3 + i * 0.24
 				local out = r * 1.17
-				put(c, out * sin(a), -out * cos(a), r * 0.3, r * (0.07 - 0.015 * i), look.bright, s.phase * (0.85 - 0.27 * i), r, math.deg(a))
+				put(c, out * sin(a), -out * cos(a), r * 0.3, r * (0.07 - 0.015 * i), look.bright, s.phase * (0.85 - 0.27 * i), r, math.deg(a) % 360)
 			end
 		end
 	end
