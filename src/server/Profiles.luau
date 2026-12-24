@@ -8,24 +8,29 @@
 -- player has collected or bought (see Purchases) minus what they paid for what they own
 -- (see ProfileData.balance).
 --
--- When it saves: right after anything changes (in the background, coalesced), on an
+-- When it saves: soon after anything changes (in the background, and at most every
+-- SAVE_EVERY seconds, so nobody can use up the save allowance all servers share), on an
 -- autosave every minute for anything not yet written, when the player leaves, and for
 -- everyone still in the server when it shuts down (BindToClose).
 
 local DataStoreService = game:GetService("DataStoreService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
+local Leaderboards = require("./Leaderboards")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
 local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
@@ -52,12 +57,18 @@ export type ProfileView = {
 	challenges: Challenges.Progress,
 	levelCount: number,
 	tutorialDone: boolean, -- finished the tutorial at least once
+	levelsDone: number, -- levels finished, not counting the tutorial
+	unlocked: { string }, -- menu features (shared/Unlocks)
 	saving: boolean, -- false when progress can't be saved here (see Profiles.problem)
 	debug: boolean,
 }
 
 local STORE_NAME = "Profiles_v1"
 local MAX_ATTEMPTS = 4
+local IN_STUDIO = RunService:IsStudio()
+local SETTLE_SECONDS = 0.5 -- wait this long after a change, so everything a run's end changes is one write
+local SAVE_EVERY = 6 -- seconds between two writes of the same profile
+local LEAVE_TRIES = 4 -- a leaving player's save is tried this many times over
 local MAX_BONUS = ProfileData.MAX_BONUS
 local MAX_SCORE = ProfileData.MAX_SCORE
 local AUTOSAVE_SECONDS = 60
@@ -86,6 +97,8 @@ local synced: { [Player]: boolean } = {} -- true once the profile matches what's
 local unsaved: { [Player]: boolean } = {} -- changed (or a save failed) since the last good save
 local dirty: { [Player]: boolean } = {}
 local saving: { [Player]: boolean } = {}
+local leaving: { [Player]: boolean } = {} -- saves of a leaving player don't wait
+local lastWrite: { [Player]: number } = {} -- os.clock() of the last write started
 local pendingSaves = 0
 local accessDenied = false
 local closing = false
@@ -107,7 +120,9 @@ local function withRetries<T>(label: string, fn: () -> T): (boolean, T?)
 		if ok then
 			return true, result
 		end
-		if ProfileData.isAccessDenied(result) then
+		-- Only Studio can lack access for good. A live server that gets such an error
+		-- keeps trying, or it would stop saving for everyone until it shut down.
+		if IN_STUDIO and ProfileData.isAccessDenied(result) then
 			accessDenied = true
 			warn(`[Profiles] {label} failed: {result}`)
 			warn(`[Profiles] {ACCESS_HELP}`)
@@ -179,6 +194,8 @@ function Profiles.load(player: Player): Profile
 		if ok then
 			p = ProfileData.read(value, player.UserId)
 			loaded = true
+			-- High scores from before there was a leaderboard go on it too.
+			task.spawn(Leaderboards.prepare, player, Leaderboard.INFINITE, p.bestInfinite)
 		end
 	end
 	if player.Parent ~= nil then
@@ -186,6 +203,7 @@ function Profiles.load(player: Player): Profile
 		synced[player] = loaded
 		if not loaded and activeStore and not accessDenied then
 			warn(`[Profiles] couldn't load {player.Name}'s profile; will merge it on the next save`)
+			p.unlocked = Unlocks.upTo() -- may well be an old player: don't lock their menu
 		end
 	end
 	return p
@@ -202,7 +220,8 @@ function Profiles.touch(player: Player)
 	end
 end
 
--- Save in the background. Changes made while a save is running are saved right after.
+-- Save in the background. Changes made before the write starts go with it; changes made
+-- while it runs go in the next one.
 -- After each write the live profile picks up anything another server saved meanwhile.
 function Profiles.save(player: Player)
 	local p = profiles[player]
@@ -222,6 +241,11 @@ function Profiles.save(player: Player)
 	pendingSaves += 1
 	task.spawn(function()
 		while dirty[player] and not accessDenied do
+			local due = math.max(os.clock() + SETTLE_SECONDS, (lastWrite[player] or -math.huge) + SAVE_EVERY)
+			while os.clock() < due and not leaving[player] and not closing do
+				task.wait(0.1)
+			end
+			lastWrite[player] = os.clock()
 			dirty[player] = nil
 			unsaved[player] = nil
 			local current = profiles[player] or p
@@ -325,6 +349,7 @@ function Profiles.submitInfinite(player: Player, score: number): boolean
 		return false
 	end
 	p.bestInfinite = math.min(math.floor(score), MAX_SCORE)
+	Leaderboards.submit(player, Leaderboard.INFINITE, p.bestInfinite)
 	Profiles.save(player)
 	return true
 end
@@ -585,6 +610,19 @@ function Profiles.markCleared(player: Player, levelId: string): boolean
 	return true
 end
 
+-- Open the menu features the player has earned (shared/Unlocks), and save if any are new.
+function Profiles.unlockMenu(player: Player)
+	local p = profiles[player]
+	if p and #ProfileData.unlockMenu(p) > 0 then
+		Profiles.save(player)
+	end
+end
+
+function Profiles.hasFeature(player: Player, feature: Unlocks.Feature): boolean
+	local p = profiles[player]
+	return p ~= nil and table.find(p.unlocked, feature) ~= nil
+end
+
 -- Pay for achievements unlocked before they gave shards. Returns the shards paid.
 function Profiles.payOldAchievements(player: Player): number
 	local p = profiles[player]
@@ -726,6 +764,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 	if not p then
 		return nil
 	end
+	local progress = ProfileData.progress(p)
 	return {
 		-- Can dip below zero for a moment if the profile loads before the purchases do.
 		shards = math.max(0, Profiles.balance(p, player.UserId)),
@@ -746,18 +785,30 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		dailyStars = recentDailies(p),
 		challenges = Challenges.copy(p.challenges),
 		levelCount = #LevelRegistry.ORDER,
-		tutorialDone = table.find(p.cleared, LevelRegistry.DEFAULT_ID) ~= nil,
+		tutorialDone = progress.tutorialDone,
+		levelsDone = progress.levels,
+		unlocked = table.clone(p.unlocked),
 		saving = Profiles.problem() == nil,
 		debug = isDebug,
 	}
 end
 
 function Profiles.release(player: Player)
+	leaving[player] = true
 	Profiles.save(player)
 	task.spawn(function()
-		while saving[player] do
-			task.wait(0.5)
+		for try = 1, LEAVE_TRIES do
+			while saving[player] do
+				task.wait(0.5)
+			end
+			if not unsaved[player] or not store or accessDenied or closing or try == LEAVE_TRIES then
+				break
+			end
+			task.wait(10) -- it failed; this is the last chance to keep their progress
+			Profiles.save(player)
 		end
+		leaving[player] = nil
+		lastWrite[player] = nil
 		profiles[player] = nil
 		synced[player] = nil
 		unsaved[player] = nil

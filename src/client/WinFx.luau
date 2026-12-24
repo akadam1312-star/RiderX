@@ -222,6 +222,7 @@ local function copyBike(fx: Player_): { Piece }
 	local bike = fx.bike
 	local pieces: { Piece } = {}
 	local inv = bike.pivot:Inverse()
+	BikeView.steadyGlow(bike, 0) -- copy its real paint, even in the middle of a flash
 	for _, p in bike.parts do
 		if p.Transparency < 1 then
 			local c = p:Clone() :: BasePart

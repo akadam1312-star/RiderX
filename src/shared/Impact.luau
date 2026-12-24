@@ -28,6 +28,26 @@ local MAX_FLIPS = 5 -- flips past this add nothing more
 Impact.FLASH_GAP = 0.5
 Impact.MAX_FLASH = 0.22
 
+-- How a flash is drawn: brightness and contrast to add to the picture. Mostly contrast, so
+-- the neon flares while the black background stays black.
+function Impact.grade(flash: number): (number, number)
+	return flash * 0.3, flash * 2
+end
+
+-- Contrast lifts whatever is already bright, so a white ride flared up on every good landing
+-- and phase start. This is what to multiply a colour of `bright` (0..1) by during a flash
+-- so it comes out no brighter than it already was. Paint below STEADY_FROM still flares, up
+-- to there, so darker rides keep their pop.
+Impact.STEADY_FROM = 0.7
+function Impact.steady(bright: number, flash: number): number
+	local lift, contrast = Impact.grade(flash)
+	local most = math.max(Impact.STEADY_FROM, bright)
+	if bright <= 0 or 0.5 + (bright - 0.5) * (1 + contrast) + lift <= most then
+		return 1
+	end
+	return (0.5 + (most - lift - 0.5) / (1 + contrast)) / bright
+end
+
 -- How fast (vx, vy) runs into ground sloping at `angle`; 0 when moving away from it.
 function Impact.closing(vx: number, vy: number, angle: number): number
 	return math.max(0, vx * math.sin(angle) - vy * math.cos(angle))

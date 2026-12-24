@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v0.99"
+Config.BUILD = "v1.05"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -106,13 +106,16 @@ Config.Net = {
 	tickSlack = 30, -- how far ahead of wall clock a client may run, in ticks
 	maxQueuedTicks = 600, -- buffered input beyond this invalidates the run
 	maxLagSeconds = 5, -- a run this far behind wall clock is ended (stops slow-motion play)
+	lagForgiven = 0.1, -- seconds of lag forgiven per second ridden, for phones that stutter
 	startCooldown = 0.5,
 }
 
 Config.Race = {
 	queueWait = 10, -- seconds the queue waits for more racers once two have joined
 	maxRacers = 8,
-	countdown = 4, -- seconds from "race found" to GO
+	selectTime = 8, -- seconds to pick a map once a race is on
+	revealTime = 2.4, -- seconds the picked map is shown before the countdown
+	countdown = 4, -- seconds from the map being picked to GO
 	afterFirst = 30, -- seconds the others get to finish once someone has
 	maxTime = 240, -- a race ends after this many seconds whatever happens
 	inviteTime = 30, -- seconds a duel invite stays open

@@ -6,8 +6,9 @@
 -- your race time keeps running from GO through every crash until you finish.
 --
 -- Race: join the queue; once two players are in, it waits a few seconds for more,
--- then starts on a random level. Duel: challenge one player in the server; if they
--- accept, the two of you race.
+-- then starts. Duel: challenge one player in the server; if they accept, the two of you
+-- race. Either way everyone first picks a map (shared/MapVote settles which one it is),
+-- then comes the countdown.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +17,7 @@ local RunService = game:GetService("RunService")
 local AchievementService = require("./AchievementService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
 local RunManager = require("./RunManager")
@@ -27,8 +29,12 @@ local R = Config.Race
 type Race = {
 	id: number,
 	players: { Player },
-	levelId: string,
-	startAt: number, -- os.clock() of GO
+	phase: "select" | "reveal" | "go", -- picking a map, showing which it is, countdown and race
+	phaseEnds: number, -- os.clock() when select or reveal is over
+	picks: { [Player]: string },
+	picksChanged: boolean, -- since they were last sent
+	levelId: string, -- "" until the map is settled
+	startAt: number, -- os.clock() of GO (set when the countdown starts)
 	started: boolean,
 	duel: boolean,
 	finishTicks: { [Player]: number },
@@ -81,43 +87,86 @@ local function removeFromQueue(player: Player)
 	end
 end
 
--- Levels a race can be on: every level except the tutorial.
-local function pickLevel(): string
-	local order = LevelRegistry.ORDER
-	return order[rng:NextInteger(2, #order)]
-end
-
+-- Everyone in: show the map select.
 local function createRace(list: { Player }, duel: boolean)
 	local race: Race = {
 		id = nextRaceId,
 		players = list,
-		levelId = pickLevel(),
-		startAt = os.clock() + R.countdown,
+		phase = "select",
+		phaseEnds = os.clock() + R.selectTime,
+		picks = {},
+		picksChanged = false,
+		levelId = "",
+		startAt = math.huge,
 		started = false,
 		duel = duel,
 		finishTicks = {},
 		finishOrder = {},
 		furthest = {},
-		endsAt = os.clock() + R.countdown + R.maxTime,
+		endsAt = math.huge,
 		lastPos = 0,
 	}
 	nextRaceId += 1
 	races[race.id] = race
-	local level = LevelRegistry.get(race.levelId)
-	local levelName = if level then level.def.name else race.levelId
+	local riders = {}
+	for _, p in list do
+		table.insert(riders, { id = p.UserId, name = p.DisplayName })
+	end
 	for _, p in list do
 		raceOf[p] = race
 		removeFromQueue(p)
 		invites[p] = nil
 		RunManager.cancel(p)
 		race.furthest[p] = -math.huge
+		send(p, "select", { seconds = R.selectTime, riders = riders, duel = duel })
+	end
+end
+
+local function sendPicks(race: Race)
+	race.picksChanged = false
+	local list = {}
+	for p, levelId in race.picks do
+		table.insert(list, { id = p.UserId, levelId = levelId })
+	end
+	for _, p in race.players do
+		send(p, "picks", { picks = list })
+	end
+end
+
+-- Time's up: settle on a map and show it.
+local function settleMap(race: Race)
+	sendPicks(race)
+	local picks = {}
+	for _, p in race.players do
+		if race.picks[p] then
+			table.insert(picks, race.picks[p])
+		end
+	end
+	local levelId, why = MapVote.decide(picks, #race.players, function(n: number): number
+		return rng:NextInteger(1, n)
+	end)
+	race.levelId = levelId
+	race.phase = "reveal"
+	race.phaseEnds = os.clock() + R.revealTime
+	for _, p in race.players do
+		send(p, "chosen", { levelId = levelId, why = why, seconds = R.revealTime })
+	end
+end
+
+local function startCountdown(race: Race)
+	race.phase = "go"
+	race.startAt = os.clock() + R.countdown
+	race.endsAt = race.startAt + R.maxTime
+	local level = LevelRegistry.get(race.levelId)
+	local levelName = if level then level.def.name else race.levelId
+	for _, p in race.players do
 		send(p, "countdown", {
 			raceId = race.id,
 			levelId = race.levelId,
 			levelName = levelName,
 			seconds = R.countdown,
-			riders = names(list),
-			duel = duel,
+			riders = names(race.players),
+			duel = race.duel,
 		})
 	end
 end
@@ -165,12 +214,25 @@ local function endRace(race: Race)
 	end
 end
 
+-- Has everyone still in the race crossed the line? (Riders who left don't count, whether
+-- they had finished or not.)
+local function allFinished(race: Race): boolean
+	for _, p in race.players do
+		if race.finishTicks[p] == nil then
+			return false
+		end
+	end
+	return true
+end
+
 local function leaveRace(player: Player)
 	local race = raceOf[player]
 	if not race then
 		return
 	end
 	raceOf[player] = nil
+	race.picks[player] = nil
+	race.picksChanged = true
 	local i = table.find(race.players, player)
 	if i then
 		table.remove(race.players, i)
@@ -178,8 +240,14 @@ local function leaveRace(player: Player)
 	RunManager.cancel(player)
 	if #race.players == 0 then
 		races[race.id] = nil
-	elseif race.started and #race.players == 1 and #race.finishOrder == 0 then
-		-- Everyone else left: the last rider wins by default.
+	elseif not race.started and #race.players == 1 then
+		-- Nobody left to race against, so it's off.
+		local last = race.players[1]
+		races[race.id] = nil
+		raceOf[last] = nil
+		send(last, "left", { notice = `{player.DisplayName} left, so the race is off` })
+	elseif allFinished(race) or (race.started and #race.players == 1 and #race.finishOrder == 0) then
+		-- Nobody left to wait for, or everyone else left: the last rider wins by default.
 		endRace(race)
 	end
 end
@@ -207,7 +275,7 @@ local function onRunEnd(player: Player, levelId: string, s: Types.BikeState, run
 			end
 			race.endsAt = math.min(race.endsAt, os.clock() + R.afterFirst)
 		end
-		if #race.finishOrder >= #race.players then
+		if allFinished(race) then
 			endRace(race)
 		end
 	end
@@ -241,9 +309,27 @@ local function playerById(id: unknown): Player?
 	return Players:GetPlayerByUserId(id)
 end
 
+-- A racer picked a map, or changed their mind.
+local function onPick(player: Player, levelId: unknown)
+	local race = raceOf[player]
+	if race and race.phase == "select" and MapVote.isMap(levelId) and race.picks[player] ~= levelId then
+		race.picks[player] = levelId :: string
+		race.picksChanged = true
+	end
+end
+
 local function onRace(player: Player, action: unknown, arg: unknown)
+	if action == "pick" then
+		-- Not throttled, so a last-second change always counts. It costs nothing: `step`
+		-- passes picks on, at its own pace.
+		onPick(player, arg)
+		return
+	end
 	if throttled(player) then
 		return
+	end
+	if (action == "join" or action == "duel") and not Profiles.hasFeature(player, "race") then
+		return -- not on their menu yet (shared/Unlocks)
 	end
 	if action == "join" then
 		if raceOf[player] or table.find(queue, player) then
@@ -261,6 +347,10 @@ local function onRace(player: Player, action: unknown, arg: unknown)
 	elseif action == "duel" then
 		local target = playerById(arg)
 		if not target or target == player then
+			return
+		end
+		if not Profiles.hasFeature(target, "race") then
+			Remotes.Notice:FireClient(player, `{target.DisplayName} hasn't unlocked racing yet`)
 			return
 		end
 		if raceOf[target] or raceOf[player] then
@@ -319,6 +409,20 @@ local function step()
 		createRace(list, false)
 	end
 	for _, race in races do
+		if race.phase == "select" then
+			if now >= race.phaseEnds then
+				settleMap(race)
+			elseif race.picksChanged and now - race.lastPos >= R.posEvery then
+				race.lastPos = now
+				sendPicks(race)
+			end
+			continue
+		elseif race.phase == "reveal" then
+			if now >= race.phaseEnds then
+				startCountdown(race)
+			end
+			continue
+		end
 		if not race.started and now >= race.startAt then
 			race.started = true
 			for _, p in race.players do

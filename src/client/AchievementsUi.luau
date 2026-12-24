@@ -42,7 +42,17 @@ local LIGHT = 0.7 -- transparency of a finished row's light
 local rows: { Row } = {}
 local header: TextLabel? = nil
 local popupGui: ScreenGui? = nil
-local queue: { Achievements.Achievement } = {}
+
+-- What a popup says. `reward` is a last line for what came with it.
+export type Banner = {
+	kind: string,
+	name: string,
+	desc: string,
+	reward: { text: string, color: Color3 }?,
+	color: Color3, -- its edge and glow
+	back: Color3,
+}
+local queue: { Banner } = {}
 local showing = false
 
 local function rewardText(a: Achievements.Achievement): string?
@@ -215,40 +225,39 @@ end
 
 local function showNext()
 	local gui = popupGui
-	local a = table.remove(queue, 1)
-	if not gui or not a then
+	local b = table.remove(queue, 1)
+	if not gui or not b then
 		showing = false
 		return
 	end
 	showing = true
-	local ride, shards = rewardText(a), shardText(a)
-	local reward: string? = if ride and shards then `{ride}  ·  {shards}` elseif ride then ride else shards
+	local reward, color = b.reward, b.color
 	local f = Instance.new("Frame")
-	f.Name = "AchievementPopup"
+	f.Name = "UnlockPopup"
 	f.AnchorPoint = Vector2.new(0.5, 1)
 	f.Size = UDim2.fromScale(0.34, if reward then 0.13 else 0.1)
 	f.Position = UDim2.fromScale(0.5, 0)
-	f.BackgroundColor3 = DONE_COLOR
+	f.BackgroundColor3 = b.back
 	f.ZIndex = 20
 	f.Parent = gui
 	local ratio = Instance.new("UISizeConstraint")
 	ratio.MaxSize = Vector2.new(520, 140)
 	ratio.Parent = f
 	local stroke = Instance.new("UIStroke")
-	stroke.Color = GOLD
+	stroke.Color = color
 	stroke.Thickness = 1.5
 	stroke.Parent = f
 	Look.corner(f, 0.25)
 	Look.weave(f, 20, 0.96)
 	Look.drop(f, 24, 6)
-	Look.halo(f, GOLD, 22).Transparency = 0.6
+	Look.halo(f, color, 22).Transparency = 0.6
 	local fall = Instance.new("UIGradient")
 	fall.Rotation = 90
 	fall.Color = ColorSequence.new(Color3.new(0.4, 0.4, 0.4), Color3.new(1, 1, 1))
 	fall.Parent = f
-	local edge = Motion.runningEdge(stroke, GOLD:Lerp(Color3.new(0, 0, 0), 0.35), Color3.fromRGB(255, 245, 210), 1.6)
+	local edge = Motion.runningEdge(stroke, color:Lerp(Color3.new(0, 0, 0), 0.35), color:Lerp(Color3.new(1, 1, 1), 0.75), 1.6)
 	edge:Play()
-	local function line(name: string, value: string, y: number, h: number, color: Color3, font: Font)
+	local function line(name: string, value: string, y: number, h: number, textColor: Color3, font: Font)
 		local l = Instance.new("TextLabel")
 		l.Name = name
 		l.BackgroundTransparency = 1
@@ -257,17 +266,17 @@ local function showNext()
 		l.Position = UDim2.fromScale(0.5, y)
 		l.FontFace = font
 		l.TextScaled = true
-		l.TextColor3 = color
+		l.TextColor3 = textColor
 		l.Text = value
 		l.ZIndex = 21
 		l.Parent = f
 	end
 	local step = if reward then 0.77 else 1
-	line("Kind", "ACHIEVEMENT UNLOCKED", 0.08 * step, 0.22 * step, GOLD, Look.BODY)
-	line("Name", string.upper(a.name), 0.29 * step, 0.4 * step, Theme.text, Look.TITLE)
-	line("Desc", a.desc, 0.7 * step, 0.22 * step, Look.SUB, Look.BODY)
+	line("Kind", b.kind, 0.08 * step, 0.22 * step, color, Look.BODY)
+	line("Name", string.upper(b.name), 0.29 * step, 0.4 * step, Theme.text, Look.TITLE)
+	line("Desc", b.desc, 0.7 * step, 0.22 * step, Look.SUB, Look.BODY)
 	if reward then
-		line("Reward", reward, 0.78, 0.18, if ride then GOLD else Theme.shard, Look.NAME)
+		line("Reward", reward.text, 0.78, 0.18, reward.color, Look.NAME)
 	end
 	local inInfo = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local outInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -285,15 +294,29 @@ local function showNext()
 	end)
 end
 
+-- Show a popup, after any already waiting.
+function AchievementsUi.banner(b: Banner)
+	table.insert(queue, b)
+	if not showing then
+		showNext()
+	end
+end
+
 function AchievementsUi.popup(id: string)
 	local a = Achievements.get(id)
 	if not a then
 		return
 	end
-	table.insert(queue, a)
-	if not showing then
-		showNext()
-	end
+	local ride, shards = rewardText(a), shardText(a)
+	local reward: string? = if ride and shards then `{ride}  ·  {shards}` elseif ride then ride else shards
+	AchievementsUi.banner({
+		kind = "ACHIEVEMENT UNLOCKED",
+		name = a.name,
+		desc = a.desc,
+		reward = if reward then { text = reward, color = if ride then GOLD else Theme.shard } else nil,
+		color = GOLD,
+		back = DONE_COLOR,
+	})
 end
 
 return AchievementsUi

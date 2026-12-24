@@ -17,6 +17,7 @@ local CameraController = require("./CameraController")
 local FinishUi = require("./FinishUi")
 local Fx = require("./Fx")
 local GlassFx = require("./GlassFx")
+local Graphics = require("./Graphics")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
@@ -26,10 +27,13 @@ local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InfiniteEndUi = require("./InfiniteEndUi")
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
+local LeaderboardUi = require("./LeaderboardUi")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local LevelView = require("./LevelView")
+local MapSketch = require(ReplicatedStorage.Shared.MapSketch)
+local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local MenuUi = require("./MenuUi")
 local Music = require("./Music")
 local RaceUi = require("./RaceUi")
@@ -51,6 +55,7 @@ local ShopUi = require("./ShopUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
+local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local RunController = {}
@@ -58,6 +63,13 @@ local RunController = {}
 local HISTORY_TICKS = 300 -- how far back the client can rewind
 local CRASH_RETRY_DELAY = 1.2
 local RESULT_TIMEOUT = 4
+-- The view of a map behind the map select.
+local FLY_SPEED = 55 -- studs/s
+local FLY_RUN_UP = 60 -- studs before the part its tile shows
+local FLY_LOOK = 60 -- studs ahead to look for ground when over a gap
+local FLY_FOLLOW = 3.5 -- how fast the view follows the ground up and down (per second)
+local FLY_DISTANCE = 115
+local FLY_LOWER = 0.13 -- how far below the track to look, as a share of the distance
 local MIN_RETRY_DELAY = 0.35
 local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by then
 
@@ -71,6 +83,10 @@ local raceFinishTicks: number? = nil -- race clock when you crossed the line
 local lastLevelId = levelId -- the level behind the main menu (never infinite or a daily level)
 local dailyTier: DailyLevels.Tier? = nil -- set while on a daily level
 local menuState: Types.BikeState? = nil -- the parked bike behind the main menu
+local startState: Types.BikeState? = nil -- the parked bike during a race countdown
+-- The map flying past behind the map select: where the view is, and the untouched level.
+type Flyover = { x: number, y: number, state: Types.BikeState }
+local flyover: Flyover? = nil
 
 local runId: number? = nil
 local predictor: Prediction.Predictor? = nil
@@ -112,6 +128,8 @@ type ProfileView = {
 	challenges: Challenges.Progress,
 	levelCount: number,
 	tutorialDone: boolean,
+	levelsDone: number,
+	unlocked: { string }, -- menu features (shared/Unlocks)
 	debug: boolean,
 }
 local profile: ProfileView? = nil
@@ -183,6 +201,8 @@ local stayOnLevel = false -- after a race, a click rides the same level again
 -- `waitForServer`: a race level; the server starts the run itself at GO.
 local function loadLevel(id: string, waitForServer: boolean?)
 	stayOnLevel = false
+	flyover = nil
+	startState = nil
 	WinFx.stop()
 	clearEndScreens()
 	if id == Infinite.ID then
@@ -215,9 +235,11 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	endedAt = nil
 	result = nil
 	BikeView.reset(bike)
+	BikeView.setVisible(bike, true) -- the map select hides it
 	BikeView.setVisible(ghostBike, false)
 	local name = if isInfinite() then Infinite.NAME else level.def.name
 	Hud.setLevelName(hud, name)
+	LeaderboardUi.focus(levelId)
 	requestedAt = -math.huge
 	if waitForServer then
 		awaitingStart = false
@@ -249,6 +271,7 @@ end
 -- Drop whatever is going on and show the main menu over the start of the last level.
 local function openMenu()
 	RaceUi.leave()
+	Remotes.RequestStart:FireServer("") -- ends the run on the server too, so it counts right away
 	loadLevel(lastLevelId, true)
 	Hud.hideMessage(hud)
 	CameraController.snap()
@@ -264,6 +287,39 @@ local function playFromMenu(id: string)
 	loadLevel(id)
 	if not GuiService.ReducedMotionEnabled then
 		CameraController.launch()
+	end
+end
+
+-- Fly past `id` behind the map select, from just before the part that its tile shows.
+local function startFlyover(id: string)
+	local map = LevelRegistry.get(id)
+	if not map then
+		return
+	end
+	showLevel(map)
+	local x = math.max(map.def.startX, MapSketch.frame(map).x0 - FLY_RUN_UP)
+	flyover = { x = x, y = Track.heightAt(map, x, 0) or 0, state = BikeSim.newState(map) }
+	CameraController.snap()
+end
+
+local function flyPast(f: Flyover, dt: number)
+	f.x += FLY_SPEED * dt
+	if f.x > level.def.finishX then
+		f.x = level.def.startX
+		f.y = Track.heightAt(level, f.x, 0) or f.y
+		CameraController.snap()
+	end
+	-- Follow the ground, or what's coming after a gap.
+	local ground = Track.heightAt(level, f.x, 0) or Track.heightAt(level, f.x + FLY_LOOK, 0)
+	if ground then
+		f.y += (ground - f.y) * (1 - math.exp(-FLY_FOLLOW * dt))
+	end
+	local distance = math.max(FLY_DISTANCE, (CameraFrame.target(level, f.x, f.y, true)))
+	-- The tiles cover the bottom of the screen, so the track sits above the middle.
+	CameraController.update(f.x, f.y, dt, nil, distance, distance * FLY_LOWER)
+	local view = levelView
+	if view then
+		LevelView.update(view, f.state, level, CameraController.focusX(), f.y, os.clock())
 	end
 end
 
@@ -328,6 +384,11 @@ local function crashLine(reason: string?): string?
 				lost += 1
 			end
 		end
+	end
+	-- The tutorial says what to do better; that matters more than anything else here.
+	local help = if reason and level.def.crashTips then level.def.crashTips[reason] else nil
+	if help then
+		return if UserInputService.TouchEnabled and help.touchText then help.touchText else help.text
 	end
 	if lost == 0 then
 		return reason
@@ -473,17 +534,23 @@ local function onRunResult(id: unknown, r: unknown)
 		Hud.gain(hud, "shards", shardsGained)
 	end
 	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
+	-- The server can end a run it couldn't follow while the bike is still going here. Stop
+	-- it, or you'd ride on in a run that no longer counts.
+	local p = predictor
+	if p and p.state.status == "running" and (isInfinite() or res.kind == "invalid") then
+		p.state.status = "crashed"
+		endedAt = os.clock()
+	end
 	if isInfinite() then
-		-- The server can end a run it couldn't follow while the bike is still going here.
-		local p = predictor
-		if p and p.state.status == "running" then
-			p.state.status = "crashed"
-			endedAt = os.clock()
-		end
 		local breakdown = res.infinite
 		if breakdown then
 			local how = res.reason or "Run over"
-			InfiniteEndUi.play({ breakdown = breakdown, xp = xpGained, shards = shardsGained }, how, `{tap} to ride again`)
+			InfiniteEndUi.play(
+				{ breakdown = breakdown, xp = xpGained, shards = shardsGained },
+				how,
+				`{tap} to ride again`,
+				res.standing
+			)
 		end
 		pressesAtEnd = InputController.pressCount()
 		return
@@ -513,7 +580,7 @@ local function onRunResult(id: unknown, r: unknown)
 				three = th.three,
 				xp = xpGained,
 				shards = shardsGained,
-			}, hint)
+			}, hint, res.standing)
 			-- Your win animation plays behind the numbers. With none equipped the finish
 			-- stays as it is.
 			local win = equippedWin()
@@ -585,6 +652,35 @@ local function setVehicle(vehicleId: string)
 	end
 end
 
+local menuPreview = false -- the debug menu is showing another menu than your own
+
+-- Say what just opened on the menu.
+local function announceUnlock(features: { string })
+	local pitch = ""
+	for _, step in Unlocks.STEPS do
+		if table.find(features, step.features[1]) then
+			pitch = step.pitch
+		end
+	end
+	local color = Skin.colors().outline
+	Sfx.play("chime", 1.1, 0.6)
+	AchievementsUi.banner({
+		kind = "NEW ON THE MENU",
+		name = Unlocks.title(features),
+		desc = pitch,
+		color = color,
+		back = Skin.colors().panel,
+	})
+end
+
+-- Show the menu features you have. `silent`: not news, just what was already there.
+local function showUnlocked(unlocked: { string }, progress: Unlocks.Progress, silent: boolean)
+	local new = MenuUi.setUnlocked(unlocked, progress, silent)
+	if #new > 0 then
+		announceUnlock(new)
+	end
+end
+
 local function onProfile(data: unknown)
 	if typeof(data) ~= "table" then
 		return
@@ -612,6 +708,8 @@ local function onProfile(data: unknown)
 		challenges = Challenges.sanitize(d.challenges),
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		tutorialDone = d.tutorialDone == true,
+		levelsDone = if typeof(d.levelsDone) == "number" then d.levelsDone else 0,
+		unlocked = if typeof(d.unlocked) == "table" then d.unlocked else Unlocks.upTo(),
 		debug = d.debug == true,
 	}
 	local firstProfile = profile == nil
@@ -619,6 +717,7 @@ local function onProfile(data: unknown)
 	if firstProfile and typeof(d.settings) == "table" then
 		-- Saved settings apply once on join; after that the client's own toggles lead.
 		Music.applySaved(d.settings)
+		Graphics.applySaved(d.settings)
 	end
 	Hud.setSkin(hud, view.equippedSkin)
 	Hud.setShards(hud, view.shards)
@@ -630,6 +729,12 @@ local function onProfile(data: unknown)
 	MenuUi.refreshDaily()
 	ChallengesUi.refresh(view.challenges)
 	DebugUi.setAllowed(view.debug)
+	showUnlocked(view.unlocked, {
+		tutorialDone = view.tutorialDone,
+		levels = view.levelsDone,
+		playerLevel = (Progression.levelOf(view.xp)),
+	}, firstProfile or menuPreview)
+	menuPreview = false
 	-- The menu opens before the saved profile arrives, so PLAY may change under it.
 	local _, playName = playTarget()
 	MenuUi.setPlayName(playName)
@@ -751,8 +856,12 @@ local function onRender(dt: number)
 	end
 	maybeRetry()
 
-	local parked = menuState
-	if MenuUi.isOpen() and parked then
+	local flying = flyover
+	if flying then
+		flyPast(flying, dt)
+	end
+	local parked = if MenuUi.isOpen() then menuState elseif p == nil then startState else nil
+	if parked then
 		BikeView.update(bike, parked.x, parked.y, parked.angle, 0, false, dt)
 		CameraController.update(parked.x, parked.y, dt)
 		local view = levelView
@@ -784,6 +893,7 @@ local function onRender(dt: number)
 			grounded = s.grounded,
 			phasing = s.phaseTime > 0,
 		}, CameraController.focusX(), y)
+		BikeView.steadyGlow(bike, Fx.flashLevel())
 		RaceView.render(dt)
 
 		local g = ghostData
@@ -860,6 +970,7 @@ function RunController.start()
 	InventoryUi.build(hud)
 	AchievementsUi.build(hud)
 	ChallengesUi.build(hud)
+	LeaderboardUi.build(hud)
 	Remotes.Achievement.OnClientEvent:Connect(function(id: unknown)
 		if typeof(id) == "string" and #id <= 32 then
 			AchievementsUi.popup(id)
@@ -870,9 +981,18 @@ function RunController.start()
 			playWin(kind)
 		end,
 		playDaily = playFromMenu,
+		tryMenu = function(steps: number)
+			openMenu()
+			local levels = if steps == 0 then 0 else Unlocks.STEPS[steps].levels
+			local progress = { tutorialDone = steps > 0, levels = levels, playerLevel = 1 }
+			showUnlocked(Unlocks.upTo(math.max(steps - 1, 0)), progress, true)
+			showUnlocked(Unlocks.upTo(steps), progress, false)
+			menuPreview = true
+		end,
 		testBox = function(reward: Progression.Reward)
 			BoxOpening.play(reward)
 		end,
+		testMapSelect = RaceUi.testSelect,
 	})
 	Remotes.BoxOpened.OnClientEvent:Connect(function(reward: unknown)
 		local r = BoxOpening.parse(reward)
@@ -887,6 +1007,17 @@ function RunController.start()
 		end
 	end)
 	Music.start(hud)
+	local graphics = Hud.topButton(hud, "GraphicsButton", "", 8)
+	graphics.Activated:Connect(function()
+		Graphics.setLow(not Graphics.isLow())
+		Remotes.Shop:FireServer("setting", "lowGraphics", Graphics.isLow()) -- saved with the profile
+	end)
+	Graphics.bind(function(low)
+		graphics.Text = if low then "LOW GRAPHICS" else "HIGH GRAPHICS"
+		if levelView then
+			LevelView.repaint(levelView)
+		end
+	end)
 	Sfx.start()
 	GlassFx.start()
 	Fx.start()
@@ -909,11 +1040,25 @@ function RunController.start()
 		end
 	end)
 	RaceUi.build(hud, {
-		onCountdown = function(raceLevel: string)
+		onSelect = function(): string
 			RaceView.clear()
 			raceFinishTicks = nil
 			MenuUi.close()
+			local first = if MapVote.isMap(lastLevelId) then lastLevelId else MapVote.MAPS[1]
+			loadLevel(lastLevelId, true) -- off whatever you were riding
+			BikeView.setVisible(bike, false)
+			return first
+		end,
+		onPreview = startFlyover,
+		onCancelled = openMenu,
+		onTested = function(id: string)
+			loadLevel(id)
+		end,
+		onCountdown = function(raceLevel: string)
 			loadLevel(raceLevel, true)
+			-- Everyone waits at the start line, with their ride in view.
+			startState = BikeSim.newState(level)
+			CameraController.snap()
 		end,
 		onEnded = function()
 			RaceView.clear()

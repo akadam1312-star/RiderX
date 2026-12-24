@@ -4,6 +4,7 @@
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 
+local Leaderboards = require("./Leaderboards")
 local RaceService = require("./RaceService")
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
@@ -44,3 +45,4 @@ grade.Parent = Lighting
 ShopService.start()
 RunManager.start()
 RaceService.start()
+Leaderboards.start()

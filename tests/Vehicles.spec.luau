@@ -1,6 +1,7 @@
 --!strict
 -- The ride list is plain data; check it is complete and well formed.
 
+local Impact = require("../src/shared/Impact")
 local Vehicles = require("../src/shared/Vehicles")
 
 print("Vehicles")
@@ -46,6 +47,17 @@ do
 	for _, id in { "phaser", "hatchback", "vortex", "shadow", "limo" } do
 		assert(Vehicles.glowScale((Vehicles.get(id) :: Vehicles.Vehicle).body) == 1, `{id}: should not be dimmed`)
 	end
+	-- A screen flash adds contrast: bright paint must hold its level, dark paint may flare.
+	for _, flash in { 0.06, 0.1, Impact.MAX_FLASH } do
+		local lift, contrast = Impact.grade(flash)
+		for _, v in Vehicles.LIST do
+			local rest = Vehicles.brightness(v.body) * Vehicles.glowScale(v.body)
+			local shown = 0.5 + (rest * Impact.steady(rest, flash) - 0.5) * (1 + contrast) + lift
+			assert(shown <= math.max(rest, Impact.STEADY_FROM) + 1e-6, `{v.id}: flares to {shown} from {rest}`)
+		end
+		assert(Impact.steady(0.3, flash) == 1, "dark paint is left alone")
+	end
+	assert(Impact.steady(0.8, 0) == 1, "no flash, no change")
 	local last = 0
 	for c = 0, 255, 5 do
 		local out = c * Vehicles.glowScale({ c, c, c })

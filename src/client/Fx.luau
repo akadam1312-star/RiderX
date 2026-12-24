@@ -20,6 +20,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Graphics = require("./Graphics")
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Rings = require(ReplicatedStorage.Shared.Rings)
 local Sparks = require(ReplicatedStorage.Shared.Sparks)
@@ -228,6 +229,11 @@ function Fx.start()
 	end
 	buildVignette()
 	Skin.bind(dress)
+	Graphics.bind(function(low)
+		for _, m in motes do
+			m.part.Parent = if low then nil else f
+		end
+	end)
 end
 
 -- Lift the whole picture for an instant. Never twice in quick succession, and not at all
@@ -239,6 +245,11 @@ local function lift(amount: number)
 	end
 	flashedAt = now
 	flash = math.min(amount, Impact.MAX_FLASH)
+end
+
+-- How strong the flash on screen is right now, for BikeView.steadyGlow.
+function Fx.flashLevel(): number
+	return flash
 end
 
 local function lightEdges(color: Color3, level: number)
@@ -598,9 +609,7 @@ local function drawFlash(dt: number, phasing: boolean)
 	local cc = grade
 	if cc then
 		cc.Enabled = flash > 0.003
-		-- Mostly contrast: the neon flares while the black background stays black.
-		cc.Brightness = flash * 0.3
-		cc.Contrast = flash * 2
+		cc.Brightness, cc.Contrast = Impact.grade(flash)
 		cc.Saturation = flash
 	end
 	local rest = if phasing then PHASE_EDGE else 0
@@ -617,8 +626,11 @@ function Fx.update(dt: number, ride: Ride, camX: number, camY: number)
 		return
 	end
 	local phasing = ride.riding and ride.phasing
+	local low = Graphics.isLow()
 	if ride.riding then
-		emitStreaks(dt, ride.x, ride.y, ride.vx, ride.vy)
+		if not low then
+			emitStreaks(dt, ride.x, ride.y, ride.vx, ride.vy)
+		end
 		emitGrind(dt, ride)
 	else
 		streakDebt = 0
@@ -632,7 +644,7 @@ function Fx.update(dt: number, ride: Ride, camX: number, camY: number)
 	Sparks.step(pool, dt)
 	for i, s in pool.slots do
 		local p = parts[i]
-		if s.alive then
+		if s.alive and not (low and i % 2 == 0) then
 			local len, ang, tr, width, heat = Sparks.look(s)
 			local color = TINTS[s.tint] or TINTS.white
 			p.Color = if s.tint == "streak" or s.tint == "debris" then color else color:Lerp(TINTS.white, 0.8 * heat)
@@ -642,6 +654,9 @@ function Fx.update(dt: number, ride: Ride, camX: number, camY: number)
 		elseif p.Transparency < 1 then
 			p.Transparency = 1
 		end
+	end
+	if low then
+		return -- no motes; the listener in Fx.start hid them
 	end
 	-- Motes wrap round the camera so there are always some in view.
 	local t = os.clock()

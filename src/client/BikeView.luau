@@ -8,8 +8,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Graphics = require("./Graphics")
 local Theme = require("./Theme")
 local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
+local Impact = require(ReplicatedStorage.Shared.Impact)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
@@ -53,6 +55,10 @@ export type BikeView = {
 	isGhost: boolean,
 	vehicleId: string,
 	baseTransparency: { number },
+	paint: { Color3 }, -- each part's own colour
+	paintBright: { number }, -- and how bright that is, 0..1
+	white: Color3, -- the white of its fire and perfect-landing outline, softer on bright rides
+	glowFlash: number, -- the screen flash the paint is turned down for
 	wheelRadii: { number },
 	parts: { BasePart },
 	offsets: { CFrame }, -- body-space CFrame for each part (wheels re-computed per frame)
@@ -61,6 +67,7 @@ export type BikeView = {
 	wheelParts: { BasePart },
 	wheelAxles: { Vector3 },
 	wheelSpokes: { BasePart },
+	spokeOf: { [number]: number }, -- part index -> spoke index
 	spokeWheel: { number }, -- wheel index of each spoke
 	spokeAt: { Vector3 }, -- centre of each spoke
 	spokeAngle: { number }, -- resting angle of each spoke
@@ -77,6 +84,7 @@ export type BikeView = {
 	trailParts: { BasePart }, -- WheelFire puffs, wheel by wheel
 	trailShown: boolean,
 	shells: { Shell },
+	spareShells: { { BasePart } }, -- outline strokes of shells that are done, to use again
 	echoes: { Echo }, -- phase afterimages (made on first phase)
 	nextEcho: number,
 	echoAt: number, -- when the last afterimage was dropped
@@ -164,6 +172,7 @@ local TYRE_WIDTH = 0.28 -- width of a car's tyre, as a share of the whole car's
 
 local DARK = Color3.fromRGB(18, 18, 22)
 local LIGHT = Color3.fromRGB(225, 235, 235)
+local LIGHT_DIM = 0.95 -- headlights on bright rides
 local GLASS = Color3.fromRGB(40, 90, 110)
 local RIDER = Color3.fromRGB(150, 160, 165) -- dim: the rider shouldn't outshine the track
 local SUIT = Color3.fromRGB(95, 104, 112)
@@ -195,12 +204,17 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		parts = {},
 		offsets = {},
 		baseTransparency = {},
+		paint = {},
+		paintBright = {},
+		white = WHITE,
+		glowFlash = 0,
 		outlineParts = {},
 		outlineEdges = nil,
 		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
 		wheelParts = {},
 		wheelAxles = {},
 		wheelSpokes = {},
+		spokeOf = {},
 		spokeWheel = {},
 		spokeAt = {},
 		spokeAngle = {},
@@ -218,6 +232,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		trailParts = {},
 		trailShown = false,
 		shells = {},
+		spareShells = {},
 		echoes = {},
 		nextEcho = 1,
 		echoAt = 0,
@@ -237,9 +252,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		moved = false,
 	}
 	-- White and very bright rides are turned down so they don't outglow everything else. The
-	-- tones below all follow, so panels keep their contrast; headlights stay bright.
+	-- tones below all follow, so panels keep their contrast. Headlights stay the brightest
+	-- part, but just under where the bloom starts; so do the white effects drawn on the ride.
 	local bodyGlow = Vehicles.glowScale(spec.body)
 	local accentGlow = if bodyGlow < 1 then Vehicles.glowScale(spec.accent) else 1 -- trim on a dim ride is fine
+	view.white = BLACK:Lerp(WHITE, bodyGlow)
 	local function body(toward: Color3, amount: number): Color3
 		return BLACK:Lerp(rgb(spec.body):Lerp(toward, amount), bodyGlow)
 	end
@@ -250,7 +267,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		body = body(WHITE, 0),
 		accent = accent(WHITE, 0),
 		dark = DARK,
-		light = LIGHT,
+		light = if bodyGlow < 1 then BLACK:Lerp(LIGHT, LIGHT_DIM) else LIGHT,
 		glass = GLASS,
 		rider = RIDER,
 		suit = SUIT,
@@ -430,6 +447,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 				local at = axle + Vector3.new(0, 0, z)
 				addPart(view, spoke, CFrame.new(at) * CFrame.Angles(0, 0, angle), false)
 				table.insert(view.wheelSpokes, spoke)
+				view.spokeOf[#view.parts] = #view.wheelSpokes
 				table.insert(view.spokeWheel, i)
 				table.insert(view.spokeAt, at)
 				table.insert(view.spokeAngle, angle)
@@ -448,7 +466,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			p.CanTouch = false
 			p.CastShadow = false
 			p.Material = Enum.Material.Neon
-			p.Color = Color3.new(1, 1, 1)
+			p.Color = view.white
 			p.Transparency = 1
 			p.Size = Vector3.new(0.3, 0.3, 0.3)
 			p.Parent = model
@@ -494,6 +512,9 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			base = math.max(base, 0.7)
 		end
 		view.baseTransparency[i] = base
+		local c = p.Color
+		view.paint[i] = c
+		view.paintBright[i] = Vehicles.brightness({ c.R * 255, c.G * 255, c.B * 255 })
 		p.Transparency = base
 	end
 	model.Parent = view.home
@@ -666,6 +687,18 @@ local function hideTrail(view: BikeView)
 	view.trailShown = false
 end
 
+-- Keep bright paint from flaring up with a screen flash of strength `flash` (0 = none).
+function BikeView.steadyGlow(view: BikeView, flash: number)
+	local level = if flash > 0.003 then flash else 0
+	if level == view.glowFlash then
+		return
+	end
+	view.glowFlash = level
+	for i, p in view.parts do
+		p.Color = BLACK:Lerp(view.paint[i], Impact.steady(view.paintBright[i], level))
+	end
+end
+
 local function setPhasing(view: BikeView, phasing: boolean)
 	if view.isGhost then
 		return
@@ -717,6 +750,17 @@ local function addShell(
 		lifetime = lifetime,
 		startTransparency = startTransparency,
 	}
+	-- Every outline of a ride has the same strokes, so the ones of a finished one do again:
+	-- making and destroying them on every flip makes a phone stutter.
+	local spare = table.remove(view.spareShells)
+	if spare then
+		for _, p in spare do
+			p.Color = color
+		end
+		shell.parts = spare
+		table.insert(view.shells, shell)
+		return
+	end
 	for _ in shell.edges do
 		local p = Instance.new("Part")
 		p.Name = "Outline"
@@ -751,7 +795,7 @@ end
 function BikeView.popPerfect(view: BikeView, flips: number?)
 	local extra = math.clamp((flips or 1) - 1, 0, 3)
 	local now = os.clock()
-	addShell(view, Color3.new(1, 1, 1), now, 1.9 + 0.35 * extra, 0.55, 0.1)
+	addShell(view, view.white, now, 1.9 + 0.35 * extra, 0.55, 0.1)
 	if extra > 0 then
 		addShell(view, World.colors.outline, now + 0.08, 1.6 + 0.3 * extra, 0.55, 0.2)
 	end
@@ -773,15 +817,20 @@ local function updateDip(view: BikeView, dt: number)
 	end
 end
 
+local function putAway(view: BikeView, shell: Shell)
+	for _, p in shell.parts do
+		p.Transparency = 1
+	end
+	table.insert(view.spareShells, shell.parts)
+end
+
 local function updateShells(view: BikeView)
 	local now = os.clock()
 	for i = #view.shells, 1, -1 do
 		local shell = view.shells[i]
 		local age = now - shell.born
 		if age >= shell.lifetime then
-			for _, p in shell.parts do
-				p:Destroy()
-			end
+			putAway(view, shell)
 			table.remove(view.shells, i)
 		elseif age >= 0 then
 			local t = age / shell.lifetime
@@ -896,9 +945,7 @@ function BikeView.reset(view: BikeView)
 	view.dipSpeed = 0
 	HeadWobble.reset(view.head)
 	for _, shell in view.shells do
-		for _, p in shell.parts do
-			p:Destroy()
-		end
+		putAway(view, shell)
 	end
 	table.clear(view.shells)
 	hideEchoes(view)
@@ -990,9 +1037,8 @@ function BikeView.update(
 	local dip = CFrame.new(0, -view.dip, 0)
 	local sunk = math.abs(view.dip) > 0.002
 	local cframes = view.cframes
-	for i, part in view.parts do
-		local o = view.offsets[i]
-		local spokeIndex = table.find(view.wheelSpokes, part)
+	for i, o in view.offsets do
+		local spokeIndex = view.spokeOf[i]
 		if spokeIndex then
 			-- Smaller wheels turn faster for the same distance.
 			local w = view.spokeWheel[spokeIndex]
@@ -1020,7 +1066,7 @@ function BikeView.update(
 	updateFlames(view, pivot)
 	setPhasing(view, phasing)
 	if not view.isGhost then
-		updateEchoes(view, phasing)
+		updateEchoes(view, phasing and not Graphics.isLow())
 	end
 	updateShells(view)
 end

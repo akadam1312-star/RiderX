@@ -107,6 +107,15 @@ function Motion.home(obj: GuiObject): UDim2
 	return obj.Position
 end
 
+-- Give `obj` a new resting place and glide there.
+function Motion.moveHome(obj: GuiObject, home: UDim2)
+	if Motion.home(obj) == home then
+		return
+	end
+	obj:SetAttribute("Home", home)
+	Motion.tween(obj, Motion.SLIDE, { Position = home })
+end
+
 -- Slide in from `offset` away to its place.
 function Motion.slideIn(obj: GuiObject, offset: UDim2, delay: number?)
 	local home = Motion.home(obj)

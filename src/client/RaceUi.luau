@@ -1,13 +1,16 @@
 --!strict
 -- Race and duel screens: a RACE button opens a panel to join the race queue or
--- challenge someone in the server to a duel. Shows duel invites, the countdown and the
--- final standings. The server runs the race; this only asks and shows.
+-- challenge someone in the server to a duel. Shows duel invites, the map select
+-- (client/MapSelectUi), the countdown and the final standings. The server runs the race; this only asks and shows.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Hud = require("./Hud")
 local Look = require("./Look")
+local MapSelectUi = require("./MapSelectUi")
+local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local Skin = require("./Skin")
@@ -16,6 +19,10 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
 export type Callbacks = {
+	onSelect: () -> string, -- the map select is up: stop riding. Returns the map to show first
+	onPreview: (levelId: string) -> (), -- fly past this map behind the map select
+	onCancelled: () -> (), -- called off before GO
+	onTested: (levelId: string) -> (), -- the debug menu's map select has settled on a map
 	onCountdown: (levelId: string) -> (), -- load the race level, wait for GO
 	onEnded: () -> (), -- race over (or left): back to normal riding
 	onFinished: (name: string, place: number) -> (), -- someone crossed the line
@@ -35,7 +42,9 @@ local inviteFrom: number? = nil
 local inviteTime: Frame? = nil -- the bar that runs out with the invite
 local waiting: Tween? = nil -- the queue status breathing
 local inQueue = false
-local racing = false
+local racing = false -- from the map select until the result
+local beforeGo = false -- racing, but nobody has set off yet
+local testToken = 0 -- goes up to call off a test from the debug menu
 local countdownToken = 0
 local goAt: number? = nil -- os.clock() of this race's GO
 
@@ -132,6 +141,48 @@ local function formatStanding(st: Types.RaceStanding): string
 	return `{st.place}. {st.name}  {time}`
 end
 
+-- Out of a race that hasn't set off yet.
+local function callOff()
+	beforeGo = false
+	racing = false
+	testToken += 1
+	countdownToken += 1
+	MapSelectUi.close()
+	refreshJoin()
+end
+
+-- Put the map select up. `onPick` and `onLeave` pass on what you do there.
+local function openSelect(
+	seconds: number,
+	riders: { MapSelectUi.Rider },
+	onPick: (string) -> (),
+	onLeave: () -> ()
+)
+	inQueue = false
+	racing = true
+	beforeGo = true
+	goAt = nil
+	countdownToken += 1
+	testToken += 1
+	refreshJoin()
+	setStatus("")
+	Hud.closePanels(hudRef)
+	Hud.hideMessage(hudRef)
+	local frame = inviteFrame
+	if frame then
+		frame.Visible = false
+	end
+	inviteFrom = nil
+	MapSelectUi.open(hudRef, {
+		seconds = seconds,
+		riders = riders,
+		first = callbacks.onSelect(),
+		onPick = onPick,
+		onPreview = callbacks.onPreview,
+		onLeave = onLeave,
+	})
+end
+
 local function onState(kind: unknown, data: unknown)
 	if typeof(kind) ~= "string" or typeof(data) ~= "table" then
 		return
@@ -167,9 +218,32 @@ local function onState(kind: unknown, data: unknown)
 				end
 			end)
 		end
+	elseif kind == "select" then
+		local seconds = tonumber(d.seconds)
+		if typeof(d.riders) == "table" and seconds then
+			openSelect(seconds, d.riders, function(id)
+				Remotes.Race:FireServer("pick", id)
+			end, function()
+				Remotes.Race:FireServer("leave")
+			end)
+		end
+	elseif kind == "picks" then
+		local picks: { [number]: string } = {}
+		if typeof(d.picks) == "table" then
+			for _, p in d.picks do
+				picks[p.id] = p.levelId
+			end
+		end
+		MapSelectUi.setPicks(picks)
+	elseif kind == "chosen" then
+		if typeof(d.levelId) == "string" then
+			MapSelectUi.reveal(d.levelId, d.why, tonumber(d.seconds) or 2)
+		end
 	elseif kind == "countdown" then
 		inQueue = false
 		racing = true
+		beforeGo = true
+		MapSelectUi.close()
 		refreshJoin()
 		Hud.closePanels(hudRef)
 		local frame = inviteFrame
@@ -195,6 +269,7 @@ local function onState(kind: unknown, data: unknown)
 				task.wait(1)
 			end
 			if token == countdownToken then
+				beforeGo = false
 				Hud.showMessage(hudRef, "GO!", "", "win")
 				task.wait(0.6)
 				if token == countdownToken then
@@ -209,6 +284,7 @@ local function onState(kind: unknown, data: unknown)
 		Hud.showNotice(hudRef, `{tostring(d.name)} finished {place}{suffix}`)
 	elseif kind == "result" then
 		racing = false
+		beforeGo = false
 		countdownToken += 1
 		refreshJoin()
 		local lines = {}
@@ -231,7 +307,16 @@ local function onState(kind: unknown, data: unknown)
 		countdownToken += 1
 		refreshJoin()
 		setStatus("")
-		callbacks.onEnded()
+		MapSelectUi.close()
+		if beforeGo then
+			beforeGo = false
+			callbacks.onCancelled()
+		else
+			callbacks.onEnded()
+		end
+		if typeof(d.notice) == "string" then
+			Hud.showNotice(hudRef, d.notice)
+		end
 	end
 end
 
@@ -381,6 +466,61 @@ function RaceUi.leave()
 	if racing or inQueue then
 		Remotes.Race:FireServer("leave")
 	end
+	if beforeGo then
+		callOff() -- whoever called this knows where to go next, so don't wait for the server
+	end
+end
+
+-- Debug menu: the map select on its own, against a made-up rider. No server, no race: it
+-- just plays the map afterwards.
+function RaceUi.testSelect()
+	local me = Players.LocalPlayer
+	if not me or racing or inQueue then
+		return
+	end
+	local rng = Random.new()
+	local mine: string? = nil
+	local theirs: string? = nil
+	local rival = -1
+	local seconds = Config.Race.selectTime
+	openSelect(seconds, { { id = me.UserId, name = me.DisplayName }, { id = rival, name = "Test rider" } }, function(id)
+		mine = id
+	end, function()
+		callOff()
+		callbacks.onCancelled()
+	end)
+	local token = testToken
+	local function at(delay: number, fn: () -> ())
+		task.delay(delay, function()
+			if token == testToken then
+				fn()
+			end
+		end)
+	end
+	at(rng:NextNumber(1.5, seconds - 1), function()
+		theirs = MapVote.MAPS[rng:NextInteger(1, #MapVote.MAPS)]
+		MapSelectUi.setPicks({ [rival] = theirs :: string })
+	end)
+	at(seconds, function()
+		local picks, byId = {}, {}
+		if mine then
+			table.insert(picks, mine)
+			byId[me.UserId] = mine
+		end
+		if theirs then
+			table.insert(picks, theirs)
+			byId[rival] = theirs
+		end
+		local levelId, why = MapVote.decide(picks, 2, function(n)
+			return rng:NextInteger(1, n)
+		end)
+		MapSelectUi.setPicks(byId)
+		MapSelectUi.reveal(levelId, why, Config.Race.revealTime)
+		at(Config.Race.revealTime, function()
+			callOff()
+			callbacks.onTested(levelId)
+		end)
+	end)
 end
 
 return RaceUi

@@ -7,7 +7,7 @@ local LevelKit = require("../LevelKit")
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 160)
-LevelKit.hint(k, -120, "DISCS: hold to stick, let go to jump off", "DISCS: hold to stick, let go to jump off")
+LevelKit.lesson(k, -220, -30, "disc", "DISCS", "Hold to stick. Let go to fly off.")
 LevelKit.shard(k, -40)
 LevelKit.discRun(k, 2)
 LevelKit.flat(k, 120)

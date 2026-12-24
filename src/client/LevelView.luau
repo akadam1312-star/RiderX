@@ -12,6 +12,8 @@ local Theme = require("./Theme")
 local Curve = require(ReplicatedStorage.Shared.Curve)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fx = require("./Fx")
+local Graphics = require("./Graphics")
+local LessonView = require("./LessonView")
 local Scenery = require(ReplicatedStorage.Shared.Scenery)
 local Skin = require("./Skin")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -20,7 +22,12 @@ local World = require("./World")
 
 -- A tile is a strip of the level built while the camera is near it, so long courses
 -- (infinite mode) never have more than a screen or two of parts at once.
-type Tile = { folder: Folder, forget: { () -> () } }
+type Tile = {
+	folder: Folder,
+	forget: { () -> () },
+	todo: { Builder }, -- what goes in it; `done` of them are built
+	done: number,
+}
 type Builder = (Tile) -> ()
 
 export type LevelView = {
@@ -45,6 +52,7 @@ export type LevelView = {
 	rotors: { [number]: Model },
 	circles: { [number]: Model },
 	crumbles: { [number]: CrumbleView },
+	boards: { LessonView.Board }, -- the tutorial's; they move with the view, so no tile has them
 	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
 
@@ -975,6 +983,11 @@ end
 local TILE = 100
 local BEHIND = 250 -- studs of level kept built behind the camera
 local AHEAD = 320 -- and ahead of it
+-- Closer to the camera than this a tile is finished at once; further out it's built a bit
+-- every frame, for at most this many seconds of it.
+local NEAR = 190
+local BUILD_TIME = 0.0015
+local SCENERY_BATCH = 8 -- background pieces built in one go
 
 -- Things that roam the whole level (the Chase's saw) don't belong to one strip. They go in
 -- this tile, which is always built.
@@ -1046,6 +1059,16 @@ local function addBuilders(view: LevelView)
 			buildBoostMark(level, bx, tile.folder)
 		end)
 	end
+	for _, c in def.cues or {} do
+		at((c.x0 + c.x1) / 2, function(tile)
+			LessonView.cue(level, c, tile.folder)
+		end)
+	end
+	for _, d in def.poses or {} do
+		at(d.x, function(tile)
+			LessonView.pose(d, tile.folder)
+		end)
+	end
 	for i, r in def.rotors or {} do
 		at(r.x, function(tile)
 			track(tile, view.rotors, i, buildRotor(r, i, tile.folder))
@@ -1090,11 +1113,34 @@ local function addBuilders(view: LevelView)
 	local segs = level.segments
 	for t = tileOf(segs[1].x0 - 200), tileOf(segs[#segs].x1 + 200) do
 		at(t * TILE, function(tile)
+			if Graphics.isLow() then
+				return
+			end
 			local pieces = Scenery.tile(Skin.id(), t, t * TILE, (t + 1) * TILE, function(x)
 				return groundNear(level, x)
 			end)
-			track(tile, view.scenery, t, buildPieces(pieces, tile.folder))
+			-- A handful at a time, so one tile's scenery can be spread over a few frames.
+			local moving: { MovingPiece } = {}
+			track(tile, view.scenery, t, moving)
+			for from = 1, #pieces, SCENERY_BATCH do
+				table.insert(tile.todo, function()
+					local batch = table.move(pieces, from, math.min(from + SCENERY_BATCH - 1, #pieces), 1, {})
+					for _, m in buildPieces(batch, tile.folder) do
+						table.insert(moving, m)
+					end
+				end)
+			end
 		end)
+	end
+end
+
+local function buildBoards(view: LevelView)
+	for _, b in view.boards do
+		b.part:Destroy()
+	end
+	table.clear(view.boards)
+	for _, d in view.level.def.lessons or {} do
+		table.insert(view.boards, LessonView.board(d, view.folder))
 	end
 end
 
@@ -1121,9 +1167,11 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		rotors = {},
 		circles = {},
 		crumbles = {},
+		boards = {},
 		banked = {},
 	}
 	addBuilders(view)
+	buildBoards(view)
 	paintBackdrop(view.backdrop, view.haze)
 	buildSky(view)
 	folder.Parent = workspace
@@ -1153,12 +1201,17 @@ local function makeTile(view: LevelView, t: number)
 	end
 	local folder = Instance.new("Folder")
 	folder.Name = `Tile{t}`
-	local tile: Tile = { folder = folder, forget = {} }
-	for _, b in builders do
-		b(tile)
-	end
 	folder.Parent = view.folder
-	view.tiles[t] = tile
+	view.tiles[t] = { folder = folder, forget = {}, todo = table.clone(builders), done = 0 }
+end
+
+-- Build what is still missing from tile `t`, until os.clock() reaches `untilTime`.
+local function work(view: LevelView, t: number, untilTime: number)
+	local tile = view.tiles[t]
+	while tile and tile.done < #tile.todo and os.clock() < untilTime do
+		tile.done += 1
+		tile.todo[tile.done](tile) -- may add more to do
+	end
 end
 
 -- The level grew (infinite mode added a page): work the tiles out again and rebuild
@@ -1187,11 +1240,11 @@ function LevelView.repaint(view: LevelView)
 	paintBackdrop(view.backdrop, view.haze)
 	view.sky:Destroy()
 	buildSky(view)
+	buildBoards(view)
 end
 
--- Build the tiles around the camera and drop the ones it has left behind.
-local function stream(view: LevelView, cameraX: number)
-	local first, last = tileOf(cameraX - BEHIND), tileOf(cameraX + AHEAD)
+-- Start the tiles around the camera and drop the ones it has left behind.
+local function pickTiles(view: LevelView, first: number, last: number)
 	if first == view.firstTile and last == view.lastTile then
 		return
 	end
@@ -1205,6 +1258,23 @@ local function stream(view: LevelView, cameraX: number)
 	end
 	makeTile(view, ROAMING)
 	view.firstTile, view.lastTile = first, last
+end
+
+local function stream(view: LevelView, cameraX: number)
+	local first, last = tileOf(cameraX - BEHIND), tileOf(cameraX + AHEAD)
+	pickTiles(view, first, last)
+	work(view, ROAMING, math.huge)
+	local nearFirst, nearLast = tileOf(cameraX - NEAR), tileOf(cameraX + NEAR)
+	for t = nearFirst, nearLast do
+		work(view, t, math.huge)
+	end
+	local untilTime = os.clock() + BUILD_TIME
+	for t = nearLast + 1, last do
+		work(view, t, untilTime)
+	end
+	for t = first, nearFirst - 1 do
+		work(view, t, untilTime)
+	end
 end
 
 -- `simTime` is the run time the bike is drawn at, so moving pieces line up with the
@@ -1262,13 +1332,16 @@ function LevelView.update(
 		local g = level.def.givers[i]
 		part.CFrame = CFrame.new(g.x, g.y + math.sin(t * 3 + i) * 0.3, 0) * CFrame.Angles(t * 1.7, t * 2.3, math.pi / 4)
 	end
+	for _, b in view.boards do
+		LessonView.update(b, cameraX, cameraY, t)
+	end
 	-- The sheets are large but finite; keep them in front of the camera.
 	view.backdrop.CFrame = CFrame.new(cameraX, cameraY, Scenery.BACKDROP)
 	view.haze.CFrame = CFrame.new(cameraX, cameraY, Scenery.HAZE_Z)
 	local middle = CFrame.new(cameraX, cameraY, 0)
 	view.sky:PivotTo(middle)
-	-- With Reduced Motion on the background stands still.
-	local still = GuiService.ReducedMotionEnabled
+	-- With Reduced Motion or low graphics on the background stands still.
+	local still = GuiService.ReducedMotionEnabled or Graphics.isLow()
 	poseScenery(view.skyMoving, if still then 0 else t, middle)
 	local eye = workspace.CurrentCamera.CFrame.Position
 	for _, moving in view.scenery do
