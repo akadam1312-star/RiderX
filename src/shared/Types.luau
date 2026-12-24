@@ -308,6 +308,7 @@ export type RiderPos = {
 	y: number,
 	angle: number,
 	phasing: boolean,
+	chain: number, -- flips in the current chain, for the wheel fire
 }
 
 export type RaceStanding = {

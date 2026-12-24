@@ -14,6 +14,8 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Fx = require("./Fx")
 local Graphics = require("./Graphics")
 local LessonView = require("./LessonView")
+local LevelArt = require(ReplicatedStorage.Shared.LevelArt)
+local Look = require("./Look")
 local Scenery = require(ReplicatedStorage.Shared.Scenery)
 local Skin = require("./Skin")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -45,10 +47,10 @@ export type LevelView = {
 	endTile: number, -- last tile with anything in it
 	-- Built pieces that move or animate, by index in the level's lists. Entries are
 	-- missing while their tile isn't built.
-	givers: { [number]: BasePart },
+	givers: { [number]: Pickup },
 	movers: { [number]: Model },
 	obstacles: { [number]: Model },
-	shards: { [number]: BasePart },
+	shards: { [number]: Pickup },
 	rotors: { [number]: Model },
 	circles: { [number]: Model },
 	crumbles: { [number]: CrumbleView },
@@ -58,6 +60,18 @@ export type LevelView = {
 
 -- A background piece that moves: its parts, and where they rest.
 type MovingPiece = { piece: Scenery.Piece, parts: { BasePart }, rest: { CFrame } }
+
+-- A phase block or a shard: its parts, where they sit about its middle, and how see-through
+-- each normally is. The first few are the facets of the stone.
+type Pickup = {
+	parts: { BasePart },
+	rest: { CFrame },
+	base: { number },
+	ring: number, -- the parts after this many turn round it
+	lit: Color3, -- a facet in the light
+	unlit: Color3, -- and in the shade
+	faint: number, -- 0 = there, 1 = gone
+}
 
 -- One of the chunks a plank breaks into: its parts, about its own middle.
 type Chunk = { model: Model, mid: Vector3, spin: number, drift: number, late: number }
@@ -120,23 +134,26 @@ local function crumbleColors(): TrackColors
 end
 
 -- `before` is the piece this one carries on from, if any: a corner between them is rounded
--- off so it reads as one line.
+-- off so it reads as one line. For a circle ridden on the inside, `turning` is how far each
+-- piece turns from the last instead: they overlap enough to close the outside of the bend.
 local function buildSegment(
 	seg: Track.Segment,
 	i: number,
 	parent: Instance,
 	colors: TrackColors,
-	before: Track.Segment?
+	before: Track.Segment?,
+	turning: number?
 )
 	local dx, dy = seg.x1 - seg.x0, seg.y1 - seg.y0
 	local len = math.sqrt(dx * dx + dy * dy)
 	local rot = CFrame.new((seg.x0 + seg.x1) / 2, (seg.y0 + seg.y1) / 2, 0) * CFrame.Angles(0, 0, seg.slope)
 	local band = TRACK_THICKNESS - CREST
-	local lap = len + 0.08 -- a hair over, so no gap shows where the track bends
+	-- A hair over, so no gap shows where the track bends.
+	local lap = len + 0.08 + (turning or 0) * TRACK_THICKNESS
 	basePart({
 		name = `Crest{i}`,
 		-- A hair deeper than the band, so it wins where two pieces overlap in a dip.
-		size = Vector3.new(len, CREST, TRACK_DEPTH + 0.1),
+		size = Vector3.new(len + (turning or 0) * CREST, CREST, TRACK_DEPTH + 0.1),
 		cframe = rot * CFrame.new(0, -CREST / 2, 0),
 		color = colors.crest,
 		parent = parent,
@@ -152,7 +169,7 @@ local function buildSegment(
 	local bedZ = -TRACK_DEPTH / 2 - 0.2
 	local bed = basePart({
 		name = `Bed{i}`,
-		size = Vector3.new(lap, TRACK_THICKNESS + BED, 0.2),
+		size = Vector3.new(lap + (turning or 0) * BED, TRACK_THICKNESS + BED, 0.2),
 		cframe = rot * CFrame.new(0, -(TRACK_THICKNESS + BED) / 2, bedZ),
 		color = World.colors.bed,
 		parent = parent,
@@ -183,10 +200,9 @@ local function buildSegment(
 end
 
 -- A loop-de-loop: a full circle of track standing on the ground at (x, y).
-local LOOP_STEPS = 28
+local LOOP_STEPS = 48
 local function buildLoop(l: Types.LoopDef, parent: Instance)
 	local cx, cy = l.x, l.y + l.r
-	local before: Track.Segment? = nil
 	for i = 1, LOOP_STEPS do
 		local a0 = (i - 1) / LOOP_STEPS * 2 * math.pi
 		local a1 = i / LOOP_STEPS * 2 * math.pi
@@ -194,8 +210,7 @@ local function buildLoop(l: Types.LoopDef, parent: Instance)
 		local x0, y0 = cx + l.r * math.sin(a0), cy - l.r * math.cos(a0)
 		local x1, y1 = cx + l.r * math.sin(a1), cy - l.r * math.cos(a1)
 		local seg: Track.Segment = { x0 = x0, y0 = y0, x1 = x1, y1 = y1, slope = math.atan2(y1 - y0, x1 - x0) }
-		buildSegment(seg, i, parent, staticColors(), before)
-		before = seg
+		buildSegment(seg, i, parent, staticColors(), nil, 2 * math.pi / LOOP_STEPS)
 	end
 end
 
@@ -220,65 +235,143 @@ local function buildTrack(segments: { Track.Segment }, parent: Instance, colors:
 	end
 end
 
-local function buildSpike(sp: Types.SpikeDef, index: number, parent: Instance)
-	-- Two wedges back to back make a triangle in the side view.
-	local halfW = sp.w / 2
-	local size = Vector3.new(1.6, sp.h, halfW)
-	local cy = sp.y + sp.h / 2
-	for side = -1, 1, 2 do
-		local w = Instance.new("WedgePart")
-		w.Name = `Spike{index}`
-		w.Anchored = true
-		w.CanCollide = false
-		w.CanQuery = false
-		w.CanTouch = false
-		w.CastShadow = false
-		w.Material = Enum.Material.Neon
-		w.Color = World.colors.spike
-		w.Size = size
-		-- side -1: left half rises to the right; side 1: mirrored.
-		w.CFrame = CFrame.new(sp.x + side * halfW / 2, cy, 0) * CFrame.Angles(0, -side * math.pi / 2, 0)
-		w.Parent = parent
-	end
+-- The shades of a thing's colour that shared/LevelArt asks for.
+type Shades = { [LevelArt.Tone]: Color3 }
+local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+local function shades(color: Color3, crest: Color3?): Shades
+	return {
+		white = Theme.finish,
+		crest = crest or color,
+		pale = color:Lerp(WHITE, 0.7),
+		lit = color:Lerp(WHITE, 0.38),
+		sheen = color:Lerp(WHITE, 0.2),
+		main = color,
+		deep = color:Lerp(BLACK, 0.42),
+		shade = color:Lerp(BLACK, 0.7),
+		dark = color:Lerp(BLACK, 0.9),
+	}
 end
 
-local function buildGiver(g: Types.Vec2, index: number, parent: Instance): BasePart
-	local p = basePart({
-		name = `PhaseBlock{index}`,
-		size = Vector3.new(1.8, 1.8, 1.8),
-		cframe = CFrame.new(g.x, g.y, 0),
-		color = World.colors.giver,
-		parent = parent,
-	})
-	local light = Instance.new("PointLight")
-	light.Color = World.colors.giver
-	light.Range = 10
-	light.Brightness = 2
-	light.Parent = p
-	return p
+-- A piece of shared/LevelArt as a part, in the frame `at`.
+local function buildArt(p: LevelArt.Piece, at: CFrame, colors: Shades, name: string, parent: Instance): (BasePart, CFrame)
+	local rest = CFrame.new(p.x, p.y, p.z) * CFrame.Angles(0, 0, p.rot)
+	local part: BasePart
+	if p.shape == "tri" then
+		-- A WedgePart's right angle is at its back bottom. A quarter turn about Y lays that
+		-- corner on the left or the right; a half turn about Z then moves it to the top.
+		local wedge = Instance.new("WedgePart")
+		wedge.Name = name
+		wedge.Anchored = true
+		wedge.CanCollide = false
+		wedge.CanQuery = false
+		wedge.CanTouch = false
+		wedge.CastShadow = false
+		wedge.Material = Enum.Material.Neon
+		wedge.Color = colors[p.tone]
+		wedge.Size = Vector3.new(p.d, p.h, p.w)
+		if not p.bottom then
+			rest *= CFrame.Angles(0, 0, math.pi)
+		end
+		rest *= CFrame.Angles(0, if p.left == p.bottom then -HALF_PI else HALF_PI, 0)
+		wedge.CFrame = at * rest
+		wedge.Parent = parent
+		part = wedge
+	elseif p.shape == "disc" then
+		rest *= CFrame.Angles(0, HALF_PI, 0) -- cylinder axis X -> Z
+		local round = basePart({ name = name, size = Vector3.new(p.d, p.w, p.w), cframe = at * rest, color = colors[p.tone], parent = parent })
+		round.Shape = Enum.PartType.Cylinder
+		part = round
+	else
+		part = basePart({ name = name, size = Vector3.new(p.w, p.h, p.d), cframe = at * rest, color = colors[p.tone], parent = parent })
+	end
+	part.Transparency = 1 - p.alpha
+	return part, rest
+end
+
+local function buildArts(pieces: { LevelArt.Piece }, at: CFrame, colors: Shades, name: string, parent: Instance): { BasePart }
+	local low = Graphics.isLow()
+	local parts: { BasePart } = {}
+	for _, p in pieces do
+		if not (low and p.detail) then
+			table.insert(parts, (buildArt(p, at, colors, name, parent)))
+		end
+	end
+	return parts
+end
+
+-- The finish gate, its line at `at`. The win animations throw a copy of it around.
+function LevelView.gate(at: CFrame, name: string, parent: Instance): { BasePart }
+	return buildArts(LevelArt.gate(), at, shades(World.colors.outline), name, parent)
+end
+
+local function buildSpike(sp: Types.SpikeDef, index: number, parent: Instance)
+	buildArts(LevelArt.spike(sp.w, sp.h), CFrame.new(sp.x, sp.y, 0), shades(World.colors.spike), `Spike{index}`, parent)
+end
+
+local function buildPickup(art: { LevelArt.Piece }, ring: { LevelArt.Piece }, at: Types.Vec2, color: Color3, name: string, parent: Instance): Pickup
+	local colors = shades(color)
+	local v: Pickup = { parts = {}, rest = {}, base = {}, ring = math.huge, lit = colors.pale, unlit = colors.deep, faint = 0 }
+	local low = Graphics.isLow()
+	local function add(pieces: { LevelArt.Piece })
+		for _, p in pieces do
+			if low and p.detail then
+				continue
+			end
+			local part, rest = buildArt(p, CFrame.new(at.x, at.y, 0), colors, name, parent)
+			table.insert(v.parts, part)
+			table.insert(v.rest, rest)
+			table.insert(v.base, part.Transparency)
+		end
+	end
+	add(art)
+	v.ring = #v.parts
+	add(ring)
+	return v
+end
+
+-- Put a pickup at `at`, its ring turned by `turn` and its facets catching the light at time
+-- `t`. `faint` is how far it has faded: 1 = taken.
+local function posePickup(v: Pickup, at: CFrame, turn: number, t: number, faint: number)
+	if faint ~= v.faint then
+		v.faint = faint
+		for i, part in v.parts do
+			part.Transparency = 1 - (1 - v.base[i]) * (1 - faint)
+		end
+	end
+	if faint >= 1 then
+		return
+	end
+	local ring = at * CFrame.Angles(0, 0, turn)
+	for i, part in v.parts do
+		part.CFrame = (if i > v.ring then ring else at) * v.rest[i]
+		if i <= LevelArt.FACETS then
+			part.Color = v.unlit:Lerp(v.lit, LevelArt.facet(i, t))
+		end
+	end
 end
 
 local function buildFinish(level: Track.CompiledLevel, parent: Instance)
 	local x = level.def.finishX
 	local groundY = Track.heightAt(level, x) or 0
-	local bar = basePart({
-		name = "Finish",
-		size = Vector3.new(0.6, 30, 0.6),
-		cframe = CFrame.new(x, groundY + 15, 0),
+	LevelView.gate(CFrame.new(x, groundY, 0), "Finish", parent)
+	local sign = basePart({
+		name = "FinishSign",
+		size = Vector3.new(0.1, 0.1, 0.1),
+		cframe = CFrame.new(x + LevelArt.GATE_WIDTH / 2, groundY + LevelArt.GATE_HEIGHT + 2.2, 0),
 		color = Theme.finish,
 		parent = parent,
 	})
+	sign.Transparency = 1
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(200, 50)
-	gui.StudsOffset = Vector3.new(0, 17, 0)
-	gui.AlwaysOnTop = true
-	gui.Parent = bar
+	gui.Size = UDim2.fromScale(14, 3.4) -- in studs, so it stays with the gate at any zoom
+	gui.LightInfluence = 0
+	gui.Parent = sign
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
 	label.Text = "FINISH"
 	label.TextColor3 = Theme.finish
-	label.Font = Enum.Font.GothamBlack
+	label.FontFace = Look.TITLE
 	label.TextScaled = true
 	label.Parent = gui
 end
@@ -642,100 +735,13 @@ local function poseCrumble(v: CrumbleView, touch: number?, simTime: number)
 	end
 end
 
--- A spike tooth: a small diamond (a cube turned 45 degrees) half buried in the surface.
-local function tooth(model: Instance, cframe: CFrame, size: number, color: Color3)
-	local t = basePart({
-		name = "Tooth",
-		size = Vector3.new(size, size, 1.2),
-		cframe = cframe * CFrame.Angles(0, 0, math.pi / 4),
-		color = color,
-		parent = model,
-	})
-	t.Transparency = 0.1
-end
-
--- Spinning hazards, built around their own centre. A saw is a disc with teeth; a box
--- (spiked cube or bar) is a dark core with an indigo rim and spikes along each side.
+-- Spinning hazards, built around their own centre.
 local function buildObstacle(o: Types.ObstacleDef, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Hazard{index}`
 	local color = if o.kind == "bar" then World.colors.spinBar elseif o.spin or o.motion then World.colors.hazardMoving else World.colors.spike
-	if o.kind == "bar" then
-		-- Pivot hub the bar turns on.
-		local hub = basePart({
-			name = "Pivot",
-			size = Vector3.new(1.6, 1.8, 1.8),
-			cframe = CFrame.Angles(0, math.pi / 2, 0),
-			color = color,
-			parent = model,
-		})
-		hub.Shape = Enum.PartType.Cylinder
-	end
-	if o.kind == "saw" then
-		local r = o.hx
-		local disc = basePart({
-			name = "Disc",
-			size = Vector3.new(1, 2 * r, 2 * r),
-			cframe = CFrame.Angles(0, math.pi / 2, 0),
-			color = color,
-			parent = model,
-		})
-		disc.Shape = Enum.PartType.Cylinder
-		local hub = basePart({
-			name = "Hub",
-			size = Vector3.new(1.1, 2 * r - 1.2, 2 * r - 1.2),
-			cframe = CFrame.Angles(0, math.pi / 2, 0),
-			color = Theme.background,
-			parent = model,
-		})
-		hub.Shape = Enum.PartType.Cylinder
-		hub.Material = Enum.Material.SmoothPlastic
-		local teeth = math.max(8, math.floor(r * 3))
-		for i = 1, teeth do
-			local a = (i / teeth) * math.pi * 2
-			tooth(model, CFrame.new(math.cos(a) * r, math.sin(a) * r, 0) * CFrame.Angles(0, 0, a), 0.9, color)
-		end
-	else
-		local hx, hy = o.hx, o.hy
-		basePart({
-			name = "Rim",
-			size = Vector3.new(2 * hx, 2 * hy, 1.4),
-			cframe = CFrame.new(),
-			color = color,
-			parent = model,
-		})
-		if hx > 0.6 and hy > 0.6 then
-			local core = basePart({
-				name = "Core",
-				size = Vector3.new(2 * hx - 0.6, 2 * hy - 0.6, 1.5),
-				cframe = CFrame.new(),
-				color = Theme.background,
-				parent = model,
-			})
-			core.Material = Enum.Material.SmoothPlastic
-		end
-		local size = math.clamp(math.min(hx, hy) * 0.7, 0.8, 1.3)
-		local function row(len: number, place: (number) -> CFrame)
-			local n = math.max(1, math.floor(len / 1.6))
-			for i = 1, n do
-				tooth(model, place(-len + (i - 0.5) * (2 * len / n)), size, color)
-			end
-		end
-		row(hx, function(u)
-			return CFrame.new(u, hy, 0)
-		end)
-		row(hx, function(u)
-			return CFrame.new(u, -hy, 0)
-		end)
-		if hy > 1.5 then
-			row(hy, function(u)
-				return CFrame.new(hx, u, 0)
-			end)
-			row(hy, function(u)
-				return CFrame.new(-hx, u, 0)
-			end)
-		end
-	end
+	local art = if o.kind == "saw" then LevelArt.saw(o.hx, o.spin or 0) else LevelArt.spikedBox(o.hx, o.hy, o.kind == "bar")
+	buildArts(art, CFrame.identity, shades(color), "Hazard", model)
 	model.WorldPivot = CFrame.new()
 	local cx, cy, angle = Track.obstaclePose(o, 0)
 	model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
@@ -787,114 +793,25 @@ local function buildBoostMark(level: Track.CompiledLevel, x: number, parent: Ins
 	end
 end
 
-local function buildShard(sh: Types.Vec2, index: number, parent: Instance): BasePart
-	return basePart({
-		name = `Shard{index}`,
-		size = Vector3.new(0.9, 1.5, 0.4),
-		cframe = CFrame.new(sh.x, sh.y, 0),
-		color = World.colors.shard,
-		parent = parent,
-	})
-end
-
--- Rotating square/triangle outline. Rideable ones use the moving-ground colour;
--- spiked ones the moving-hazard colour with teeth on every side.
+-- Rotating square or triangle. Rideable ones use the moving-ground colour; spiked ones the
+-- moving-hazard colour with teeth on every side.
 local function buildRotor(r: Types.RotorDef, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Rotor{index}`
-	local color = if r.spiked then World.colors.hazardMoving else World.colors.mover
-	local corners: { Vector2 } = {}
-	for i = 0, r.sides - 1 do
-		local a = math.pi * 2 * i / r.sides
-		table.insert(corners, Vector2.new(math.cos(a), math.sin(a)) * r.radius)
-	end
-	for i, a in corners do
-		local b = corners[i % #corners + 1]
-		local d = b - a
-		local mid = (a + b) / 2
-		local cf = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
-		basePart({
-			name = "Edge",
-			size = Vector3.new(d.Magnitude + 0.5, RIM_THICKNESS, TRACK_DEPTH),
-			cframe = cf,
-			color = color,
-			parent = model,
-		})
-		if not r.spiked then
-			-- The outside is what you ride on (corners run counter-clockwise).
-			basePart({
-				name = "Crest",
-				size = Vector3.new(d.Magnitude + 0.5, CREST, TRACK_DEPTH + 0.1),
-				cframe = cf * CFrame.new(0, -(RIM_THICKNESS - CREST) / 2, 0),
-				color = World.colors.moverCrest,
-				parent = model,
-			})
-		else
-			local n = math.max(2, math.floor(d.Magnitude / 1.8))
-			for j = 1, n do
-				local u = (j - 0.5) / n
-				-- Teeth sit on the outside of the edge (corners run counter-clockwise).
-				local p = a + d * u + Vector2.new(d.Y, -d.X).Unit * 0.35
-				tooth(model, CFrame.new(p.X, p.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X)), 1.0, color)
-			end
-		end
-	end
+	local colors = if r.spiked then shades(World.colors.hazardMoving) else shades(World.colors.mover, World.colors.moverCrest)
+	local art = LevelArt.rotor(r.sides, r.radius, r.spiked == true, RIM_THICKNESS, CREST, TRACK_DEPTH)
+	buildArts(art, CFrame.identity, colors, "Rotor", model)
 	model.WorldPivot = CFrame.new()
 	model:PivotTo(CFrame.new(r.x, r.y, 0) * CFrame.Angles(0, 0, r.angle or 0))
 	model.Parent = parent
 	return model
 end
 
--- Spinning disc: a rim in the moving-ground colour, built round its centre so it can be
--- turned as a whole, with spokes and a faint fill so the spin reads.
-local DISC_STEPS = 24
+-- Spinning disc, built round its centre so it can be turned as a whole.
 local function buildCircle(c: Types.CircleDef, index: number, parent: Instance): Model
 	local model = Instance.new("Model")
 	model.Name = `Disc{index}`
-	for i = 1, DISC_STEPS do
-		local a0 = (i - 1) / DISC_STEPS * 2 * math.pi
-		local a1 = i / DISC_STEPS * 2 * math.pi
-		-- The riding surface is the outside of the rim; the part sits just inside it.
-		local p0 = Vector2.new(math.cos(a0), math.sin(a0)) * (c.r - RIM_THICKNESS / 2)
-		local p1 = Vector2.new(math.cos(a1), math.sin(a1)) * (c.r - RIM_THICKNESS / 2)
-		local d = p1 - p0
-		local mid = (p0 + p1) / 2
-		local cf = CFrame.new(mid.X, mid.Y, 0) * CFrame.Angles(0, 0, math.atan2(d.Y, d.X))
-		basePart({
-			name = "Rim",
-			size = Vector3.new(d.Magnitude + 0.15, RIM_THICKNESS, TRACK_DEPTH),
-			cframe = cf,
-			color = World.colors.mover,
-			parent = model,
-		})
-		basePart({
-			name = "Crest",
-			size = Vector3.new(d.Magnitude + 0.15, CREST, TRACK_DEPTH + 0.1),
-			cframe = cf * CFrame.new(0, -(RIM_THICKNESS - CREST) / 2, 0),
-			color = World.colors.moverCrest,
-			parent = model,
-		})
-	end
-	for i = 0, 2 do
-		local a = i / 3 * math.pi
-		local spoke = basePart({
-			name = "Spoke",
-			size = Vector3.new(c.r * 2 - 1, 0.3, 0.3),
-			cframe = CFrame.Angles(0, 0, a) * CFrame.new(0, 0, -0.5),
-			color = World.colors.moverHalo,
-			parent = model,
-		})
-		spoke.Transparency = 0.4
-	end
-	local fill = basePart({
-		name = "Fill",
-		size = Vector3.new(0.2, c.r * 2 - 0.4, c.r * 2 - 0.4),
-		cframe = CFrame.new(0, 0, -TRACK_DEPTH / 2 - 0.3) * CFrame.Angles(0, math.pi / 2, 0),
-		color = World.colors.moverGlow,
-		parent = model,
-	})
-	fill.Shape = Enum.PartType.Cylinder
-	fill.Transparency = 0.9
+	buildArts(LevelArt.disc(c.r, RIM_THICKNESS, CREST), CFrame.identity, shades(World.colors.mover, World.colors.moverCrest), "Disc", model)
 	model.WorldPivot = CFrame.new()
 	model:PivotTo(CFrame.new(c.x, c.y, 0))
 	model.Parent = parent
@@ -966,18 +883,7 @@ end
 
 -- Spike floor along the bottom of a pit.
 local function buildPit(pit: { x0: number, x1: number, y: number }, parent: Instance)
-	basePart({
-		name = "PitFloor",
-		size = Vector3.new(pit.x1 - pit.x0, 0.6, TRACK_DEPTH),
-		cframe = CFrame.new((pit.x0 + pit.x1) / 2, pit.y - 0.3, 0),
-		color = World.colors.spike,
-		parent = parent,
-	})
-	local x = pit.x0 + 1.5
-	while x < pit.x1 - 1 do
-		tooth(parent, CFrame.new(x, pit.y + 0.2, 0), 1.7, World.colors.spike)
-		x += 3
-	end
+	buildArts(LevelArt.pit(pit.x1 - pit.x0, TRACK_DEPTH), CFrame.new(pit.x0, pit.y, 0), shades(World.colors.spike), "Pit", parent)
 end
 
 local TILE = 100
@@ -1051,7 +957,7 @@ local function addBuilders(view: LevelView)
 	end
 	for i, g in def.givers do
 		at(g.x, function(tile)
-			track(tile, view.givers, i, buildGiver(g, i, tile.folder))
+			track(tile, view.givers, i, buildPickup(LevelArt.giver(), LevelArt.giverRing(), g, World.colors.giver, `PhaseBlock{i}`, tile.folder))
 		end)
 	end
 	for _, bx in def.boosts or {} do
@@ -1101,7 +1007,7 @@ local function addBuilders(view: LevelView)
 	end
 	for i, sh in def.shards or {} do
 		at(sh.x, function(tile)
-			track(tile, view.shards, i, buildShard(sh, i, tile.folder))
+			track(tile, view.shards, i, buildPickup(LevelArt.shard(), {}, sh, World.colors.shard, `Shard{i}`, tile.folder))
 		end)
 	end
 	if def.finishX < math.huge then
@@ -1288,6 +1194,13 @@ function LevelView.update(
 	simTime: number
 )
 	stream(view, cameraX)
+	local eye = workspace.CurrentCamera.CFrame.Position
+	-- Is something this big at `x` in view? Half the view is no wider than it is far away, even
+	-- on the widest phone, and half as much again while a run's opening rush widens it. What
+	-- isn't in view gets put in its place when it comes in.
+	local function seen(x: number, size: number): boolean
+		return math.abs(x - eye.X) < 1.5 * eye.Z + size
+	end
 	for i, model in view.movers do
 		local ox, oy = Track.motionOffset(level.movers[i].def.motion, simTime)
 		model:PivotTo(CFrame.new(ox, oy, 0))
@@ -1296,7 +1209,9 @@ function LevelView.update(
 	if obstacles then
 		for i, model in view.obstacles do
 			local cx, cy, angle = Track.obstaclePose(obstacles[i], simTime)
-			model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
+			if seen(cx, math.max(obstacles[i].hx, obstacles[i].hy) * 1.5 + 2) then
+				model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
+			end
 		end
 	end
 	local rotorDefs = level.def.rotors
@@ -1304,14 +1219,18 @@ function LevelView.update(
 		for i, model in view.rotors do
 			local r = rotorDefs[i]
 			local ox, oy = Track.motionOffset(r.motion, simTime)
-			model:PivotTo(CFrame.new(r.x + ox, r.y + oy, 0) * CFrame.Angles(0, 0, (r.angle or 0) + r.spin * simTime))
+			if seen(r.x + ox, r.radius + 2) then
+				model:PivotTo(CFrame.new(r.x + ox, r.y + oy, 0) * CFrame.Angles(0, 0, (r.angle or 0) + r.spin * simTime))
+			end
 		end
 	end
 	local circleDefs = level.def.circles
 	if circleDefs then
 		for i, model in view.circles do
 			local cx, cy, angle = Track.circlePose(circleDefs[i], simTime)
-			model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
+			if seen(cx, circleDefs[i].r + 2) then
+				model:PivotTo(CFrame.new(cx, cy, 0) * CFrame.Angles(0, 0, angle))
+			end
 		end
 	end
 	local crumbled = if state then state.crumbled else nil
@@ -1319,18 +1238,21 @@ function LevelView.update(
 		poseCrumble(v, Track.crumbleTouch(crumbled, i), simTime)
 	end
 	local t = os.clock()
-	-- Shards spin; ones picked up this run vanish, ones banked before are faint.
-	for i, part in view.shards do
+	-- Shards sway and glitter; ones picked up this run vanish, ones banked before are faint.
+	for i, v in view.shards do
 		local taken = state ~= nil and table.find(state.shards, i) ~= nil
-		part.Transparency = if taken then 1 elseif table.find(view.banked, i) then 0.8 else 0
 		local sh = (level.def.shards :: { Types.Vec2 })[i]
-		part.CFrame = CFrame.new(sh.x, sh.y + math.sin(t * 2.5 + i) * 0.25, 0) * CFrame.Angles(0, t * 2.2, math.pi / 4)
+		if seen(sh.x, 4) then
+			local at = CFrame.new(sh.x, sh.y + math.sin(t * 2.5 + i) * 0.25, 0) * CFrame.Angles(0, 0, 0.2 + math.sin(t * 1.7 + i) * 0.12)
+			posePickup(v, at, 0, t + i, if taken then 1 elseif table.find(view.banked, i) then 0.8 else 0)
+		end
 	end
-	for i, part in view.givers do
+	for i, v in view.givers do
 		local used = state ~= nil and table.find(state.usedGivers, i) ~= nil
-		part.Transparency = if used then 1 else 0
 		local g = level.def.givers[i]
-		part.CFrame = CFrame.new(g.x, g.y + math.sin(t * 3 + i) * 0.3, 0) * CFrame.Angles(t * 1.7, t * 2.3, math.pi / 4)
+		if seen(g.x, 4) then
+			posePickup(v, CFrame.new(g.x, g.y + math.sin(t * 3 + i) * 0.3, 0), t * 1.6, t + i, if used then 1 else 0)
+		end
 	end
 	for _, b in view.boards do
 		LessonView.update(b, cameraX, cameraY, t)
@@ -1343,7 +1265,6 @@ function LevelView.update(
 	-- With Reduced Motion or low graphics on the background stands still.
 	local still = GuiService.ReducedMotionEnabled or Graphics.isLow()
 	poseScenery(view.skyMoving, if still then 0 else t, middle)
-	local eye = workspace.CurrentCamera.CFrame.Position
 	for _, moving in view.scenery do
 		poseScenery(moving, if still then 0 else t, CFrame.identity, eye)
 	end
