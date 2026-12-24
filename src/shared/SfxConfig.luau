@@ -35,7 +35,7 @@ SfxConfig.bigFlipVolume = 0.08
 -- window of `slot` seconds each, in this order. Paste the uploaded number into `sprite`;
 -- 0 = they play without sound.
 SfxConfig.win = {
-	sprite = 0, -- phaseflipper-win-sfx.mp3
+	sprite = 81105296859298, -- phaseflipper-win-sfx.mp3, uploaded by adam
 	slot = 13,
 	effects = {
 		{ name = "blackhole", length = 8.5 },
