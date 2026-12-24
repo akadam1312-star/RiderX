@@ -409,7 +409,7 @@ local WORLDS: { [string]: World } = {
 		giverName = "mint",
 		crumbleName = "grey",
 	},
-	-- An old game at sunset: stepped hills, a sliced sun, something marching about.
+	-- An old game at sunset: stepped hills, a sliced sun, a snail creeping about.
 	arcade = {
 		palette = palette("arcade", {
 			track = { 32, 165, 87 },
