@@ -23,6 +23,7 @@ export type Callbacks = {
 	playDaily: (string) -> (),
 	testBox: (Progression.Reward) -> (),
 	tryMenu: (number) -> (), -- the menu with this many unlock steps open
+	testMapSelect: () -> (),
 }
 
 local DebugUi = {}
@@ -150,6 +151,11 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 		cb.testBox(BOX_PREVIEWS[boxIndex].reward)
 		boxIndex = boxIndex % #BOX_PREVIEWS + 1
 		self.Text = `PREVIEW BOX, NO PRIZE: {BOX_PREVIEWS[boxIndex].label}`
+	end)
+
+	add("TEST MAP SELECT", function()
+		Hud.closePanels(hud)
+		cb.testMapSelect()
 	end)
 
 	-- Every version of every daily level in turn. Stars and shards only count on today's two.
