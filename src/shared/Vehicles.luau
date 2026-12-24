@@ -71,6 +71,9 @@ export type Room = { back: number, front: number, up: number, down: number }
 -- leave both out: BikeView sizes their tyres from `wide`.
 export type Wheel = { x: number, r: number, w: number?, z: number? }
 
+-- What a ride turns into while it phases (shared/PhaseSpirit); mythics only.
+export type Spirit = "shark" | "dragon"
+
 export type Vehicle = {
 	id: string,
 	name: string,
@@ -86,6 +89,7 @@ export type Vehicle = {
 	-- half as wide as it is long; much narrower and it looks stretched when it turns.
 	wide: number?,
 	noBox: boolean?, -- never in a loot box: only sold in the shop
+	spirit: Spirit?,
 	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
 }
 
@@ -1954,6 +1958,7 @@ local LIST: { Vehicle } = {
 		price = PRICE.Mythic,
 		body = { 36, 34, 44 },
 		accent = { 255, 25, 60 },
+		spirit = "shark",
 		wheels = DREAD_WHEELS,
 		solidWheels = true,
 		wide = 2.4,
@@ -2033,6 +2038,7 @@ local LIST: { Vehicle } = {
 		price = PRICE.Mythic,
 		body = { 14, 135, 88 },
 		accent = { 255, 196, 60 },
+		spirit = "dragon",
 		wheels = WYRM_WHEELS,
 		solidWheels = true,
 		wide = 2.4,

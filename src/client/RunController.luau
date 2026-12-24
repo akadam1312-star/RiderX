@@ -438,7 +438,7 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "PhaseStart" then
 		local x, y, _, vx = bikePose()
 		local hit = Impact.phase()
-		Fx.phaseStart(x, y, vx, hit)
+		Fx.phaseStart(x, y, vx, hit, BikeView.phaseColor(bike))
 		CameraController.impact(hit, if vx >= 0 then -1 else 1, 0) -- the ride leaps ahead of the view
 	elseif e.kind == "ShardPickup" then
 		local x, y, _, vx = bikePose()
