@@ -498,18 +498,21 @@ local PIXEL = 3
 local function snap(v: number): number
 	return math.floor(v / PIXEL + 0.5) * PIXEL
 end
--- Our own little critter: horns, wide eyes, stubby feet.
+-- Our own little critter: a space snail seen from the side, one big eye up on a stalk.
+-- X body, S shell, W the swirl on it, O the eye.
 local CRITTER = {
-	"X.......X",
-	".X.XXX.X.",
-	".XXXXXXX.",
-	"XX.XXX.XX",
-	"XXXXXXXXX",
-	".X.X.X.X.",
-	"X.......X",
+	".........XXX",
+	".........XOX",
+	"...SSS...XXX",
+	".SSSSSSS..X.",
+	".SSWWWSS..X.",
+	"SSSWSWSSS.X.",
+	"SSSSSWSSSXX.",
+	".SSSSSSSXXX.",
+	"XXXXXXXXXX..",
 }
 
--- Stepped hills with lit ledges, square clouds and a critter marching across the sky.
+-- Stepped hills with lit ledges, square clouds and a space snail creeping across the sky.
 TILES.arcade = function(d: Draw)
 	local r, p = d.random, d.pal
 	local function hill(x: number, top: number, steps: number, wide: number, z: number, px: number, color: Rgb, edge: number)
@@ -541,17 +544,19 @@ TILES.arcade = function(d: Draw)
 	if d.index % 2 == 0 then
 		local x, y = snap(d.x0 + r(25, 75)), snap(d.ground(d.x0 + 50) + r(28, 38))
 		local march: Move = { kind = "march", size = 4, every = 0.6, phase = r(0, 8) }
+		local colors: { [string]: Rgb } = { X = p.detail, S = mix(p.detail, p.far, 0.55), W = p.detail, O = p.light }
 		for row, line in CRITTER do
-			-- One block per run of pixels.
-			local from: number? = nil
-			for c = 1, #line + 1 do
-				local on = string.sub(line, c, c) == "X"
-				if on and from == nil then
+			-- One block per run of pixels of the same colour.
+			local from = 1
+			for c = 2, #line + 1 do
+				local key = string.sub(line, from, from)
+				if string.sub(line, c, c) ~= key then
+					local color = colors[key]
+					if color then
+						local w = (c - from) * 1.1
+						glow(add(d, "block", x + ((from + c - 1) / 2 - #line / 2 - 0.5) * 1.1, y - row * 1.1, NEAR, w, 1.15, 0, color, march), if key == "O" then 0.9 else 0.6)
+					end
 					from = c
-				elseif not on and from then
-					local w = (c - from) * 1.1
-					glow(add(d, "block", x + ((from + c - 1) / 2 - 5) * 1.1, y - row * 1.1, NEAR, w, 1.15, 0, p.detail, march), 0.6)
-					from = nil
 				end
 			end
 		end
