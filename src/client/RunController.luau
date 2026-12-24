@@ -26,6 +26,7 @@ local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InfiniteEndUi = require("./InfiniteEndUi")
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
+local LeaderboardUi = require("./LeaderboardUi")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
@@ -237,6 +238,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	BikeView.setVisible(ghostBike, false)
 	local name = if isInfinite() then Infinite.NAME else level.def.name
 	Hud.setLevelName(hud, name)
+	LeaderboardUi.focus(levelId)
 	requestedAt = -math.huge
 	if waitForServer then
 		awaitingStart = false
@@ -535,7 +537,12 @@ local function onRunResult(id: unknown, r: unknown)
 		local breakdown = res.infinite
 		if breakdown then
 			local how = res.reason or "Run over"
-			InfiniteEndUi.play({ breakdown = breakdown, xp = xpGained, shards = shardsGained }, how, `{tap} to ride again`)
+			InfiniteEndUi.play(
+				{ breakdown = breakdown, xp = xpGained, shards = shardsGained },
+				how,
+				`{tap} to ride again`,
+				res.standing
+			)
 		end
 		pressesAtEnd = InputController.pressCount()
 		return
@@ -565,7 +572,7 @@ local function onRunResult(id: unknown, r: unknown)
 				three = th.three,
 				xp = xpGained,
 				shards = shardsGained,
-			}, hint)
+			}, hint, res.standing)
 			-- Your win animation plays behind the numbers. With none equipped the finish
 			-- stays as it is.
 			local win = equippedWin()
@@ -954,6 +961,7 @@ function RunController.start()
 	InventoryUi.build(hud)
 	AchievementsUi.build(hud)
 	ChallengesUi.build(hud)
+	LeaderboardUi.build(hud)
 	Remotes.Achievement.OnClientEvent:Connect(function(id: unknown)
 		if typeof(id) == "string" and #id <= 32 then
 			AchievementsUi.popup(id)

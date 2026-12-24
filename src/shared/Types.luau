@@ -236,6 +236,20 @@ export type InfiniteBreakdown = {
 	previousBest: number, -- before this run; 0 = none yet
 }
 
+-- Where you are on a leaderboard, and how a run compares (see shared/Leaderboard, which
+-- also says what the values mean).
+export type Standing = {
+	board: string,
+	rank: number, -- of your best
+	rankBefore: number?, -- set when this run moved your best up
+	total: number, -- riders on the board, you included
+	beaten: number, -- other riders whose best is lower than this run
+	improved: boolean, -- this run is your best on the board
+	best: number, -- values: yours, first place and the rider half way down
+	top: number,
+	middle: number,
+}
+
 export type RunResult = {
 	kind: "crash" | "finish" | "invalid",
 	reason: string?,
@@ -256,6 +270,7 @@ export type RunResult = {
 	timeBonus: number?,
 	rating: number?,
 	infinite: InfiniteBreakdown?, -- infinite mode only
+	standing: Standing?, -- infinite and today's daily levels, once the leaderboard has loaded
 }
 
 -- Another racer, as sent to each client in a race.

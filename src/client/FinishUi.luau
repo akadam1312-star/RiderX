@@ -14,7 +14,9 @@ local Hud = require("./Hud")
 local Look = require("./Look")
 local Motion = require("./Motion")
 local Payout = require("./Payout")
+local RankUi = require("./RankUi")
 local Sfx = require("./Sfx")
+local Types = require(ReplicatedStorage.Shared.Types)
 
 local FinishUi = {}
 
@@ -24,10 +26,12 @@ type Parts = {
 	time: TextLabel,
 	hint: TextLabel,
 	payout: Payout.Payout,
+	rank: RankUi.Plate, -- daily levels: your place on the leaderboard, above the stars
 }
 
 local parts: Parts? = nil
 local connection: RBXScriptConnection? = nil
+local standing: Types.Standing? = nil
 
 function FinishUi.build(hud: Hud.Hud)
 	local holder = Instance.new("Frame")
@@ -45,6 +49,7 @@ function FinishUi.build(hud: Hud.Hud)
 		points = Payout.text(holder, "Points", 0.42, 0.095, 2),
 		hint = hint,
 		payout = Payout.build(hud, holder),
+		rank = RankUi.build(holder, UDim2.fromScale(0.52, 0.135), UDim2.fromScale(0.5, 0.165), 4),
 	}
 end
 
@@ -87,6 +92,9 @@ local function onBeat(p: Parts, beat: FinishShow.Beat)
 	elseif beat.kind == "xp" or beat.kind == "shard" then
 		Payout.land(p.payout, beat.kind, beat.n)
 	elseif beat.kind == "hint" then
+		if standing then
+			RankUi.show(p.rank, standing)
+		end
 		showHint(p)
 	end
 end
@@ -99,6 +107,7 @@ function FinishUi.clear()
 	end
 	stop()
 	hideFlying(p)
+	RankUi.hide(p.rank)
 	Motion.tween(p.points, Motion.QUICK, { TextTransparency = 1 })
 	Motion.tween(p.hint, Motion.QUICK, { TextTransparency = 1 })
 	Hud.release(p.hud, "xp")
@@ -106,14 +115,16 @@ function FinishUi.clear()
 end
 
 -- Play it for a finished run, under the finish time. `hint` is the line that says what to
--- do next.
-function FinishUi.play(input: FinishShow.Input, hint: string)
+-- do next, `place` where the run puts you on the leaderboard of a daily level.
+function FinishUi.play(input: FinishShow.Input, hint: string, place: Types.Standing?)
 	local p = parts
 	if not p then
 		return
 	end
 	stop()
 	hideFlying(p)
+	RankUi.hide(p.rank)
+	standing = place
 	local plan = FinishShow.plan(input)
 	p.hint.Text = hint
 	p.hint.TextTransparency = 1
@@ -128,6 +139,9 @@ function FinishUi.play(input: FinishShow.Input, hint: string)
 			Hud.lightStar(p.hud, i)
 		end
 		Payout.now(p.payout)
+		if place then
+			RankUi.set(p.rank, place)
+		end
 		showHint(p)
 		return
 	end

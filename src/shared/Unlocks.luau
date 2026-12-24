@@ -10,7 +10,7 @@
 -- What a player has opened is saved (ProfileData `unlocked`) and never closes again, so
 -- changing STEPS can't take anything away.
 
-export type Feature = "levels" | "infinite" | "shop" | "inventory" | "challenges" | "achievements" | "daily" | "race"
+export type Feature = "levels" | "infinite" | "shop" | "inventory" | "challenges" | "achievements" | "leaderboard" | "daily" | "race"
 
 export type Step = {
 	features: { string }, -- each a Feature
@@ -31,7 +31,7 @@ Unlocks.STEPS = {
 	{ features = { "levels", "infinite" }, levels = 0, playerLevel = 2, pitch = "Pick a level, or ride until you crash" },
 	{ features = { "shop", "inventory" }, levels = 1, playerLevel = 3, pitch = "Spend your shards on a new ride" },
 	{ features = { "challenges" }, levels = 2, playerLevel = 4, pitch = "Small tasks that pay shards every day" },
-	{ features = { "achievements" }, levels = 3, playerLevel = 5, pitch = "See what's left to earn, secret rides included" },
+	{ features = { "achievements", "leaderboard" }, levels = 3, playerLevel = 5, pitch = "Secret rides to earn, and how you rank" },
 	{ features = { "daily" }, levels = 4, playerLevel = 6, pitch = "Two special courses, new every day" },
 	{ features = { "race" }, levels = 5, playerLevel = 7, pitch = "Race or duel other riders on this server" },
 } :: { Step }
@@ -43,6 +43,7 @@ Unlocks.NAMES = {
 	inventory = "INVENTORY",
 	challenges = "CHALLENGES",
 	achievements = "ACHIEVEMENTS",
+	leaderboard = "LEADERBOARD",
 	daily = "DAILY LEVELS",
 	race = "RACE",
 } :: { [string]: string }

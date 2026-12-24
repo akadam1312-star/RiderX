@@ -74,6 +74,7 @@ local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
 	{ name = "AchievementsButton", feature = "achievements" },
 	{ name = "InventoryButton", feature = "inventory" },
 	{ name = "ChallengesButton", feature = "challenges" },
+	{ name = "LeaderboardButton", feature = "leaderboard" },
 }
 local TOP_PITCH = 0.055 -- from one of them to the next
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
@@ -81,6 +82,7 @@ local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlocks.Feature } } = {
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel", feature = "levels" },
 	{ text = "CHALLENGES", sub = "New tasks every day and week", panel = "ChallengesPanel", feature = "challenges" },
+	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
 	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel", feature = "race" },
 	{ text = "SHOP", sub = "Rides, win animations, GUI skins", panel = "ShopPanel", feature = "shop" },
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel", feature = "inventory" },

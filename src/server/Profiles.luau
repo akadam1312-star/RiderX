@@ -20,6 +20,8 @@ local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
+local Leaderboards = require("./Leaderboards")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -182,6 +184,8 @@ function Profiles.load(player: Player): Profile
 		if ok then
 			p = ProfileData.read(value, player.UserId)
 			loaded = true
+			-- High scores from before there was a leaderboard go on it too.
+			task.spawn(Leaderboards.prepare, player, Leaderboard.INFINITE, p.bestInfinite)
 		end
 	end
 	if player.Parent ~= nil then
@@ -329,6 +333,7 @@ function Profiles.submitInfinite(player: Player, score: number): boolean
 		return false
 	end
 	p.bestInfinite = math.min(math.floor(score), MAX_SCORE)
+	Leaderboards.submit(player, Leaderboard.INFINITE, p.bestInfinite)
 	Profiles.save(player)
 	return true
 end
