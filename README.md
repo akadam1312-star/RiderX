@@ -99,6 +99,8 @@ src/server
   WinAnims       win animations for sale (ids, names, prices)
   HudSkins       GUI skins for sale (ids, names, prices, colours)
   BarArt         draws the phase bar for each GUI skin (pure, tested)
+  PhasePad       how the phone's PHASE button moves and looks (pure, tested); client/PhasePadView
+                 shows it and vibrates the phone
   WorldSkins     colours of the game world for each GUI skin (tested)
   Scenery        background and sky of each world, and how they move (pure, tested)
   LegendaryMarket  legendaries sold this hour, shared by all servers (MemoryStore)
