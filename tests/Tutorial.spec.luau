@@ -2,9 +2,11 @@
 -- The teaching aids: boards, cues and drawings have to be true and readable.
 
 local BikeSim = require("../src/shared/BikeSim")
+local Config = require("../src/shared/Config")
 local HudSkins = require("../src/shared/HudSkins")
 local LessonArt = require("../src/shared/LessonArt")
 local LevelRegistry = require("../src/shared/LevelRegistry")
+local TapGuide = require("../src/shared/TapGuide")
 local Track = require("../src/shared/Track")
 local Types = require("../src/shared/Types")
 local WorldSkins = require("../src/shared/WorldSkins")
@@ -96,17 +98,15 @@ for _, id in LevelRegistry.ORDER do
 		assert(l.x0 >= before + 56, `{name} runs into the one before`)
 		assert(l.x1 - l.x0 >= 80, `{name} passes too fast to read`)
 		before = l.x1
-		for _, text in { l.title, l.touchTitle or "" } do
-			assert(#text <= 25, `{name}: title too long: "{text}"`)
-		end
-		for _, text in { l.text, l.touchText or "" } do
+		assert(#l.title <= 25, `{name}: title too long: "{l.title}"`)
+		for _, text in { l.text or "", l.touchText or "" } do
 			local shown = WorldSkins.hint("", text)
 			assert(#shown <= 48, `{name}: too much to read: "{shown}"`)
 			assert(not string.find(shown, "[%[%]]"), `{name}: unknown colour name`)
 		end
-		local words = l.title .. l.text
+		local words = l.title .. (l.text or "")
 		if string.find(words, "SPACE") or string.find(words, "click") then
-			assert(l.touchText or l.touchTitle, `{name} needs wording for phones`)
+			assert(l.touchText, `{name} needs wording for phones`)
 		end
 		for _, h in d.hints or {} do
 			assert(h.x > l.x1 or h.x + 140 < l.x0, `{name} is up together with the tip "{h.text}"`)
@@ -144,3 +144,82 @@ for picture in pictures do
 end
 assert(most <= 75, `{most} shapes in one picture`)
 print(`  ok  pictures stay on their sheet ({most} shapes at most)`)
+
+-- Sitting still from here on brings the bike down safely.
+local function landsWell(s: Types.BikeState): boolean
+	local p = BikeSim.clone(s)
+	while p.status == "running" and not p.grounded do
+		BikeSim.step(p, 0, level)
+	end
+	return p.status == "running"
+end
+
+-- The hand on a phone: someone who only does what it says, a moment late, gets through the
+-- first jump and all the spikes.
+local function follow(phases: boolean, late: number, each: ((TapGuide.Guide, TapGuide.Show?, Types.BikeState) -> ())?): (Types.BikeState, TapGuide.Guide)
+	local s = BikeSim.newState(level)
+	local g = TapGuide.new()
+	local time, holding, wasDown = 0, false, false
+	local queue: { { at: number, hold: boolean, phase: boolean } } = {}
+	local press = false
+	local owed = 0
+	while s.status == "running" and time < 90 do
+		time += Config.DT * 0.5
+		local show = TapGuide.step(g, def, s, holding, Config.DT * 0.5)
+		local tapping = show ~= nil and show.spot == "phase" and show.down > 0.9
+		-- Away from the hand (the later jumps) they know how to land.
+		local hold = if show and show.spot == "hold" then (holding and show.t < 1 and s.x < 200) or show.down > 0.5 else s.grounded or not landsWell(s)
+		table.insert(queue, { at = time + late, hold = hold, phase = phases and tapping and not wasDown })
+		wasDown = tapping
+		while queue[1] and queue[1].at <= time do
+			local q = table.remove(queue, 1) :: { at: number, hold: boolean, phase: boolean }
+			holding = q.hold
+			press = press or q.phase
+		end
+		if show == nil then
+			holding = hold -- not following anything, so not late either
+		end
+		if each then
+			each(g, show, s)
+		end
+		-- The ride runs at the guide's pace.
+		owed += g.rate * 0.5
+		if owed >= 1 then
+			owed -= 1
+			BikeSim.step(s, (if holding then HOLD else 0) + (if press then PHASE else 0), level)
+			press = false
+		end
+	end
+	return s, g
+end
+for _, late in { 0, 0.1, 0.2, 0.25 } do
+	local slowest = 1
+	local flips = 0
+	local s = follow(true, late, function(g, _, now)
+		if now.x < 640 then
+			flips = now.totalFlips
+		else
+			slowest = math.min(slowest, g.rate)
+		end
+	end)
+	assert(s.status == "finished", `following the hand {late} s late: {s.crashReason} at {math.floor(s.x)}`)
+	assert(flips == 1, "the hand gets you a flip on the first jump")
+	assert(late < 0.2 or slowest < 0.4, "the first spikes come in slow motion")
+end
+print("  ok  doing what the hand shows gets you to the finish")
+
+local seen = 0
+local _, g = follow(false, 0, function(_, show, s)
+	if show and show.spot == "phase" and not show.ready then
+		assert(s.meter >= 1 and s.phaseTime <= 0, "only taps when phase works")
+		seen += 1
+	end
+end)
+assert(seen > 60, "the hand is up long enough to see")
+assert(g.lost <= TapGuide.MAX_LOST + 0.2 and g.lost < Config.Net.maxLagSeconds - 1.5, `slow motion costs {g.lost} s`)
+print("  ok  slow motion stays within what the server allows")
+
+for _, id in LevelRegistry.ORDER do
+	local d = (LevelRegistry.get(id) :: Track.CompiledLevel).def
+	assert(id == "tutorial" or not d.cues, `{id}: cues bring the tutorial's hand and slow motion`)
+end

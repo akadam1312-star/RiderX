@@ -34,7 +34,7 @@ local LessonView = {}
 local PIXELS = 19 -- of the board's sheet, per stud
 local TITLE, LINE, PAD = 100, 80, 8 -- pixels: the words above and below the picture
 local WIDTH = LessonArt.W + 2 * PAD
-local HEIGHT = TITLE + LessonArt.H + LINE + 2 * PAD
+local HEIGHT = TITLE + LessonArt.H + LINE + 2 * PAD -- with a line; without one it's LINE less
 local Z = -14 -- behind the ride, well in front of the scenery
 local OVER = -6 -- where the board hangs from the middle of the view
 local UP = 19.2
@@ -87,8 +87,10 @@ end
 
 function LessonView.board(def: Types.LessonDef, parent: Instance): Board
 	local touch = UserInputService.TouchEnabled
+	local line = if touch and def.touchText then def.touchText else def.text
+	local height = if line then HEIGHT else HEIGHT - LINE
 	local at = CFrame.new(def.x0 + OVER - BIKE, 0, Z)
-	local p = part("Lesson", Vector3.new(WIDTH / PIXELS, HEIGHT / PIXELS, 0.1), at, World.colors.skyTop, 1, parent)
+	local p = part("Lesson", Vector3.new(WIDTH / PIXELS, height / PIXELS, 0.1), at, World.colors.skyTop, 1, parent)
 	p.Material = Enum.Material.SmoothPlastic
 	local card = Instance.new("Frame")
 	card.Name = "Card"
@@ -97,18 +99,21 @@ function LessonView.board(def: Types.LessonDef, parent: Instance): Board
 	card.BackgroundTransparency = 0.22
 	card.BorderSizePixel = 0
 	Look.corner(card, 0.14)
-	card.Parent = surface(p, WIDTH, HEIGHT)
+	Look.edge(card, World.colors.giver, 0.2).Thickness = 4 -- of the sheet's pixels, so a hairline on screen
+	card.Parent = surface(p, WIDTH, height)
 
 	local title = label(card, Look.TITLE)
 	title.Name = "Title"
 	title.Position = UDim2.fromOffset(WIDTH / 2, PAD + TITLE / 2)
 	title.Size = UDim2.fromOffset(WIDTH - 60, TITLE - 14)
-	title.Text = WorldSkins.hint(Skin.id(), if touch and def.touchTitle then def.touchTitle else def.title)
-	local text = label(card, Look.BODY)
-	text.Name = "Line"
-	text.Position = UDim2.fromOffset(WIDTH / 2, HEIGHT - PAD - LINE / 2)
-	text.Size = UDim2.fromOffset(WIDTH - 60, LINE - 8)
-	text.Text = WorldSkins.hint(Skin.id(), if touch and def.touchText then def.touchText else def.text)
+	title.Text = WorldSkins.hint(Skin.id(), def.title)
+	if line then
+		local text = label(card, Look.BODY)
+		text.Name = "Line"
+		text.Position = UDim2.fromOffset(WIDTH / 2, height - PAD - LINE / 2)
+		text.Size = UDim2.fromOffset(WIDTH - 60, LINE - 8)
+		text.Text = WorldSkins.hint(Skin.id(), line)
+	end
 
 	local picture = Instance.new("Frame")
 	picture.Name = "Picture"
@@ -125,7 +130,7 @@ function LessonView.update(b: Board, cameraX: number, cameraY: number, t: number
 	local x = bikeX - BIKE + OVER
 	-- When the view pulls back for a big jump the board goes up with it, clear of the bike.
 	local far = (workspace.CurrentCamera.CFrame.Position.Z - Z) / (VIEW - Z)
-	b.part.CFrame = CFrame.new(x, cameraY + UP * far, Z)
+	b.part.CFrame = CFrame.new(x, cameraY + UP * far + (HEIGHT / PIXELS - b.part.Size.Y) / 2, Z) -- all hang from the same height
 	if math.abs(x - cameraX) > SEEN then
 		return
 	end
@@ -166,7 +171,7 @@ local function sign(text: string, x: number, y: number, tall: number, color: Col
 	l.Text = text
 end
 
--- A lit stretch of track: a glowing strip on the ground, arrows along it, and the word.
+-- A lit stretch of track: a glowing strip on the ground, arrows along it, and the key to press.
 local ARROWS = 14 -- studs from one arrow to the next
 function LessonView.cue(level: Track.CompiledLevel, c: Types.CueDef, parent: Instance)
 	local color = World.colors.giver
@@ -200,9 +205,10 @@ function LessonView.cue(level: Track.CompiledLevel, c: Types.CueDef, parent: Ins
 			)
 		end
 	end
-	local middle = (c.x0 + c.x1) / 2
-	local text = if UserInputService.TouchEnabled and c.touchText then c.touchText else c.text
-	sign(text, middle, height(middle) + 8, 4, color, parent)
+	if not UserInputService.TouchEnabled then -- on a phone a hand taps the button instead
+		local middle = (c.x0 + c.x1) / 2
+		sign(c.text, middle, height(middle) + 8, 4, color, parent)
+	end
 end
 
 -- The bike as a line drawing, the size of the real one.

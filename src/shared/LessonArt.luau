@@ -8,6 +8,7 @@
 -- To add a picture: a painter in PICTURES, its length and its still moment.
 
 local BarArt = require("./BarArt")
+local TapArt = require("./TapArt")
 local WorldSkins = require("./WorldSkins")
 
 type Rgb = { number }
@@ -46,6 +47,11 @@ end
 -- 0 before a, 1 after b.
 local function ramp(x: number, a: number, b: number): number
 	return math.clamp((x - a) / (b - a), 0, 1)
+end
+
+-- A finger coming down after a and off again before b.
+local function dab(u: number, a: number, b: number): number
+	return ease(math.min(ramp(u, a, a + 0.05), 1 - ramp(u, b - 0.05, b)))
 end
 
 -- The bike, with (x, y) the point between its wheels' hubs. `turn` is radians, nose up.
@@ -103,15 +109,13 @@ local function holdButton(s: Sheet, down: boolean, t: number)
 	local ink = if down then s.pal.giver else GREY
 	local y = 92
 	if s.touch then
-		ring(c, KEY_X, y, 172, 96, WHITE, 0.9, 6, 16)
-		local x = KEY_X + 34
+		ring(c, KEY_X, 72, 178, 104, WHITE, 0.9, 6, 16)
 		if down then
-			local wave = (t * 1.6) % 1
-			ring(c, x, y, 34 + 36 * wave, 34 + 36 * wave, ink, 1 - wave, 5, 60)
+			for i = 0, 1 do
+				TapArt.ripple(c, KEY_X + 14, 62, 12, 42, (t * 1.3 + i * 0.5) % 1, 5, ink)
+			end
 		end
-		-- A finger coming in from below, lifted off when it isn't pressing.
-		local lift = if down then 0 else 26
-		line(c, x + lift * 0.5, y + lift, x + 24 + lift * 0.5, y + 66 + lift, 28, if down then ink else WHITE, 1)
+		TapArt.hand(c, KEY_X + 14, 62, 90, if down then 1 else 0, 1)
 	else
 		ring(c, KEY_X, y, 78, 120, WHITE, 0.9, 6, 38)
 		put(c, KEY_X - 18, y - 32, 30, 46, ink, if down then 1 else 0.35, 13)
@@ -127,21 +131,28 @@ local function holdButton(s: Sheet, down: boolean, t: number)
 	word(s, KEY_X, 206, 46, if down then "HOLD" else "LET GO", if down then s.pal.giver else WHITE)
 end
 
--- The phase key, or the PHASE button on a phone. `press` 0..1.
+-- The phase key, or the round PHASE button on a phone with a finger on it. `press` 0..1.
 local function phaseButton(s: Sheet, press: number)
 	local c = s.canvas
-	local y = 146 + 9 * press
 	local ink = s.pal.giver
-	put(c, KEY_X, 160, 206, 72, GREY, 0.45, 14)
+	local lit = press > 0.5
+	local text: Rgb = if lit then { 5, 9, 13 } else WHITE
+	if s.touch then
+		local y, size = 96, 156 - 12 * press
+		TapArt.ripple(c, KEY_X, y, 78, 104, press, 6, ink)
+		put(c, KEY_X, y, size, size, { 14, 24, 30 }, 1, size)
+		put(c, KEY_X, y, size, size, ink, 0.12 + 0.88 * press, size)
+		ring(c, KEY_X, y, size - 6, size - 6, if lit then WHITE else ink, 1, 5, size)
+		word(s, KEY_X, y - 14, 40, "PHASE", text)
+		TapArt.hand(c, KEY_X + 6, y + 28, 94, press, 1)
+		return
+	end
+	local y = 116 + 9 * press
+	put(c, KEY_X, 130, 206, 72, GREY, 0.45, 14)
 	put(c, KEY_X, y, 206, 72, { 14, 24, 30 }, 1, 14)
 	put(c, KEY_X, y, 206, 72, ink, 0.12 + 0.88 * press, 14)
-	ring(c, KEY_X, y, 200, 66, if press > 0.5 then WHITE else ink, 1, 5, 12)
-	word(s, KEY_X, y, 46, if s.touch then "PHASE" else "SPACE", if press > 0.5 then { 5, 9, 13 } else WHITE)
-	-- An arrow that comes down on it.
-	local tip = 98 - 26 * (1 - press)
-	line(c, KEY_X, tip - 44, KEY_X, tip, 9, WHITE, 1)
-	line(c, KEY_X - 18, tip - 18, KEY_X, tip, 9, WHITE, 1)
-	line(c, KEY_X + 18, tip - 18, KEY_X, tip, 9, WHITE, 1)
+	ring(c, KEY_X, y, 200, 66, if lit then WHITE else ink, 1, 5, 12)
+	word(s, KEY_X, y, 46, "SPACE", text)
 end
 
 local function tick(s: Sheet, x: number, y: number, alpha: number)
@@ -249,7 +260,7 @@ end
 -- Along the flat and through whatever stands in the way, phasing as it goes.
 local function through(s: Sheet, u: number, t: number)
 	local phasing = u > 0.24 and u < 0.8
-	phaseButton(s, if u > 0.24 and u < 0.44 then 1 else 0)
+	phaseButton(s, dab(u, 0.2, 0.48))
 	ground(s, LEFT, GROUND, RIGHT, GROUND)
 	-- Quicker once phasing.
 	local k = if u < 0.24 then u * 0.9 else 0.216 + (u - 0.24) * 1.0316
@@ -266,18 +277,11 @@ PICTURES.phase = function(s: Sheet, u: number, t: number)
 	through(s, u, t)
 end
 
-PICTURES.finish = function(s: Sheet, u: number, t: number)
-	line(s.canvas, 850, GROUND, 850, 52, 10, WHITE, 1)
-	word(s, 850, 26, 42, "FINISH", WHITE)
-	spikes(s, 560, 3)
-	through(s, u, t)
-end
-
 -- The same ramp: a short hop without phase, a long flight with it.
 PICTURES.fast = function(s: Sheet, u: number, t: number)
 	local x0, x1 = 410, 840
 	local x, y, turn, air = jump(u, x0, x1, 22, 2)
-	phaseButton(s, if u > 0.04 and u < 0.2 then 1 else 0)
+	phaseButton(s, dab(u, 0, 0.24))
 	kicker(s, x0)
 	ground(s, x1 - 50, GROUND, RIGHT, GROUND)
 	arc(s, x0, 590, 128, GREY, 0.8)
@@ -596,7 +600,6 @@ local LENGTH: { [string]: number } = {
 	flip = 2.4,
 	land = 2.2,
 	phase = 2.1,
-	finish = 2.1,
 	fast = 2.6,
 	block = 2.0,
 	points = 2.8,
@@ -619,7 +622,6 @@ local STILL: { [string]: number } = {
 	flip = 0.45,
 	land = 0.7,
 	phase = 0.42,
-	finish = 0.38,
 	fast = 0.45,
 	block = 0.55,
 	points = 0.86,
