@@ -12,7 +12,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
-local Hud = require("./Hud")
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local Remotes = require("./Remotes")
@@ -35,7 +34,7 @@ type Voice = {
 
 local group: SoundGroup? = nil
 local eq: EqualizerSoundEffect? = nil
-local button: TextButton? = nil
+local listeners: { (boolean) -> () } = {}
 local muted = false
 local rng = Random.new()
 
@@ -54,15 +53,6 @@ local leaderVoice: Voice? = nil
 local chaserVoice: Voice? = nil
 local leading = false
 local othersX: { number } = {}
-
-local function anyTracks(): boolean
-	for _, list in MusicConfig.tracks do
-		if #list > 0 then
-			return true
-		end
-	end
-	return MusicConfig.race.leader > 0 and MusicConfig.race.chaser > 0
-end
 
 local function raceLayers(): boolean
 	return MusicConfig.race.leader > 0 and MusicConfig.race.chaser > 0
@@ -167,13 +157,6 @@ local function setMode(newMode: MusicConfig.Mode)
 	playNext()
 end
 
-local function refreshButton()
-	local b = button
-	if b then
-		b.Text = if muted then "MUSIC OFF" else "MUSIC ON"
-	end
-end
-
 local function onRacePos(list: unknown)
 	if typeof(list) ~= "table" then
 		return
@@ -194,7 +177,15 @@ end
 
 function Music.setMuted(value: boolean)
 	muted = value
-	refreshButton()
+	for _, fn in listeners do
+		fn(value)
+	end
+end
+
+-- Run `fn` with whether the music is off, now and whenever that changes.
+function Music.bind(fn: (boolean) -> ())
+	table.insert(listeners, fn)
+	fn(muted)
 end
 
 -- Settings saved with the profile (shared/Settings), applied when it first arrives.
@@ -210,7 +201,7 @@ function Music.loudness(): number
 	return if v and v.sound.IsLoaded and not muted then v.sound.PlaybackLoudness else 0
 end
 
-function Music.start(hud: Hud.Hud)
+function Music.start()
 	local g = Instance.new("SoundGroup")
 	g.Name = "Music"
 	g.Volume = 0
@@ -223,15 +214,6 @@ function Music.start(hud: Hud.Hud)
 	group = g
 	eq = e
 	Remotes.RacePos.OnClientEvent:Connect(onRacePos)
-	if anyTracks() then
-		local b = Hud.topButton(hud, "MusicButton", "MUSIC ON", 4)
-		b.Activated:Connect(function()
-			Music.setMuted(not muted)
-			Remotes.Shop:FireServer("setting", "music", not muted) -- saved with the profile
-		end)
-		button = b
-		refreshButton()
-	end
 end
 
 local function updateLayers(s: Types.BikeState?)

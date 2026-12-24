@@ -354,7 +354,6 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 end
 
 function InventoryUi.build(hud: Hud.Hud)
-	local topButton = Hud.topButton(hud, "InventoryButton", "INVENTORY", 6)
 	local panel = Hud.panel(hud, "InventoryPanel")
 	panel.Size = UDim2.fromScale(0.68, 0.74)
 	Look.header(panel, 0.305, 0.205)
@@ -494,9 +493,6 @@ function InventoryUi.build(hud: Hud.Hud)
 	tabPages.skins = { skinHint, skins.scroll }
 	setTab("rides")
 
-	topButton.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
-	end)
 	inventoryPanel = panel
 	Hud.onPanelOpen(panel, function()
 		applyWaiting()

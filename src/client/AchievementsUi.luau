@@ -66,18 +66,19 @@ end
 
 function AchievementsUi.build(hud: Hud.Hud)
 	popupGui = hud.gui
-	local button = Hud.topButton(hud, "AchievementsButton", "ACHIEVEMENTS", 5)
 	local panel = Hud.panel(hud, "AchievementsPanel")
+	panel.Size = UDim2.fromScale(0.68, 0.74)
 
-	local title = Look.text(panel, "Header", "ACHIEVEMENTS", UDim2.fromScale(0.9, 0.065), UDim2.fromScale(0.03, 0.016))
+	local title = Look.text(panel, "Header", "ACHIEVEMENTS", UDim2.fromScale(0.6, 0.075), UDim2.fromScale(0.03, 0.03))
 	title.FontFace = Look.TITLE
 	header = title
-	Look.header(panel, 0.52, 0.095)
+	Look.header(panel, 0.57, 0.13)
+	Hud.panelLink(hud, panel, "CHALLENGES", "ChallengesPanel", UDim2.fromScale(0.23, 0.09), UDim2.fromScale(0.74, 0.022))
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "List"
-	scroll.Size = UDim2.fromScale(0.96, 0.87)
-	scroll.Position = UDim2.fromScale(0.02, 0.1)
+	scroll.Size = UDim2.fromScale(0.96, 0.835)
+	scroll.Position = UDim2.fromScale(0.02, 0.135)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 6
@@ -173,9 +174,6 @@ function AchievementsUi.build(hud: Hud.Hud)
 		end
 	end
 
-	button.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
-	end)
 	-- Rows sweep in and every bar fills up from empty.
 	Hud.onPanelOpen(panel, function()
 		scroll.CanvasPosition = Vector2.zero

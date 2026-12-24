@@ -55,7 +55,7 @@ local CARD_TOP = 0.25
 local CARD_HEIGHT = 0.19
 local CARD_PITCH = 0.215
 
-local TOAST_HOME = UDim2.fromScale(0.02, 0.2)
+local TOAST_HOME = UDim2.fromScale(0.02, 0.29) -- under the MENU button
 local TOAST_OFF = UDim2.fromScale(-0.35, 0)
 local TOAST_SECONDS = 3.2
 
@@ -270,12 +270,12 @@ end
 
 function ChallengesUi.build(hud: Hud.Hud)
 	gui = hud.gui
-	local button = Hud.topButton(hud, "ChallengesButton", "CHALLENGES", 7)
 	local panel = Hud.panel(hud, "ChallengesPanel")
 	panel.Size = UDim2.fromScale(0.68, 0.74)
 	local title = Look.text(panel, "Title", "CHALLENGES", UDim2.fromScale(0.4, 0.075), UDim2.fromScale(0.03, 0.03))
 	title.FontFace = Look.TITLE
 	Look.header(panel, 0.42, 0.14)
+	Hud.panelLink(hud, panel, "ACHIEVEMENTS", "AchievementsPanel", UDim2.fromScale(0.23, 0.09), UDim2.fromScale(0.74, 0.022))
 	for _, kind in Challenges.KINDS do
 		buildColumn(panel, kind)
 	end
@@ -290,9 +290,6 @@ function ChallengesUi.build(hud: Hud.Hud)
 	foot.TextXAlignment = Enum.TextXAlignment.Center
 	draw()
 
-	button.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
-	end)
 	panel:GetAttributeChangedSignal("Open"):Connect(function()
 		clockRun += 1
 		if not Hud.isPanelOpen(panel) then

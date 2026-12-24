@@ -238,7 +238,6 @@ local function onView(data: unknown)
 end
 
 function LeaderboardUi.build(hud: Hud.Hud)
-	local button = Hud.topButton(hud, "LeaderboardButton", "RANKS", 9)
 	local panel = Hud.panel(hud, "LeaderboardPanel")
 	panel.Size = UDim2.fromScale(0.56, 0.8)
 	local title = Look.text(panel, "Title", "LEADERBOARD", UDim2.fromScale(0.5, 0.07), UDim2.fromScale(0.03, 0.03))
@@ -303,9 +302,6 @@ function LeaderboardUi.build(hud: Hud.Hud)
 	for n, b in tabs do
 		Look.setTab(b, n == open)
 	end
-	button.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
-	end)
 	panel:GetAttributeChangedSignal("Open"):Connect(function()
 		clockRun += 1
 		if not Hud.isPanelOpen(panel) then

@@ -28,10 +28,11 @@ export type Progress = {
 local Unlocks = {}
 
 Unlocks.STEPS = {
-	{ features = { "levels", "infinite" }, levels = 0, playerLevel = 2, pitch = "Pick a level, or ride until you crash" },
+	{ features = { "levels", "infinite" }, levels = 0, playerLevel = 2, pitch = "Pick a level, or press PLAY to ride until you crash" },
 	{ features = { "shop", "inventory" }, levels = 1, playerLevel = 3, pitch = "Spend your shards on a new ride" },
-	{ features = { "challenges" }, levels = 2, playerLevel = 4, pitch = "Small tasks that pay shards every day" },
-	{ features = { "achievements", "leaderboard" }, levels = 3, playerLevel = 5, pitch = "Secret rides to earn, and how you rank" },
+	-- These two share a card on the menu, so they open together.
+	{ features = { "achievements", "challenges" }, levels = 2, playerLevel = 4, pitch = "Secret rides to earn, and daily tasks that pay shards" },
+	{ features = { "leaderboard" }, levels = 3, playerLevel = 5, pitch = "See how you rank against everyone" },
 	{ features = { "daily" }, levels = 4, playerLevel = 6, pitch = "Two special courses, new every day" },
 	{ features = { "race" }, levels = 5, playerLevel = 7, pitch = "Race or duel other riders on this server" },
 } :: { Step }

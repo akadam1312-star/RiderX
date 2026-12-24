@@ -464,7 +464,6 @@ local function buildFxCard(hud: Hud.Hud, grid: GuiObject, a: WinAnims.WinAnim, i
 end
 
 function ShopUi.build(hud: Hud.Hud)
-	local topButton = Hud.topButton(hud, "ShopButton", "SHOP", 1)
 	local panel = Hud.panel(hud, "ShopPanel")
 	panel.Size = UDim2.fromScale(0.68, 0.74)
 	Look.header(panel, 0.165, 0.205)
@@ -640,9 +639,6 @@ function ShopUi.build(hud: Hud.Hud)
 	tabPages.skins = { skinHint, skins.scroll }
 	setTab("rides")
 
-	topButton.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
-	end)
 	shopPanel = panel
 	Hud.onPanelOpen(panel, function()
 		applyWaiting()

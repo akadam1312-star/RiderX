@@ -51,6 +51,7 @@ local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local ShardsUi = require("./ShardsUi")
+local SettingsUi = require("./SettingsUi")
 local ShopUi = require("./ShopUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -272,7 +273,9 @@ end
 local function openMenu()
 	RaceUi.leave()
 	Remotes.RequestStart:FireServer("") -- ends the run on the server too, so it counts right away
+	local rode = levelId
 	loadLevel(lastLevelId, true)
+	LeaderboardUi.focus(rode) -- the leaderboard opens on what you just rode
 	Hud.hideMessage(hud)
 	CameraController.snap()
 	menuState = BikeSim.newState(level)
@@ -1006,14 +1009,9 @@ function RunController.start()
 			end)
 		end
 	end)
-	Music.start(hud)
-	local graphics = Hud.topButton(hud, "GraphicsButton", "", 8)
-	graphics.Activated:Connect(function()
-		Graphics.setLow(not Graphics.isLow())
-		Remotes.Shop:FireServer("setting", "lowGraphics", Graphics.isLow()) -- saved with the profile
-	end)
-	Graphics.bind(function(low)
-		graphics.Text = if low then "LOW GRAPHICS" else "HIGH GRAPHICS"
+	Music.start()
+	SettingsUi.build(hud)
+	Graphics.bind(function()
 		if levelView then
 			LevelView.repaint(levelView)
 		end
@@ -1085,9 +1083,6 @@ function RunController.start()
 		play = function()
 			local id = playTarget()
 			playFromMenu(id)
-		end,
-		infinite = function()
-			playFromMenu(Infinite.ID)
 		end,
 		menu = openMenu,
 		daily = playFromMenu,
