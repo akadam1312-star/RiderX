@@ -97,6 +97,8 @@ src/server
   RunManager     authoritative runs: replays client inputs, scores, ends runs, banks shards
   Profiles       shards banked, rides owned/equipped (DataStore, merge-safe)
   WinAnims       win animations for sale (ids, names, prices)
+  Ink            drawing with strokes of light, for the biggest win animations (pure);
+                 Accretion (black hole), CutStorm and DragonRide use it, client/Brush shows it
   HudSkins       GUI skins for sale (ids, names, prices, colours)
   BarArt         draws the phase bar for each GUI skin (pure, tested)
   WorldSkins     colours of the game world for each GUI skin (tested)

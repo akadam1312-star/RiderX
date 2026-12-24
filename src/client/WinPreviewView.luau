@@ -5,7 +5,11 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Accretion = require(ReplicatedStorage.Shared.Accretion)
 local BikeView = require("./BikeView")
+local Brush = require("./Brush")
+local CutStorm = require(ReplicatedStorage.Shared.CutStorm)
+local DragonRide = require(ReplicatedStorage.Shared.DragonRide)
 local Skin = require("./Skin")
 local Theme = require("./Theme")
 local WinPreview = require(ReplicatedStorage.Shared.WinPreview)
@@ -29,8 +33,7 @@ export type Rig = {
 	ring: BasePart, -- ground shockwave
 	shellParts: { { BasePart } }, -- per firework: the rocket head, then its sparks
 	hole: BasePart, -- black hole: the dark core
-	holeRing: BasePart, -- and its glowing rim
-	orbit: { BasePart }, -- bits spiralling into it
+	brush: Brush.Brush, -- draws its disc, the cuts and the dragon
 	exhaust: { BasePart }, -- rocket flames out of the back of the ride
 	jets: { BasePart }, -- fire jets, alternating sides
 	camera: Camera,
@@ -53,8 +56,6 @@ local SHELL_COLORS = {
 	Color3.fromRGB(240, 90, 200),
 }
 local VOID = Color3.fromRGB(4, 0, 10)
-local RIM = Color3.fromRGB(150, 110, 255)
-local ORBIT = 10
 local CAMERA_DISTANCE = 21
 local JETS = 12
 local rng = Random.new(7)
@@ -156,12 +157,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	local hole = neon("Hole", VOID, world)
 	hole.Material = Enum.Material.SmoothPlastic
 	hole.Shape = Enum.PartType.Ball
-	local holeRing = neon("HoleRim", RIM, world)
-	holeRing.Shape = Enum.PartType.Cylinder
-	local orbit: { BasePart } = {}
-	for i = 1, ORBIT do
-		table.insert(orbit, neon("Orbit" .. i, RIM:Lerp(WHITE, (i % 3) / 3), world))
-	end
+	local brush = Brush.new(world)
 	local exhaust: { BasePart } = {}
 	for i = 1, 4 do
 		local e = neon("Exhaust" .. i, FIRE_HOT, world)
@@ -191,7 +187,8 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	won.Name = "Won"
 	won.BackgroundTransparency = 1
 	won.Size = UDim2.fromScale(0.7, 0.22)
-	won.Position = UDim2.fromScale(0.15, 0.08)
+	-- The dragon coils where the words usually are.
+	won.Position = UDim2.fromScale(0.15, if kind == "dragon" then 0.77 else 0.08)
 	won.Font = Enum.Font.GothamBlack
 	won.TextScaled = true
 	won.Text = "YOU WON"
@@ -218,8 +215,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 		ring = ring,
 		shellParts = shellParts,
 		hole = hole,
-		holeRing = holeRing,
-		orbit = orbit,
+		brush = brush,
 		exhaust = exhaust,
 		jets = jets,
 		camera = camera,
@@ -230,6 +226,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	Skin.bind(function()
 		ground.Color = World.colors.track
 		ring.Color = World.colors.outline
+		brush.repaint()
 	end)
 	return rig
 end
@@ -343,32 +340,37 @@ function WinPreviewView.show(rig: Rig, t: number)
 		end
 	end
 
-	-- Black hole: a dark core with a bright rim and bits spiralling in.
-	local hx, hy = WinPreview.HOLE_X, WinPreview.HOLE_Y
+	-- Black hole: a dark core and its blazing disc.
+	local brush = rig.brush
+	brush.start(0, 0)
 	local v = p.vortex
 	if v > 0.01 then
-		local size = 2.4 * v
-		rig.hole.Size = Vector3.one * size
-		rig.hole.CFrame = CFrame.new(hx, hy, -0.6)
+		rig.hole.Size = Vector3.one * 2.4 * v
+		rig.hole.CFrame = CFrame.new(WinPreview.HOLE_X, WinPreview.HOLE_Y, 0)
 		rig.hole.Transparency = 0
-		rig.holeRing.Size = Vector3.new(0.05, size * 1.5, size * 1.5)
-		rig.holeRing.CFrame = CFrame.new(hx, hy, -0.7) * CFrame.Angles(0, math.pi / 2, 0)
-		rig.holeRing.Transparency = 0.35 + 0.15 * math.sin(now * 9)
-		for i, o in rig.orbit do
-			local life = (now * 0.9 + i / ORBIT) % 1
-			local a = i * 2.4 + life * 9
-			local r = size * (1.6 - 1.1 * life)
-			o.Size = Vector3.new(0.18, 0.18, 0.18)
-			o.CFrame = CFrame.new(hx + math.cos(a) * r, hy + math.sin(a) * r, -0.5)
-			o.Transparency = 1 - v * math.sin(life * math.pi)
-		end
+		Accretion.draw(brush.line, WinPreview.HOLE_X, WinPreview.HOLE_Y, 0, 1.2 * v, now * 4, v, false)
 	else
 		rig.hole.Transparency = 1
-		rig.holeRing.Transparency = 1
-		for _, o in rig.orbit do
-			o.Transparency = 1
+	end
+
+	-- The storm of cuts, gone once the bar has blown apart.
+	if p.cuts > 0 and p.barBreak < 0.5 then
+		local cuts = WinPreview.CUTS
+		CutStorm.draw(brush.line, cuts, p.cuts * CutStorm.length(cuts), 1.5, 0.3, 0, p.barBreak * 2, false)
+	end
+
+	-- The dragon, and its fire.
+	if p.dragon > 0 then
+		local path = WinPreview.DRAGON
+		local head = WinPreview.dragonHead(p.dragon)
+		brush.start(WinPreview.DRAGON_X, 0) -- alone in the window: nothing else is drawn with it
+		DragonRide.draw(brush.line, path, head, now, 0, p.roar, 1, false)
+		if p.roar > 0 then
+			local mx, my, mz, a = DragonRide.mouth(path, head, now, 0)
+			DragonRide.fire(brush.line, mx, my, mz + 1, a, 3.5, now, p.roar, false)
 		end
 	end
+	brush.finish()
 
 	-- Rocket flame: blobs streaming back out of the ride's tail.
 	for i, e in rig.exhaust do

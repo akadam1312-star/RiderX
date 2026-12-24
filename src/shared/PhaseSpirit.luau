@@ -71,7 +71,7 @@ local MIN_ALPHA = 0.02
 -- Shapes
 
 -- A stroke of a shape at rest: x forward, y up, in studs from the middle of the ride.
-type Line = { ax: number, ay: number, bx: number, by: number, w: number, a: number, tint: Tint, detail: boolean, jaw: boolean }
+export type Line = { ax: number, ay: number, bx: number, by: number, w: number, a: number, tint: Tint, detail: boolean, jaw: boolean }
 
 -- A smooth curve through `pts` (x, y, x, y, ...) as `per` strokes between each pair. The
 -- width swells in the middle and narrows to a point at both ends, like a brush stroke.
@@ -207,6 +207,10 @@ do
 end
 
 local HEAD_FILL = { { -0.45, -0.58, 0.68 }, { 0.05, -0.6, 0.9 }, { 0.55, -0.1, 0.88 }, { 1.05, 0, 0.62 }, { 1.55, 0.08, 0.5 }, { 2.05, 0.1, 0.55 } }
+
+-- The dragon's head, for the dragon that carries you in a win animation (shared/DragonRide).
+PhaseSpirit.DRAGON_HEAD = DRAGON_HEAD
+PhaseSpirit.DRAGON_HEAD_FILL = HEAD_FILL
 
 -- The dragon's body: how it winds, from the neck (u = 0) to the tail (u = 1).
 local BODY = 44 -- strokes along each edge
