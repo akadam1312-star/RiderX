@@ -1,18 +1,22 @@
 --!strict
--- The other racers: a see-through bike per rider with their name over it, moved to the
--- positions the server sends (10 times a second) and smoothed in between.
+-- The other racers, with their names over them, moved to the positions the server sends (10
+-- times a second) and smoothed in between. You see their real rides, on fire and phasing
+-- like yours, passing just behind you. Phones and low graphics get see-through blocks.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local BikeView = require("./BikeView")
+local Look = require("./Look")
+local RideModels = require("./RideModels")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
 
 type Rider = {
 	view: BikeView.BikeView,
-	tag: BillboardGui,
+	anchor: BasePart, -- where their name hangs
+	full: boolean, -- drawn as a real ride
 	x: number,
 	y: number,
 	angle: number,
@@ -24,25 +28,39 @@ local RaceView = {}
 
 local riders: { [number]: Rider } = {}
 local SMOOTH = 12
+-- How far behind your ride theirs are drawn: in two lanes, so they pass behind each other too.
+local LANE = 3.4
+local LANES = 2
+local SHOWY = 110 -- studs from you; further away, nobody sees their fire
 local STALE = 1.5 -- seconds without an update before a rider is hidden
 
-local function nameTag(view: BikeView.BikeView, name: string): BillboardGui
+local function nameTag(view: BikeView.BikeView, name: string): BasePart
+	-- Its own point to hang on: the ride's parts are swapped for the smooth ones later on.
+	local anchor = Instance.new("Part")
+	anchor.Name = "TagAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+	anchor.Parent = view.model
 	local gui = Instance.new("BillboardGui")
 	gui.Size = UDim2.fromOffset(160, 26)
 	gui.StudsOffset = Vector3.new(0, 4, 0)
 	gui.AlwaysOnTop = true
-	gui.Adornee = view.parts[1]
+	gui.Adornee = anchor
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
+	label.FontFace = Look.NAME
 	label.TextScaled = true
 	label.TextColor3 = Theme.text
 	label.TextTransparency = 0.2
 	label.Text = name
 	label.Parent = gui
 	gui.Parent = view.model
-	return gui
+	return anchor
 end
 
 local function remove(id: number)
@@ -65,10 +83,19 @@ function RaceView.set(list: { Types.RiderPos })
 				r = nil
 			end
 			if not r then
-				local view = BikeView.new(true, pos.vehicle)
+				local full = RideModels.inWindows() -- the same machines that can draw a shop full of them
+				local view = BikeView.new(not full, pos.vehicle)
+				if full then
+					local others = 0
+					for _ in riders do
+						others += 1
+					end
+					view.back = LANE * (1 + others % LANES)
+				end
 				r = {
 					view = view,
-					tag = nameTag(view, pos.name),
+					anchor = nameTag(view, pos.name),
+					full = full,
 					x = pos.x,
 					y = pos.y,
 					angle = pos.angle,
@@ -88,7 +115,8 @@ function RaceView.set(list: { Types.RiderPos })
 	end
 end
 
-function RaceView.render(dt: number)
+-- `meX` is where your own ride is.
+function RaceView.render(dt: number, meX: number)
 	local now = os.clock()
 	local k = 1 - math.exp(-SMOOTH * dt)
 	for id, r in riders do
@@ -100,7 +128,9 @@ function RaceView.render(dt: number)
 			r.y += (t.y - r.y) * k
 			r.angle += BikeSim.wrapAngle(t.angle - r.angle) * k
 			BikeView.setVisible(r.view, true)
-			BikeView.update(r.view, r.x, r.y, r.angle, 0, t.phasing, dt)
+			r.anchor.CFrame = CFrame.new(r.x, r.y, 0)
+			local near = r.full and math.abs(r.x - meX) < SHOWY
+			BikeView.update(r.view, r.x, r.y, r.angle, if near then t.chain else 0, near and t.phasing, dt)
 		end
 	end
 end

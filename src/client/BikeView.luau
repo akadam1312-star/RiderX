@@ -20,6 +20,7 @@ local PhaseSpirit = require(ReplicatedStorage.Shared.PhaseSpirit)
 local RideModels = require("./RideModels")
 local SpiritAura = require(ReplicatedStorage.Shared.SpiritAura)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Wake = require("./Wake")
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
 local World = require("./World")
 
@@ -108,6 +109,8 @@ export type BikeView = {
 	spiritShown: boolean,
 	veil: number, -- 0..1: how far a mythic's body has faded into its spirit
 	glowing: { [number]: boolean }, -- the parts that stay lit when it does
+	wake: Wake.Wake?, -- light streaming off it while phasing (not mythics), made on the first phase
+	back: number, -- how far behind the track's middle it is drawn: race rivals pass behind you
 	outlineZ: number, -- flip outlines float just in front of the ride
 	head: HeadWobble.State,
 	lastY: number,
@@ -543,6 +546,8 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		spiritShown = false,
 		veil = 0,
 		glowing = {},
+		wake = nil,
+		back = 0,
 		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
 		wheelParts = {},
 		wheelAxles = {},
@@ -645,6 +650,7 @@ local function updateFire(view: BikeView, pivot: CFrame, lit: boolean, dt: numbe
 		flames = FlameView.new(view.model, view.flameDepth, not (spec and spec.solidWheels))
 		view.flames = flames
 	end
+	(flames :: FlameView.FlameView).back = view.back
 	FlameView.update(flames :: FlameView.FlameView, view.fire, centres, radii, view.scale, lit, dt)
 end
 
@@ -684,7 +690,7 @@ local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, part
 	for i, st in strokes do
 		local p = parts[i]
 		if st.alpha > 0 and not (low and st.detail) then
-			local at = CFrame.new(st.x, st.y, st.z)
+			local at = CFrame.new(st.x, st.y, st.z - view.back)
 			if st.round then
 				p.Size = Vector3.new(0.05, st.width, st.width)
 				at *= WHEEL_TURN
@@ -767,7 +773,7 @@ local function setPhasing(view: BikeView, phasing: boolean)
 	if view.isGhost then
 		return
 	end
-	local shimmer = if phasing then 0.45 + 0.25 * math.sin(os.clock() * 30) else 0
+	local shimmer = if phasing then 0.42 + 0.14 * math.sin(os.clock() * 14) else 0
 	for i, p in view.parts do
 		p.Transparency = math.max(shimmer, view.baseTransparency[i])
 	end
@@ -1012,6 +1018,9 @@ function BikeView.explode(view: BikeView)
 	putOut(view)
 	hideEchoes(view)
 	hideSpirit(view)
+	if view.wake then
+		Wake.clear(view.wake)
+	end
 end
 
 function BikeView.reset(view: BikeView)
@@ -1032,6 +1041,9 @@ function BikeView.reset(view: BikeView)
 	hideEchoes(view)
 	hideSpirit(view)
 	putOut(view)
+	if view.wake then
+		Wake.clear(view.wake)
+	end
 	setPhasing(view, false)
 	view.model.Parent = view.home
 end
@@ -1112,7 +1124,7 @@ function BikeView.update(
 	end
 	updateHead(view, dx, y, angle, dt)
 	updateDip(view, dt)
-	local pivot = CFrame.new(x, y, 0) * CFrame.Angles(0, 0, angle)
+	local pivot = CFrame.new(x, y, -view.back) * CFrame.Angles(0, 0, angle)
 	view.pivot = pivot
 
 	-- Recompute wheel and spoke offsets with spin, and sink the body on its wheels.
@@ -1154,6 +1166,12 @@ function BikeView.update(
 		setPhasing(view, phasing)
 		if not view.isGhost then
 			updateEchoes(view, phasing and not Graphics.isLow())
+			if phasing and not view.wake then
+				view.wake = Wake.new(view.model, view.wheelAxles, view.wheelRadii)
+			end
+			if view.wake then
+				Wake.update(view.wake, pivot, view.scale, phasing, math.abs(dx) > 50)
+			end
 		end
 	end
 	updateShells(view)

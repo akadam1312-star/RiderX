@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local AchievementService = require("./AchievementService")
+local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
@@ -390,6 +391,7 @@ local function sendPositions(race: Race)
 				y = s.y,
 				angle = s.angle,
 				phasing = s.phaseTime > 0,
+				chain = BikeSim.displayChain(s),
 			})
 		end
 	end

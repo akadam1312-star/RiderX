@@ -17,6 +17,7 @@ export type FlameView = {
 	holder: Part, -- invisible; the beams hang on it
 	wheels: { Wheel },
 	depth: { number }, -- how far in front of the middle each wheel's outer face is
+	back: number, -- how far behind the track's middle the ride is drawn
 	inside: boolean, -- bikes: most of the fire burns in the wheel's own plane, behind the rider
 	power: number, -- 0..1, how far it has flared up
 	burning: boolean, -- anything to see
@@ -110,7 +111,7 @@ end
 -- Fire for wheels whose outer faces are `depth` studs in front of the ride's middle.
 function FlameView.new(parent: Instance, depth: { number }, inside: boolean): FlameView
 	local holder = newHolder(parent)
-	local view: FlameView = { holder = holder, wheels = {}, depth = depth, inside = inside, power = 0, burning = false }
+	local view: FlameView = { holder = holder, wheels = {}, depth = depth, back = 0, inside = inside, power = 0, burning = false }
 	for _ in depth do
 		local wheel: Wheel = { licks = FlameShape.newLicks(), streaks = {}, embers = {} }
 		for n = 1, FlameShape.LICKS do
@@ -222,7 +223,7 @@ function FlameView.update(view: FlameView, fire: WheelFire.State, centres: { num
 	local low = Graphics.isLow()
 	local t = os.clock()
 	local ox, oy = centres[1], centres[2]
-	view.holder.CFrame = CFrame.new(ox, oy, 0)
+	view.holder.CFrame = CFrame.new(ox, oy, -view.back)
 	local sparks: { BasePart } = {}
 	local places: { CFrame } = {}
 	for w, wheel in view.wheels do
@@ -244,7 +245,7 @@ function FlameView.update(view: FlameView, fire: WheelFire.State, centres: { num
 				p.Color = emberColor(e.heat)
 				p.Transparency = 1 - alpha
 				table.insert(sparks, p)
-				table.insert(places, CFrame.new(e.x, e.y, (if k % 2 == 0 then face + 0.2 else -face - 0.2)) * CFrame.Angles(0, 0, e.angle))
+				table.insert(places, CFrame.new(e.x, e.y, (if k % 2 == 0 then face + 0.2 else -face - 0.2) - view.back) * CFrame.Angles(0, 0, e.angle))
 			elseif p.Transparency < 1 then
 				p.Transparency = 1
 			end
