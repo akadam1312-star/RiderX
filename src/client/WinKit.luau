@@ -28,6 +28,12 @@ local R = Config.Bike.wheelRadius
 local NEAR_FINISH = 60 -- studs; further from the finish than this (the debug menu) there is no gate
 local WHITE = Color3.new(1, 1, 1)
 
+-- A colour as black, white or a grey between them, with hard contrast.
+local function inkOf(c: Color3): Color3
+	local v = Ink.smooth((0.3 * c.R + 0.59 * c.G + 0.11 * c.B - 0.05) / 0.85)
+	return Color3.new(v, v, v)
+end
+
 export type Step = (t: number, dt: number) -> ()
 
 export type Show = {
@@ -40,6 +46,8 @@ export type Show = {
 	focus: Vector3,
 	distance: number,
 	view: CFrame?, -- set by an animation that places the camera itself
+	quick: number?, -- how fast the camera follows focus and distance (6 if not set)
+	undo: (() -> ())?, -- gives back what an animation changed outside its folder
 	shakeUntil: number,
 	hiddenFinish: { BasePart },
 	hiddenSigns: { BillboardGui },
@@ -369,6 +377,7 @@ local function newFireball(fx: Show, at: Vector3, size: number, count: number): 
 end
 
 return {
+	inkOf = inkOf,
 	newFireball = newFireball,
 	newVeil = newVeil,
 	spray = spray,

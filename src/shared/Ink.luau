@@ -6,8 +6,8 @@
 
 -- What a stroke is painted with. hot = white-hot, warm = gold, edge = the world's outline
 -- colour, violet = the anti-gravity purple, deep = the dark inside of a body, belly = its paler
--- underside, ember = orange fire, eye = a red glow.
-export type Tint = "hot" | "warm" | "edge" | "violet" | "deep" | "belly" | "ember" | "eye"
+-- underside, ember = orange fire, eye = a red glow, ink = flat black.
+export type Tint = "hot" | "warm" | "edge" | "violet" | "deep" | "belly" | "ember" | "eye" | "ink"
 
 export type Line = (ax: number, ay: number, bx: number, by: number, z: number, width: number, alpha: number, tint: Tint) -> ()
 

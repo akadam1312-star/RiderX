@@ -49,7 +49,9 @@ function CutStorm.ends(c: Cut): (number, number, number, number)
 end
 
 -- Draw the storm `t` seconds in. `flare` 0..1 lights every cut up again; `fade` 1 = gone.
-function CutStorm.draw(line: Ink.Line, cuts: { Cut }, t: number, z: number, scale: number, flare: number, fade: number, detail: boolean)
+-- `inked` draws it in black and white, as on a comic page: white cuts with a black edge,
+-- and now and then a black one with a white edge.
+function CutStorm.draw(line: Ink.Line, cuts: { Cut }, t: number, z: number, scale: number, flare: number, fade: number, detail: boolean, inked: boolean?)
 	for i, c in cuts do
 		local age = t - c.at
 		if age < 0 or fade >= 1 then
@@ -65,6 +67,14 @@ function CutStorm.draw(line: Ink.Line, cuts: { Cut }, t: number, z: number, scal
 		local wide = scale * (0.1 + 0.75 * fresh + 0.4 * flare) * (1 - fade)
 		local solid = (0.55 + 0.45 * math.max(fresh, flare)) * (1 - fade)
 		local bend = if i % 2 == 0 then -c.bend else c.bend
+		if inked then
+			local black = i % 4 == 3
+			if detail then
+				Ink.sliver(line, ax, ay, bx, by, z - 0.2, wide * 1.7 + 0.35 * (1 - fade), 1 - fade, if black then "hot" else "ink", 10, bend)
+			end
+			Ink.sliver(line, ax, ay, bx, by, z + 0.02 * i, wide * 1.15, 1 - fade, if black then "ink" else "hot", if detail then 10 else 7, bend)
+			continue
+		end
 		if detail then
 			Ink.sliver(line, ax, ay, bx, by, z - 0.2, wide * 3.2, 0.3 * math.max(fresh, flare) * (1 - fade), if i % 3 == 0 then "violet" else "edge", 10, bend)
 		end

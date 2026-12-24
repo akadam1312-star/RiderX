@@ -32,6 +32,7 @@ local Theme = {
 	text = Color3.fromRGB(255, 255, 255),
 	textStroke = Color3.fromRGB(0, 230, 255), -- bright outline round all text
 	phaseBright = Color3.fromRGB(200, 255, 245), -- meter while phasing
+	blood = Color3.fromRGB(122, 4, 14), -- behind the black and white of the Thousand Cuts win animation
 	background = Color3.fromRGB(0, 0, 0),
 	silhouette = Color3.fromRGB(0, 22, 26),
 }
