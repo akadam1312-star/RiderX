@@ -29,8 +29,8 @@ local FLARE = 9 -- per second, lighting up
 local DIE = 7 -- and going out
 local SEGMENTS = 14
 local SEGMENTS_LOW = 7
-local LIFT = 0.35 -- studs the light of the flames is drawn in front of their outlines
-local FIRST_LOOSE = FlameShape.TONGUES + 1
+local LIFT = 0.12 -- studs the light of the flames is drawn in front of their outlines
+local FIRST_LOOSE = FlameShape.TONGUES + FlameShape.MANTLE + 1
 local FIRST_TRAIL = FIRST_LOOSE + FlameShape.LOOSE
 
 local colors: { ColorSequence } = {}
@@ -231,10 +231,9 @@ function FlameView.update(view: FlameView, fire: WheelFire.State, centres: { num
 		FlameShape.licks(wheel.licks, fire, w, cx, cy, r, t, view.power)
 		FlameShape.trail(wheel.licks, fire, w, t)
 		for i, l in wheel.licks do
-			-- Round a car the fire burns outside both wheels, round a bike mostly behind it.
-			local z = if view.inside
-				then (if l.front then face + 0.12 else -LIFT)
-				else (if l.front then -face - 0.12 else face + 0.12)
+			-- Most of it burns on the outside of the wheel, so the tyre is in flames, and the rest
+			-- behind it. A car's other wheels are too far away to tell.
+			local z = if l.front then face + 0.03 elseif view.inside then -face - 0.03 - LIFT else -face - 0.12
 			drawLick(wheel.streaks[i], l, i >= FIRST_LOOSE, ox, oy, z, low)
 		end
 		for k, p in wheel.embers do

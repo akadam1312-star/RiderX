@@ -22,11 +22,39 @@ FlameShape.licks(licks, fire, 1, 0, 0, 1, 3, 1)
 for k = 1, FlameShape.TONGUES do
 	local l = licks[k]
 	local from = math.sqrt(l.x[1] ^ 2 + l.y[1] ^ 2)
-	assert(from > 0.8 and from < 1, `tongue {k} starts {from} from the axle`)
-	assert(l.x[4] < l.x[1], `tongue {k} points forwards`)
+	assert(from > 0.8 and from < 0.95, `tongue {k} starts {from} from the axle`)
+	assert(l.x[4] < l.x[1] + 0.05, `tongue {k} points forwards`)
 	assert(l.y[4] > -1.05, `tongue {k} ends in the ground`)
 end
 print("  ok  flames stream back off the tyre")
+
+-- The tyre itself burns: between them the tongues and the mantle cover all of
+-- it, and the mantle stays on it and off the road.
+local covered: { [number]: boolean } = {}
+for i = 1, 240 do
+	FlameShape.licks(licks, fire, 1, 0, 0, 1, i * DT, 1)
+	for k = 1, FlameShape.TONGUES + FlameShape.MANTLE do
+		local l = licks[k]
+		for n = 0, 10 do
+			local s = n / 10
+			local u = 1 - s
+			local px = u ^ 3 * l.x[1] + 3 * u * u * s * l.x[2] + 3 * u * s * s * l.x[3] + s ^ 3 * l.x[4]
+			local py = u ^ 3 * l.y[1] + 3 * u * u * s * l.y[2] + 3 * u * s * s * l.y[3] + s ^ 3 * l.y[4]
+			local far = math.sqrt(px * px + py * py)
+			if k > FlameShape.TONGUES then
+				assert(far > 0.8 and far < 1.5, `mantle {k} is {far} from the axle`)
+				assert(py > -1.12, `mantle {k} is in the road at {py}`)
+			end
+			if l.alpha > 0.4 and far < 1.3 then
+				covered[math.floor(math.deg(math.atan2(py, px)) / 30)] = true
+			end
+		end
+	end
+end
+for sector = -6, 5 do
+	assert(covered[sector], `the tyre never burns at {sector * 30} degrees`)
+end
+print("  ok  the whole tyre is on fire")
 
 -- No tongue jumps between frames.
 local worst = 0

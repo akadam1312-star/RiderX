@@ -33,6 +33,7 @@ export type Layer = {
 local FlameShape = {}
 
 FlameShape.TONGUES = 10 -- per wheel, always burning
+FlameShape.MANTLE = 10 -- per wheel, wrapped round the tyre and flowing to the back
 FlameShape.LOOSE = 5 -- per wheel, torn off
 FlameShape.EMBERS = 14
 
@@ -45,11 +46,11 @@ end
 -- So all of it stands on black outlines, and each lick goes from a smoky edge to a white core.
 -- The light layers only ever add (emission 1), so it doesn't matter which is drawn first.
 FlameShape.LAYERS = {
-	{ -- outline
+	{ -- outline; none at the foot, where flames and tyre are one
 		width = 1.5,
 		len = 1,
 		color = { stop(0, BLACK), stop(1, BLACK) },
-		alpha = { { 0, 0.1 }, { 0.15, 0.7 }, { 0.6, 0.66 }, { 1, 0 } },
+		alpha = { { 0, 0 }, { 0.2, 0 }, { 0.42, 0.66 }, { 0.7, 0.62 }, { 1, 0 } },
 		emission = 0,
 		outline = true,
 	},
@@ -65,21 +66,21 @@ FlameShape.LAYERS = {
 		width = 0.98,
 		len = 0.98,
 		color = { stop(0, SILVER), stop(0.5, SMOKE), stop(1, SMOKE) },
-		alpha = { { 0, 0.05 }, { 0.12, 0.2 }, { 0.55, 0.32 }, { 1, 0 } },
+		alpha = { { 0, 0 }, { 0.08, 0.36 }, { 0.55, 0.32 }, { 1, 0 } },
 		emission = 1,
 	},
 	{
 		width = 0.7,
 		len = 0.88,
 		color = { stop(0, PALE), stop(0.5, SILVER), stop(1, SMOKE) },
-		alpha = { { 0, 0.1 }, { 0.12, 0.24 }, { 0.55, 0.32 }, { 1, 0 } },
+		alpha = { { 0, 0 }, { 0.08, 0.4 }, { 0.55, 0.32 }, { 1, 0 } },
 		emission = 1,
 	},
 	{
 		width = 0.45,
 		len = 0.72,
 		color = { stop(0, WHITE), stop(0.6, PALE), stop(1, SILVER) },
-		alpha = { { 0, 0.1 }, { 0.12, 0.3 }, { 0.55, 0.38 }, { 1, 0 } },
+		alpha = { { 0, 0 }, { 0.08, 0.45 }, { 0.55, 0.38 }, { 1, 0 } },
 		emission = 1,
 		detail = true,
 	},
@@ -87,15 +88,17 @@ FlameShape.LAYERS = {
 		width = 0.28,
 		len = 0.54,
 		color = { stop(0, WHITE), stop(1, WHITE) },
-		alpha = { { 0, 0.1 }, { 0.15, 0.62 }, { 0.6, 0.6 }, { 1, 0 } },
+		alpha = { { 0, 0 }, { 0.1, 0.62 }, { 0.6, 0.6 }, { 1, 0 } },
 		emission = 1,
 	},
 } :: { Layer }
 
 FlameShape.EMBER_COLOR = { stop(0, WHITE), stop(0.4, PALE), stop(1, SMOKE) }
 
-local ARC = math.rad(205) -- how far round the tyre the fire goes
+local ARC = math.rad(235) -- how far round the tyre the fire goes
 local WAVE = 9 -- radians a second the flames sway at
+local FOOT = 0.84 -- where flames start, as a share of the radius: inside the white of the tyre
+local MANTLE_LIFE = 0.5 -- seconds a flame takes to flow round to the back
 local LOOSE_LIFE = 0.45
 local EMBER_LIFE = 0.7
 
@@ -177,13 +180,13 @@ local function unit(x: number, y: number): (number, number)
 	return x / m, y / m
 end
 
--- All the licks of one wheel: tongues first, then loose ones, then the trail.
-FlameShape.LICKS = FlameShape.TONGUES + FlameShape.LOOSE + WheelFire.PUFFS_PER_WHEEL
+-- All the licks of one wheel: tongues first, then the mantle, then loose ones, then the trail.
+FlameShape.LICKS = FlameShape.TONGUES + FlameShape.MANTLE + FlameShape.LOOSE + WheelFire.PUFFS_PER_WHEEL
 
 function FlameShape.newLicks(count: number?): { Lick }
 	local out: { Lick } = {}
 	for k = 1, count or FlameShape.LICKS do
-		table.insert(out, { x = { 0, 0, 0, 0 }, y = { 0, 0, 0, 0 }, width = 0, alpha = 0, front = k % 3 == 0 })
+		table.insert(out, { x = { 0, 0, 0, 0 }, y = { 0, 0, 0, 0 }, width = 0, alpha = 0, front = k % 3 ~= 0 or k > FlameShape.TONGUES })
 	end
 	return out
 end
@@ -208,7 +211,35 @@ function FlameShape.licks(out: { Lick }, fire: WheelFire.State, wheel: number, c
 		local breath = 0.72 + 0.4 * math.noise(t * 4.2, seed * 1.7) + 0.16 * math.sin(t * (6 + hash(k, wheel) * 4) + seed)
 		local len = r * (0.75 + 1.75 * middle * (0.7 + 0.5 * hash(k, wheel + 9))) * fire.stretch * breath * (0.35 + 0.65 * power)
 		local width = r * (0.34 + 0.3 * middle) * (0.85 + 0.3 * hash(wheel, k))
-		bend(out[k], cx + rx * r * 0.9, cy + ry * r * 0.9, dx, dy, ex, ey, len, t * WAVE + seed * 1.3, width, power * (0.75 + 0.25 * middle))
+		bend(out[k], cx + rx * r * FOOT, cy + ry * r * FOOT, dx, dy, ex, ey, len, t * WAVE + seed * 1.3, width, power * (0.75 + 0.25 * middle))
+	end
+	-- The mantle: the tyre itself burns. Flames start at the front of the wheel, hug it over the
+	-- top and underneath, and lift off where the tongues begin.
+	for k = 1, FlameShape.MANTLE do
+		local side = if k % 2 == 0 then 1 else -1
+		local phase = t / MANTLE_LIFE + k / FlameShape.MANTLE + wheel * 0.17
+		local cycle = math.floor(phase)
+		local age = phase - cycle
+		local h = hash(cycle, k * 5 + wheel)
+		local span = math.rad(62 + 26 * h) -- how much of the tyre it covers
+		local from = back + side * (math.rad(200 - 120 * age) + 0.3 * h)
+		local to = from - side * span
+		local reach = 4 / 3 * math.tan(span / 4) * r
+		local fx, fy, gx, gy = math.cos(from), math.sin(from), math.cos(to), math.sin(to)
+		-- Thin and close to the tyre underneath, so the road stays clear.
+		local under = math.max(0, -gy, -fy)
+		local lift = 1.06 + (0.2 * h + 0.16 * age) * (1 - under) - 0.08 * under
+		set(out[count + k], {
+			cx + fx * r * FOOT,
+			cx + fx * r * (0.98 - 0.06 * under) + side * fy * reach,
+			cx + gx * r * lift - side * gy * reach,
+			cx + gx * r * lift,
+		}, {
+			cy + fy * r * FOOT,
+			cy + fy * r * (0.98 - 0.06 * under) - side * fx * reach,
+			cy + gy * r * lift + side * gx * reach,
+			cy + gy * r * lift,
+		}, r * (0.36 + 0.16 * h) * (1 - 0.4 * under), power * 0.8 * math.sin(math.pi * age) ^ 0.6)
 	end
 	-- Flames that tear off, race back and burn out.
 	for k = 1, FlameShape.LOOSE do
@@ -223,7 +254,7 @@ function FlameShape.licks(out: { Lick }, fire: WheelFire.State, wheel: number, c
 		local y = cy + math.sin(a) * r * 0.9 + ey * (far - r) + ex * math.sin(age * 5 + h2 * 6) * r * 0.12
 		local swell = math.sin(math.pi * math.min(1, age * 1.15 + 0.05))
 		local len = r * (0.7 + 0.8 * h2) * fire.stretch * (0.4 + 0.6 * swell)
-		bend(out[count + k], x, y, ex, ey, ex, ey, len, t * WAVE + h1 * 6, r * 0.34 * (0.4 + 0.6 * swell), power * math.max(0, swell) * 0.9)
+		bend(out[count + FlameShape.MANTLE + k], x, y, ex, ey, ex, ey, len, t * WAVE + h1 * 6, r * 0.34 * (0.4 + 0.6 * swell), power * math.max(0, swell) * 0.9)
 	end
 end
 
@@ -249,7 +280,7 @@ function FlameShape.trail(out: { Lick }, fire: WheelFire.State, wheel: number, t
 	local tx, ty = WheelFire.tipDirection(fire)
 	local ex, ey = unit(tx + bx * 0.5, ty + by * 0.5 + 0.1)
 	for k, p in fire.puffs[wheel] do
-		local l = out[FlameShape.TONGUES + FlameShape.LOOSE + k]
+		local l = out[FlameShape.TONGUES + FlameShape.MANTLE + FlameShape.LOOSE + k]
 		local fade = WheelFire.puffFade(p)
 		if fade >= 1 then
 			l.alpha = 0
