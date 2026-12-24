@@ -4,22 +4,23 @@
 -- Purely cosmetic: the run is already over, so these take over the bike's look and the
 -- camera until the next run starts.
 --
---   monster       the finish bar sweeps past you and you grow into a huge glowing
+--   monster       the finish gate sweeps past you and you grow into a huge glowing
 --                 monster truck with fire wheels
 --   reassemble    you blow apart, the pieces slam back together up high (impact
 --                 frame), then hang there glowing, swinging like a pendulum
---   squish        the bar falls on you and squishes you flat (nothing breaks), and
+--   squish        the gate slams down on you and squishes you flat (nothing breaks), and
 --                 YOU WON rises out of the squished ride
---   breakthrough  you smash through the bar, the pieces burst round you, and you ride
+--   breakthrough  you smash through the gate, the pieces burst round you, and you ride
 --                 on with fire on the ground and your wheels until you leave the screen
 --   fireworks     you pop a wheelie and hold it while shells go up and burst overhead
 --   liftoff       you tip up onto the back wheel, engines fire, and you blast off out of
 --                 the top of the screen; a starburst goes off where you left
 --   slam          crouch, leap, three backflips, then slam down: shockwave, cracks, dust
---   blackhole     a black hole opens past the bar, swallows the bar and then you (in
+--   blackhole     a black hole opens past the gate, swallows the gate and then you (in
 --                 stretched pieces), snaps shut and spits you back out onto the track
 --   headon        seen from the front: the camera swings round to face you, you charge
---                 straight at it and stop just short, between fire jets
+--                 straight at it and stop just short, between fire jets, with the gate
+--                 standing across the road behind you
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,6 +28,8 @@ local RunService = game:GetService("RunService")
 
 local BikeView = require("./BikeView")
 local FlameView = require("./FlameView")
+local LevelArt = require(ReplicatedStorage.Shared.LevelArt)
+local LevelView = require("./LevelView")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -48,7 +51,7 @@ export type Context = {
 local WinFx = {}
 
 local R = Config.Bike.wheelRadius
-local BAR_HEIGHT = 30
+local NEAR_FINISH = 60 -- studs; further from the finish than this (the debug menu) there is no gate
 local CAMERA_DISTANCE = 80
 local CAMERA_EASE = 0.35 -- seconds to move over from the riding camera
 local GROUND_DROP = 0.34 -- on a level finish the ground sits this far below mid-screen
@@ -191,13 +194,13 @@ local function groundAt(level: Track.CompiledLevel, x: number, fallback: number)
 	return Track.heightAt(level, x) or fallback
 end
 
--- The level's own finish bar at x.
-local function finishBars(x: number): { BasePart }
+-- The level's own parts called `name` near x.
+local function finishParts(name: string, x: number): { BasePart }
 	local found: { BasePart } = {}
 	local level = workspace:FindFirstChild("Level")
 	if level then
 		for _, d in level:GetDescendants() do
-			if d:IsA("BasePart") and d.Name == "Finish" and math.abs((d :: BasePart).Position.X - x) < 60 then
+			if d:IsA("BasePart") and d.Name == name and math.abs((d :: BasePart).Position.X - x) < NEAR_FINISH then
 				table.insert(found, d :: BasePart)
 			end
 		end
@@ -205,14 +208,52 @@ local function finishBars(x: number): { BasePart }
 	return found
 end
 
--- The finish bar (a fresh copy we can throw around); the level's own one is hidden.
-local function makeBar(fx: Player_, x: number, ground: number): Part
-	local bar = neon("WinBar", Vector3.new(0.6, BAR_HEIGHT, 0.6), CFrame.new(x, ground + BAR_HEIGHT / 2, 0), Theme.finish, fx.folder)
-	for _, part in finishBars(x) do
+-- A part of the finish gate: where it sits in the gate, its size and how see-through it is.
+type GatePiece = { part: BasePart, rel: CFrame, size: Vector3, clear: number }
+
+-- The faint light hanging in the gate, which has nothing solid to break or fall.
+local function isLight(g: GatePiece): boolean
+	return g.clear > 0.5
+end
+
+-- A copy of the finish gate we can throw around, and where it stands (its line, on the
+-- ground); the level's own one is hidden. Away from a finish it stands where you are.
+local function takeGate(fx: Player_, ctx: Context): ({ GatePiece }, CFrame)
+	local finishX = ctx.level.def.finishX
+	local x = if math.abs(finishX - ctx.x) < NEAR_FINISH then finishX else ctx.x
+	local at = CFrame.new(x, groundAt(ctx.level, x, ctx.y - R), 0)
+	local pieces: { GatePiece } = {}
+	for _, part in LevelView.gate(at, "WinGate", fx.folder) do
+		table.insert(pieces, { part = part, rel = at:Inverse() * part.CFrame, size = part.Size, clear = part.Transparency })
+	end
+	for _, part in finishParts("Finish", ctx.x) do
 		part.LocalTransparencyModifier = 1
 		table.insert(fx.hiddenFinish, part)
 	end
-	return bar
+	return pieces, at
+end
+
+-- The gate cut into chunks, for when it comes apart. It looks the same until they move.
+local function cutGate(fx: Player_, gate: { GatePiece }): { GatePiece }
+	local chunks: { GatePiece } = {}
+	for _, g in gate do
+		local tall = g.size.Y > g.size.X
+		local count = if isLight(g) then 1 else math.max(1, math.round(math.max(g.size.X, g.size.Y) / 3))
+		local step = if tall then Vector3.new(0, g.size.Y / count, 0) else Vector3.new(g.size.X / count, 0, 0)
+		local size = if tall then Vector3.new(g.size.X, step.Y, g.size.Z) else Vector3.new(step.X, g.size.Y, g.size.Z)
+		for i = 1, count do
+			local part = if i == 1 then g.part else g.part:Clone() :: BasePart
+			part.Size = size
+			part.Parent = fx.folder
+			table.insert(chunks, { part = part, rel = g.rel * CFrame.new(step * (i - (count + 1) / 2)), size = size, clear = g.clear })
+		end
+	end
+	return chunks
+end
+
+-- Fade a piece: 0 as it was, 1 gone.
+local function fadeGate(g: GatePiece, fade: number)
+	g.part.Transparency = g.clear + (1 - g.clear) * fade
 end
 
 type Piece = { part: BasePart, rel: CFrame, size: Vector3 }
@@ -252,18 +293,20 @@ end
 local function monster(fx: Player_, ctx: Context): Step
 	local x0 = ctx.x
 	local ground = groundAt(ctx.level, x0, ctx.y - R)
-	local bar = makeBar(fx, x0 + 0.5, ground)
+	local gate, gateAt = takeGate(fx, ctx)
 	local pieces = copyBike(fx)
 	local truck: BikeView.BikeView? = nil
 	local x = x0
 	local lastPulse = 0
 	local SIZE = 3.2
 	return function(t, dt)
-		-- 0 - 0.45: the bar sweeps back past you while you flash white.
-		local u = clamp01(t / 0.45)
-		bar.CFrame = CFrame.new(x0 + 0.5 - 45 * u * u, ground + BAR_HEIGHT / 2, 0)
-		bar.Transparency = u * 0.8
+		-- 0 - 0.45: the gate sweeps back past you while you flash white.
 		if t < 0.45 then
+			local u = clamp01(t / 0.45)
+			for _, g in gate do
+				g.part.CFrame = gateAt * CFrame.new(-65 * u * u, 0, 0) * g.rel
+				fadeGate(g, u * 0.8)
+			end
 			for _, pc in pieces do
 				pc.part.Color = pc.part.Color:Lerp(WHITE, clamp01(dt * 8))
 			end
@@ -277,7 +320,9 @@ local function monster(fx: Player_, ctx: Context): Step
 				pc.part:Destroy()
 			end
 			table.clear(pieces)
-			bar:Destroy()
+			for _, g in gate do
+				g.part:Destroy()
+			end
 			local view = BikeView.new(false, "monster", fx.folder)
 			table.insert(fx.extraViews, view)
 			truck = view
@@ -425,29 +470,46 @@ local function reassemble(fx: Player_, ctx: Context): Step
 end
 
 ---------------------------------------------------------------------------------------
--- The bar falls and squishes you; YOU WON climbs out of the squished ride.
+-- The gate slams down and squishes you; YOU WON climbs out of the squished ride.
 
 local function squish(fx: Player_, ctx: Context): Step
 	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
 	local pieces = copyBike(fx)
 	local pivot0 = CFrame.new(ctx.x, ground + R, 0)
-	local baseX = ctx.x - 5
-	local bar = makeBar(fx, baseX, ground)
+	local gate, gateAt = takeGate(fx, ctx)
+	local slide = Vector3.new(ctx.x - LevelArt.GATE_WIDTH / 2, ground, 2.4) - gateAt.Position -- to right over you
+	local BEAM = LevelArt.GATE_HEIGHT - 2.7 -- the banner and what's above it come down whole
+	local DROP = BEAM - 1.1
 	type Dust = { part: BasePart, vel: Vector3 }
 	local dust: { Dust } = {}
 	local hitAt: number? = nil
-	local FALL = 0.5
+	local WIND, FALL = 0.25, 0.6
 	local label: BillboardGui? = nil
 	local anchor: BasePart? = nil
 	return function(t, dt)
-		-- Fall: the bar pivots on its foot and comes down on top of you.
-		local f = clamp01(t / FALL)
-		local phi = -(math.pi / 2) * f * f
-		local bounce = if hitAt then 0.12 * math.exp(-7 * (t - hitAt)) * math.abs(math.sin(18 * (t - hitAt))) else 0
-		local restY = ground + 1.2
-		local footY = ground + (restY - ground) * f
-		local foot = CFrame.new(baseX, footY, 0) * CFrame.Angles(0, 0, phi + bounce)
-		bar.CFrame = foot * CFrame.new(0, BAR_HEIGHT / 2, 0)
+		-- The gate steps over you, stretches up, then its banner slams down like a press
+		-- while the posts fold away under it.
+		local over = 1 - (1 - clamp01(t / WIND)) ^ 2
+		local f = clamp01((t - WIND) / (FALL - WIND))
+		local bounce = if hitAt then 1.4 * math.exp(-7 * (t - hitAt)) * math.abs(math.sin(18 * (t - hitAt))) else 0
+		local down = (DROP + 2) * f * f - 2 * over - bounce
+		local at = gateAt + slide * over
+		for _, g in gate do
+			local p = g.rel.Position
+			local top = p.Y + g.size.Y / 2 - down
+			local bottom = p.Y - g.size.Y / 2
+			if bottom > BEAM then
+				bottom -= down
+			elseif bottom > 0 then
+				bottom *= 1 - down / BEAM
+			end
+			local height = math.max(0.05, top - bottom)
+			g.part.Size = Vector3.new(g.size.X, height, g.size.Z)
+			g.part.CFrame = at * CFrame.new(p.X, bottom + height / 2, p.Z)
+			if isLight(g) then
+				fadeGate(g, f)
+			end
+		end
 		if t >= FALL and not hitAt then
 			hitAt = t
 			shake(fx, 0.35)
@@ -513,29 +575,25 @@ local function squish(fx: Player_, ctx: Context): Step
 end
 
 ---------------------------------------------------------------------------------------
--- Smash through the bar and ride off in flames.
+-- Smash through the gate and ride off in flames.
 
 local function breakthrough(fx: Player_, ctx: Context): Step
 	local bike = fx.bike
 	local x0 = ctx.x
 	local ground0 = groundAt(ctx.level, x0, ctx.y - R)
 	local camX = x0 + 12
-	-- The bar breaks into pieces that burst forward and round you.
-	type Shard = { part: BasePart, vel: Vector3, spin: Vector3, cf: CFrame }
+	-- The gate breaks into chunks that burst forward and round you, each as you reach it.
+	type Shard = { piece: GatePiece, vel: Vector3, spin: Vector3, cf: CFrame, at: number }
 	local shards: { Shard } = {}
-	local hidden = makeBar(fx, x0 + 1.5, ground0)
-	hidden:Destroy()
-	local SEGMENTS = 10
-	local segH = BAR_HEIGHT / SEGMENTS
-	for i = 1, SEGMENTS do
-		local cf = CFrame.new(x0 + 1.5, ground0 + (i - 0.5) * segH, 0)
-		local p = neon("BarPiece", Vector3.new(0.6, segH, 0.6), cf, Theme.finish, fx.folder)
-		local up = (i - 0.5) / SEGMENTS
+	local gate, gateAt = takeGate(fx, ctx)
+	for _, g in cutGate(fx, gate) do
+		local up = g.rel.Position.Y / LevelArt.GATE_HEIGHT
 		table.insert(shards, {
-			part = p,
-			cf = cf,
+			piece = g,
+			cf = gateAt * g.rel,
 			vel = Vector3.new(rng:NextNumber(20, 55), rng:NextNumber(-5, 25) + 20 * (1 - up), rng:NextNumber(-6, 6)),
 			spin = Vector3.new(rng:NextNumber(-8, 8), rng:NextNumber(-8, 8), rng:NextNumber(-12, 12)),
+			at = math.max(0, g.rel.Position.X) / 60,
 		})
 	end
 	shake(fx, 0.3)
@@ -549,10 +607,14 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 	local gone = false
 	return function(t, dt)
 		for _, s in shards do
-			s.vel -= Vector3.new(0, 55 * dt, 0)
-			s.cf = (s.cf + s.vel * dt) * CFrame.Angles(s.spin.X * dt, s.spin.Y * dt, s.spin.Z * dt)
-			s.part.CFrame = s.cf
-			s.part.Transparency = clamp01((t - 0.8) / 1.2)
+			if isLight(s.piece) then
+				fadeGate(s.piece, clamp01(t / 0.2)) -- the light just goes out
+			elseif t >= s.at then
+				s.vel -= Vector3.new(0, 55 * dt, 0)
+				s.cf = (s.cf + s.vel * dt) * CFrame.Angles(s.spin.X * dt, s.spin.Y * dt, s.spin.Z * dt)
+				s.piece.part.CFrame = s.cf
+				fadeGate(s.piece, clamp01((t - 0.8) / 1.2))
+			end
 		end
 		-- Keep riding, faster, wheels on fire, until you leave the screen.
 		if not gone then
@@ -870,14 +932,14 @@ local function slam(fx: Player_, ctx: Context): Step
 end
 
 ---------------------------------------------------------------------------------------
--- Black hole: swallows the bar, then you, snaps shut and spits you back out.
+-- Black hole: swallows the gate, then you, snaps shut and spits you back out.
 
 local function blackhole(fx: Player_, ctx: Context): Step
 	local bike = fx.bike
 	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
 	local hole = Vector3.new(ctx.x + 20, ground + 9, -1)
-	local bar = makeBar(fx, ctx.x + 4, ground)
-	local barStart = bar.CFrame
+	local uncut, gateAt = takeGate(fx, ctx)
+	local gate = cutGate(fx, uncut)
 	local core = neon("Core", Vector3.one, CFrame.new(hole), Color3.fromRGB(4, 0, 10), fx.folder, Enum.PartType.Ball)
 	core.Material = Enum.Material.SmoothPlastic
 	local rim = neon("Rim", Vector3.one, CFrame.new(hole), World.colors.zone, fx.folder, Enum.PartType.Cylinder)
@@ -917,15 +979,17 @@ local function blackhole(fx: Player_, ctx: Context): Step
 			b.part.Transparency = if open then 1 - math.sin(b.r * math.pi) * 0.9 else 1
 		end
 
-		-- The bar gets pulled in first, spinning and shrinking.
-		if bar.Parent then
-			local u = clamp01((t - 0.15) / 0.6)
+		-- The gate gets torn in first, the nearest chunks leading, spinning and shrinking.
+		for _, g in gate do
+			local from = gateAt * g.rel
+			local u = clamp01((t - 0.15 - 0.3 * clamp01((hole - from.Position).Magnitude / 24)) / 0.45)
 			local e = u * u * u
-			local cf = barStart:Lerp(CFrame.new(hole), e) * CFrame.Angles(0, 0, -8 * e)
-			bar.CFrame = cf
-			bar.Size = Vector3.new(0.6, BAR_HEIGHT * (1 - 0.95 * e), 0.6)
-			if u >= 1 then
-				bar:Destroy()
+			if isLight(g) then
+				fadeGate(g, clamp01(t / 0.4))
+			else
+				g.part.CFrame = from:Lerp(CFrame.new(hole), e) * CFrame.Angles(0, 0, -8 * e)
+				g.part.Size = g.size * (1 - 0.95 * e)
+				fadeGate(g, if u >= 1 then 1 else 0)
 			end
 		end
 
@@ -1022,10 +1086,11 @@ local function headon(fx: Player_, ctx: Context): Step
 	dress(Vector3.new(0.2, 46, 46), CFrame.new(x0 - 58, ground + 4, 0), World.colors.glow, 0.8, Enum.PartType.Cylinder)
 	dress(Vector3.new(0.2, 32, 32), CFrame.new(x0 - 57, ground + 4, 0), World.colors.glow, 0.55, Enum.PartType.Cylinder)
 
-	-- The finish bar splits into a gate behind you.
-	local left = makeBar(fx, x0 - 0.5, ground)
-	local right = left:Clone() :: Part
-	right.Parent = fx.folder
+	-- The finish gate, which turns to stand across the road behind you.
+	local gate, gateAt = takeGate(fx, ctx)
+	local gateMiddle = CFrame.new(LevelArt.GATE_WIDTH / 2, 0, 0)
+	local gateFrom = (gateAt * gateMiddle).Position
+	local gateTo = Vector3.new(x0 - 1, ground, 0)
 
 	-- Runway lights either side of the track, running toward the camera.
 	local LIGHTS = 14
@@ -1140,10 +1205,14 @@ local function headon(fx: Player_, ctx: Context): Step
 		for _, d in stage do
 			d.part.Transparency = 1 - (1 - d.alpha) * clamp01((s - d.from) / 0.3)
 		end
-		local gate = 7.5 * easeOutBack(clamp01((t - 0.35) / 0.5))
-		local gateY = ground + BAR_HEIGHT / 2
-		left.CFrame = CFrame.new(x0 - 0.5, gateY, gate)
-		right.CFrame = CFrame.new(x0 - 0.5, gateY, -gate)
+		local turn = clamp01((t - 0.15) / 0.65)
+		turn = turn * turn * (3 - 2 * turn)
+		local stand = CFrame.new(gateFrom:Lerp(gateTo, turn)) * CFrame.Angles(0, math.pi / 2 * turn, 0) * gateMiddle:Inverse()
+		for _, g in gate do
+			g.part.CFrame = stand * g.rel
+			-- Its light would sit right behind the words, and so would the banner on a level.
+			fadeGate(g, turn * (if isLight(g) then 1 elseif ctx.underHud then 0.75 else 0))
+		end
 		for i, p in lights do
 			local k = math.ceil(i / 2) / LIGHTS
 			local pulse = math.max(0, math.cos((k - t * 1.6) * 2 * math.pi)) ^ 3
@@ -1262,12 +1331,13 @@ function WinFx.play(kind: Kind, ctx: Context)
 	if ctx.underHud then
 		gui.DisplayOrder = -1 -- over the vignette, under the HUD
 		won.Visible = false
-		for _, bar in finishBars(ctx.x) do
-			local sign = bar:FindFirstChildOfClass("BillboardGui") :: BillboardGui?
-			if sign then
-				sign.Enabled = false -- FINISH would sit right behind the finish time
-				table.insert(fx.hiddenSigns, sign)
-			end
+	end
+	-- FINISH would hang there without its gate, or sit behind YOU WON or the finish time.
+	for _, part in finishParts("FinishSign", ctx.x) do
+		local sign = part:FindFirstChildOfClass("BillboardGui") :: BillboardGui?
+		if sign then
+			sign.Enabled = false
+			table.insert(fx.hiddenSigns, sign)
 		end
 	end
 	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)

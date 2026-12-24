@@ -288,13 +288,20 @@ local function buildArt(p: LevelArt.Piece, at: CFrame, colors: Shades, name: str
 	return part, rest
 end
 
-local function buildArts(pieces: { LevelArt.Piece }, at: CFrame, colors: Shades, name: string, parent: Instance)
+local function buildArts(pieces: { LevelArt.Piece }, at: CFrame, colors: Shades, name: string, parent: Instance): { BasePart }
 	local low = Graphics.isLow()
+	local parts: { BasePart } = {}
 	for _, p in pieces do
 		if not (low and p.detail) then
-			buildArt(p, at, colors, name, parent)
+			table.insert(parts, (buildArt(p, at, colors, name, parent)))
 		end
 	end
+	return parts
+end
+
+-- The finish gate, its line at `at`. The win animations throw a copy of it around.
+function LevelView.gate(at: CFrame, name: string, parent: Instance): { BasePart }
+	return buildArts(LevelArt.gate(), at, shades(World.colors.outline), name, parent)
 end
 
 local function buildSpike(sp: Types.SpikeDef, index: number, parent: Instance)
@@ -346,7 +353,7 @@ end
 local function buildFinish(level: Track.CompiledLevel, parent: Instance)
 	local x = level.def.finishX
 	local groundY = Track.heightAt(level, x) or 0
-	buildArts(LevelArt.gate(), CFrame.new(x, groundY, 0), shades(World.colors.outline), "Finish", parent)
+	LevelView.gate(CFrame.new(x, groundY, 0), "Finish", parent)
 	local sign = basePart({
 		name = "FinishSign",
 		size = Vector3.new(0.1, 0.1, 0.1),
