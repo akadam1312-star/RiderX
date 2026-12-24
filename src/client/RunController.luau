@@ -51,6 +51,7 @@ local ShopUi = require("./ShopUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
+local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local RunController = {}
@@ -112,6 +113,8 @@ type ProfileView = {
 	challenges: Challenges.Progress,
 	levelCount: number,
 	tutorialDone: boolean,
+	levelsDone: number,
+	unlocked: { string }, -- menu features (shared/Unlocks)
 	debug: boolean,
 }
 local profile: ProfileView? = nil
@@ -585,6 +588,35 @@ local function setVehicle(vehicleId: string)
 	end
 end
 
+local menuPreview = false -- the debug menu is showing another menu than your own
+
+-- Say what just opened on the menu.
+local function announceUnlock(features: { string })
+	local pitch = ""
+	for _, step in Unlocks.STEPS do
+		if table.find(features, step.features[1]) then
+			pitch = step.pitch
+		end
+	end
+	local color = Skin.colors().outline
+	Sfx.play("chime", 1.1, 0.6)
+	AchievementsUi.banner({
+		kind = "NEW ON THE MENU",
+		name = Unlocks.title(features),
+		desc = pitch,
+		color = color,
+		back = Skin.colors().panel,
+	})
+end
+
+-- Show the menu features you have. `silent`: not news, just what was already there.
+local function showUnlocked(unlocked: { string }, progress: Unlocks.Progress, silent: boolean)
+	local new = MenuUi.setUnlocked(unlocked, progress, silent)
+	if #new > 0 then
+		announceUnlock(new)
+	end
+end
+
 local function onProfile(data: unknown)
 	if typeof(data) ~= "table" then
 		return
@@ -612,6 +644,8 @@ local function onProfile(data: unknown)
 		challenges = Challenges.sanitize(d.challenges),
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		tutorialDone = d.tutorialDone == true,
+		levelsDone = if typeof(d.levelsDone) == "number" then d.levelsDone else 0,
+		unlocked = if typeof(d.unlocked) == "table" then d.unlocked else Unlocks.upTo(),
 		debug = d.debug == true,
 	}
 	local firstProfile = profile == nil
@@ -630,6 +664,12 @@ local function onProfile(data: unknown)
 	MenuUi.refreshDaily()
 	ChallengesUi.refresh(view.challenges)
 	DebugUi.setAllowed(view.debug)
+	showUnlocked(view.unlocked, {
+		tutorialDone = view.tutorialDone,
+		levels = view.levelsDone,
+		playerLevel = (Progression.levelOf(view.xp)),
+	}, firstProfile or menuPreview)
+	menuPreview = false
 	-- The menu opens before the saved profile arrives, so PLAY may change under it.
 	local _, playName = playTarget()
 	MenuUi.setPlayName(playName)
@@ -871,6 +911,14 @@ function RunController.start()
 			playWin(kind)
 		end,
 		playDaily = playFromMenu,
+		tryMenu = function(steps: number)
+			openMenu()
+			local levels = if steps == 0 then 0 else Unlocks.STEPS[steps].levels
+			local progress = { tutorialDone = steps > 0, levels = levels, playerLevel = 1 }
+			showUnlocked(Unlocks.upTo(math.max(steps - 1, 0)), progress, true)
+			showUnlocked(Unlocks.upTo(steps), progress, false)
+			menuPreview = true
+		end,
 		testBox = function(reward: Progression.Reward)
 			BoxOpening.play(reward)
 		end,

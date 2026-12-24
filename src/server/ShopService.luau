@@ -33,8 +33,10 @@ end
 
 function ShopService.sendProfile(player: Player)
 	-- Anything that changes the profile ends up here, so it's where collection and
-	-- level achievements (and ones earned before achievements existed) unlock.
+	-- level achievements (and ones earned before achievements existed) and menu
+	-- features unlock.
 	AchievementService.check(player)
+	Profiles.unlockMenu(player)
 	local view = Profiles.view(player, ShopService.isDebugUser(player))
 	if view then
 		Remotes.Profile:FireClient(player, view)

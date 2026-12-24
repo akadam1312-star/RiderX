@@ -23,6 +23,7 @@ local LevelRegistry = require("./LevelRegistry")
 local Progression = require("./Progression")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
+local Unlocks = require("./Unlocks")
 local Vehicles = require("./Vehicles")
 local WinAnims = require("./WinAnims")
 
@@ -54,6 +55,7 @@ export type Profile = {
 	dailyShards: { [string]: number }, -- daily level id -> shards it has paid
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 	challenges: Challenges.Progress, -- daily and weekly challenges, and the shards they paid
+	unlocked: { string }, -- menu features opened so far (shared/Unlocks), only ever grows
 }
 
 local ProfileData = {}
@@ -94,6 +96,7 @@ function ProfileData.new(): Profile
 		dailyShards = {},
 		eggs = {},
 		challenges = Challenges.new(),
+		unlocked = {},
 	}
 end
 
@@ -116,6 +119,14 @@ local function idList(value: unknown, into: { string }, valid: (string) -> boole
 	end
 	for _, id in value :: { unknown } do
 		if typeof(id) == "string" and valid(id) and not table.find(into, id) then
+			table.insert(into, id)
+		end
+	end
+end
+
+local function union(into: { string }, from: { string })
+	for _, id in from do
+		if not table.find(into, id) then
 			table.insert(into, id)
 		end
 	end
@@ -205,6 +216,13 @@ function ProfileData.sanitize(value: unknown): Profile
 	idList(t.eggs, p.eggs, function(id)
 		return EasterEggs.get(id) ~= nil
 	end)
+	if typeof(t.unlocked) == "table" then
+		idList(t.unlocked, p.unlocked, function(id)
+			return Unlocks.NAMES[id] ~= nil
+		end)
+	else
+		p.unlocked = Unlocks.upTo() -- saved before the menu opened up in steps (v1.00): all of it
+	end
 	p.settings = Settings.sanitize(t.settings)
 	p.challenges = Challenges.sanitize(t.challenges)
 	if typeof(t.stars) == "table" then
@@ -277,6 +295,23 @@ function ProfileData.spent(p: Profile): number
 		total += n
 	end
 	return total
+end
+
+-- How far the player is, for shared/Unlocks.
+function ProfileData.progress(p: Profile): Unlocks.Progress
+	local tutorialDone = table.find(p.cleared, LevelRegistry.DEFAULT_ID) ~= nil
+	return {
+		tutorialDone = tutorialDone,
+		levels = #p.cleared - (if tutorialDone then 1 else 0),
+		playerLevel = (Progression.levelOf(p.xp)),
+	}
+end
+
+-- Open every menu feature the player has earned by now. Returns the new ones.
+function ProfileData.unlockMenu(p: Profile): { string }
+	local new = Unlocks.newlyMet(ProfileData.progress(p), p.unlocked)
+	union(p.unlocked, new)
+	return new
 end
 
 -- Shards all achievements have paid.
@@ -390,14 +425,6 @@ function ProfileData.read(value: unknown, userId: number): Profile
 	return p
 end
 
-local function union(into: { string }, from: { string })
-	for _, id in from do
-		if not table.find(into, id) then
-			table.insert(into, id)
-		end
-	end
-end
-
 -- Combine stored and in-memory data: newer epoch wins outright, else union.
 -- `synced` says whether `mine` has ever been loaded from (or saved to) the store. A
 -- profile that hasn't (its load failed) is only what this session earned, so it joins
@@ -448,6 +475,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		union(out.achieved, src.achieved)
 		union(out.cleared, src.cleared)
 		union(out.eggs, src.eggs)
+		union(out.unlocked, src.unlocked)
 		for levelId, n in src.stars do
 			out.stars[levelId] = math.max(out.stars[levelId] or 0, n)
 		end
