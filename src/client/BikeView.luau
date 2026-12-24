@@ -342,13 +342,13 @@ local function buildBlocks(view: BikeView, spec: Vehicles.Vehicle, colors: { [Ve
 		end
 	end
 
-	-- Wheels: a soft white rim made of short segments (so you see through to the frame
+	-- Wheels: a white rim made of short segments (so you see through to the frame
 	-- on bikes), spokes that turn so spin reads, and on cars a dark tyre behind the rim.
 	-- A wheel of radius r sits at y = r - R so it still meets the ground.
 	view.bodyParts = #view.parts
 	local hub: Vehicles.ColorKey = spec.hub or ("body" :: Vehicles.ColorKey)
 	-- Coloured rims are what gives a recolor away from any distance.
-	local rimColor = if spec.rims and not isGhost then rgb(spec.rims) else Theme.wheel
+	local rimColor = if isGhost then Theme.ghostWheel elseif spec.rims then rgb(spec.rims) else Theme.wheel
 	local spokeColor = if isGhost then Theme.ghost else colors[hub]
 	local solid = spec.solidWheels == true
 	for i, w in spec.wheels do
@@ -472,8 +472,9 @@ local function settle(view: BikeView)
 		end
 		view.baseTransparency[i] = base
 		view.paint[i] = p.Color
-		-- A smooth part is painted in its vertices, so go by the ride's main colour.
-		local c = if kit then kit.colors[1] else p.Color
+		-- A smooth part is painted in its vertices, so go by the ride's main colour, or the
+		-- white of its wheels.
+		local c = if not kit then p.Color elseif i > view.bodyParts then Theme.wheel else kit.colors[1]
 		view.paintBright[i] = Vehicles.brightness({ c.R * 255, c.G * 255, c.B * 255 })
 		p.Transparency = base
 	end

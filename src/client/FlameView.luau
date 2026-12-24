@@ -159,7 +159,7 @@ local function drawLick(streak: Streak, l: FlameShape.Lick, loose: boolean, ox: 
 	streak.foot.CFrame = aim(px[1] - ox, py[1] - oy, z, px[2] - px[1], py[2] - py[1])
 	for _, band in streak.bands do
 		local layer = FlameShape.LAYERS[band.layer]
-		if low and layer.detail then
+		if low and layer.detail or l.bare and layer.outline then
 			off(band)
 			continue
 		end

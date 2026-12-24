@@ -183,7 +183,7 @@ local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 	local lip = r * inner
 	local metal: Look = { c = look.hub, finish = "metal", even = true }
 	local deep: Look = { c = mix(look.hub, BLACK, 0.45), finish = "metal", even = true }
-	-- The soft white band every ride rolls on, and the rim's bright lip inside it.
+	-- The white band every ride rolls on, and the rim's bright lip inside it.
 	for _, side in faces do
 		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(r * (if look.solid then 0.79 else 0.8), r * 0.965, half - 0.06, half + 0.012, 0.022, side), 44, { c = look.rim, finish = "lamp" })
 	end

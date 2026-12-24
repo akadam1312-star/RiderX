@@ -127,7 +127,7 @@ export type Vehicle = {
 	spirit: Spirit?,
 	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
 	recolorOf: string?, -- a recolor (shared/Recolors): the id of the ride it is a repaint of
-	rims: RGB?, -- recolors: their wheels aren't the usual soft white
+	rims: RGB?, -- recolors: their wheels aren't the usual white
 }
 
 local Vehicles = {}

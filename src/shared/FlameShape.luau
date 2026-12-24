@@ -17,6 +17,7 @@ export type Lick = {
 	width: number, -- at its foot; it ends in a point
 	alpha: number, -- 0..1, how brightly it burns
 	front: boolean, -- burns in front of the ride rather than behind it
+	bare: boolean, -- no outline: it lies on the tyre, and would only dirty the white
 }
 export type Ember = { x: number, y: number, len: number, wide: number, angle: number, heat: number, alpha: number }
 -- One band of light in a lick. Stops are {how far along, value}.
@@ -186,7 +187,7 @@ FlameShape.LICKS = FlameShape.TONGUES + FlameShape.MANTLE + FlameShape.LOOSE + W
 function FlameShape.newLicks(count: number?): { Lick }
 	local out: { Lick } = {}
 	for k = 1, count or FlameShape.LICKS do
-		table.insert(out, { x = { 0, 0, 0, 0 }, y = { 0, 0, 0, 0 }, width = 0, alpha = 0, front = k % 3 ~= 0 or k > FlameShape.TONGUES })
+		table.insert(out, { x = { 0, 0, 0, 0 }, y = { 0, 0, 0, 0 }, width = 0, alpha = 0, front = k % 3 ~= 0 or k > FlameShape.TONGUES, bare = false })
 	end
 	return out
 end
@@ -221,6 +222,7 @@ function FlameShape.licks(out: { Lick }, fire: WheelFire.State, wheel: number, c
 		local cycle = math.floor(phase)
 		local age = phase - cycle
 		local h = hash(cycle, k * 5 + wheel)
+		out[count + k].bare = true
 		local span = math.rad(62 + 26 * h) -- how much of the tyre it covers
 		local from = back + side * (math.rad(200 - 120 * age) + 0.3 * h)
 		local to = from - side * span
