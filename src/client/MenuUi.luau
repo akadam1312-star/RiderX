@@ -523,7 +523,7 @@ local function layoutTop(visible: boolean)
 		local b = hudRef.gui:FindFirstChild(entry.name) :: GuiObject?
 		if b then
 			local show = has(entry.feature) and (entry.name ~= "DebugButton" or DebugUi.isAllowed())
-			b.Visible = visible and show
+			b.Visible = visible and show and not Hud.isRecording(hudRef)
 			if show then
 				Motion.moveHome(b, top + UDim2.new(0, 0, row * Hud.TOP_PITCH.Y.Scale, row * Hud.TOP_PITCH.Y.Offset))
 				row += 1
@@ -541,6 +541,7 @@ local function showGetShards()
 end
 
 local function setRideHud(visible: boolean)
+	local recording = Hud.isRecording(hudRef)
 	for _, name in RIDE_HUD do
 		local child = hudRef.gui:FindFirstChild(name)
 		if child then
@@ -548,11 +549,28 @@ local function setRideHud(visible: boolean)
 			if name == "PhaseButton" then
 				show = visible and hudRef.isTouch
 			end
+			if recording and Hud.OFF_CAMERA[name] then
+				show = false
+			end
 			(child :: GuiObject).Visible = show
+		end
+	end
+	-- These stay up beside the menu's cards.
+	for _, name in ABOVE_SHADE do
+		local child = hudRef.gui:FindFirstChild(name)
+		if child then
+			(child :: GuiObject).Visible = not (visible and recording)
 		end
 	end
 	layoutTop(visible)
 	showGetShards()
+end
+
+-- After recording mode went on or off during a ride.
+function MenuUi.refreshRideHud()
+	if not opened then
+		setRideHud(true)
+	end
 end
 
 -- Small neon diamonds that drift up behind the cards.

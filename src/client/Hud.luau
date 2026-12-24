@@ -96,6 +96,8 @@ local function formatTime(ticks: number): string
 end
 Hud.formatTime = formatTime
 
+local METER_SIZE = UDim2.fromScale(0.3, 0.034)
+local METER_HOME = UDim2.fromScale(0.5, 0.935)
 local NOTICE_HOME = UDim2.fromScale(0.5, 0.28)
 local PANEL_HOME = UDim2.fromScale(0.5, 0.5)
 
@@ -282,8 +284,8 @@ function Hud.new(isTouch: boolean): Hud
 	-- Phase meter. A see-through frame of the bar's size; PhaseBar draws in and around it.
 	local meter = Instance.new("Frame")
 	meter.Name = "PhaseMeter"
-	meter.Size = UDim2.new(0.3, 0, 0.034, 0)
-	meter.Position = UDim2.fromScale(0.5, 0.935)
+	meter.Size = METER_SIZE
+	meter.Position = METER_HOME
 	meter.AnchorPoint = Vector2.new(0.5, 0.5)
 	meter.BackgroundTransparency = 1
 	meter.Parent = gui
@@ -881,15 +883,45 @@ function Hud.setLevelName(hud: Hud, name: string)
 	end
 end
 
+-- What recording mode (client/Recording) keeps off the screen while riding.
+Hud.OFF_CAMERA = {
+	Title = true,
+	LevelName = true,
+	Timer = true,
+	Best = true,
+	PhaseLabel = true,
+	PhaseButton = true,
+	Hint = true,
+	Shards = true,
+	PlayerLevel = true,
+	XpBar = true,
+	MenuButton = true,
+	LevelsButton = true,
+	DebugButton = true,
+} :: { [string]: boolean }
+
+-- MenuUi.refreshRideHud shows and hides the pieces afterwards. The phase bar moves in from
+-- the edges of a vertical crop, clear of the captions that TikTok and Shorts put there.
+function Hud.setRecording(hud: Hud, on: boolean)
+	hud.gui:SetAttribute("Recording", on)
+	hud.meter.Size = if on then UDim2.fromScale(0.21, 0.028) else METER_SIZE
+	hud.meter.Position = if on then UDim2.fromScale(0.5, 0.77) else METER_HOME
+end
+
+function Hud.isRecording(hud: Hud): boolean
+	return hud.gui:GetAttribute("Recording") == true
+end
+
 -- Show or hide what belongs to the run itself, for an end screen that takes over the
 -- middle of the screen. The corner counters and the buttons stay.
 function Hud.setRunHud(hud: Hud, shown: boolean)
+	local recording = Hud.isRecording(hud)
 	local riding: { GuiObject } =
 		{ hud.score, hud.timer, hud.best, hud.flips, hud.popup, hud.meter, hud.meterLabel, hud.hint }
 	for _, obj in riding do
-		obj.Visible = shown
+		obj.Visible = shown and not (recording and Hud.OFF_CAMERA[obj.Name])
 	end
-	hud.phaseButton.Visible = shown and hud.isTouch
+	hud.phaseButton.Visible = shown and hud.isTouch and not recording
 end
 
 export type LevelEntry = { id: string, name: string }

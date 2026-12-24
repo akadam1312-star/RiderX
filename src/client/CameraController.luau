@@ -10,6 +10,7 @@
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Shake = require(ReplicatedStorage.Shared.Shake)
@@ -19,6 +20,9 @@ local CameraController = {}
 local DISTANCE = 80
 local LOOK_AHEAD = 16
 local HEIGHT = 5
+-- For a vertical crop from the middle of the screen (client/Recording): a little further
+-- away, so the road ahead still fits.
+local VERTICAL_ZOOM = 1.2
 local SMOOTHING = 8
 local FOV = 45
 local FOV_BOOST = 4 -- extra degrees at full phase speed
@@ -30,6 +34,7 @@ local SNAP_MAX = 8 -- degrees
 local ZOOM_OUT_RATE = 2.5 -- easing toward a wider view (per second)
 local ZOOM_IN_RATE = 1.2 -- and back to normal, slower so it doesn't snap in on landing
 
+local vertical = false
 local focus: Vector3? = nil
 local shake = Shake.new()
 local fov = FOV
@@ -55,6 +60,10 @@ function CameraController.shake(amount: number)
 		return
 	end
 	Shake.add(shake, amount)
+end
+
+function CameraController.setVertical(on: boolean)
+	vertical = on
 end
 
 -- Rush in on the bike as a run begins. Survives `snap`, which the start of a run calls.
@@ -84,6 +93,10 @@ function CameraController.update(
 	snapZoom *= math.exp(-SNAP_RATE * dt)
 	camera.FieldOfView = fov + PUNCH_FOV * punch + snapZoom
 	local wantD = wantDistance or DISTANCE
+	if vertical then
+		-- The widest views are as far as the scenery is drawn, so those stay as they are.
+		wantD = math.max(wantD, math.min(wantD * VERTICAL_ZOOM, CameraFrame.MAX_DISTANCE))
+	end
 	local rate = if wantD > distance then ZOOM_OUT_RATE else ZOOM_IN_RATE
 	local k = 1 - math.exp(-rate * dt)
 	distance += (wantD - distance) * k
