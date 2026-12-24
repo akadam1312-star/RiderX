@@ -8,7 +8,8 @@ local Theme = {
 	trackHalo = Color3.fromRGB(0, 120, 140),
 	bike = Color3.fromRGB(0, 130, 155), -- neon, really dim glow
 	outline = Color3.fromRGB(0, 230, 255), -- flip outline pops (bright on purpose)
-	wheel = Color3.fromRGB(170, 182, 182), -- soft white neon: a slight glow, below the bloom threshold
+	wheel = Color3.fromRGB(255, 255, 255), -- the white of the wheel fire (shared/FlameShape), so they are one when lit
+	ghostWheel = Color3.fromRGB(170, 182, 182),
 	spike = Color3.fromRGB(75, 45, 200),
 	-- Anything that moves gets its own colour so you can tell it apart at a glance.
 	mover = Color3.fromRGB(185, 40, 150), -- moving ground, dim magenta

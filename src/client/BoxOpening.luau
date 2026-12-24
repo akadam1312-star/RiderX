@@ -14,6 +14,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local BikeView = require("./BikeView")
+local RideModels = require("./RideModels")
 local BoxShow = require(ReplicatedStorage.Shared.BoxShow)
 local Motion = require("./Motion")
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -464,11 +465,18 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local moteWait = 0
 	local confettiLeft = 0
 
+	if won then
+		RideModels.load(won.id, true)
+	end
+	if recolor then
+		RideModels.load(recolor.recolorOf :: string, true)
+	end
 	local ride: BikeView.BikeView? = nil
 	local rideColors: { Color3 } = {}
 	-- A recolor: its paint, and where each part is from nose (0) to tail (1).
 	local newColors: { Color3 }? = nil
 	local rideAlong: { number } = {}
+	local before: BikeView.BikeView? = nil -- a smooth recolor: the same ride in its ordinary paint
 	local rideFit, rideMiddle = 1, 0
 	local rideScale, rideLight = -1, -1
 	local shards: { Part } = {}
@@ -567,16 +575,21 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 
 	local function showPrize()
 		if reward.kind == "ride" then
-			local view = BikeView.new(false, reward.id, world)
+			-- Smooth, if the models were made while the box was being opened. A recolor needs
+			-- both paints for its change of colour.
+			local base = if recolor then recolor.recolorOf else nil
+			local sweep = base ~= nil and not calm
+			local smooth = RideModels.get(reward.id) ~= nil and (not sweep or RideModels.get(base :: string) ~= nil)
+			local build: BikeView.Build = if smooth then "auto" else "blocks"
+			local view = BikeView.new(false, reward.id, world, build)
 			for i, p in view.parts do
 				rideColors[i] = p.Color
 			end
-			local base = if recolor then recolor.recolorOf else nil
-			if base and not calm then
+			if base and sweep then
 				-- The ordinary ride is built from the same parts, so its paint can be read off one.
 				newColors = rideColors
 				rideColors = {}
-				local plain = BikeView.new(false, base, world)
+				local plain = BikeView.new(false, base, world, build)
 				local back, nose = math.huge, -math.huge
 				for i, p in plain.parts do
 					rideColors[i] = p.Color
@@ -586,7 +599,11 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 				for i in plain.parts do
 					rideAlong[i] = (nose - plain.offsets[i].X) / math.max(1, nose - back)
 				end
-				BikeView.destroy(plain)
+				if smooth then
+					before = plain -- paint is part of a smooth model, so its pieces are swapped one by one
+				else
+					BikeView.destroy(plain)
+				end
 			end
 			rideFit, rideMiddle = fitRide(view)
 			ride = view
@@ -865,6 +882,9 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			if scale ~= rideScale then
 				rideScale = scale
 				BikeView.setScale(view, scale)
+				if before then
+					BikeView.setScale(before, scale)
+				end
 			end
 			if p.light ~= rideLight then
 				rideLight = p.light
@@ -873,7 +893,21 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 				end
 			end
 			local new = newColors
-			if new and burstT >= BoxShow.RECOLOR_AT then
+			local plain = before
+			if plain then
+				local done = true
+				for i, q in view.parts do
+					local turned = burstT >= BoxShow.RECOLOR_AT and BoxShow.repaint(rideAlong[i], burstT) >= 0.5
+					done = done and turned
+					q.Transparency = if turned then view.baseTransparency[i] else 1
+					plain.parts[i].Transparency = if turned then 1 else plain.baseTransparency[i]
+				end
+				if done then
+					BikeView.destroy(plain)
+					before = nil
+					newColors = nil
+				end
+			elseif new and burstT >= BoxShow.RECOLOR_AT then
 				for i, q in view.parts do
 					local mix, hot = BoxShow.repaint(rideAlong[i], burstT)
 					q.Color = rideColors[i]:Lerp(new[i], mix):Lerp(WHITE, hot)
@@ -886,10 +920,11 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 					newColors = nil
 				end
 			end
-			BikeView.placeStatic(
-				view,
-				CFrame.new(0, p.y, 0) * CFrame.Angles(0, p.yaw, 0) * CFrame.new(0, -rideMiddle * scale, 0)
-			)
+			local at = CFrame.new(0, p.y, 0) * CFrame.Angles(0, p.yaw, 0) * CFrame.new(0, -rideMiddle * scale, 0)
+			BikeView.placeStatic(view, at)
+			if before then
+				BikeView.placeStatic(before, at)
+			end
 		end
 		for i, s in shards do
 			local x, y, z, scale = BoxShow.shard(i, #shards, if calm then 5 else burstT)

@@ -26,6 +26,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local BikeView = require("./BikeView")
+local FlameView = require("./FlameView")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -539,8 +540,9 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 	end
 	shake(fx, 0.3)
 	-- Fire left burning on the ground behind you.
-	type Flame = { part: BasePart, born: number, x: number, y: number, seed: number }
+	type Flame = { plume: FlameView.Plume, born: number, x: number, y: number, seed: number }
 	local flames: { Flame } = {}
+	local spare: { FlameView.Plume } = {}
 	local lastFlameX = x0
 	local x = x0
 	local speed = 55
@@ -565,8 +567,8 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 			while x - lastFlameX > 2.2 do
 				lastFlameX += 2.2
 				local fy = groundAt(ctx.level, lastFlameX, gy)
-				local part = neon("GroundFire", Vector3.new(1.4, 1, 0.4), CFrame.new(lastFlameX, fy, 0.3), WHITE, fx.folder)
-				table.insert(flames, { part = part, born = t, x = lastFlameX, y = fy, seed = rng:NextNumber(0, 100) })
+				local plume = table.remove(spare) or FlameView.plume(fx.folder, 3, true)
+				table.insert(flames, { plume = plume, born = t, x = lastFlameX, y = fy, seed = rng:NextNumber(0, 100) })
 			end
 			if x > camX + 90 then
 				gone = true
@@ -576,15 +578,12 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 		for i = #flames, 1, -1 do
 			local fl = flames[i]
 			local age = t - fl.born
-			if age > 1.8 then
-				fl.part:Destroy()
+			local left = 1 - age / 1.8
+			local power = if left > 0 then math.min(1, age * 8) * math.sqrt(left) else 0
+			FlameView.drawPlume(fl.plume, CFrame.new(fl.x, fl.y, 0.3), 3.6 * (0.4 + 0.6 * math.max(0, left)), 1.5, t + fl.seed, power)
+			if left <= 0 then
+				table.insert(spare, fl.plume)
 				table.remove(flames, i)
-			else
-				local n = math.noise(t * 8, fl.seed)
-				local h = (1.6 + 1.4 * n) * (1 - age / 1.8)
-				fl.part.Size = Vector3.new(1.2, math.max(0.05, h), 0.4)
-				fl.part.CFrame = CFrame.new(fl.x, fl.y + h / 2, 0.3)
-				fl.part.Transparency = 0.15 + 0.85 * (age / 1.8)
 			end
 		end
 		if t > 1.2 and not fx.wonAt then
@@ -738,6 +737,7 @@ local function liftoff(fx: Player_, ctx: Context): Step
 	local lastPuff = 0
 	local starburst = false
 	local camY = ground + 8
+	local engine = FlameView.plume(fx.folder, 7, false)
 	return function(t, dt)
 		local angle = ctx.angle + (TIP - ctx.angle) * (1 - (1 - clamp01(t / 0.5)) ^ 2)
 		local pivot: CFrame
@@ -763,17 +763,14 @@ local function liftoff(fx: Player_, ctx: Context): Step
 		pivot = CFrame.new(x, y, 0) * CFrame.Angles(0, 0, angle)
 		BikeView.update(bike, x, y, angle, 0, false, dt)
 		-- Engine flame out of the tail, and puffs of smoke left behind once it's moving.
-		if t > 0.3 and t - lastPuff > 0.03 then
+		local thrust = if y > camY + 60 or starburst then 0 else clamp01((t - 0.3) / 0.25) * (if t < LAUNCH then 0.6 else 1)
+		local tail = pivot * CFrame.new(-2.1, -0.3, 0)
+		FlameView.drawPlume(engine, tail * CFrame.Angles(0, 0, math.pi / 2), if t < LAUNCH then 4.5 else 9, 2.4, t * 1.6, thrust)
+		if t > LAUNCH and t - lastPuff > 0.03 then
 			lastPuff = t
-			local tail = (pivot * CFrame.new(-2.3, -0.3, 0)).Position
-			local back = -pivot.RightVector
-			local hot = neon("Flame", Vector3.one * rng:NextNumber(1.2, 1.9), CFrame.new(tail), Color3.fromRGB(255, 200, 90), fx.folder, Enum.PartType.Ball)
-			table.insert(sparks, { part = hot, vel = back * rng:NextNumber(25, 40) + Vector3.new(0, 0, rng:NextNumber(-2, 2)), born = t, life = 0.25, drag = 4, fall = 0 })
-			if t > LAUNCH then
-				local puff = neon("Smoke", Vector3.one * rng:NextNumber(2, 3.5), CFrame.new(tail), Color3.fromRGB(70, 80, 90), fx.folder, Enum.PartType.Ball)
-				puff.Material = Enum.Material.SmoothPlastic
-				table.insert(sparks, { part = puff, vel = Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-2, 2), 0), born = t, life = 1.2, drag = 1, fall = -2 })
-			end
+			local puff = neon("Smoke", Vector3.one * rng:NextNumber(2, 3.5), CFrame.new(tail.Position), Color3.fromRGB(70, 80, 90), fx.folder, Enum.PartType.Ball)
+			puff.Material = Enum.Material.SmoothPlastic
+			table.insert(sparks, { part = puff, vel = Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-2, 2), 0), born = t, life = 1.2, drag = 1, fall = -2 })
 		end
 		stepSparks(sparks, t, dt)
 		stepWave(wave, t)
@@ -994,8 +991,6 @@ end
 -- Head on: the camera swings round to face you, you burn out, then charge straight at it
 -- and stop just short, nose down, between fire jets.
 
-local FIRE_COLORS = { Color3.fromRGB(255, 225, 130), Color3.fromRGB(255, 160, 50), Color3.fromRGB(255, 95, 30) }
-
 local function headon(fx: Player_, ctx: Context): Step
 	local bike = fx.bike
 	local x0 = ctx.x
@@ -1053,7 +1048,11 @@ local function headon(fx: Player_, ctx: Context): Step
 	ring.Transparency = 1
 
 	local sparks: { Spark } = {}
-	local lastPuff, lastStreak, lastJet = 0, 0, 0
+	local lastPuff, lastStreak = 0, 0
+	local jets: { FlameView.Plume } = {}
+	for i = 1, 4 do
+		jets[i] = FlameView.plume(fx.folder, 6, false)
+	end
 	local stopped = false
 	return function(t, dt)
 		-- The ride: settle and burn out, charge with the nose up, then stop on the front wheel.
@@ -1122,18 +1121,15 @@ local function headon(fx: Player_, ctx: Context): Step
 		end
 
 		-- Fire jets either side: a big blast as you stop, then bursts.
-		if t >= STOP and t - lastJet > 0.03 then
-			lastJet = t
+		if t >= STOP then
 			local d = t - STOP
-			local power = if d < 0.9 then 1 else 0.75 * math.max(0, math.sin((d - 0.9) * 4.5)) ^ 2
-			if power > 0.12 then
-				for side = -1, 1, 2 do
-					for k = 0, 1 do
-						local foot = Vector3.new(x0 + RUN - 1 - 3 * k, ground + 0.3, side * (4.6 + 3 * k))
-						local f: BasePart = neon("Jet", Vector3.one * rng:NextNumber(0.5, 1.1), CFrame.new(foot), FIRE_COLORS[rng:NextInteger(1, #FIRE_COLORS)], fx.folder, Enum.PartType.Ball)
-						table.insert(sparks, { part = f, vel = Vector3.new(rng:NextNumber(-1, 1), power * rng:NextNumber(16, 25), rng:NextNumber(-1.5, 1.5)), born = t, life = rng:NextNumber(0.3, 0.5), drag = 1.2, fall = -4 })
-					end
-				end
+			local power = if d < 0.9 then clamp01(d / 0.08) else 0.75 * math.max(0, math.sin((d - 0.9) * 4.5)) ^ 2
+			for i, jet in jets do
+				local side = if i % 2 == 0 then 1 else -1
+				local k = (i - 1) // 2
+				local foot = CFrame.new(x0 + RUN - 1 - 3 * k, ground + 0.1, side * (4.6 + 3 * k))
+				-- They face down the track, where the camera is.
+				FlameView.drawPlume(jet, foot * CFrame.Angles(0, math.pi / 2, 0), 4 + 5 * power, 2.2, t * 1.4 + i * 1.7, power)
 			end
 		end
 		stepSparks(sparks, t, dt)
