@@ -135,6 +135,9 @@ local function line(c: Canvas, x0: number, y0: number, x1: number, y1: number, t
 	return put(c, (x0 + x1) / 2, (y0 + y1) / 2, length + thickness * 0.8, thickness, color, alpha, thickness, math.deg(math.atan2(dy, dx)))
 end
 
+-- The same pens for other drawings (shared/LessonArt).
+BarArt.pen = { put = put, box = box, dot = dot, ring = ring, line = line }
+
 local function mix(a: Rgb, b: Rgb, t: number): Rgb
 	return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
 end

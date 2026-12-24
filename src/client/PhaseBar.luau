@@ -8,7 +8,7 @@ local BarArt = require(ReplicatedStorage.Shared.BarArt)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 
 -- A frame and what it shows now, so only what changed is written to it.
-type Cell = {
+export type Cell = {
 	frame: Frame,
 	corner: UICorner,
 	stroke: UIStroke?,
@@ -49,7 +49,7 @@ function PhaseBar.new(holder: GuiObject, skinId: string?): PhaseBar
 	}
 end
 
-local function newCell(bar: PhaseBar): Cell
+local function newCell(holder: GuiObject): Cell
 	local f = Instance.new("Frame")
 	f.Name = "Shape"
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -59,7 +59,7 @@ local function newCell(bar: PhaseBar): Cell
 	corner.Parent = f
 	-- Siblings with the same ZIndex draw in the order they were added, which is the order
 	-- the painter drew them in.
-	f.Parent = bar.holder
+	f.Parent = holder
 	return {
 		frame = f,
 		corner = corner,
@@ -176,19 +176,13 @@ local function show(cell: Cell, s: BarArt.Shape)
 	end
 end
 
--- Redraw as things are now.
-function PhaseBar.draw(bar: PhaseBar)
-	local size = bar.holder.AbsoluteSize
-	if size.X < 1 or size.Y < 1 then
-		return -- not laid out yet
-	end
-	local canvas, cells = bar.canvas, bar.cells
-	bar.state.w, bar.state.h = size.X, size.Y
-	BarArt.paint(canvas, bar.skinId, bar.state)
+-- Show a canvas of shapes inside `holder`, reusing the frames in `cells`. For anything
+-- drawn with BarArt's pens, not only the bar (the tutorial's boards).
+function PhaseBar.show(holder: GuiObject, canvas: BarArt.Canvas, cells: { Cell })
 	for i = 1, canvas.count do
 		local cell = cells[i]
 		if not cell then
-			cell = newCell(bar)
+			cell = newCell(holder)
 			cells[i] = cell
 		end
 		show(cell, canvas.shapes[i])
@@ -201,6 +195,17 @@ function PhaseBar.draw(bar: PhaseBar)
 		cell.shown = false
 		cell.frame.Visible = false
 	end
+end
+
+-- Redraw as things are now.
+function PhaseBar.draw(bar: PhaseBar)
+	local size = bar.holder.AbsoluteSize
+	if size.X < 1 or size.Y < 1 then
+		return -- not laid out yet
+	end
+	bar.state.w, bar.state.h = size.X, size.Y
+	BarArt.paint(bar.canvas, bar.skinId, bar.state)
+	PhaseBar.show(bar.holder, bar.canvas, bar.cells)
 end
 
 -- Move on by `dt` seconds and redraw. With `calm` (Reduced Motion) only the fill and its

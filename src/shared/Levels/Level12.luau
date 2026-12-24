@@ -7,7 +7,7 @@ local LevelKit = require("../LevelKit")
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 120)
-LevelKit.hint(k, -60, "BOW LOOP: hold the throttle all the way round!", "BOW LOOP: keep holding all the way round!")
+LevelKit.lesson(k, -180, -25, "loop", "BOW LOOP", "Keep holding all the way round.")
 LevelKit.shard(k, -30)
 LevelKit.bowLoop(k, 18)
 LevelKit.flat(k, 60)

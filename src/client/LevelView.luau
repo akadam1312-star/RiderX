@@ -12,6 +12,7 @@ local Theme = require("./Theme")
 local Curve = require(ReplicatedStorage.Shared.Curve)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fx = require("./Fx")
+local LessonView = require("./LessonView")
 local Scenery = require(ReplicatedStorage.Shared.Scenery)
 local Skin = require("./Skin")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -45,6 +46,7 @@ export type LevelView = {
 	rotors: { [number]: Model },
 	circles: { [number]: Model },
 	crumbles: { [number]: CrumbleView },
+	boards: { LessonView.Board }, -- the tutorial's; they move with the view, so no tile has them
 	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
 
@@ -1046,6 +1048,16 @@ local function addBuilders(view: LevelView)
 			buildBoostMark(level, bx, tile.folder)
 		end)
 	end
+	for _, c in def.cues or {} do
+		at((c.x0 + c.x1) / 2, function(tile)
+			LessonView.cue(level, c, tile.folder)
+		end)
+	end
+	for _, d in def.poses or {} do
+		at(d.x, function(tile)
+			LessonView.pose(d, tile.folder)
+		end)
+	end
 	for i, r in def.rotors or {} do
 		at(r.x, function(tile)
 			track(tile, view.rotors, i, buildRotor(r, i, tile.folder))
@@ -1098,6 +1110,16 @@ local function addBuilders(view: LevelView)
 	end
 end
 
+local function buildBoards(view: LevelView)
+	for _, b in view.boards do
+		b.part:Destroy()
+	end
+	table.clear(view.boards)
+	for _, d in view.level.def.lessons or {} do
+		table.insert(view.boards, LessonView.board(d, view.folder))
+	end
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"
@@ -1121,9 +1143,11 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		rotors = {},
 		circles = {},
 		crumbles = {},
+		boards = {},
 		banked = {},
 	}
 	addBuilders(view)
+	buildBoards(view)
 	paintBackdrop(view.backdrop, view.haze)
 	buildSky(view)
 	folder.Parent = workspace
@@ -1187,6 +1211,7 @@ function LevelView.repaint(view: LevelView)
 	paintBackdrop(view.backdrop, view.haze)
 	view.sky:Destroy()
 	buildSky(view)
+	buildBoards(view)
 end
 
 -- Build the tiles around the camera and drop the ones it has left behind.
@@ -1261,6 +1286,9 @@ function LevelView.update(
 		part.Transparency = if used then 1 else 0
 		local g = level.def.givers[i]
 		part.CFrame = CFrame.new(g.x, g.y + math.sin(t * 3 + i) * 0.3, 0) * CFrame.Angles(t * 1.7, t * 2.3, math.pi / 4)
+	end
+	for _, b in view.boards do
+		LessonView.update(b, cameraX, cameraY, t)
 	end
 	-- The sheets are large but finite; keep them in front of the camera.
 	view.backdrop.CFrame = CFrame.new(cameraX, cameraY, Scenery.BACKDROP)

@@ -8,7 +8,7 @@ local LevelKit = require("../LevelKit")
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 130)
-LevelKit.hint(k, -90, "CURVES: hold to stick to them, even upside down", "CURVES: keep holding to stick to them, even upside down")
+LevelKit.lesson(k, -190, -30, "curve", "CURVES", "Keep holding, even upside down.")
 LevelKit.shard(k, -30)
 LevelKit.bowl(k, 20, 45, 45)
 LevelKit.gap(k, 45, -8)
