@@ -24,13 +24,13 @@ export type LessonDef = {
 	x0: number,
 	x1: number,
 	title: string,
-	text: string,
-	touchTitle: string?, -- mobile wording, if different
-	touchText: string?,
+	text: string?, -- only what the picture can't say
+	touchText: string?, -- mobile wording, if different
 }
 
--- A stretch of track lit up with a word over it: do it here.
-export type CueDef = { x0: number, x1: number, text: string, touchText: string? }
+-- A stretch of track lit up with a word over it: phase here. On a phone there's no word:
+-- a hand taps the PHASE button (shared/TapGuide).
+export type CueDef = { x0: number, x1: number, text: string }
 
 -- A life-size drawing of the bike behind the track, showing how it should look there.
 -- `hold` is whether to be holding at that point.
