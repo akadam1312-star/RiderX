@@ -29,7 +29,10 @@ local function colors(): { [Ink.Tint]: Color3 }
 		warm = Theme.star,
 		edge = World.colors.outline,
 		violet = World.colors.zone:Lerp(white, 0.1),
-		deep = Theme.background:Lerp(World.colors.outline, 0.2),
+		deep = Theme.background:Lerp(World.colors.outline, 0.17),
+		belly = Theme.background:Lerp(Theme.star, 0.42),
+		ember = Color3.fromRGB(255, 122, 44),
+		eye = Color3.fromRGB(255, 46, 40),
 	}
 end
 
@@ -74,7 +77,7 @@ function Brush.new(parent: Instance): Brush
 			s.tint = tint
 			part.Color = paint[tint]
 			-- The inside of a body is dark, not lit.
-			part.Material = if tint == "deep" then Enum.Material.SmoothPlastic else Enum.Material.Neon
+			part.Material = if tint == "deep" or tint == "belly" then Enum.Material.SmoothPlastic else Enum.Material.Neon
 		end
 		local clear = 1 - math.clamp(alpha, 0, 1)
 		if math.abs(clear - s.clear) > 0.004 or clear == 0 and s.clear ~= 0 then

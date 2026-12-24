@@ -364,7 +364,7 @@ function WinPreviewView.show(rig: Rig, t: number)
 		local path = WinPreview.DRAGON
 		local head = WinPreview.dragonHead(p.dragon)
 		brush.start(WinPreview.DRAGON_X, 0) -- alone in the window: nothing else is drawn with it
-		DragonRide.draw(brush.line, path, head, now, 0, p.roar, 1, false)
+		DragonRide.draw(brush.line, path, head, now, { sway = 0, roar = p.roar, charge = 0, spark = 0 }, false)
 		if p.roar > 0 then
 			local mx, my, mz, a = DragonRide.mouth(path, head, now, 0)
 			DragonRide.fire(brush.line, mx, my, mz + 1, a, 3.5, now, p.roar, false)

@@ -2,7 +2,8 @@
 -- The Dragon Rider win animation. The road cracks open ahead of you and a giant dragon
 -- (shared/DragonRide) bursts out of it, turns over in the sky and sweeps in behind you. You
 -- hop onto its neck, it smashes through the gate, takes you round a loop and rears up over
--- its own coil, breathing fire. It stays there, rippling, until you ride on.
+-- its own coil. Power runs up it from tail to head, and it lets go a blast of fire under a
+-- sky full of lightning. It stays there, rippling and spitting flames, until you ride on.
 -- Everything is measured from where you finished: (0, 0) is the ground there.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,9 +24,11 @@ local clamp01 = WinKit.clamp01
 local rng = WinKit.rng
 
 local RISE = 0.55 -- it comes out of the road
-local FLIGHT = 3.35 -- seconds from there until it rears up
+local FLIGHT = 3.2 -- seconds from there until it rears up
+local CHARGE = 0.75 -- power runs up its body for this long...
+local BLAST = 1.5 -- ...and comes out as this much fire
 local SLABS = 16
-local ROAR_TINTS: { Ink.Tint } = { "hot", "edge", "warm" }
+local ROAR_TINTS: { Ink.Tint } = { "hot", "ember", "warm" }
 local LOW = 27 -- on a level finish: this far above the road, so it all stays under the numbers
 local BIG = 1.45 -- you grow this much on its neck, to be seen against it
 
@@ -41,6 +44,7 @@ function WinDragon.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 	local surface = path.surface
 	local hole = DragonRide.body(path, surface, 0, 0, 0, 0) -- where it comes up
 	local REARED = RISE + FLIGHT
+	local ROAR = REARED + CHARGE - 0.35
 
 	local veil = WinKit.newVeil(fx, ctx)
 	local brush = Brush.new(fx.folder)
@@ -94,8 +98,12 @@ function WinDragon.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 			head = surface * clamp01(t / RISE) ^ 3
 		end
 		local rest = Ink.smooth((t - REARED + 0.7) / 1.2)
-		local roar = clamp01((t - REARED + 0.25) / 0.25) * (0.75 + 0.25 * math.sin(t * 2.1))
-		DragonRide.draw(line, path, head, t, 0.9 * rest, roar, 1, detail)
+		local charge = clamp01((t - ROAR + CHARGE) / CHARGE)
+		-- It opens up on its way out of the road and for the gate, and for good at the end.
+		local bite = math.max(math.exp(-4 * math.abs(t - RISE - 0.25)), math.exp(-((head - path.pick - 4 * k) / (12 * k)) ^ 2))
+		local roar = math.max(0.9 * bite, clamp01((t - ROAR + 0.12) / 0.15) * (0.8 + 0.2 * math.sin(t * 2.1)))
+		local spark = math.max(clamp01(1 - (t - RISE) / 1.2) * clamp01((t - RISE) * 20), 0.35 * u, charge * clamp01(1 - (t - ROAR - 1.2) / 2))
+		DragonRide.draw(line, path, head, t, { sway = 0.9 * rest, roar = roar, charge = charge, spark = spark }, detail)
 
 		-- The road splits before it comes, and stays split.
 		local crack = clamp01(t / RISE)
@@ -106,6 +114,14 @@ function WinDragon.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 			Ink.sliver(line, hole + side * 0.3, 0.1, hole + side * reach, 0.1 + 0.25 * Ink.hash(i, 32), 2.2, 0.5 * k * cool, crack * cool, if i % 3 == 0 then "hot" else "warm", 5, side * 0.5 * Ink.hash(i, 33))
 		end
 		if t < RISE then
+			-- Two eyes open in the dark under it.
+			local e = Ink.smooth((t - 0.08) / 0.15) * (1 - clamp01((t - RISE + 0.12) / 0.12))
+			local ey = (-9 + 4 * crack ^ 2) * k
+			for side = -1, 1, 2 do
+				local x = hole + side * 2.2 * k
+				Ink.sliver(line, x - side * 1.3 * k, ey - 0.5 * k, x + side * 1.3 * k, ey + 0.6 * k, 3, 0.9 * k * e, e, "eye", 5)
+				Ink.sliver(line, x - side * 0.6 * k, ey - 0.2 * k, x + side * 0.6 * k, ey + 0.3 * k, 3.1, 0.35 * k * e, e, "hot", 3)
+			end
 			fx.shakeUntil = math.max(fx.shakeUntil, os.clock() + 0.18 * crack)
 			if t > 0.15 then
 				WinKit.spray(streaks, hole + rng:NextNumber(-4, 4) * k, 0.2, t, 1, 40 * k, 1.1, 2, 0.6, 50, { "hot", "warm" })
@@ -183,21 +199,51 @@ function WinDragon.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 		end
 		lastHead = head
 
-		-- Reared up: the roar.
-		if t >= REARED - 0.2 then
+		-- Lightning in the sky as it comes out, and as it lets go.
+		for _, at in { RISE, ROAR } do
+			local age = t - at
+			if age > 0 and age < 0.42 then
+				local beat = math.floor(age * 14)
+				for i = 1, if detail then 3 else 1 do
+					local x = hole + (Ink.hash(i, at * 10 + beat // 2) - 0.6) * 110 * k
+					Ink.bolt(line, x + 9 * k, 80 * k, x, 0, -6.5, 0.8 * k, 0.9 * (1 - age / 0.42), if i == 1 then "hot" else "edge", 14, 0.045, beat + i * 7 + math.floor(at * 10))
+				end
+			end
+		end
+
+		-- Reared up: light gathers in its mouth...
+		local mx, my, mz, a = DragonRide.mouth(path, head, t, 0.9 * rest)
+		if charge > 0 and t < ROAR then
+			local g = charge ^ 2
+			for i = 1, if detail then 16 else 8 do
+				local v = (t * 2.4 + Ink.hash(i, 81)) % 1
+				local w = Ink.hash(i, 82) * 2 * math.pi
+				local far = 15 * k * (1 - v)
+				local near = math.max(0, far - 3 * k)
+				Ink.sliver(line, mx + math.cos(w) * far, my + math.sin(w) * far, mx + math.cos(w) * near, my + math.sin(w) * near, mz + 1, 0.35 * k, g * v, if i % 2 == 0 then "warm" else "hot", 3)
+			end
+			fx.shakeUntil = math.max(fx.shakeUntil, os.clock() + 0.12 * g)
+		end
+		-- ...and out it comes.
+		if t >= ROAR then
 			if not reared then
 				reared = true
-				WinKit.shake(fx, 0.6)
+				WinKit.shake(fx, 0.9)
 				if not fx.wonAt then
 					WinKit.showWon(fx)
 				end
 			end
-			local d = t - REARED + 0.2
-			local mx, my, mz, a = DragonRide.mouth(path, head, t, 0.9 * rest)
-			-- One long blast, then shorter ones.
-			local power = if d < 1.7 then clamp01(d / 0.15) * clamp01((1.7 - d) / 0.35) else Ink.smooth(1.6 * math.sin((d - 1.7) * 1.7 - 0.9))
-			DragonRide.fire(line, mx, my, mz + 1, a, 34 * k, t, power, detail)
-			Ink.rays(line, mx, my, -5.2, 60 * k, d / 0.8, if detail then 30 else 14, 0.9 * k, ROAR_TINTS)
+			local d = t - ROAR
+			local blast = clamp01(d / 0.07) * Ink.smooth((BLAST - d) / 0.4)
+			DragonRide.blast(line, mx, my, mz + 1, a, 74 * k, 13 * k, t, blast, detail)
+			-- Then it spits flames now and again.
+			if d > BLAST then
+				DragonRide.fire(line, mx, my, mz + 1, a, 30 * k, t, Ink.smooth(1.6 * math.sin((d - BLAST) * 1.7 - 1.4)), detail)
+			end
+			if d < BLAST - 0.3 then
+				WinKit.spray(streaks, mx, my, t, if detail then 2 else 1, 90 * k, a - 0.35, a + 0.35, 0.8, 10, { "warm", "ember", "hot" })
+			end
+			Ink.rays(line, mx, my, -5.2, 66 * k, d / 0.8, if detail then 30 else 14, 0.9 * k, ROAR_TINTS)
 			-- Embers rising round it.
 			for i = 1, if detail then 24 else 10 do
 				local v = (t * (0.2 + 0.16 * Ink.hash(i, 41)) + Ink.hash(i, 42)) % 1
@@ -205,12 +251,14 @@ function WinDragon.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 				Ink.sliver(line, x, 34 * k * v, x + 0.3, 34 * k * v + 1, 6, 0.26, clamp01(d) * math.sin(math.pi * v), if i % 2 == 0 then "warm" else "edge", 2)
 			end
 		end
-		WinKit.impactFrame(fx, t, REARED - 0.2)
+		WinKit.impactFrame(fx, t, ROAR)
 		WinKit.drawStreaks(line, streaks, t, dt)
 		brush.finish()
 
-		fx.focus = Vector3.new(ctx.x + 12 * k + 6 * k * rest, ground + (if low then LOW else 17 + 8 * rest), 0)
-		fx.distance = if low then 86 else 104
+		-- Close in on its head while the power builds, then back from the blast.
+		local close = if low then 0 else charge ^ 0.7 * (1 - Ink.smooth((t - ROAR) / 0.35))
+		fx.focus = Vector3.new(ctx.x + (12 + 5 * rest) * k + 20 * close, ground + (if low then LOW else 18 + 9 * rest - 2 * close), 0)
+		fx.distance = if low then 86 else 104 + 8 * rest - 34 * close
 	end
 end
 

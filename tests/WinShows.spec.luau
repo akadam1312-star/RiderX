@@ -66,7 +66,7 @@ local rx, ry = CutStorm.slide(cuts, 6, -40)
 assert(math.abs(lx - rx) + math.abs(ly - ry) > 0.3, "the two sides of the cuts slide apart")
 
 -- The dragon, at every size it is used at.
-for _, k in { 1, 0.52, 0.17 } do
+for _, k in { 1, 0.52, 0.143 } do
 	local path = DragonRide.path(k)
 	assert(path.surface > 0 and path.pick > path.surface and path.finish > path.pick, "up, then under you, then on")
 	local px, py = DragonRide.body(path, path.pick, 0, 0, 0, 0)
@@ -97,14 +97,14 @@ for _, k in { 1, 0.52, 0.17 } do
 	assert(highest > 20 * k, "up into the sky")
 	for i = 0, 30 do
 		local full = counted(function()
-			DragonRide.draw(check, path, path.finish * i / 30, i * 0.2, i / 30, i / 30, 1, true)
-			DragonRide.fire(check, 0, 20, 5, 0.4, 34 * k, i * 0.2, i / 30, true)
+			DragonRide.draw(check, path, path.finish * i / 30, i * 0.2, { sway = i / 30, roar = i / 30, charge = i / 30, spark = 1 }, true)
+			DragonRide.blast(check, 0, 20, 5, 0.4, 74 * k, 13 * k, i * 0.2, i / 30, true)
 		end)
 		local low = counted(function()
-			DragonRide.draw(check, path, path.finish * i / 30, i * 0.2, i / 30, i / 30, 1, false)
-			DragonRide.fire(check, 0, 20, 5, 0.4, 34 * k, i * 0.2, i / 30, false)
+			DragonRide.draw(check, path, path.finish * i / 30, i * 0.2, { sway = i / 30, roar = i / 30, charge = i / 30, spark = 1 }, false)
+			DragonRide.blast(check, 0, 20, 5, 0.4, 74 * k, 13 * k, i * 0.2, i / 30, false)
 		end)
-		assert(full <= 900 and low <= 450, `dragon strokes: {full}, low graphics {low}`)
+		assert(full <= 1050 and low <= 520, `dragon strokes: {full}, low graphics {low}`)
 	end
 end
 print("  ok")

@@ -62,8 +62,8 @@ WinPreview.HOLE_X = 3.2
 WinPreview.HOLE_Y = 2.6
 -- The cuts through the bar, and the dragon's path (from DRAGON_X).
 WinPreview.CUTS = CutStorm.new(WinPreview.BAR_X, 3.2, 4.2)
-WinPreview.DRAGON = DragonRide.path(0.17)
-WinPreview.DRAGON_X = WinPreview.START_X - 1
+WinPreview.DRAGON = DragonRide.path(0.143)
+WinPreview.DRAGON_X = WinPreview.START_X - 2
 
 local W = WinPreview.WHEEL
 local FADE_OUT = 0.3 -- last part of the loop: everything eases back to the start frame

@@ -5,8 +5,9 @@
 -- just look at the numbers.
 
 -- What a stroke is painted with. hot = white-hot, warm = gold, edge = the world's outline
--- colour, violet = the anti-gravity purple, deep = the dark inside of a body.
-export type Tint = "hot" | "warm" | "edge" | "violet" | "deep"
+-- colour, violet = the anti-gravity purple, deep = the dark inside of a body, belly = its paler
+-- underside, ember = orange fire, eye = a red glow.
+export type Tint = "hot" | "warm" | "edge" | "violet" | "deep" | "belly" | "ember" | "eye"
 
 export type Line = (ax: number, ay: number, bx: number, by: number, z: number, width: number, alpha: number, tint: Tint) -> ()
 
@@ -78,6 +79,19 @@ function Ink.rays(line: Line, x: number, y: number, z: number, reach: number, u:
 			local c, s = math.cos(a), math.sin(a)
 			Ink.sliver(line, x + c * near, y + s * near, x + c * far, y + s * far, z, width * (0.5 + Ink.hash(i, 53)) * (1 - 0.7 * u), 1 - u ^ 2, tints[(i - 1) % #tints + 1], 5)
 		end
+	end
+end
+
+-- A bolt of lightning from a to b. Give it another `seed` to make it jump.
+function Ink.bolt(line: Line, ax: number, ay: number, bx: number, by: number, z: number, width: number, alpha: number, tint: Tint, count: number, jag: number, seed: number)
+	local dx, dy = bx - ax, by - ay
+	local px, py = ax, ay
+	for i = 1, count do
+		local u = i / count
+		local off = if i == count then 0 else (Ink.hash(i, seed) - 0.5) * 2 * jag
+		local qx, qy = ax + dx * u - dy * off, ay + dy * u + dx * off
+		line(px, py, qx, qy, z, width * (1 - 0.6 * u), alpha, tint)
+		px, py = qx, qy
 	end
 end
 
