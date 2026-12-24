@@ -1,6 +1,6 @@
 --!strict
--- Level 1 is the tutorial: tips along the track teach riding, flipping, landing
--- and phase. Original layout: curved kickers, a big drop, a long launch, and
+-- Level 1 is the tutorial: boards along the track teach riding, flipping,
+-- landing and phase with moving pictures (shared/LessonArt). Original layout: curved kickers, a big drop, a long launch, and
 -- three spike floors that need phase. Units are studs; x runs to the
 -- right, y is up. Curves are quadratic Beziers flattened into short segments.
 
@@ -99,7 +99,7 @@ Builder.line(p5, 2380, -72)
 local spikes: { Types.SpikeDef } = {}
 spikeRow(820, 3, 0, spikes)
 spikeRow(1540, 6, -20, spikes)
-spikeRow(2280, 3, -72, spikes)
+spikeRow(2310, 3, -72, spikes)
 
 local pieces: { Piece } = { p1, p2, p3, p4, p5 }
 
@@ -129,33 +129,103 @@ local level: Types.LevelDef = {
 	spikes = spikes,
 	shards = shards,
 	givers = {
-		{ x = 775, y = 1.5 },
-		{ x = 1510, y = -18.5 },
-		{ x = 2250, y = -70.5 },
+		{ x = 690, y = groundY(690) + 1.5 },
+		{ x = 1440, y = groundY(1440) + 1.5 },
+		{ x = 2235, y = -70.5 },
 	},
 	finishX = 2350,
 	killY = -140,
-	hints = {
-		{ x = -100, text = "Hold LEFT CLICK to ride", touchText = "Hold the screen to ride" },
-		{ x = 50, text = "Hold to speed up, let go to slow down. Feel the hills!" },
-		{ x = 200, text = "In the air, keep holding to flip. Let go to stop spinning." },
-		{ x = 350, text = "Land with both wheels lined up with the slope, or you crash" },
-		{ x = 620, text = "Grab the [giver] block to fill your PHASE meter" },
+	-- One thing at a time, shown before it's needed and for as long as it matters. Keep the
+	-- words few: the bike covers 90 studs a second.
+	lessons = {
 		{
-			x = 780,
-			text = "Press SPACE to phase: you pass through spikes AND get a burst of speed",
-			touchText = "Tap PHASE: you pass through spikes AND get a burst of speed",
+			picture = "go",
+			x0 = -100,
+			x1 = 119,
+			title = "HOLD TO RIDE",
+			text = "Hold left click. Let go to slow down.",
+			touchText = "Hold the screen. Let go to slow down.",
 		},
-		{ x = 860, text = "Feel that speed? Carry it up the big ramp and try a double flip" },
-		{ x = 1140, text = "Keep landing clean to build your flip chain" },
 		{
-			x = 1420,
-			text = "Grab the block and phase again. You need the speed for what comes next",
-			touchText = "Grab the block and tap PHASE again. You need the speed for what comes next",
+			picture = "flip",
+			x0 = 175,
+			x1 = 439,
+			title = "HOLD IN THE AIR TO FLIP",
+			text = "Let go before you land.",
 		},
-		{ x = 1590, text = "Phasing = speed. Phase before big jumps. The meter also fills as you ride." },
-		{ x = 1810, text = "Last big launch. Watch the ground and line up your landing!" },
-		{ x = 2210, text = "Phase through the last spikes to finish" },
+		{
+			picture = "land",
+			x0 = 495,
+			x1 = 584,
+			title = "LAND ON BOTH WHEELS",
+			text = "Any other way and you crash.",
+		},
+		{
+			picture = "phase",
+			x0 = 640,
+			x1 = 844,
+			title = "SPIKES! PRESS SPACE",
+			touchTitle = "SPIKES! TAP PHASE",
+			text = "Phase takes you right through them.",
+		},
+		{
+			picture = "fast",
+			x0 = 900,
+			x1 = 1184,
+			title = "PHASE MAKES YOU FAST",
+			text = "Fast means a bigger jump. Try 2 flips!",
+		},
+		{
+			picture = "block",
+			x0 = 1240,
+			x1 = 1384,
+			title = "FILL THE PHASE BAR",
+			text = "Riding fills it. [Giver] blocks fill it at once.",
+		},
+		{
+			picture = "phase",
+			x0 = 1440,
+			x1 = 1584,
+			title = "SPIKES! PRESS SPACE",
+			touchTitle = "SPIKES! TAP PHASE",
+			text = "It only works when the bar is full.",
+		},
+		{
+			picture = "points",
+			x0 = 1640,
+			x1 = 2004,
+			title = "FLIPS SCORE POINTS",
+			text = "Land flat and they count double.",
+		},
+		{
+			picture = "finish",
+			x0 = 2060,
+			x1 = 2400,
+			title = "LAST SPIKES! PRESS SPACE",
+			touchTitle = "LAST SPIKES! TAP PHASE",
+			text = "The finish is right behind them.",
+		},
+	},
+	-- Phasing anywhere on these gets you through the spikes after them (tests/Tutorial.spec).
+	cues = {
+		{ x0 = 700, x1 = 795, text = "PRESS SPACE", touchText = "TAP PHASE" },
+		{ x0 = 1450, x1 = 1520, text = "PRESS SPACE", touchText = "TAP PHASE" },
+		{ x0 = 2240, x1 = 2290, text = "PRESS SPACE", touchText = "TAP PHASE" },
+	},
+	-- The first jump, flat out with one flip, as tests/Tutorial.spec rides it.
+	poses = {
+		{ x = 347.5, y = 14.3, angle = 0.66, hold = true, text = "HOLD" },
+		{ x = 360.1, y = 20.1, angle = 1.97, hold = true },
+		{ x = 372.8, y = 23.6, angle = 3.64, hold = true },
+		{ x = 385.5, y = 24.9, angle = 5.3, hold = true },
+		{ x = 401.3, y = 23.4, angle = 6.28, hold = false, text = "LET GO" },
+		{ x = 423.4, y = 15.6, angle = 6.28, hold = false },
+	},
+	crashTips = {
+		["Bad landing"] = { text = "Let go of the click in the air, so you come down on both wheels", touchText = "Take your finger off in the air, so you come down on both wheels" },
+		Spiked = { text = "Press SPACE on the glowing track before the spikes", touchText = "Tap PHASE on the glowing track before the spikes" },
+		["Hit the edge"] = { text = "Too slow! Hold all the way up the ramp" },
+		Fell = { text = "Too slow! Hold all the way up the ramp" },
 	},
 }
 

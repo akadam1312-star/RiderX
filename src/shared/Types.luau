@@ -16,6 +16,26 @@ export type HintDef = {
 	touchText: string?, -- mobile wording, if different
 }
 
+-- A tutorial board: a moving picture (shared/LessonArt) with a few words, standing behind
+-- the track. It waits ahead, rides along above the bike while the bike is between x0 and
+-- x1, then stays behind. Leave 56 studs between one board's x1 and the next one's x0.
+export type LessonDef = {
+	picture: string,
+	x0: number,
+	x1: number,
+	title: string,
+	text: string,
+	touchTitle: string?, -- mobile wording, if different
+	touchText: string?,
+}
+
+-- A stretch of track lit up with a word over it: do it here.
+export type CueDef = { x0: number, x1: number, text: string, touchText: string? }
+
+-- A life-size drawing of the bike behind the track, showing how it should look there.
+-- `hold` is whether to be holding at that point.
+export type PoseDef = { x: number, y: number, angle: number, hold: boolean, text: string? }
+
 -- Sinusoidal back-and-forth: offset = (dx, dy) * sin(2*pi*(t / period + phase)).
 export type Motion = {
 	dx: number,
@@ -140,7 +160,13 @@ export type LevelDef = {
 	-- Falling this far below the last ground touched ends the run (for courses with no
 	-- fixed floor, like infinite mode).
 	fallDepth: number?,
-	hints: { HintDef }?, -- tutorial tips along the track
+	hints: { HintDef }?, -- tips along the track
+	-- Teaching aids, for the tutorial. Drawn by client/LessonView; they don't touch the ride.
+	lessons: { LessonDef }?,
+	cues: { CueDef }?,
+	poses: { PoseDef }?,
+	-- What to do better, by crash reason. Shown instead of the reason.
+	crashTips: { [string]: { text: string, touchText: string? } }?,
 	-- Phase-jump marks: x positions where phasing on the run-up is how you clear the
 	-- jump ahead. Drawn as chevrons on the track.
 	boosts: { number }?,

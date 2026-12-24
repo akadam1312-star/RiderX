@@ -14,6 +14,7 @@ export type Kit = {
 	spikes: { Types.SpikeDef },
 	givers: { Types.Vec2 },
 	hints: { Types.HintDef },
+	lessons: { Types.LessonDef },
 	movers: { Types.MoverDef },
 	boosts: { number },
 	shards: { Types.Vec2 },
@@ -43,6 +44,7 @@ function LevelKit.new(x: number, y: number): Kit
 		spikes = {},
 		givers = {},
 		hints = {},
+		lessons = {},
 		movers = {},
 		boosts = {},
 		shards = {},
@@ -134,6 +136,13 @@ end
 
 function LevelKit.hint(k: Kit, offset: number, text: string, touchText: string?)
 	table.insert(k.hints, { x = k.x + offset, text = text, touchText = touchText })
+end
+
+-- A board with a moving picture (shared/LessonArt) for something new, riding along from
+-- `from` to `to` (both from the cursor). End it 35 studs before the thing itself, so the
+-- board isn't behind it. It replaces a hint: don't use both at once.
+function LevelKit.lesson(k: Kit, from: number, to: number, picture: string, title: string, text: string, touchText: string?)
+	table.insert(k.lessons, { picture = picture, x0 = k.x + from, x1 = k.x + to, title = title, text = text, touchText = touchText })
 end
 
 -- Moving ground: a flat platform `len` long, `offset` ahead of the cursor at height dy,
@@ -691,6 +700,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		finishX = k.x + finishOffset,
 		killY = -math.huge,
 		hints = if #k.hints > 0 then k.hints else nil,
+		lessons = if #k.lessons > 0 then k.lessons else nil,
 		movers = if #k.movers > 0 then k.movers else nil,
 		obstacles = if #k.obstacles > 0 then k.obstacles else nil,
 		boosts = if #k.boosts > 0 then k.boosts else nil,

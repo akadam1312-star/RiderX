@@ -385,6 +385,11 @@ local function crashLine(reason: string?): string?
 			end
 		end
 	end
+	-- The tutorial says what to do better; that matters more than anything else here.
+	local help = if reason and level.def.crashTips then level.def.crashTips[reason] else nil
+	if help then
+		return if UserInputService.TouchEnabled and help.touchText then help.touchText else help.text
+	end
 	if lost == 0 then
 		return reason
 	end
