@@ -41,6 +41,7 @@ local WinFx = require("./WinFx")
 local BoxOpening = require("./BoxOpening")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local RaceView = require("./RaceView")
+local Recording = require("./Recording")
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
 local AchievementsUi = require("./AchievementsUi")
 local Challenges = require(ReplicatedStorage.Shared.Challenges)
@@ -722,7 +723,7 @@ local function onProfile(data: unknown)
 		Music.applySaved(d.settings)
 		Graphics.applySaved(d.settings)
 	end
-	Hud.setSkin(hud, view.equippedSkin)
+	Hud.setSkin(hud, Recording.skin() or view.equippedSkin)
 	Hud.setShards(hud, view.shards)
 	Hud.setXp(hud, view.xp)
 	Hud.setLevelStars(hud, view.stars)
@@ -745,7 +746,7 @@ local function onProfile(data: unknown)
 	if lv then
 		lv.banked = view.collected[levelId] or {}
 	end
-	setVehicle(view.equipped)
+	setVehicle(Recording.ride() or view.equipped)
 end
 
 local function onNotice(text: unknown)
@@ -904,7 +905,7 @@ local function onRender(dt: number)
 		if g then
 			gx, gy, ga = Ghost.poseAt(g, s.tick + alpha)
 		end
-		if gx and not WinFx.isPlaying() then
+		if gx and not WinFx.isPlaying() and not Recording.isOn() then
 			BikeView.setVisible(ghostBike, true)
 			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
 		else
@@ -1087,6 +1088,17 @@ function RunController.start()
 		menu = openMenu,
 		daily = playFromMenu,
 		dailyStars = dailyStars,
+	})
+
+	Recording.start(hud, {
+		setVehicle = setVehicle,
+		restore = function()
+			local prof = profile
+			if prof then
+				Hud.setSkin(hud, prof.equippedSkin)
+				setVehicle(prof.equipped)
+			end
+		end,
 	})
 
 	openMenu()

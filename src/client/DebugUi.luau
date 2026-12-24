@@ -194,7 +194,9 @@ function DebugUi.setAllowed(allowed: boolean)
 	local menuOpen = button and button.Parent and button.Parent:FindFirstChild("MainMenu")
 	if button then
 		-- Stays hidden under the main menu; closing the menu shows it.
-		button.Visible = allowed and not (menuOpen and menuOpen:GetAttribute("Open") == true)
+		local gui = button.Parent
+		local recording = gui ~= nil and gui:GetAttribute("Recording") == true
+		button.Visible = allowed and not recording and not (menuOpen and menuOpen:GetAttribute("Open") == true)
 	end
 end
 
