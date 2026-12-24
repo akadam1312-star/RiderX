@@ -6,6 +6,7 @@
 -- likely the hard ones are. No timer: you score flip points plus distance.
 
 local Config = require("./Config")
+local InfiniteHard = require("./InfiniteHard")
 local LevelKit = require("./LevelKit")
 local Track = require("./Track")
 local Types = require("./Types")
@@ -14,11 +15,15 @@ type Kit = LevelKit.Kit
 
 export type Chunk = {
 	name: string,
-	tier: number, -- 1 easy (levels 1-3) .. 3 hard (levels 7-10), 4 infinite-only
+	tier: number, -- 1 easy (levels 1-3) .. 3 hard (levels 7-10), 4 infinite-only,
+	-- 5 levels 21-30, 6 the hardest daily levels (both in InfiniteHard)
 	drops: boolean?, -- ends far lower than it starts; skipped when the course is already low
 	-- Needs normal speed going in (moving platforms, bridges, peaks): never placed right
 	-- after a phase section, where you can still be going at phase speed.
 	fussy: boolean?,
+	-- Has a phase block, but ends so long after it that you're back at normal speed: a
+	-- fussy section can follow.
+	settled: boolean?,
 	build: (Kit) -> (),
 }
 
@@ -296,7 +301,7 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 50)
 		end,
 	},
-	-- Tier 4: harder sections that only show up in infinite.
+	-- Harder sections that only show up in infinite.
 	{
 		name = "bar pair",
 		tier = 4,
@@ -311,7 +316,7 @@ Infinite.CHUNKS = {
 	},
 	{
 		name = "orbit pair",
-		tier = 4,
+		tier = 3,
 		fussy = true,
 		build = function(k)
 			-- Two orbiters turning opposite ways; the block is there if the timing is off.
@@ -381,7 +386,7 @@ Infinite.CHUNKS = {
 	},
 	{
 		name = "saw row",
-		tier = 4,
+		tier = 3,
 		build = function(k)
 			LevelKit.flat(k, 40)
 			LevelKit.giver(k, 10)
@@ -566,7 +571,7 @@ Infinite.CHUNKS = {
 	},
 	{
 		name = "big bow",
-		tier = 4,
+		tier = 3,
 		build = function(k)
 			LevelKit.flat(k, 60)
 			LevelKit.bowLoop(k, 21)
@@ -627,7 +632,7 @@ Infinite.CHUNKS = {
 	},
 	{
 		name = "overhang drop",
-		tier = 4,
+		tier = 3,
 		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 90)
@@ -691,7 +696,7 @@ Infinite.CHUNKS = {
 	},
 	{
 		name = "split, low shut",
-		tier = 4,
+		tier = 3,
 		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 80)
@@ -701,7 +706,7 @@ Infinite.CHUNKS = {
 	},
 	{
 		name = "well",
-		tier = 4,
+		tier = 3,
 		drops = true,
 		fussy = true,
 		build = function(k)
@@ -712,7 +717,7 @@ Infinite.CHUNKS = {
 	},
 	{
 		name = "pillar",
-		tier = 4,
+		tier = 3,
 		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 90)
@@ -752,6 +757,10 @@ Infinite.CHUNKS = {
 	},
 } :: { Chunk }
 
+for _, c in InfiniteHard do
+	table.insert(Infinite.CHUNKS, c)
+end
+
 -- Tiny deterministic RNG (same numbers on client and server, no Roblox Random needed).
 local function rng(seed: number): () -> number
 	local state = math.floor(seed) % 2147483647
@@ -764,21 +773,42 @@ local function rng(seed: number): () -> number
 	end
 end
 
--- How hard the course is around section `i` (used for fixed-length test courses):
--- 1 at the start, approaching 4.2.
-function Infinite.difficulty(i: number): number
-	return 1 + 3.2 * (1 - math.exp(-i / 30))
+-- How hard a section you reach on so many points is: the tier it is most likely to come
+-- from. Straight lines between these. 70 is levels 21-30, 150 the hardest daily levels.
+Infinite.CURVE = {
+	{ score = 0, d = 1 },
+	{ score = 20, d = 2.4 },
+	{ score = 45, d = 3.8 },
+	{ score = 70, d = 5 },
+	{ score = 110, d = 5.5 },
+	{ score = 150, d = 6.2 },
+}
+
+function Infinite.difficultyForScore(score: number): number
+	local from = Infinite.CURVE[1]
+	for _, to in Infinite.CURVE do
+		if score < to.score then
+			return from.d + (to.d - from.d) * math.max(0, score - from.score) / (to.score - from.score)
+		end
+		from = to
+	end
+	return from.d
 end
 
--- How hard the next sections are for a player on `score` points: 1 at the start,
--- about 3.4 at 50 and 4 (almost all of the hardest sections) by 100.
-function Infinite.difficultyForScore(score: number): number
+-- Fixed-length test courses: section `i` is as hard as one you reach on 2 points a section.
+function Infinite.difficulty(i: number): number
+	return Infinite.difficultyForScore(i * 2)
+end
+
+-- How many shards sections hand out goes by a curve of its own, so making the course
+-- harder doesn't change what a run pays.
+local function shardRichness(score: number): number
 	return 1 + 3.2 * (1 - math.exp(-math.max(0, score) / 38))
 end
 
 local function weight(chunk: Chunk, d: number): number
 	local off = chunk.tier - d
-	return math.exp(-off * off / 0.7)
+	return math.exp(-off * off / 0.45)
 end
 
 export type Placed = { x: number, name: string, points: number }
@@ -797,18 +827,19 @@ export type Generator = {
 	pages: { number }, -- x where each page starts
 }
 
--- Shards placed before a section at difficulty d: none at first, up to 4 when hard.
-local function shardCount(rand: () -> number, d: number): number
-	local n = (d - 1) * 1.3 + rand() * 0.8 - 0.3
+-- Shards placed before a section, for a rider on `score`: none at first, up to 4 later.
+local function shardCount(rand: () -> number, score: number): number
+	local n = (shardRichness(score) - 1) * 1.3 + rand() * 0.8 - 0.3
 	return math.clamp(math.floor(n), 0, 4)
 end
 
--- Getting past a section is worth 2 (easy) up to 5 (the hardest).
+-- Getting past a section is worth 2 (easy) up to 7 (the hardest).
 function Infinite.sectionPoints(chunk: Chunk): number
 	return chunk.tier + 1
 end
 
-local function addSection(gen: Generator, d: number)
+-- `d`: how hard, `score`: what the shards go by.
+local function addSection(gen: Generator, d: number, score: number)
 	local k = gen.kit
 	local rand = gen.rand
 	-- Between sections: a slope back toward height 0 so the course doesn't wander off
@@ -818,7 +849,7 @@ local function addSection(gen: Generator, d: number)
 		LevelKit.flat(k, 30)
 		LevelKit.hill(k, 140, math.clamp(-k.y * 0.7, -50, 40))
 	end
-	local shards = shardCount(rand, d)
+	local shards = shardCount(rand, score)
 	local runOut = math.max(gen.runOut, 10 + shards * 8)
 	LevelKit.flat(k, runOut)
 	for i = 1, shards do
@@ -848,7 +879,7 @@ local function addSection(gen: Generator, d: number)
 	local giversBefore = #k.givers
 	chosen.build(k)
 	gen.last = chosen
-	gen.afterPhase = #k.givers > giversBefore
+	gen.afterPhase = #k.givers > giversBefore and not chosen.settled
 	gen.runOut = if gen.afterPhase then 120 else 30
 end
 
@@ -895,12 +926,19 @@ function Infinite.newGenerator(seed: number): Generator
 	}
 end
 
--- Append one page of sections, as hard as `score` calls for.
+-- Append one page of sections for a rider on `score` who is just starting the page before
+-- it. By the time they reach a new section they've scored everything in between, so each
+-- one is as hard as that later score calls for (flips on the way come on top).
 function Infinite.addPage(gen: Generator, score: number)
+	local layout = gen.layout
+	local expected = score
+	for i = math.max(1, #layout - Infinite.PAGE_SECTIONS + 1), #layout do
+		expected += layout[i].points
+	end
 	table.insert(gen.pages, gen.kit.x)
-	local d = Infinite.difficultyForScore(score)
 	for _ = 1, Infinite.PAGE_SECTIONS do
-		addSection(gen, d)
+		addSection(gen, Infinite.difficultyForScore(expected), score)
+		expected += layout[#layout].points
 	end
 end
 
@@ -933,7 +971,8 @@ end
 function Infinite.generate(seed: number, sections: number?, skip: number?): (Types.LevelDef, { Placed })
 	local gen = Infinite.newGenerator(seed)
 	for i = 1, sections or 120 do
-		addSection(gen, Infinite.difficulty(i - 1 + (skip or 0)))
+		local at = i - 1 + (skip or 0)
+		addSection(gen, Infinite.difficulty(at), at * 2)
 	end
 	LevelKit.flat(gen.kit, 260)
 	gen.def.finishX = gen.kit.x - 80
