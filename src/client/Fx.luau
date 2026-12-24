@@ -462,15 +462,21 @@ function Fx.crumble(x0: number, y0: number, x1: number, y1: number)
 end
 
 -- Phase kicks in: a ring stands up behind the ride and a jet of streaks blasts backwards.
-function Fx.phaseStart(x: number, y: number, vx: number, hit: Impact.Recipe)
+-- `color` is for rides with a phase of their own.
+function Fx.phaseStart(x: number, y: number, vx: number, hit: Impact.Recipe, color: Color3?)
+	local tint = "cyan"
+	if color then
+		TINTS.spirit = color
+		tint = "spirit"
+	end
 	local back = if vx >= 0 then math.pi else 0
 	burn(x, y, vx, 0, 9, 0.3)
 	lift(hit.flash)
 	lightEdges(World.colors.outline, 0.7)
-	Rings.burst(ringPool, x, y, { to = hit.ring, tint = "cyan", vx = vx * CARRY, width = 0.75, lean = back, life = 0.45, transparency = 0.1 })
+	Rings.burst(ringPool, x, y, { to = hit.ring, tint = tint, vx = vx * CARRY, width = 0.75, lean = back, life = 0.45, transparency = 0.1 })
 	Sparks.burst(pool, x, y, {
 		count = hit.sparks,
-		tint = "cyan",
+		tint = tint,
 		speed = 60,
 		angle = back,
 		spread = 0.4,

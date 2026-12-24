@@ -2,7 +2,8 @@
 -- The bike's look: a cyan neon frame and rider on two ring wheels.
 -- Also owns the bike's effects: subtle cyan flip outlines, a white outline burst on a
 -- perfect landing, white flames round the wheels at 3+ flips in a chain (the wheels
--- themselves keep their dim glow), phase shimmer and the crash break-apart.
+-- themselves keep their dim glow), phase shimmer (mythics turn into a
+-- spirit instead, shared/PhaseSpirit) and the crash break-apart.
 -- Used for both the player and the ghost.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +14,7 @@ local Theme = require("./Theme")
 local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Outline = require(ReplicatedStorage.Shared.Outline)
+local PhaseSpirit = require(ReplicatedStorage.Shared.PhaseSpirit)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
 local World = require("./World")
@@ -98,6 +100,12 @@ export type BikeView = {
 	scale: number, -- drawn size (win animations grow the ride); physics never sees it
 	baseSizes: { Vector3 },
 	headParts: { [number]: HeadPart },
+	spirit: PhaseSpirit.State?, -- mythic rides: what they turn into while phasing
+	spiritParts: { BasePart }, -- its strokes, made on the first phase
+	spiritColors: { [PhaseSpirit.Tint]: Color3 },
+	spiritShown: boolean,
+	veil: number, -- 0..1: how far a mythic's body has faded into its spirit
+	glowing: { [number]: boolean }, -- the parts that stay lit when it does
 	outlineZ: number, -- flip outlines float just in front of the ride
 	head: HeadWobble.State,
 	lastY: number,
@@ -116,6 +124,14 @@ local ECHO_COUNT = 4 -- phase afterimages alive at once
 local ECHO_EVERY = 0.06 -- seconds between afterimages
 local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
 local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
+-- A mythic's body fades into the dark while its eyes, gills or horns stay lit, with a soft
+-- band of light running back along it: smooth, where other rides flicker.
+local SPIRIT_LINE = 0.55 -- how far the spirit's outline is from the paint towards white
+local VEIL = 0.72 -- how see-through the body gets
+local VEIL_IN = 7 -- per second
+local VEIL_OUT = 14 -- back to solid quickly: you can crash again
+local VEIL_BAND = 1.5 -- studs, half the width of the band of light
+local VEIL_SPEED = 13 -- studs a second
 local DIP_STIFF = 420 -- suspension: down and back up in about a sixth of a second
 local DIP_DAMP = 20
 local DIP_MAX = 0.24 -- studs; the belly rides 0.3 off the ground
@@ -210,6 +226,12 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		glowFlash = 0,
 		outlineParts = {},
 		outlineEdges = nil,
+		spirit = if spec.spirit and not isGhost then PhaseSpirit.new(spec.spirit) else nil,
+		spiritParts = {},
+		spiritColors = {},
+		spiritShown = false,
+		veil = 0,
+		glowing = {},
 		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
 		wheelParts = {},
 		wheelAxles = {},
@@ -280,6 +302,14 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 		shadeAccent = accent(BLACK, 0.3),
 		tail = TAIL,
 		glow = accent(BLACK, 0.35),
+	}
+
+	-- A spirit takes its colours from its ride, so a repainted ride has one to match.
+	view.spiritColors = {
+		line = rgb(spec.body):Lerp(WHITE, SPIRIT_LINE):Lerp(rgb(spec.accent), 0.08),
+		fine = rgb(spec.body):Lerp(WHITE, SPIRIT_LINE * 0.7),
+		fill = rgb(spec.body):Lerp(WHITE, SPIRIT_LINE * 0.3),
+		accent = colors.accent,
 	}
 
 	local wide = spec.wide or 1
@@ -364,6 +394,11 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 			local head: HeadPart = { neck = Vector2.new(neck[1], neck[2]), room = shape.room }
 			for j = firstPart, #view.parts do
 				view.headParts[j] = head
+			end
+		end
+		if shape.c == "accent" or shape.c == "light" or shape.c == "tail" then
+			for j = firstPart, #view.parts do
+				view.glowing[j] = true
 			end
 		end
 		if shape.c == "glass" then
@@ -701,6 +736,67 @@ function BikeView.steadyGlow(view: BikeView, flash: number)
 	end
 end
 
+-- The mythic version of setPhasing, plus the spirit itself.
+local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number, y: number, phasing: boolean, dt: number)
+	PhaseSpirit.step(spirit, x, y, phasing, dt)
+	if spirit.shown then
+		if #view.spiritParts == 0 then
+			for _, st in spirit.strokes do
+				local p = newPart(view.model, "Spirit", Vector3.new(0.1, 0.1, 0.05), view.spiritColors[st.tint])
+				p.Transparency = 1
+				table.insert(view.spiritParts, p)
+			end
+		end
+		local low = Graphics.isLow()
+		for i, st in spirit.strokes do
+			local p = view.spiritParts[i]
+			if st.alpha > 0 and not (low and st.detail) then
+				p.Size = Vector3.new(st.len, st.width, 0.05)
+				p.CFrame = CFrame.new(st.x, st.y, st.z) * CFrame.Angles(0, 0, st.angle)
+				p.Transparency = 1 - st.alpha
+			elseif p.Transparency < 1 then
+				p.Transparency = 1
+			end
+		end
+	elseif view.spiritShown then
+		for _, p in view.spiritParts do
+			p.Transparency = 1
+		end
+	end
+	view.spiritShown = spirit.shown
+
+	local before = view.veil
+	view.veil += ((if phasing then 1 else 0) - before) * (1 - math.exp(-(if phasing then VEIL_IN else VEIL_OUT) * dt))
+	if not phasing and view.veil < 0.02 then
+		view.veil = 0
+	end
+	if view.veil == 0 and before == 0 then
+		return
+	end
+	local span = 8 + 4 * VEIL_BAND
+	local band = span / 2 - (spirit.time * VEIL_SPEED) % span
+	for i, p in view.parts do
+		local fade = 0
+		if i <= view.bodyParts and not view.glowing[i] then
+			local near = math.max(0, 1 - math.abs(view.offsets[i].X - band) / VEIL_BAND)
+			fade = VEIL * view.veil * (1 - 0.45 * near * near * (3 - 2 * near))
+		end
+		p.Transparency = math.max(fade, view.baseTransparency[i])
+	end
+end
+
+local function hideSpirit(view: BikeView)
+	local spirit = view.spirit
+	if spirit then
+		PhaseSpirit.reset(spirit)
+	end
+	view.veil = 0
+	view.spiritShown = false
+	for _, p in view.spiritParts do
+		p.Transparency = 1
+	end
+end
+
 local function setPhasing(view: BikeView, phasing: boolean)
 	if view.isGhost then
 		return
@@ -937,6 +1033,7 @@ function BikeView.explode(view: BikeView)
 	setFlames(view, false)
 	hideTrail(view)
 	hideEchoes(view)
+	hideSpirit(view)
 end
 
 function BikeView.reset(view: BikeView)
@@ -951,6 +1048,7 @@ function BikeView.reset(view: BikeView)
 	end
 	table.clear(view.shells)
 	hideEchoes(view)
+	hideSpirit(view)
 	setFlames(view, false)
 	hideTrail(view)
 	setPhasing(view, false)
@@ -1066,11 +1164,21 @@ function BikeView.update(
 	setFlames(view, chain >= Config.Score.flameChain)
 	updateFire(view, pivot, dt)
 	updateFlames(view, pivot)
-	setPhasing(view, phasing)
-	if not view.isGhost then
-		updateEchoes(view, phasing and not Graphics.isLow())
+	local spirit = view.spirit
+	if spirit then
+		updateSpirit(view, spirit, x, y, phasing, dt)
+	else
+		setPhasing(view, phasing)
+		if not view.isGhost then
+			updateEchoes(view, phasing and not Graphics.isLow())
+		end
 	end
 	updateShells(view)
+end
+
+-- The colour a mythic's phase kicks in with; nil for other rides.
+function BikeView.phaseColor(view: BikeView): Color3?
+	return if view.spirit then view.spiritColors.accent else nil
 end
 
 -- Draw the ride `s` times its size (cosmetic only).
