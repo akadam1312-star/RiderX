@@ -929,7 +929,7 @@ local function onRender(dt: number)
 		elseif isInfinite() then "infinite"
 		elseif dailyTier then (if dailyTier == "hard" then "dailyHard" else "dailyEasy")
 		else MusicMix.levelMode(levelNumber)
-	Music.update(dt, musicMode, s)
+	Music.update(dt, musicMode, s, Sfx.musicShare())
 	local prof = profile
 	local gen = infiniteGen
 	local infScore: number? = nil
