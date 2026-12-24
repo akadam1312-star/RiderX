@@ -37,6 +37,7 @@ export type Pose = {
 	thrust: number, -- rocket flame out of the back of the ride, 0..1
 	front: number, -- where it's seen from: 0 = the side, 1 = dead ahead of the ride
 	jets: number, -- fire jets either side of the ride, 0..1
+	zoom: number, -- how close the camera is on the ride, 0..1
 	cuts: number, -- the storm of cuts through the bar (WinPreview.CUTS), 0 = none .. 1 = all of them
 	dragon: number, -- how far along its path the dragon's head is (WinPreview.DRAGON), 0 = not there .. 1
 	roar: number, -- the fire it breathes, 0..1
@@ -115,6 +116,7 @@ local function rest(): Pose
 		thrust = 0,
 		front = 0,
 		jets = 0,
+		zoom = 0,
 		cuts = 0,
 		dragon = 0,
 		roar = 0,
@@ -158,6 +160,7 @@ local function towardsRest(p: Pose, u: number): Pose
 		thrust = lerp(p.thrust, 0, u),
 		front = lerp(p.front, 0, u),
 		jets = lerp(p.jets, 0, u),
+		zoom = lerp(p.zoom, 0, u),
 		-- By now the cuts have gone, and the dragon goes with its rider.
 		cuts = 0,
 		dragon = 0,
@@ -433,10 +436,11 @@ local function headon(t: number): Pose
 	return p
 end
 
--- Roll back, vanish, a storm of cuts, park past the bar... and then it blows up.
+-- Roll back, vanish, a storm of cuts, park past the bar, a close look at you... and then
+-- it blows up.
 local function cuts(t: number): Pose
 	local p = rest()
-	local go, back, blow = 0.45, 1.45, 2.05
+	local go, back, blow = 0.45, 1.3, 2.25
 	if t < go then
 		p.x = WinPreview.START_X - 3.5 * smooth(t / 0.35)
 	elseif t < back then
@@ -446,13 +450,14 @@ local function cuts(t: number): Pose
 		p.x = 5.2 + 0.8 * (1 - math.exp(-6 * (t - back)))
 	end
 	p.cuts = clamp01((t - go) / (back - go))
+	p.zoom = smooth((t - back) / 0.25) * (1 - smooth((t - blow + 0.3) / 0.25))
 	if t >= blow then
 		local d = t - blow
 		p.barBreak = clamp01(d / 0.6) ^ 0.5
 		p.barFade = clamp01((d - 0.3) / 0.4)
 	end
 	p.flash = 0.8 * pulse(t, blow, 0.2)
-	p.won = smooth((t - 2.2) / 0.3)
+	p.won = smooth((t - 2.4) / 0.3)
 	return p
 end
 

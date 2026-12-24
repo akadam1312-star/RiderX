@@ -24,7 +24,7 @@
 --                 standing across the road behind you
 --   cuts          time stops, you flash through the gate again and again leaving cuts of
 --                 light, park with your back to it, and it slides apart and blows up
---                 (client/WinCuts)
+--                 (client/WinCuts, black, white and red until it blows: client/WinInk)
 --   dragon        a giant dragon bursts out of the road, scoops you up and takes you
 --                 through a loop on its neck, then roars fire (client/WinDragon)
 
@@ -953,6 +953,9 @@ function WinFx.stop()
 	for _, sign in fx.hiddenSigns do
 		sign.Enabled = true
 	end
+	if fx.undo then
+		fx.undo()
+	end
 	fx.folder:Destroy()
 	fx.gui:Destroy()
 	BikeView.setScale(fx.bike, 1)
@@ -979,6 +982,8 @@ function WinFx.play(kind: Kind, ctx: Context)
 		focus = Vector3.new(ctx.x, ctx.y, 0),
 		distance = CAMERA_DISTANCE,
 		view = nil,
+		quick = nil,
+		undo = nil,
 		shakeUntil = 0,
 		jolt = Vector3.zero,
 		hiddenFinish = {},
@@ -1014,7 +1019,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 		local t = os.clock() - fx.started
 		fx.step(t, dt)
 		updateWon(fx)
-		local k = 1 - math.exp(-6 * dt)
+		local k = 1 - math.exp(-(fx.quick or 6) * dt)
 		smoothFocus = smoothFocus:Lerp(fx.focus, k)
 		smoothDistance += (fx.distance - smoothDistance) * k
 		local offset = Vector3.zero

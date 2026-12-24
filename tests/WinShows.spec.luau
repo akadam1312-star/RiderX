@@ -57,6 +57,10 @@ for i = 0, 40 do
 		CutStorm.draw(check, cuts, i / 40 * (CutStorm.length(cuts) + 1), 3, 1, i / 40, 0, true)
 	end)
 	assert(full <= 320, `cut strokes: {full}`)
+	local inked = counted(function()
+		CutStorm.draw(check, cuts, i / 40 * (CutStorm.length(cuts) + 1), 3, 1, i / 40, 0, true, true)
+	end)
+	assert(inked <= 320, `cut strokes in black and white: {inked}`)
 end
 assert(counted(function()
 	CutStorm.draw(check, cuts, 5, 3, 1, 0, 1, true)
