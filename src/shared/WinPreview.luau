@@ -8,9 +8,12 @@
 -- the window looks at x = 0. Every loop starts and ends on the same frame (ride parked
 -- just left of centre, bar standing to its right) so it can repeat without a jump.
 
+local CutStorm = require("./CutStorm")
+local DragonRide = require("./DragonRide")
+
 local WinPreview = {}
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "cuts" | "dragon"
 
 export type Pose = {
 	x: number, -- ride pivot
@@ -34,6 +37,11 @@ export type Pose = {
 	thrust: number, -- rocket flame out of the back of the ride, 0..1
 	front: number, -- where it's seen from: 0 = the side, 1 = dead ahead of the ride
 	jets: number, -- fire jets either side of the ride, 0..1
+	zoom: number, -- how close the camera is on the ride, 0..1
+	cuts: number, -- the storm of cuts through the bar (WinPreview.CUTS), 0 = none .. 1 = all of them
+	dragon: number, -- how far along its path the dragon's head is (WinPreview.DRAGON), 0 = not there .. 1
+	roar: number, -- the fire it breathes, 0..1
+	eyes: number, -- before it comes, its eyes under the ground: 0 = not there, opening .. 1 = about to burst out
 }
 
 -- One firework: a rocket climbing to (x, y) and then bursting there.
@@ -54,6 +62,10 @@ WinPreview.POSTER_T = 0
 -- Where the black hole opens.
 WinPreview.HOLE_X = 3.2
 WinPreview.HOLE_Y = 2.6
+-- The cuts through the bar, and the dragon's path (from DRAGON_X).
+WinPreview.CUTS = CutStorm.new(WinPreview.BAR_X, 3.2, 4.2)
+WinPreview.DRAGON = DragonRide.path(0.143)
+WinPreview.DRAGON_X = WinPreview.START_X - 2
 
 local W = WinPreview.WHEEL
 local FADE_OUT = 0.3 -- last part of the loop: everything eases back to the start frame
@@ -104,6 +116,11 @@ local function rest(): Pose
 		thrust = 0,
 		front = 0,
 		jets = 0,
+		zoom = 0,
+		cuts = 0,
+		dragon = 0,
+		roar = 0,
+		eyes = 0,
 	}
 end
 
@@ -143,6 +160,12 @@ local function towardsRest(p: Pose, u: number): Pose
 		thrust = lerp(p.thrust, 0, u),
 		front = lerp(p.front, 0, u),
 		jets = lerp(p.jets, 0, u),
+		zoom = lerp(p.zoom, 0, u),
+		-- By now the cuts have gone, and the dragon goes with its rider.
+		cuts = 0,
+		dragon = 0,
+		roar = 0,
+		eyes = 0,
 	}
 end
 
@@ -413,6 +436,76 @@ local function headon(t: number): Pose
 	return p
 end
 
+-- Roll back, vanish, a storm of cuts, park past the bar, a close look at you... and then
+-- it blows up.
+local function cuts(t: number): Pose
+	local p = rest()
+	local go, back, blow = 0.45, 1.3, 2.25
+	if t < go then
+		p.x = WinPreview.START_X - 3.5 * smooth(t / 0.35)
+	elseif t < back then
+		p.x = 5.2
+		p.hide = 1
+	else
+		p.x = 5.2 + 0.8 * (1 - math.exp(-6 * (t - back)))
+	end
+	p.cuts = clamp01((t - go) / (back - go))
+	p.zoom = smooth((t - back) / 0.25) * (1 - smooth((t - blow + 0.3) / 0.25))
+	if t >= blow then
+		local d = t - blow
+		p.barBreak = clamp01(d / 0.6) ^ 0.5
+		p.barFade = clamp01((d - 0.3) / 0.4)
+	end
+	p.flash = 0.8 * pulse(t, blow, 0.2)
+	p.won = smooth((t - 2.4) / 0.3)
+	return p
+end
+
+-- Two eyes open under the ground, then a dragon comes up out of it, scoops you up, goes round a loop and roars.
+local function dragon(t: number): Pose
+	local p = rest()
+	local path = WinPreview.DRAGON
+	local rise, reared = 0.75, 2.55
+	if t < rise then
+		p.eyes = clamp01(t / rise)
+		-- It knocks from below.
+		local d = t - 0.5
+		p.y += if d > 0 then math.max(0, 5 * d - 24 * d * d) else 0
+		return p
+	end
+	p.dragon = clamp01((t - rise) / (reared - rise))
+	local head = WinPreview.dragonHead(p.dragon)
+	local neck = DragonRide.NECK * path.k
+	local along = head - neck - path.pick
+	-- The ride shrinks as it gets on, or it would hide the dragon.
+	local hop = clamp01((along + 2 * neck) / (2 * neck))
+	local small = 1 - 0.65 * smooth(hop)
+	local seat = DragonRide.halfAt(path, neck) + W * small
+	p.sx, p.sy = small, small
+	if along < 0 then
+		local sx, sy = DragonRide.body(path, path.pick, 0, seat, 0, 0)
+		p.x = lerp(WinPreview.START_X, WinPreview.DRAGON_X + sx, hop)
+		p.y = lerp(W * small, sy, smooth(hop)) + 1.2 * 4 * hop * (1 - hop)
+	else
+		local x, y = DragonRide.body(path, head, neck, seat, 0, 0)
+		p.x, p.y = WinPreview.DRAGON_X + x, math.max(y, W * small)
+		p.angle = DragonRide.angle(path, head, neck)
+	end
+	-- It goes through the bar.
+	local hit = clamp01((head - path.pick - (WinPreview.BAR_X - WinPreview.DRAGON_X)) / 6)
+	p.barBreak = hit ^ 0.5
+	p.barFade = clamp01(hit * 1.6 - 0.6)
+	p.roar = smooth((t - reared + 0.1) / 0.2)
+	p.flash = 0.7 * pulse(t, reared, 0.2)
+	p.won = smooth((t - reared - 0.1) / 0.3)
+	return p
+end
+
+-- How far along its path the dragon's head is, `u` (0..1) of the way through its flight.
+function WinPreview.dragonHead(u: number): number
+	return DragonRide.flight(WinPreview.DRAGON, u)
+end
+
 local POSES: { [string]: (number) -> Pose } = {
 	squish = squish,
 	breakthrough = breakthrough,
@@ -423,6 +516,8 @@ local POSES: { [string]: (number) -> Pose } = {
 	slam = slam,
 	blackhole = blackhole,
 	headon = headon,
+	cuts = cuts,
+	dragon = dragon,
 }
 
 function WinPreview.isKind(kind: string): boolean

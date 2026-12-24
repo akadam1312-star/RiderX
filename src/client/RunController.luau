@@ -55,6 +55,8 @@ local ShardsUi = require("./ShardsUi")
 local SettingsUi = require("./SettingsUi")
 local ShopUi = require("./ShopUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local TapGuide = require(ReplicatedStorage.Shared.TapGuide)
+local TapView = require("./TapView")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
@@ -95,6 +97,7 @@ local predictor: Prediction.Predictor? = nil
 local pending: { string } = {}
 local pendingFirst = 1
 local accumulator = 0
+local tapGuide = TapGuide.new() -- the tutorial's hand, and its slow motion
 local landSpeed = 0 -- how fast the ride last ran into the ground
 
 local endedAt: number? = nil -- when the local run stopped (crash or finish)
@@ -247,7 +250,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 		awaitingStart = false
 		return
 	end
-	local tip = "Hold to ride"
+	local tip: string? = if level.def.cues then nil else "Hold to ride" -- the tutorial shows it
 	if dailyTier then
 		for _, d in DailyLevels.on(DailyLevels.dayOf(serverTime())) do
 			if d.id == id then
@@ -360,6 +363,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 	table.clear(pending)
 	pendingFirst = 1
 	accumulator = 0
+	TapGuide.restart(tapGuide)
 	endedAt = nil
 	result = nil
 	awaitingStart = false
@@ -773,7 +777,7 @@ local function flushInputs(id: number)
 end
 
 local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
-	accumulator = math.min(accumulator + dt, 0.25)
+	accumulator = math.min(accumulator + dt * tapGuide.rate, 0.25)
 	local events: { Types.SimEvent } = {}
 	while accumulator >= Config.DT and p.state.status == "running" do
 		accumulator -= Config.DT
@@ -929,7 +933,7 @@ local function onRender(dt: number)
 		elseif isInfinite() then "infinite"
 		elseif dailyTier then (if dailyTier == "hard" then "dailyHard" else "dailyEasy")
 		else MusicMix.levelMode(levelNumber)
-	Music.update(dt, musicMode, s)
+	Music.update(dt, musicMode, s, Sfx.musicShare())
 	local prof = profile
 	local gen = infiniteGen
 	local infScore: number? = nil
@@ -959,6 +963,7 @@ local function onRender(dt: number)
 	Hud.update(hud, s, bestTicks, if isInfinite() then (if prof then prof.bestInfinite else 0) else nil, infScore, raceTicks)
 	local bikePos: Vector3? = if s and not WinFx.isPlaying() then bike.pivot.Position else nil
 	Hud.followBike(hud, s, bikePos, dt)
+	TapView.update(hud, if s then TapGuide.step(tapGuide, level.def, s, InputController.isHolding(), dt) else nil, dt)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
 end
 

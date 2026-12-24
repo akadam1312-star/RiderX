@@ -16,6 +16,7 @@ local GlassFx = require("./GlassFx")
 local Look = require("./Look")
 local Motion = require("./Motion")
 local PhaseBar = require("./PhaseBar")
+local PhasePadView = require("./PhasePadView")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -45,7 +46,7 @@ export type Hud = {
 	messageToken: number, -- bumped on every show and hide, so an old fade can't clear a new message
 	subPulse: Tween, -- the "hold to ride" line breathing
 	phaseButton: TextButton,
-	phaseStroke: UIStroke,
+	phasePad: PhasePadView.Pad, -- draws and moves that button
 	hint: TextLabel,
 	levelName: TextLabel,
 	shards: TextLabel,
@@ -342,38 +343,11 @@ function Hud.new(isTouch: boolean): Hud
 		text = "",
 	})
 
-	local phaseButton = Instance.new("TextButton")
-	phaseButton.Name = "PhaseButton"
-	phaseButton.Size = UDim2.fromScale(0.16, 0.16)
-	phaseButton.Position = UDim2.fromScale(0.95, 0.9)
-	phaseButton.AnchorPoint = Vector2.new(1, 1)
-	phaseButton.BackgroundColor3 = Color3.fromRGB(0, 60, 55)
-	phaseButton.BackgroundTransparency = 0.2
-	phaseButton.Text = "PHASE"
-	phaseButton.TextColor3 = Theme.text
-	phaseButton.FontFace = Look.NAME
-	phaseButton.TextScaled = true
-	phaseButton.Visible = isTouch
-	phaseButton.Parent = gui
-	local aspect = Instance.new("UIAspectRatioConstraint")
-	aspect.Parent = phaseButton
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = phaseButton
-	local buttonStroke = Instance.new("UIStroke")
-	buttonStroke.Thickness = 1.5
-	buttonStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	buttonStroke.Parent = phaseButton
+	local phasePad = PhasePadView.new(gui, isTouch)
 	Skin.bind(function(colors)
 		local classic = Skin.id() == HudSkins.CLASSIC
-		phaseButton.BackgroundColor3 = if classic then Color3.fromRGB(0, 60, 55) else colors.button:Lerp(colors.edge, 0.3)
-		buttonStroke.Color = if classic then Theme.giver else colors.outline
 		xpFill.BackgroundColor3 = if classic then Color3.new(1, 1, 1) else colors.outline:Lerp(Color3.new(1, 1, 1), 0.35)
 	end)
-	local padding = Instance.new("UIPadding")
-	padding.PaddingLeft = UDim.new(0.18, 0)
-	padding.PaddingRight = UDim.new(0.18, 0)
-	padding.Parent = phaseButton
 
 	-- Level picker: a LEVELS button opens a grid with one button per level.
 	local levelsButton = Instance.new("TextButton")
@@ -435,8 +409,8 @@ function Hud.new(isTouch: boolean): Hud
 		popup = popup,
 		messageToken = 0,
 		subPulse = Motion.loop(subMessage, 0.9, { TextTransparency = 0.45 }),
-		phaseButton = phaseButton,
-		phaseStroke = buttonStroke,
+		phaseButton = phasePad.button,
+		phasePad = phasePad,
 		hint = hint,
 		levelName = levelName,
 		shards = shards,
@@ -472,6 +446,9 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	if not state then
 		-- No run yet: an empty bar.
 		PhaseBar.update(hud.phaseBar, 0, false, false, dt, Motion.reduced())
+		if hud.isTouch then
+			PhasePadView.update(hud.phasePad, 0, false, false, false, dt)
+		end
 		return
 	end
 	-- The score sits top centre; in infinite it's the point of the mode, so it's bigger.
@@ -497,7 +474,6 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	local phasing = state.phaseTime > 0
 	local fill = if phasing then state.phaseTime / Config.Phase.duration else state.meter
 	local full = state.meter >= 1 and not phasing
-	local pulse = 0.5 + 0.5 * math.sin(now * 8)
 	PhaseBar.update(hud.phaseBar, fill, full, phasing, dt, Motion.reduced())
 	if full and not hud.meterWasFull then
 		Motion.pop(hud.meterLabel, 1.4)
@@ -505,11 +481,7 @@ function Hud.update(hud: Hud, state: Types.BikeState?, bestTicks: number?, infin
 	end
 	hud.meterWasFull = full
 	if hud.isTouch then
-		-- Ready to phase: the button's edge breathes. Phasing: it stays lit.
-		local lit = if phasing then 1 elseif full then pulse else 0
-		hud.phaseButton.BackgroundTransparency = if full then 0.05 else 0.5
-		hud.phaseStroke.Thickness = 1.5 + 1.5 * lit
-		Motion.scaleOf(hud.phaseButton).Scale = if phasing then 0.94 elseif full then 1 + 0.04 * pulse else 1
+		PhasePadView.update(hud.phasePad, fill, full, phasing, state.status == "running", dt)
 	end
 end
 

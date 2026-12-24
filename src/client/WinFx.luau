@@ -16,11 +16,17 @@
 --   liftoff       you tip up onto the back wheel, engines fire, and you blast off out of
 --                 the top of the screen; a starburst goes off where you left
 --   slam          crouch, leap, three backflips, then slam down: shockwave, cracks, dust
---   blackhole     a black hole opens past the gate, swallows the gate and then you (in
---                 stretched pieces), snaps shut and spits you back out onto the track
+--   blackhole     a black hole with a blazing disc opens past the gate and tears up the
+--                 road, the gate and you, then collapses and goes supernova, which throws
+--                 you back out (client/WinBlackHole)
 --   headon        seen from the front: the camera swings round to face you, you charge
 --                 straight at it and stop just short, between fire jets, with the gate
 --                 standing across the road behind you
+--   cuts          time stops, you flash through the gate again and again leaving cuts of
+--                 light, park with your back to it, and it slides apart and blows up
+--                 (client/WinCuts, black, white and red until it blows: client/WinInk)
+--   dragon        a giant dragon bursts out of the road, scoops you up and takes you
+--                 through a loop on its neck, then roars fire (client/WinDragon)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,88 +34,57 @@ local RunService = game:GetService("RunService")
 
 local BikeView = require("./BikeView")
 local FlameView = require("./FlameView")
+local Sfx = require("./Sfx")
 local LevelArt = require(ReplicatedStorage.Shared.LevelArt)
-local LevelView = require("./LevelView")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Theme = require("./Theme")
-local Track = require(ReplicatedStorage.Shared.Track)
+local WinBlackHole = require("./WinBlackHole")
+local WinCuts = require("./WinCuts")
+local WinDragon = require("./WinDragon")
+local WinKit = require("./WinKit")
 local World = require("./World")
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "basic"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "cuts" | "dragon" | "basic"
 
-export type Context = {
-	bike: BikeView.BikeView,
-	level: Track.CompiledLevel,
-	x: number,
-	y: number,
-	angle: number,
-	-- A level finish: the time, stars and points fill the middle of the screen, so the
-	-- action is framed below them, YOU WON stays off and flashes go behind the numbers.
-	underHud: boolean?,
-}
+export type Context = WinKit.Context
+type Player_ = WinKit.Show
+type Step = WinKit.Step
+type GatePiece = WinKit.GatePiece
+type Piece = WinKit.Piece
+type Spark = WinKit.Spark
+type Wave = WinKit.Wave
 
 local WinFx = {}
 
 local R = Config.Bike.wheelRadius
-local NEAR_FINISH = 60 -- studs; further from the finish than this (the debug menu) there is no gate
 local CAMERA_DISTANCE = 80
 local CAMERA_EASE = 0.35 -- seconds to move over from the riding camera
 local GROUND_DROP = 0.34 -- on a level finish the ground sits this far below mid-screen
 local RENDER_NAME = "PhaseFlipperWinFx"
 local WHITE = Color3.new(1, 1, 1)
 
-type Step = (t: number, dt: number) -> ()
-
-type Player_ = {
-	folder: Folder,
-	gui: ScreenGui,
-	flash: Frame,
-	won: TextLabel,
-	wonScale: UIScale,
-	wonAt: number?,
-	focus: Vector3,
-	distance: number,
-	view: CFrame?, -- set by an animation that places the camera itself
-	shakeUntil: number,
-	hiddenFinish: { BasePart },
-	hiddenSigns: { BillboardGui },
-	bike: BikeView.BikeView,
-	extraViews: { BikeView.BikeView },
-	started: number,
-	step: Step,
-}
+local neon = WinKit.neon
+local easeOutBack = WinKit.easeOutBack
+local clamp01 = WinKit.clamp01
+local showWon = WinKit.showWon
+local impactFrame = WinKit.impactFrame
+local shake = WinKit.shake
+local groundAt = WinKit.groundAt
+local finishParts = WinKit.finishParts
+local isLight = WinKit.isLight
+local takeGate = WinKit.takeGate
+local cutGate = WinKit.cutGate
+local fadeGate = WinKit.fadeGate
+local copyBike = WinKit.copyBike
+local placePieces = WinKit.placePieces
+local fireworkColors = WinKit.fireworkColors
+local stepSparks = WinKit.stepSparks
+local burstAt = WinKit.burstAt
+local stepWave = WinKit.stepWave
+local wheelieY = WinKit.wheelieY
+local rng = WinKit.rng
 
 local current: Player_? = nil
-local rng = Random.new()
-
-local function neon(name: string, size: Vector3, cf: CFrame, color: Color3, parent: Instance, shape: Enum.PartType?): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = Enum.Material.Neon
-	p.Color = color
-	p.Size = size
-	p.CFrame = cf
-	if shape then
-		p.Shape = shape
-	end
-	p.Parent = parent
-	return p
-end
-
-local function easeOutBack(u: number): number
-	local c = 2.2
-	local v = u - 1
-	return 1 + (c + 1) * v * v * v + c * v * v
-end
-
-local function clamp01(u: number): number
-	return math.clamp(u, 0, 1)
-end
 
 local function buildOverlay(): (ScreenGui, Frame, TextLabel, UIScale)
 	local gui = Instance.new("ScreenGui")
@@ -146,11 +121,6 @@ local function buildOverlay(): (ScreenGui, Frame, TextLabel, UIScale)
 	return gui, flash, won, scale
 end
 
--- Slam "YOU WON" onto the screen.
-local function showWon(fx: Player_)
-	fx.wonAt = os.clock()
-end
-
 local function updateWon(fx: Player_)
 	local at = fx.wonAt
 	local stroke = fx.won:FindFirstChildOfClass("UIStroke") :: UIStroke?
@@ -164,126 +134,6 @@ local function updateWon(fx: Player_)
 		stroke.Transparency = 1 - u
 		-- A slow glow pulse once it has landed.
 		stroke.Thickness = 3 + 1.5 * math.sin(os.clock() * 4)
-	end
-end
-
--- An impact frame: a white flash, a hard black frame, then fade back.
-local function impactFrame(fx: Player_, t: number, at: number)
-	local dt = t - at
-	if dt < 0 then
-		return
-	elseif dt < 0.05 then
-		fx.flash.BackgroundColor3 = WHITE
-		fx.flash.BackgroundTransparency = 0
-	elseif dt < 0.12 then
-		fx.flash.BackgroundColor3 = Color3.new(0, 0, 0)
-		fx.flash.BackgroundTransparency = 0.05
-	elseif dt < 0.2 then
-		fx.flash.BackgroundColor3 = WHITE
-		fx.flash.BackgroundTransparency = 0.3
-	else
-		fx.flash.BackgroundTransparency = math.min(1, 0.3 + (dt - 0.2) * 3)
-	end
-end
-
-local function shake(fx: Player_, seconds: number)
-	fx.shakeUntil = os.clock() + seconds
-end
-
-local function groundAt(level: Track.CompiledLevel, x: number, fallback: number): number
-	return Track.heightAt(level, x) or fallback
-end
-
--- The level's own parts called `name` near x.
-local function finishParts(name: string, x: number): { BasePart }
-	local found: { BasePart } = {}
-	local level = workspace:FindFirstChild("Level")
-	if level then
-		for _, d in level:GetDescendants() do
-			if d:IsA("BasePart") and d.Name == name and math.abs((d :: BasePart).Position.X - x) < NEAR_FINISH then
-				table.insert(found, d :: BasePart)
-			end
-		end
-	end
-	return found
-end
-
--- A part of the finish gate: where it sits in the gate, its size and how see-through it is.
-type GatePiece = { part: BasePart, rel: CFrame, size: Vector3, clear: number }
-
--- The faint light hanging in the gate, which has nothing solid to break or fall.
-local function isLight(g: GatePiece): boolean
-	return g.clear > 0.5
-end
-
--- A copy of the finish gate we can throw around, and where it stands (its line, on the
--- ground); the level's own one is hidden. Away from a finish it stands where you are.
-local function takeGate(fx: Player_, ctx: Context): ({ GatePiece }, CFrame)
-	local finishX = ctx.level.def.finishX
-	local x = if math.abs(finishX - ctx.x) < NEAR_FINISH then finishX else ctx.x
-	local at = CFrame.new(x, groundAt(ctx.level, x, ctx.y - R), 0)
-	local pieces: { GatePiece } = {}
-	for _, part in LevelView.gate(at, "WinGate", fx.folder) do
-		table.insert(pieces, { part = part, rel = at:Inverse() * part.CFrame, size = part.Size, clear = part.Transparency })
-	end
-	for _, part in finishParts("Finish", ctx.x) do
-		part.LocalTransparencyModifier = 1
-		table.insert(fx.hiddenFinish, part)
-	end
-	return pieces, at
-end
-
--- The gate cut into chunks, for when it comes apart. It looks the same until they move.
-local function cutGate(fx: Player_, gate: { GatePiece }): { GatePiece }
-	local chunks: { GatePiece } = {}
-	for _, g in gate do
-		local tall = g.size.Y > g.size.X
-		local count = if isLight(g) then 1 else math.max(1, math.round(math.max(g.size.X, g.size.Y) / 3))
-		local step = if tall then Vector3.new(0, g.size.Y / count, 0) else Vector3.new(g.size.X / count, 0, 0)
-		local size = if tall then Vector3.new(g.size.X, step.Y, g.size.Z) else Vector3.new(step.X, g.size.Y, g.size.Z)
-		for i = 1, count do
-			local part = if i == 1 then g.part else g.part:Clone() :: BasePart
-			part.Size = size
-			part.Parent = fx.folder
-			table.insert(chunks, { part = part, rel = g.rel * CFrame.new(step * (i - (count + 1) / 2)), size = size, clear = g.clear })
-		end
-	end
-	return chunks
-end
-
--- Fade a piece: 0 as it was, 1 gone.
-local function fadeGate(g: GatePiece, fade: number)
-	g.part.Transparency = g.clear + (1 - g.clear) * fade
-end
-
-type Piece = { part: BasePart, rel: CFrame, size: Vector3 }
-
--- A static copy of the bike as loose parts (positions relative to its pivot), with the
--- real bike hidden.
-local function copyBike(fx: Player_): { Piece }
-	local bike = fx.bike
-	local pieces: { Piece } = {}
-	local inv = bike.pivot:Inverse()
-	BikeView.steadyGlow(bike, 0) -- copy its real paint, even in the middle of a flash
-	for _, p in bike.parts do
-		if p.Transparency < 1 then
-			local c = p:Clone() :: BasePart
-			for _, child in c:GetChildren() do
-				if not child:IsA("SpecialMesh") then -- round helmets keep their shape
-					child:Destroy()
-				end
-			end
-			c.Parent = fx.folder
-			table.insert(pieces, { part = c, rel = inv * p.CFrame, size = p.Size })
-		end
-	end
-	BikeView.setVisible(bike, false)
-	return pieces
-end
-
-local function placePieces(pieces: { Piece }, pivot: CFrame)
-	for _, pc in pieces do
-		pc.part.CFrame = pivot * pc.rel
 	end
 end
 
@@ -657,77 +507,6 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 end
 
 ---------------------------------------------------------------------------------------
--- Shared bits for the newer animations.
-
-local function fireworkColors(): { Color3 }
-	return {
-		World.colors.outline,
-		Theme.star,
-		Color3.fromRGB(240, 90, 200),
-		World.colors.zone,
-		WHITE,
-	}
-end
-
-type Spark = { part: BasePart, vel: Vector3, born: number, life: number, drag: number, fall: number }
-
--- Loose glowing bits that fly, sag and fade; step them every frame.
-local function stepSparks(sparks: { Spark }, t: number, dt: number)
-	for i = #sparks, 1, -1 do
-		local s = sparks[i]
-		local age = t - s.born
-		if age >= s.life then
-			s.part:Destroy()
-			table.remove(sparks, i)
-		else
-			s.vel -= Vector3.new(0, s.fall * dt, 0)
-			s.vel *= math.exp(-s.drag * dt)
-			s.part.CFrame = CFrame.new(s.part.Position + s.vel * dt)
-			s.part.Transparency = (age / s.life) ^ 1.5
-		end
-	end
-end
-
--- A ring of sparks bursting out from `at` (a firework, a starburst).
-local function burstAt(fx: Player_, sparks: { Spark }, at: Vector3, t: number, color: Color3, count: number, speed: number)
-	for i = 1, count do
-		local a = i / count * 2 * math.pi + rng:NextNumber(-0.1, 0.1)
-		local sp = neon("Spark", Vector3.new(0.7, 0.7, 0.7), CFrame.new(at), color:Lerp(WHITE, rng:NextNumber(0, 0.4)), fx.folder, Enum.PartType.Ball)
-		local v = speed * rng:NextNumber(0.8, 1.1)
-		table.insert(sparks, {
-			part = sp,
-			vel = Vector3.new(math.cos(a) * v, math.sin(a) * v, rng:NextNumber(-4, 4)),
-			born = t,
-			life = rng:NextNumber(1.1, 1.6),
-			drag = 2.2,
-			fall = 14,
-		})
-	end
-	-- A quick white core.
-	local core = neon("Core", Vector3.one * 3, CFrame.new(at), WHITE, fx.folder, Enum.PartType.Ball)
-	table.insert(sparks, { part = core, vel = Vector3.zero, born = t, life = 0.25, drag = 0, fall = 0 })
-end
-
--- A band of light on the ground that shoots out both ways from x and fades.
-type Wave = { part: BasePart, born: number, x: number, y: number, width: number }
-local function stepWave(w: Wave?, t: number)
-	if not w then
-		return
-	end
-	local u = clamp01((t - w.born) / 0.7)
-	local d = 2 + w.width * (1 - (1 - u) ^ 2)
-	w.part.Size = Vector3.new(d, 0.5 * (1 - u) + 0.1, 3)
-	w.part.CFrame = CFrame.new(w.x, w.y + 0.1, 0)
-	w.part.Transparency = 0.1 + 0.9 * u
-end
-
--- Rear-wheel pivot height for a wheelie of `angle` (back wheel stays on the ground).
-local REAR = 1.6
-local function wheelieY(ground: number, angle: number): number
-	return ground + R + REAR * math.sin(angle)
-end
-
----------------------------------------------------------------------------------------
 -- Fireworks: hold a wheelie while shells go up and burst overhead.
 
 local function fireworks(fx: Player_, ctx: Context): Step
@@ -928,126 +707,6 @@ local function slam(fx: Player_, ctx: Context): Step
 		stepWave(wave, t)
 		fx.focus = Vector3.new(ctx.x + 4, ground + 12, 0)
 		fx.distance = 90
-	end
-end
-
----------------------------------------------------------------------------------------
--- Black hole: swallows the gate, then you, snaps shut and spits you back out.
-
-local function blackhole(fx: Player_, ctx: Context): Step
-	local bike = fx.bike
-	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
-	local hole = Vector3.new(ctx.x + 20, ground + 9, -1)
-	local uncut, gateAt = takeGate(fx, ctx)
-	local gate = cutGate(fx, uncut)
-	local core = neon("Core", Vector3.one, CFrame.new(hole), Color3.fromRGB(4, 0, 10), fx.folder, Enum.PartType.Ball)
-	core.Material = Enum.Material.SmoothPlastic
-	local rim = neon("Rim", Vector3.one, CFrame.new(hole), World.colors.zone, fx.folder, Enum.PartType.Cylinder)
-	local glow = neon("Glow", Vector3.one, CFrame.new(hole), World.colors.zoneGlow, fx.folder, Enum.PartType.Cylinder)
-	type Bit = { part: BasePart, a: number, r: number, speed: number }
-	local bits: { Bit } = {}
-	for i = 1, 26 do
-		local b = neon("Bit", Vector3.new(0.5, 0.5, 0.5), CFrame.new(hole), World.colors.zone:Lerp(WHITE, rng:NextNumber(0, 0.7)), fx.folder)
-		table.insert(bits, { part = b, a = rng:NextNumber(0, 2 * math.pi), r = rng:NextNumber(0, 1), speed = rng:NextNumber(0.6, 1.2) })
-	end
-	local start = CFrame.new(ctx.x, ctx.y, 0) * CFrame.Angles(0, 0, ctx.angle)
-	local pieces: { Piece }? = nil
-	local delays: { number } = {}
-	local SWALLOW, SHUT, SPIT, LANDED = 0.55, 1.6, 1.85, 2.5
-	local spat, landed = false, false
-	local sparks: { Spark } = {}
-	return function(t, dt)
-		-- The hole: opens, holds, snaps shut, gone.
-		local size = if t < SHUT then 12 * (1 - (1 - clamp01(t / 0.5)) ^ 3) else 12 * (1 - clamp01((t - SHUT) / (SPIT - SHUT)) ^ 2)
-		local open = size > 0.05
-		core.Transparency = if open then 0 else 1
-		rim.Transparency = if open then 0.25 + 0.15 * math.sin(t * 10) else 1
-		glow.Transparency = if open then 0.6 else 1
-		core.Size = Vector3.one * math.max(0.05, size)
-		rim.Size = Vector3.new(0.2, size * 1.45, size * 1.45)
-		rim.CFrame = CFrame.new(hole + Vector3.new(0, 0, -0.3)) * CFrame.Angles(0, math.pi / 2, 0)
-		glow.Size = Vector3.new(0.1, size * 2.2, size * 2.2)
-		glow.CFrame = CFrame.new(hole + Vector3.new(0, 0, -0.6)) * CFrame.Angles(0, math.pi / 2, 0)
-		for _, b in bits do
-			b.r -= dt * b.speed
-			if b.r <= 0 then
-				b.r += 1
-			end
-			b.a += dt * (2 + 6 * (1 - b.r))
-			local rad = size * (0.55 + 1.3 * b.r)
-			b.part.CFrame = CFrame.new(hole + Vector3.new(math.cos(b.a) * rad, math.sin(b.a) * rad, 0.4)) * CFrame.Angles(0, 0, b.a)
-			b.part.Transparency = if open then 1 - math.sin(b.r * math.pi) * 0.9 else 1
-		end
-
-		-- The gate gets torn in first, the nearest chunks leading, spinning and shrinking.
-		for _, g in gate do
-			local from = gateAt * g.rel
-			local u = clamp01((t - 0.15 - 0.3 * clamp01((hole - from.Position).Magnitude / 24)) / 0.45)
-			local e = u * u * u
-			if isLight(g) then
-				fadeGate(g, clamp01(t / 0.4))
-			else
-				g.part.CFrame = from:Lerp(CFrame.new(hole), e) * CFrame.Angles(0, 0, -8 * e)
-				g.part.Size = g.size * (1 - 0.95 * e)
-				fadeGate(g, if u >= 1 then 1 else 0)
-			end
-		end
-
-		-- Then you: pulled in as stretched pieces, the nearest ones first.
-		if t >= SWALLOW and t < SPIT then
-			if not pieces then
-				local ps = copyBike(fx)
-				for i, pc in ps do
-					local p = (start * pc.rel).Position
-					delays[i] = 0.25 * clamp01(1 - (hole - p).Magnitude / 30)
-				end
-				pieces = ps
-			end
-			for i, pc in pieces :: { Piece } do
-				local u = clamp01((t - SWALLOW - 0.25 + delays[i]) / (SHUT - SWALLOW - 0.3))
-				local e = u ^ 2.4
-				local from = start * pc.rel
-				local spin = CFrame.Angles(0, 0, -10 * e)
-				pc.part.CFrame = from:Lerp(CFrame.new(hole), e) * spin
-				-- Stretched toward the hole as it goes in.
-				local k = 1 - e
-				pc.part.Size = Vector3.new(pc.size.X * (1 + 2.5 * e) * math.max(0.05, k), pc.size.Y * math.max(0.05, k), pc.size.Z * math.max(0.05, k))
-				pc.part.Transparency = if u >= 1 then 1 else 0
-			end
-		end
-		-- Snaps shut, a flash, and you come flying back out.
-		if t >= SPIT then
-			if not spat then
-				spat = true
-				if pieces then
-					for _, pc in pieces do
-						pc.part:Destroy()
-					end
-				end
-				shake(fx, 0.4)
-				burstAt(fx, sparks, hole, t, World.colors.zone, 28, 40)
-				BikeView.setVisible(bike, true)
-			end
-			impactFrame(fx, t, SPIT)
-			local u = clamp01((t - SPIT) / (LANDED - SPIT))
-			local x = hole.X + (ctx.x - hole.X) * u
-			local gy = groundAt(ctx.level, x, ground)
-			local y = hole.Y + (gy + R - hole.Y) * u + 14 * 4 * u * (1 - u)
-			local s = 0.2 + 0.8 * easeOutBack(math.min(1, u * 1.2))
-			BikeView.setScale(bike, s)
-			BikeView.update(bike, x, y, 2 * math.pi * (1 - u) ^ 2, 0, false, dt)
-			if u >= 1 and not landed then
-				landed = true
-				BikeView.popPerfect(bike)
-				if not fx.wonAt then
-					showWon(fx)
-				end
-				shake(fx, 0.2)
-			end
-		end
-		stepSparks(sparks, t, dt)
-		fx.focus = Vector3.new(ctx.x + 10, ground + 9, 0)
-		fx.distance = 85
 	end
 end
 
@@ -1267,7 +926,9 @@ local BUILDERS: { [Kind]: (Player_, Context) -> Step } = {
 	fireworks = fireworks,
 	liftoff = liftoff,
 	slam = slam,
-	blackhole = blackhole,
+	blackhole = WinBlackHole.play,
+	cuts = WinCuts.play,
+	dragon = WinDragon.play,
 	headon = headon,
 	basic = basic,
 }
@@ -1283,6 +944,7 @@ function WinFx.stop()
 		return
 	end
 	current = nil
+	Sfx.stopWin()
 	RunService:UnbindFromRenderStep(RENDER_NAME)
 	for _, view in fx.extraViews do
 		BikeView.destroy(view)
@@ -1292,6 +954,9 @@ function WinFx.stop()
 	end
 	for _, sign in fx.hiddenSigns do
 		sign.Enabled = true
+	end
+	if fx.undo then
+		fx.undo()
 	end
 	fx.folder:Destroy()
 	fx.gui:Destroy()
@@ -1319,7 +984,10 @@ function WinFx.play(kind: Kind, ctx: Context)
 		focus = Vector3.new(ctx.x, ctx.y, 0),
 		distance = CAMERA_DISTANCE,
 		view = nil,
+		quick = nil,
+		undo = nil,
 		shakeUntil = 0,
+		jolt = Vector3.zero,
 		hiddenFinish = {},
 		hiddenSigns = {},
 		bike = ctx.bike,
@@ -1343,6 +1011,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 	local ground = groundAt(ctx.level, ctx.x, ctx.y - R)
 	local cameraFrom = workspace.CurrentCamera.CFrame
 	fx.step = BUILDERS[kind](fx, ctx)
+	Sfx.playWin(kind, fx.started)
 	local smoothFocus = fx.focus
 	local smoothDistance = fx.distance
 	-- After the normal camera, so this one wins.
@@ -1353,7 +1022,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 		local t = os.clock() - fx.started
 		fx.step(t, dt)
 		updateWon(fx)
-		local k = 1 - math.exp(-6 * dt)
+		local k = 1 - math.exp(-(fx.quick or 6) * dt)
 		smoothFocus = smoothFocus:Lerp(fx.focus, k)
 		smoothDistance += (fx.distance - smoothDistance) * k
 		local offset = Vector3.zero
@@ -1362,6 +1031,8 @@ function WinFx.play(kind: Kind, ctx: Context)
 			local m = math.min(1, left * 3) * 1.2
 			offset = Vector3.new(rng:NextNumber(-m, m), rng:NextNumber(-m, m), 0)
 		end
+		local jolt = fx.jolt
+		offset += Vector3.new(jolt.X, jolt.Y, 0)
 		local camera = workspace.CurrentCamera
 		camera.CameraType = Enum.CameraType.Scriptable
 		local target: CFrame
@@ -1376,6 +1047,9 @@ function WinFx.play(kind: Kind, ctx: Context)
 				focus = Vector3.new(focus.X, math.max(focus.Y, ground + GROUND_DROP * viewHeight + offset.Y), focus.Z)
 			end
 			target = CFrame.lookAt(focus + Vector3.new(0, 2, smoothDistance), focus)
+		end
+		if jolt.Z ~= 0 then
+			target *= CFrame.Angles(0, 0, jolt.Z)
 		end
 		-- Ease over from wherever the camera was instead of cutting.
 		local e = clamp01(t / CAMERA_EASE)

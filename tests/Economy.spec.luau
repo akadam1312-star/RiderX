@@ -126,6 +126,6 @@ for _, a in WinAnims.LIST do
 	assert(a.price > lastPrice * 1.2, `{a.id} should clearly cost more than the one before`)
 	lastPrice, lastRank = a.price, rank
 end
-ok("win animations are unique", #WinAnims.LIST == 9)
-ok("win animations get steadily dearer and rarer", lastRank == table.find(Vehicles.RARITY_ORDER, "Legendary" :: Vehicles.Rarity))
+ok("win animations are unique", #WinAnims.LIST == 11)
+ok("win animations get steadily dearer and rarer", lastRank == table.find(Vehicles.RARITY_ORDER, "Mythic" :: Vehicles.Rarity))
 ok("unknown win animation is nil", WinAnims.get("nope") == nil and WinAnims.get("") == nil)

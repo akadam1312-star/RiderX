@@ -261,7 +261,8 @@ local function updatePlaylist()
 end
 
 -- Called every frame with the mode and the local bike state (nil before the first run).
-function Music.update(dt: number, newMode: MusicConfig.Mode, s: Types.BikeState?)
+-- `share` turns it down while something else should be heard (1 = as usual).
+function Music.update(dt: number, newMode: MusicConfig.Mode, s: Types.BikeState?, share: number?)
 	local g = group
 	if g == nil then
 		return
@@ -276,7 +277,9 @@ function Music.update(dt: number, newMode: MusicConfig.Mode, s: Types.BikeState?
 		phasing = s ~= nil and s.phaseTime > 0,
 		chain = if s then BikeSim.displayChain(s) else 0,
 	}
-	mix = MusicMix.approach(mix, MusicMix.target(info), MusicConfig.smoothing, dt)
+	local target = MusicMix.target(info)
+	target.volume *= share or 1
+	mix = MusicMix.approach(mix, target, MusicConfig.smoothing, dt)
 	g.Volume = if muted then 0 else MusicConfig.volume * mix.volume
 	local e = eq
 	if e then

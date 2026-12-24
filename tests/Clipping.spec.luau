@@ -104,6 +104,10 @@ print("  never inside the ground in any level: ok")
 for s = 1, 6 do
 	rideAll(`infinite seed {s}`, Track.compile((Infinite.generate(s, 14, 40))), 40)
 end
+-- Deep in, where the hard sections are.
+for s = 7, 10 do
+	rideAll(`deep infinite seed {s}`, Track.compile((Infinite.generate(s, 10, 75))), 40)
+end
 print("  never inside the ground in infinite: ok")
 
 -- Off the end of one bar onto a lower one, at every speed: the bike rolls off and drops
