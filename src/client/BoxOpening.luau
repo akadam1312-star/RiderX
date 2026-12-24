@@ -3,7 +3,8 @@
 -- it hop and pops the lid wider with more light pouring out, the last tap winds it up,
 -- then the walls blow open and the prize rises out as a shape of light that cools into
 -- its real colours. The light climbs through the rarities, and rarer prizes take more
--- taps, wind up longer and burst harder.
+-- taps, wind up longer and burst harder. A recolor comes out in the ordinary paint first,
+-- then its own sweeps over it.
 -- The timing and movement are in shared/BoxShow; this draws them. The server already
 -- picked and banked the reward; this only shows it.
 -- With Roblox's Reduced Motion setting on there is no shake, flash, spinning or sparks.
@@ -60,7 +61,9 @@ local function tierOf(reward: Progression.Reward): (Tier, Color3, string, string
 		return 0, SHARD_COLOR, reward.id, ""
 	end
 	local tier = (table.find(Vehicles.RARITY_ORDER, v.rarity) or 1) :: number
-	return tier, rgb(Vehicles.RARITY_COLORS[v.rarity]), v.name, string.upper(v.rarity)
+	-- A recolor starts out as the ride it repaints; `playOne` gives it away later.
+	local shown = Vehicles.get(Vehicles.baseId(v.id)) or v
+	return tier, rgb(Vehicles.RARITY_COLORS[v.rarity]), shown.name, string.upper(v.rarity)
 end
 
 local function tierColor(tier: Tier, prize: Color3): Color3
@@ -377,6 +380,12 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local taps = BoxShow.tapsFor(tier)
 	local power = tier / 4
 	local calm = Motion.reduced()
+	local won = if reward.kind == "ride" then Vehicles.get(reward.id) else nil
+	local recolor = if won and won.recolorOf then won else nil
+	local repaints = recolor ~= nil and not calm -- with Reduced Motion it's there from the start
+	if recolor and calm then
+		prizeName, rarityName = recolor.name, `{rarityName} RECOLOR`
+	end
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "BoxOpening"
@@ -457,10 +466,15 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 
 	local ride: BikeView.BikeView? = nil
 	local rideColors: { Color3 } = {}
+	-- A recolor: its paint, and where each part is from nose (0) to tail (1).
+	local newColors: { Color3 }? = nil
+	local rideAlong: { number } = {}
 	local rideFit, rideMiddle = 1, 0
 	local rideScale, rideLight = -1, -1
 	local shards: { Part } = {}
 	local amount: TextLabel? = nil
+	local nameLabel: TextLabel? = nil
+	local rarityLabel: TextLabel? = nil
 	local cues: { { at: number, run: () -> () } } = {}
 
 	-- Effects -------------------------------------------------------------------------
@@ -557,30 +571,84 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			for i, p in view.parts do
 				rideColors[i] = p.Color
 			end
+			local base = if recolor then recolor.recolorOf else nil
+			if base and not calm then
+				-- The ordinary ride is built from the same parts, so its paint can be read off one.
+				newColors = rideColors
+				rideColors = {}
+				local plain = BikeView.new(false, base, world)
+				local back, nose = math.huge, -math.huge
+				for i, p in plain.parts do
+					rideColors[i] = p.Color
+					back = math.min(back, plain.offsets[i].X)
+					nose = math.max(nose, plain.offsets[i].X)
+				end
+				for i in plain.parts do
+					rideAlong[i] = (nose - plain.offsets[i].X) / math.max(1, nose - back)
+				end
+				BikeView.destroy(plain)
+			end
 			rideFit, rideMiddle = fitRide(view)
 			ride = view
 			table.insert(cues, {
 				at = 0.55,
 				run = function()
-					Motion.pop(label(front, prizeName, 0.79, 1.2, 0.085, Theme.text, color), 2.2)
+					nameLabel = label(front, prizeName, 0.79, 1.2, 0.085, Theme.text, color)
+					Motion.pop(nameLabel, 2.2)
 					Sfx.play("flip", semitones(5), 0.8)
 				end,
 			})
 			table.insert(cues, {
 				at = 0.75,
 				run = function()
-					Motion.pop(label(front, rarityName, 0.72, 0.6, 0.048, color, PANEL), 0.2)
+					rarityLabel = label(front, rarityName, 0.72, 0.6, 0.048, color, PANEL)
+					Motion.pop(rarityLabel, 0.2)
 				end,
 			})
 			-- What you actually got, where the title was.
 			local dup = reward.duplicate
-			local got = if dup then `YOU ALREADY HAVE IT:  +{dup} SHARDS` else "NEW RIDE!  IT'S IN YOUR INVENTORY"
+			local got = if dup
+				then `YOU ALREADY HAVE IT:  +{dup} SHARDS`
+				elseif recolor then "NEW RECOLOR!  IT'S IN YOUR INVENTORY"
+				else "NEW RIDE!  IT'S IN YOUR INVENTORY"
 			table.insert(cues, {
-				at = 1,
+				at = if repaints then BoxShow.RECOLOR_AT + BoxShow.RECOLOR_SECONDS + 0.3 else 1,
 				run = function()
 					Motion.pop(label(front, got, 0.13, 1.1, 0.05, if dup then SHARD_COLOR else Theme.text, PANEL), 0.2)
 				end,
 			})
+			if recolor and repaints then
+				local newName, newTint = recolor.name, rgb(recolor.rims or recolor.accent)
+				table.insert(cues, {
+					at = BoxShow.RECOLOR_AT,
+					run = function()
+						Sfx.play("phaseStart", semitones(4), 0.8)
+					end,
+				})
+				table.insert(cues, {
+					at = BoxShow.RECOLOR_AT + BoxShow.RECOLOR_SECONDS * 0.7,
+					run = function()
+						-- The light behind it changes with the paint.
+						tint = newTint
+						wave(1.5, 0.8, 12, tint)
+						flashScreen(tint, 0.25)
+						jolt(0.3)
+						burstSparks(26, 1.2, 0.8, 0)
+						Sfx.play("perfect", semitones(3), 0.9)
+						local l, r = nameLabel, rarityLabel
+						if l and r then
+							l.Text = newName
+							local edge = l:FindFirstChildOfClass("UIStroke") :: UIStroke?
+							if edge then
+								edge.Color = tint
+							end
+							r.Text = `{rarityName} RECOLOR`
+							Motion.pop(l, 1.6)
+							Motion.pop(r, 1.6)
+						end
+					end,
+				})
+			end
 			-- One diamond per rarity step, chiming upwards.
 			for i = 1, tier do
 				table.insert(cues, {
@@ -618,7 +686,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			})
 		end
 		table.insert(cues, {
-			at = BoxShow.SETTLE[tier] or 1,
+			at = if repaints then BoxShow.RECOLOR_SETTLE else BoxShow.SETTLE[tier] or 1,
 			run = function()
 				closable = true
 				hint.Text = "TAP TO CLOSE"
@@ -802,6 +870,20 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 				rideLight = p.light
 				for i, q in view.parts do
 					q.Color = rideColors[i]:Lerp(WHITE, p.light)
+				end
+			end
+			local new = newColors
+			if new and burstT >= BoxShow.RECOLOR_AT then
+				for i, q in view.parts do
+					local mix, hot = BoxShow.repaint(rideAlong[i], burstT)
+					q.Color = rideColors[i]:Lerp(new[i], mix):Lerp(WHITE, hot)
+				end
+				if burstT > BoxShow.RECOLOR_AT + BoxShow.RECOLOR_SECONDS + 0.4 then
+					for i, q in view.parts do
+						q.Color = new[i]
+					end
+					rideColors = new
+					newColors = nil
 				end
 			end
 			BikeView.placeStatic(

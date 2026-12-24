@@ -176,6 +176,20 @@ function BoxShow.ride(tier: number, t: number): Prize
 	}
 end
 
+-- A recolor comes out in the ride's ordinary paint. Once that has sunk in, its own colours
+-- sweep over it from nose to tail behind a white-hot edge.
+BoxShow.RECOLOR_AT = 1.75
+BoxShow.RECOLOR_SECONDS = 0.75
+BoxShow.RECOLOR_SETTLE = 3.3 -- until you can close it, in place of SETTLE
+
+-- A part `along` the ride (0 = nose, 1 = tail), `t` seconds after the burst: how much of the
+-- new paint it has, and how white-hot it is, both 0..1.
+function BoxShow.repaint(along: number, t: number): (number, number)
+	local edge = (t - BoxShow.RECOLOR_AT) / BoxShow.RECOLOR_SECONDS * 1.5 - 0.15
+	local past = edge - along
+	return smooth(past / 0.1 + 0.5), 0.9 * math.exp(-(past / 0.13) ^ 2)
+end
+
 -- Shard i of n, `t` seconds after the burst: thrown up out of the box, then circling.
 -- Returns x, y, z, scale.
 function BoxShow.shard(i: number, n: number, t: number): (number, number, number, number)

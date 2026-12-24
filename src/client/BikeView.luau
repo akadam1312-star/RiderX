@@ -381,6 +381,8 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 	-- A wheel of radius r sits at y = r - R so it still meets the ground.
 	view.bodyParts = #view.parts
 	local hub: Vehicles.ColorKey = spec.hub or ("body" :: Vehicles.ColorKey)
+	-- Coloured rims are what gives a recolor away from any distance.
+	local rimColor = if spec.rims and not isGhost then rgb(spec.rims) else Theme.wheel
 	local spokeColor = if isGhost then Theme.ghost else colors[hub]
 	local solid = spec.solidWheels == true
 	for i, w in spec.wheels do
@@ -409,7 +411,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 					addPart(view, p, at, rim)
 					return p
 				end
-				local rim = round(`Rim{i}`, width, 2 * r, Theme.wheel, true)
+				local rim = round(`Rim{i}`, width, 2 * r, rimColor, true)
 				if z == sides[1] then
 					table.insert(view.wheelParts, rim)
 				end
@@ -425,7 +427,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?): 
 				local middle = axle + Vector3.new(0, 0, z)
 				for k = 1, RIM_SEGMENTS do
 					local a = (k - 0.5) / RIM_SEGMENTS * TAU
-					local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, width), Theme.wheel)
+					local seg = newPart(model, `Rim{i}_{k}`, Vector3.new(segLen, rimT, width), rimColor)
 					local o = CFrame.new(middle + Vector3.new(math.cos(a) * rimR, math.sin(a) * rimR, 0)) * CFrame.Angles(0, 0, a + HALF_PI)
 					addPart(view, seg, o, true)
 					if k == 1 and z == sides[1] then

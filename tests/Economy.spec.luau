@@ -2,6 +2,7 @@
 -- Player levels, loot boxes and win animation prices. (The market is in Market.spec.)
 
 local Progression = require("../src/shared/Progression")
+local Recolors = require("../src/shared/Recolors")
 local Vehicles = require("../src/shared/Vehicles")
 local WinAnims = require("../src/shared/WinAnims")
 
@@ -56,20 +57,34 @@ do
 	-- Mythics: possible, but really rare. Counted over many players' first 40 boxes.
 	local mythics, golds, boxes = 0, 0, 0
 	local which: { [string]: boolean } = {}
+	local rides2, repainted = 0, 0
+	local kinds: { [string]: boolean } = {}
 	for user = 1, 5000 do
 		for box = 1, 40 do
 			local r = Progression.reward(1e6 + user * 7919, box)
 			boxes += 1
 			local v = if r.kind == "ride" then Vehicles.get(r.id) else nil
+			if v then
+				rides2 += 1
+				if v.recolorOf then
+					repainted += 1
+					kinds[v.id] = true
+				end
+			end
 			if v and v.rarity == "Mythic" then
 				mythics += 1
-				which[v.id] = true
+				which[Vehicles.baseId(v.id)] = true
 			elseif v and v.rarity == "Legendary" then
 				golds += 1
 			end
 		end
 	end
 	print(string.format("      1 box in %.0f is mythic, 1 in %.0f legendary", boxes / mythics, boxes / golds))
+	print(string.format("      %.1f%% of box rides are recolors, 1 box in %.0f", 100 * repainted / rides2, boxes / repainted))
+	ok("1 box ride in 10 is a recolor", math.abs(repainted / rides2 - Recolors.BOX_CHANCE) < 0.01)
+	for _, r in Vehicles.RECOLORS do
+		assert(r.noBox or kinds[r.id], `{r.id} never drops`)
+	end
 	ok("about 1 box in 370 holds a mythic", boxes / mythics > 300 and boxes / mythics < 460)
 	ok("mythics are rarer than legendaries", mythics < golds)
 	ok("either mythic can drop", which.dreadwake and which.jadewyrm)

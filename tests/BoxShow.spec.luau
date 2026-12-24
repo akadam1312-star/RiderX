@@ -76,4 +76,18 @@ for _, n in { 1, 3, 8, 12 } do
 	end
 end
 assert(BoxShow.COUNT_FROM + BoxShow.COUNT_SECONDS < BoxShow.SETTLE[0], "the count ends before you can close it")
+
+-- A recolor: untouched before the sweep, nose first, all painted and cooled before you can close it.
+for i = 0, 10 do
+	local along = i / 10
+	local mix, hot = BoxShow.repaint(along, BoxShow.RECOLOR_AT)
+	assert(mix < 0.01 and hot < 0.25, "starts in the ordinary paint")
+	mix, hot = BoxShow.repaint(along, BoxShow.RECOLOR_AT + BoxShow.RECOLOR_SECONDS + 0.4)
+	assert(mix == 1 and hot < 0.01, "ends in its own")
+end
+assert(BoxShow.repaint(0, BoxShow.RECOLOR_AT + 0.3) > BoxShow.repaint(1, BoxShow.RECOLOR_AT + 0.3), "nose first")
+assert(BoxShow.RECOLOR_SETTLE > BoxShow.RECOLOR_AT + BoxShow.RECOLOR_SECONDS + 0.4, "you see it before you can close it")
+for tier = 1, 5 do
+	assert(BoxShow.RECOLOR_AT > 0.8 + 0.12 * tier and BoxShow.ride(tier, BoxShow.RECOLOR_AT).light == 0, "the ordinary paint has sunk in first")
+end
 print("  ok")

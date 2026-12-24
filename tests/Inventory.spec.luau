@@ -70,4 +70,14 @@ assert(#Inventory.skins({}) == 1, "classic look always there")
 local r, rt, f, ft = Inventory.counts({ other.id }, { first })
 assert(r == 2 and rt == #Vehicles.LIST and f == 1 and ft == #WinAnims.LIST, "counts")
 
+-- Recolors: listed right after their ride, and no extra ride in the count.
+do
+	local r1 = Vehicles.recolorOf(other.id) :: Vehicles.Vehicle
+	local both = Inventory.rides({ r1.id, other.id, secrets[1].id })
+	assert(#both == 4 and both[2] == other and both[3] == r1, "a recolor sits next to its ride")
+	assert(Inventory.models({ r1.id, other.id }) == 2 and Inventory.models({ r1.id }) == 2, "a ride and its recolor count once")
+	local n, total = Inventory.recolors({ r1.id, other.id })
+	assert(n == 1 and total == #Vehicles.RECOLORS, "recolors are counted apart")
+end
+
 print("  ok")
