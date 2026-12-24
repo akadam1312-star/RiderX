@@ -9,8 +9,12 @@
 -- Once a day, at a random hour, a mythic takes one of the three places. That is
 -- the only time mythics are sold; the climb works the same for them.
 --
+-- Now and then a ride comes in as its recolor (shared/Recolors) for the hour, at the same
+-- starting price. It is in the stock under its own id, so everyone sees which it is.
+--
 -- Every other ride (except secret ones) is always on sale at its own price.
 
+local Recolors = require("./Recolors")
 local Vehicles = require("./Vehicles")
 
 local Market = {}
@@ -37,7 +41,7 @@ end
 
 -- Is this ride always on sale at its own price?
 function Market.isAlwaysSold(v: Vehicles.Vehicle): boolean
-	return v.id ~= Vehicles.STARTER_ID and v.rarity ~= "Secret" and not Market.isTraded(v)
+	return v.id ~= Vehicles.STARTER_ID and v.rarity ~= "Secret" and not v.recolorOf and not Market.isTraded(v)
 end
 
 -- The hour a time falls in (use workspace:GetServerTimeNow()).
@@ -77,7 +81,7 @@ local function shuffled(round: number): { string }
 	return ids
 end
 
--- The mythic on sale in an hour, or nil (nearly always). Each day has one mythic hour at
+-- The mythic on sale in an hour, or nil (nearly always); maybe as its recolor (see `stock`). Each day has one mythic hour at
 -- random, and the mythics take turns by the day.
 function Market.mythic(window: number): string?
 	local ids = ofRarity("Mythic")
@@ -92,7 +96,16 @@ function Market.mythic(window: number): string?
 	return if hour == state % Market.MYTHIC_EVERY then ids[1 + day % #ids] else nil
 end
 
--- Ride ids on sale in an hour. Legendaries are dealt from a shuffled deck, so none comes
+-- Is the ride in this place of the hour's stock its recolor?
+local function isRecolored(window: number, place: number): boolean
+	local state = seeded((window * Market.SLOTS + place) * 7001 + 32452843)
+	for _ = 1, 3 do
+		state = (state * 48271) % 2147483647
+	end
+	return state / 2147483647 < Recolors.MARKET_CHANCE
+end
+
+-- Ride ids on sale in an hour, recolors under their own. Legendaries are dealt from a shuffled deck, so none comes
 -- back before every other one has had a turn, and never two hours in a row. When a mythic is in,
 -- the legendary whose place it takes sits that turn out.
 function Market.stock(window: number): { string }
@@ -123,6 +136,12 @@ function Market.stock(window: number): { string }
 	local mythic = Market.mythic(window)
 	if mythic then
 		stock[Market.MYTHIC_SLOT] = mythic
+	end
+	for place, id in stock do
+		local recolor = Vehicles.recolorOf(id)
+		if recolor and isRecolored(window, place) then
+			stock[place] = recolor.id
+		end
 	end
 	return stock
 end

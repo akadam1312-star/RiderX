@@ -1,7 +1,7 @@
 --!strict
 -- What the inventory shows and what the shop hides. Pure, so it can be tested headless.
 --   * The inventory lists only what you own: rides by rarity (Common first, secret rides
---     last) and win animations in shop order, with the plain win always there first.
+--     last, each recolor right after the ride it repaints) and win animations in shop order, with the plain win always there first.
 --   * GUI skins work like win animations, with the classic look always there first.
 --   * A secret ride you haven't unlocked yet shows as a "?" in the shop. This goes by
 --     rarity, so any secret ride added later is hidden too.
@@ -32,6 +32,12 @@ function Inventory.rides(owned: { string }): { Vehicles.Vehicle }
 	for i, v in Vehicles.LIST do
 		index[v.id] = i
 		if v.id == Vehicles.STARTER_ID or table.find(owned, v.id) then
+			table.insert(list, v)
+		end
+	end
+	for _, v in Vehicles.RECOLORS do
+		index[v.id] = index[Vehicles.baseId(v.id)] + 0.5
+		if table.find(owned, v.id) then
 			table.insert(list, v)
 		end
 	end
@@ -67,9 +73,35 @@ function Inventory.skins(ownedSkins: { string }): { string }
 	return list
 end
 
+-- How many different rides you have, in whatever colours: owning both a ride and its
+-- recolor counts once.
+function Inventory.models(owned: { string }): number
+	local seen: { [string]: boolean } = {}
+	local n = 0
+	for _, v in Inventory.rides(owned) do
+		local id = Vehicles.baseId(v.id)
+		if not seen[id] then
+			seen[id] = true
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Recolors owned, out of how many there are.
+function Inventory.recolors(owned: { string }): (number, number)
+	local n = 0
+	for _, v in Vehicles.RECOLORS do
+		if table.find(owned, v.id) then
+			n += 1
+		end
+	end
+	return n, #Vehicles.RECOLORS
+end
+
 -- How many of each you own, out of how many there are (the plain win isn't counted).
 function Inventory.counts(owned: { string }, ownedFx: { string }): (number, number, number, number)
-	return #Inventory.rides(owned), #Vehicles.LIST, #Inventory.wins(ownedFx) - 1, #WinAnims.LIST
+	return Inventory.models(owned), #Vehicles.LIST, #Inventory.wins(ownedFx) - 1, #WinAnims.LIST
 end
 
 return Inventory

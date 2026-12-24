@@ -7,6 +7,8 @@
 -- physics wheels sit at x = +-1.9 with radius 1, so the ground is at y = -1. A visual
 -- wheel of radius r is drawn centred at y = r - 1 so it still touches the ground.
 
+local Recolors = require("./Recolors")
+
 -- Secret rides can't be bought or won from loot boxes: each comes with an achievement.
 export type Rarity = "Common" | "Rare" | "Epic" | "Legendary" | "Mythic" | "Secret"
 export type ColorKey =
@@ -71,6 +73,9 @@ export type Room = { back: number, front: number, up: number, down: number }
 -- leave both out: BikeView sizes their tyres from `wide`.
 export type Wheel = { x: number, r: number, w: number?, z: number? }
 
+-- What a ride turns into while it phases (shared/PhaseSpirit); mythics only.
+export type Spirit = "shark" | "dragon"
+
 export type Vehicle = {
 	id: string,
 	name: string,
@@ -86,7 +91,10 @@ export type Vehicle = {
 	-- half as wide as it is long; much narrower and it looks stretched when it turns.
 	wide: number?,
 	noBox: boolean?, -- never in a loot box: only sold in the shop
+	spirit: Spirit?,
 	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
+	recolorOf: string?, -- a recolor (shared/Recolors): the id of the ride it is a repaint of
+	rims: RGB?, -- recolors: their wheels aren't the usual soft white
 }
 
 local Vehicles = {}
@@ -1954,6 +1962,7 @@ local LIST: { Vehicle } = {
 		price = PRICE.Mythic,
 		body = { 36, 34, 44 },
 		accent = { 255, 25, 60 },
+		spirit = "shark",
 		wheels = DREAD_WHEELS,
 		solidWheels = true,
 		wide = 2.4,
@@ -2033,6 +2042,7 @@ local LIST: { Vehicle } = {
 		price = PRICE.Mythic,
 		body = { 14, 135, 88 },
 		accent = { 255, 196, 60 },
+		spirit = "dragon",
 		wheels = WYRM_WHEELS,
 		solidWheels = true,
 		wide = 2.4,
@@ -2544,8 +2554,40 @@ for _, v in LIST do
 end
 assert(byId[Vehicles.STARTER_ID], "starter vehicle missing")
 
+-- Every ride, without the recolors: those are listed apart, so that nothing that goes through
+-- the rides (the shop, box odds, totals) counts one as a ride of its own by accident.
 Vehicles.LIST = LIST
 
+local recolors: { Vehicle } = {}
+local recolorByRide: { [string]: Vehicle } = {}
+for _, v in LIST do
+	local paint = Recolors.BY_RIDE[v.id]
+	if paint then
+		local r = table.clone(v)
+		r.id = `{v.id}-{paint.key}`
+		r.name = paint.name
+		r.body, r.accent, r.rims = paint.body, paint.accent, paint.rims
+		r.recolorOf = v.id
+		assert(byId[r.id] == nil, `duplicate vehicle id {r.id}`)
+		byId[r.id] = r
+		recolorByRide[v.id] = r
+		table.insert(recolors, r)
+	end
+end
+Vehicles.RECOLORS = recolors
+
+-- The recolor of a ride, if it has one.
+function Vehicles.recolorOf(id: string): Vehicle?
+	return recolorByRide[id]
+end
+
+-- The ride an id is a recolor of, or the id itself.
+function Vehicles.baseId(id: string): string
+	local v = byId[id]
+	return v and v.recolorOf or id
+end
+
+-- Any ride or recolor.
 function Vehicles.get(id: string): Vehicle?
 	return byId[id]
 end

@@ -2,6 +2,7 @@
 -- The shop's LEGENDARY tab. The three rides on sale this hour stand up front on
 -- big cards, each with its price, how many were sold and what the next one will cost.
 -- Once a day a mythic takes one of the three places, in red.
+-- Any of the three can be in as a recolor for the hour: its card shows that instead.
 -- The rest wait in a row underneath; ones you own can be ridden from either place.
 -- The rules are in shared/Market. The server decides on buying; this only asks, and sends
 -- along the price it was showing so nobody pays more than they clicked on.
@@ -21,7 +22,9 @@ local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 export type View = { shards: number, owned: { string }, equipped: string }
 
 type Card = {
-	vehicle: Vehicles.Vehicle,
+	base: Vehicles.Vehicle,
+	vehicle: Vehicles.Vehicle, -- what it shows: `base`, or its recolor while that's in stock
+	tag: Frame,
 	order: number,
 	slot: Frame, -- where the card belongs; the card moves inside it
 	frame: TextButton,
@@ -51,6 +54,8 @@ local RED = Color3.fromRGB(255, 60, 70) -- mythics
 local RED_CARD = Color3.fromRGB(64, 14, 20)
 local PITCH = "3 LEGENDARIES EVERY HOUR. EACH ONE SOLD MAKES THE NEXT 10% DEARER."
 local MYTHIC_PITCH = "A MYTHIC IS IN, FOR THIS HOUR ONLY!"
+local RECOLOR_PITCH = "A RECOLORED LEGENDARY IS IN, FOR THIS HOUR ONLY!"
+local MYTHIC_RECOLOR_PITCH = "A MYTHIC RECOLOR IS IN, FOR THIS HOUR ONLY!"
 local RISE = Color3.fromRGB(255, 120, 90) -- the price went up
 local SUB_TEXT = Color3.fromRGB(225, 205, 165)
 local DIM_TEXT = Color3.fromRGB(150, 140, 120)
@@ -69,6 +74,32 @@ local clock = 0
 
 local function isMythic(v: Vehicles.Vehicle): boolean
 	return v.rarity == "Mythic"
+end
+
+-- A recolor's card is lit in its own colours.
+local function colorOf(v: Vehicles.Vehicle): Color3
+	local rims = v.rims
+	if rims then
+		return Color3.fromRGB(rims[1], rims[2], rims[3])
+	end
+	return if isMythic(v) then RED else GOLD
+end
+
+-- Have a card show `v`, its own ride or that one's recolor.
+local function show(c: Card, v: Vehicles.Vehicle)
+	if c.vehicle == v then
+		return
+	end
+	c.vehicle = v
+	local old = c.view
+	if old then
+		BikeView.destroy(old) -- `fillPreviews` puts the new one in
+		c.view = nil
+	end
+	c.light.BackgroundColor3 = colorOf(v)
+	if v.recolorOf then
+		Look.paintRecolorTag(c.tag, colorOf(v), Color3.fromRGB(v.accent[1], v.accent[2], v.accent[3]))
+	end
 end
 
 local function currentWindow(): number
@@ -146,8 +177,12 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	local action, actionEdge = Look.newButton(f, "Action", "", UDim2.fromScale(0.88, 0.16), UDim2.fromScale(0.06, 0.79), color, true)
 	action.ZIndex = 9
 
+	local tag = Look.recolorTag(f, 9)
+	tag.Visible = false
 	local card: Card = {
+		base = v,
 		vehicle = v,
+		tag = tag,
 		order = order,
 		slot = slot,
 		frame = f,
@@ -194,11 +229,27 @@ local function arrange()
 		local mythic = Market.mythic(shownWindow) ~= nil
 		label.Text = if mythic then MYTHIC_PITCH else PITCH
 		label.TextColor3 = if mythic then RED else SUB_TEXT
+		for _, id in stock do
+			local v = Vehicles.get(id)
+			if v and v.recolorOf and (isMythic(v) or not mythic) then
+				label.Text = if mythic then MYTHIC_RECOLOR_PITCH else RECOLOR_PITCH
+				label.TextColor3 = colorOf(v):Lerp(Theme.text, 0.35)
+			end
+		end
 	end
 	local waiting = #cards - #stock
 	local at = 0
 	for _, c in cards do
-		local place = table.find(stock, c.vehicle.id)
+		local place: number? = nil
+		local shown = c.base
+		for i, id in stock do
+			if Vehicles.baseId(id) == c.base.id then
+				place = i
+				shown = Vehicles.get(id) or shown
+			end
+		end
+		show(c, shown)
+		c.tag.Visible = shown.recolorOf ~= nil
 		c.big = place ~= nil
 		c.shownSold = soldOf(c.vehicle.id)
 		if place then
@@ -239,7 +290,7 @@ local function draw()
 		local id = c.vehicle.id
 		local owned, riding = owns(id), view.equipped == id
 		local mythic = isMythic(c.vehicle)
-		local color = if mythic then RED else GOLD
+		local color = colorOf(c.vehicle)
 		-- What's on sale stands in the light; the rest wait in the dark.
 		c.frame.BackgroundTransparency = if c.big or owned then 0 else 0.45
 		c.light.BackgroundTransparency = if c.big then 0.1 elseif owned then 0.45 else 0.85

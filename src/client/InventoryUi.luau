@@ -82,6 +82,7 @@ local inventoryPanel: Frame? = nil
 local waiting: View? = nil -- news that came while the panel was closed
 local applyWaiting: () -> ()
 local rideCards: { RideCard } = {}
+local addRecolor: { [string]: () -> () } = {} -- builds a recolor's card, until it has one
 local winCards: { WinCard } = {}
 local tabButtons: { [Tab]: TextButton } = {}
 local tabPages: { [Tab]: { GuiObject } } = { rides = {}, win = {}, skins = {} }
@@ -162,6 +163,7 @@ end
 
 local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order: number)
 	local color = rgb(Vehicles.RARITY_COLORS[v.rarity])
+	local rims = v.rims
 	local b = Instance.new("TextButton")
 	b.Name = "Card"
 	b.Text = ""
@@ -172,9 +174,12 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	slot.ZIndex = 7
 	slot.Visible = false -- shown once the profile says you own it
 	Motion.fill(b, slot)
-	local stroke, light = Look.card(b, color, CARD_SWEEP)
+	local stroke, light = Look.card(b, if rims then rgb(rims) else color, CARD_SWEEP)
 	local halo = Look.halo(b, Theme.giver, 16)
 	Motion.button(b, { hover = 1.03 })
+	if rims then
+		Look.paintRecolorTag(Look.recolorTag(b, 9), rgb(rims), rgb(v.accent))
+	end
 	Look.pips(b, Vehicles.RARITY_PIPS[v.rarity], color, 9, 9)
 
 	local frame = Instance.new("ViewportFrame")
@@ -378,7 +383,7 @@ function InventoryUi.build(hud: Hud.Hud)
 	end
 	tabMarker = Look.tabLine(panel)
 
-	-- RIDES: a card for every ride, shown only once you own it.
+	-- RIDES: a card for every ride, shown only once you own it. Recolors get their own.
 	local hint = Look.quiet(panel, "Hint", "TAP A RIDE TO RIDE IT", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), Look.SUB)
 	hint.TextXAlignment = Enum.TextXAlignment.Right
 	local scroll = Instance.new("ScrollingFrame")
@@ -414,11 +419,20 @@ function InventoryUi.build(hud: Hud.Hud)
 	scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeCells)
 	sizeCells()
 	local all: { string } = {}
-	for _, v in Vehicles.LIST do
-		table.insert(all, v.id)
+	for _, list in { Vehicles.LIST, Vehicles.RECOLORS } do
+		for _, v in list do
+			table.insert(all, v.id)
+		end
 	end
 	for i, v in Inventory.rides(all) do
-		buildRideCard(scroll, v, i)
+		if v.recolorOf then
+			-- Few players own any, so these are built when one turns up.
+			addRecolor[v.id] = function()
+				buildRideCard(scroll, v, i)
+			end
+		else
+			buildRideCard(scroll, v, i)
+		end
 	end
 	tabPages.rides = { hint, scroll }
 
@@ -552,13 +566,22 @@ local function apply(view: View)
 	if count then
 		-- The classic skin isn't counted, like the plain win.
 		local s = #Inventory.skins(view.ownedSkins) - 1
-		count.Text = `RIDES {r}/{rTotal}   ·   WIN ANIMATIONS {f}/{fTotal}   ·   SKINS {s}/{#HudSkins.LIST - 1}`
+		local n, nTotal = Inventory.recolors(view.owned)
+		local recolors = if n > 0 then `   ·   RECOLORS {n}/{nTotal}` else ""
+		count.Text = `RIDES {r}/{rTotal}{recolors}   ·   WIN ANIMATIONS {f}/{fTotal}   ·   SKINS {s}/{#HudSkins.LIST - 1}`
 	end
 	local skins = skinCards
 	if skins then
 		SkinCards.refresh(skins, view)
 	end
 
+	for _, id in view.owned do
+		local add = addRecolor[id]
+		if add then
+			addRecolor[id] = nil
+			add()
+		end
+	end
 	for _, c in rideCards do
 		local owned = c.vehicle.id == Vehicles.STARTER_ID or table.find(view.owned, c.vehicle.id) ~= nil
 		c.slot.Visible = owned
@@ -572,7 +595,7 @@ local function apply(view: View)
 		end
 		c.pillText.Text = if c.equipped then "RIDING ✓" else "EQUIP"
 		c.pill.BackgroundColor3 = if c.equipped then Look.ON else Look.STEEL
-		c.edge.Color = if c.equipped then Theme.giver else rgb(Vehicles.RARITY_COLORS[c.vehicle.rarity])
+		c.edge.Color = if c.equipped then Theme.giver else rgb(c.vehicle.rims or Vehicles.RARITY_COLORS[c.vehicle.rarity])
 		c.halo.Transparency = if c.equipped then 0.5 else 1
 	end
 

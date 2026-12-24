@@ -38,7 +38,6 @@ Leaderboard.SHOWN = 50 -- and how much of that the panel shows
 
 local TIME_STEPS = 10000 -- room for the time behind a daily level's points
 local TICKS_PER_STEP = 6 -- tenths of a second
-local FEW = 10 -- with fewer others than this, "3 of 5" says more than a percentage
 
 -- Values ----------------------------------------------------------------------------
 
@@ -237,32 +236,24 @@ function Leaderboard.share(s: Standing): number
 	return if s.total > 1 then s.beaten / (s.total - 1) else 1
 end
 
--- "90%", always rounded down: 99.96% isn't everyone.
+-- "90%", rounded down (99.96% isn't everyone), with a decimal where whole ones would say
+-- nothing: "99.9%", "0.4%".
 function Leaderboard.percent(share: number): string
 	local tenths = math.floor(share * 1000 + 1e-6)
-	if tenths >= 990 and tenths < 1000 then
+	if share > 0 and tenths < 10 then
+		return string.format("%.1f%%", math.max(1, tenths) / 10)
+	elseif tenths >= 990 and tenths < 1000 then
 		return string.format("%.1f%%", tenths / 10)
 	end
 	return `{tenths // 10}%`
 end
 
--- "YOU BEAT 90% OF RIDERS". A run short of your best compares that run, and says so.
+-- "YOU BEAT 90% OF RIDERS". Always a percentage, also with few riders (adam's wish: it's
+-- the number people care about); alone on the board it's 100%. A run short of your best
+-- compares that run, and says so.
 function Leaderboard.headline(s: Standing): string
-	local others = s.total - 1
-	if others <= 0 then
-		return "FIRST RIDER ON THE BOARD"
-	end
-	local who = if s.improved then "YOU BEAT" else "THIS RUN BEATS"
-	if s.beaten >= others then
-		return `{who} EVERYONE`
-	elseif s.beaten <= 0 then
-		return if s.improved then "YOU'RE ON THE BOARD" else "YOUR BEST STILL COUNTS"
-	elseif others < FEW then
-		return `{who} {s.beaten} OF {others} RIDERS`
-	elseif s.beaten * 100 < others then
-		return `{who} {Leaderboard.number(s.beaten)} {if s.beaten == 1 then "RIDER" else "RIDERS"}`
-	end
-	return `{who} {Leaderboard.percent(s.beaten / others)} OF RIDERS`
+	local who = if s.improved or s.total <= 1 then "YOU BEAT" else "THIS RUN BEATS"
+	return `{who} {Leaderboard.percent(Leaderboard.share(s))} OF RIDERS`
 end
 
 -- "BEST 64   ·   MIDDLE 41   ·   TOP 312": you, the rider half way down, and first place.

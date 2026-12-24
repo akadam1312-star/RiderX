@@ -35,6 +35,7 @@ local ACTIONS: { Action } = {
 	{ id = "xp500", label = "+500 XP" },
 	{ id = "box1", label = "+1 LOOT BOX (REAL)" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
+	{ id = "unlockRecolors", label = "UNLOCK ALL RECOLORS" },
 	{ id = "unlockFx", label = "UNLOCK ALL WIN ANIMATIONS" },
 	{ id = "unlockSkins", label = "UNLOCK ALL GUI SKINS" },
 	{ id = "achieveNext", label = "UNLOCK NEXT ACHIEVEMENT" },
@@ -46,7 +47,7 @@ local ACTIONS: { Action } = {
 	{ id = "resetAll", label = "RESET MY PROFILE" },
 }
 
--- Win animations to try, in order, and loot box prizes to preview (one per rarity).
+-- Win animations to try, in order, and loot box prizes to preview (one per rarity, then recolors).
 local WIN_ORDER: { WinFx.Kind } = { "basic" }
 for _, a in WinAnims.LIST do
 	table.insert(WIN_ORDER, a.id :: WinFx.Kind)
@@ -58,6 +59,8 @@ local BOX_PREVIEWS: { { label: string, reward: Progression.Reward } } = {
 	{ label = "EPIC", reward = { kind = "ride", id = "monster" } },
 	{ label = "LEGENDARY", reward = { kind = "ride", id = "vortex" } },
 	{ label = "MYTHIC", reward = { kind = "ride", id = "dreadwake" } },
+	{ label = "RARE RECOLOR", reward = { kind = "ride", id = "limo-golden" } },
+	{ label = "MYTHIC RECOLOR", reward = { kind = "ride", id = "dreadwake-albino" } },
 }
 
 local button: TextButton? = nil
