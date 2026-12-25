@@ -17,8 +17,10 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local DebugUi = require("./DebugUi")
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
+local Friends = require(ReplicatedStorage.Shared.Friends)
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
+local Invite = require("./Invite")
 local Look = require("./Look")
 local Motion = require("./Motion")
 local Music = require("./Music")
@@ -79,7 +81,7 @@ local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlo
 	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
 	{ text = "RACE", sub = "Race the whole server, or duel", panel = "RacePanel", feature = "race" },
 }
--- The cards on the right, away from the column: shop, daily levels, settings.
+-- The cards on the right, away from the column: invite, shop, daily levels, settings.
 local RIGHT_X, RIGHT_WIDTH = 0.7, 0.265
 
 local SUB_TEXT = Look.SUB
@@ -1334,6 +1336,18 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		opens(b, entry.panel)
 	end
 	buildNext(col, size)
+
+	-- Friends bring friends, so this is there as soon as the tutorial is done.
+	local invitePos = UDim2.fromScale(RIGHT_X, 0.175)
+	local inviteSub = `{Friends.bonusText(1)} while you ride together`
+	local invite = card(col, "InviteFriends", "INVITE FRIENDS", inviteSub, nil, UDim2.fromScale(RIGHT_WIDTH, 0.085), invitePos, false)
+	cards[#cards].feature = "levels"
+	cards[#cards].place = "right"
+	invite.Activated:Connect(function()
+		if opened then
+			Invite.friends(hud, false)
+		end
+	end)
 
 	-- Level with PLAY, so the two sides line up.
 	local shopSize, shopPos = UDim2.fromScale(RIGHT_WIDTH, 0.115), UDim2.fromScale(RIGHT_X, 0.275)

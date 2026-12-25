@@ -2,9 +2,9 @@
 -- Around the duel itself (which RaceService runs): the record between each pair of
 -- players, and friends invited from outside the server.
 --
--- A friend who joins from a duel invite (client/DuelUi sends it) counts as challenging
--- whoever sent it, so the sender gets the usual ACCEPT box as soon as both are free. If
--- the friend landed in another server, they're moved to the sender's.
+-- A friend who joins from an invite (client/Invite sends it) but lands in another server is
+-- moved to the sender's. If the invite was to a duel, they also count as challenging
+-- whoever sent it, so the sender gets the usual ACCEPT box as soon as both are free.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -48,27 +48,33 @@ function DuelService.record(a: Player, b: Player, winner: Player?)
 	add(b, a)
 end
 
--- Who invited this player, and whether they've already been moved here for it.
-local function inviter(player: Player): (number?, boolean)
+-- Who invited this player, whether it's to a duel, and whether they've already been moved
+-- here for it.
+local function inviter(player: Player): (number?, boolean, boolean)
 	local deadline = os.clock() + JOIN_DATA_WAIT
 	while player.Parent do
 		local data = player:GetJoinData()
 		local moved = data.TeleportData
-		if typeof(moved) == "table" and typeof((moved :: any).duelWith) == "number" then
-			return (moved :: any).duelWith, true
+		if typeof(moved) == "table" then
+			local t = moved :: any
+			if typeof(t.duelWith) == "number" then
+				return t.duelWith, true, true
+			elseif typeof(t.rideWith) == "number" then
+				return t.rideWith, false, true
+			end
 		end
-		local id = Rivals.invitedBy(data.LaunchData)
+		local id, toDuel = Rivals.invitedBy(data.LaunchData)
 		if id or os.clock() >= deadline then
-			return id, false
+			return id, toDuel, false
 		end
 		task.wait(1)
 	end
-	return nil, false
+	return nil, false, false
 end
 
 -- Move the player to the server their friend is in. Only for real friends, so an invite
 -- link can't be used to follow a stranger around.
-local function moveTo(player: Player, friendId: number)
+local function moveTo(player: Player, friendId: number, toDuel: boolean)
 	local ok, err = pcall(function()
 		if not player:IsFriendsWithAsync(friendId) then
 			return
@@ -79,7 +85,7 @@ local function moveTo(player: Player, friendId: number)
 		end
 		local options = Instance.new("TeleportOptions")
 		options.ServerInstanceId = jobId
-		options:SetTeleportData({ duelWith = friendId })
+		options:SetTeleportData(if toDuel then { duelWith = friendId } else { rideWith = friendId })
 		TeleportService:TeleportAsync(placeId, { player }, options)
 	end)
 	if not ok then
@@ -88,15 +94,18 @@ local function moveTo(player: Player, friendId: number)
 end
 
 local function answerInvite(player: Player, offer: Offer)
-	local id, moved = inviter(player)
+	local id, toDuel, moved = inviter(player)
 	if not id or id == player.UserId then
 		return
 	end
 	if not Players:GetPlayerByUserId(id) then
 		if not moved then
-			moveTo(player, id)
+			moveTo(player, id, toDuel)
 		end
 		return
+	end
+	if not toDuel then
+		return -- here to ride: FriendService tells both of them
 	end
 	local deadline = os.clock() + OFFER_FOR
 	while player.Parent and os.clock() < deadline do
