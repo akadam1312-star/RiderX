@@ -7,7 +7,7 @@
 local LevelKit = require("./LevelKit")
 
 type Kit = LevelKit.Kit
-type Chunk = { name: string, tier: number, drops: boolean?, fussy: boolean?, settled: boolean?, build: (Kit) -> () }
+type Chunk = { name: string, tier: number, drops: boolean?, fussy: boolean?, settled: boolean?, still: boolean?, build: (Kit) -> () }
 
 local TAU = 2 * math.pi
 
@@ -78,6 +78,7 @@ return {
 		name = "broken bridge", -- 21
 		tier = 5,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 50)
 			brokenRamp(k, 56, 8, 46, 14)
@@ -105,6 +106,7 @@ return {
 		tier = 5,
 		drops = true,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 30)
 			LevelKit.kicker(k, 45, 15)
@@ -185,6 +187,7 @@ return {
 		name = "double switchback", -- 30
 		tier = 5,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.switchback(k, 2)
