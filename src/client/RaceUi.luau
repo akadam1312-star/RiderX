@@ -1,12 +1,13 @@
 --!strict
 -- Race and duel screens: RACE on the main menu opens a panel to join the race queue or
--- challenge someone in the server to a duel. Shows duel invites, the map select
+-- duel someone (client/DuelUi). Shows duel invites, the map select
 -- (client/MapSelectUi), the countdown and the final standings. The server runs the race; this only asks and shows.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local DuelUi = require("./DuelUi")
 local Hud = require("./Hud")
 local Look = require("./Look")
 local MapSelectUi = require("./MapSelectUi")
@@ -16,7 +17,6 @@ local Remotes = require("./Remotes")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
 local Types = require(ReplicatedStorage.Shared.Types)
-local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
 export type Callbacks = {
 	onSelect: () -> string, -- the map select is up: stop riding. Returns the map to show first
@@ -35,9 +35,9 @@ local hudRef: Hud.Hud = nil :: any
 local callbacks: Callbacks = nil :: any
 local joinButton: TextButton? = nil
 local status: TextLabel? = nil
-local list: ScrollingFrame? = nil
 local inviteFrame: Frame? = nil
 local inviteText: TextLabel? = nil
+local inviteScore: TextLabel? = nil -- your record against them
 local inviteFrom: number? = nil
 local inviteTime: Frame? = nil -- the bar that runs out with the invite
 local waiting: Tween? = nil -- the queue status breathing
@@ -77,62 +77,6 @@ local function refreshJoin()
 			w:Cancel()
 			s.TextTransparency = 0
 		end
-	end
-end
-
--- One row per other player in the server, with a DUEL button. `sweep` slides them in.
-local function refreshPlayers(sweep: boolean)
-	local scroll = list
-	if not scroll then
-		return
-	end
-	for _, c in scroll:GetChildren() do
-		if c:IsA("Frame") then
-			c:Destroy()
-		end
-	end
-	local me = Players.LocalPlayer
-	local order = 0
-	for _, p in Players:GetPlayers() do
-		if p ~= me then
-			order += 1
-			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, -10, 0, 36)
-			row.BackgroundTransparency = 1
-			row.LayoutOrder = order
-			row.Parent = scroll
-			label(row, p.DisplayName, UDim2.fromScale(0.6, 0.8), UDim2.fromScale(0, 0.1)).TextXAlignment =
-				Enum.TextXAlignment.Left
-			local duel = Look.newButton(
-				row,
-				"Duel",
-				"DUEL",
-				UDim2.fromScale(0.3, 0.9),
-				UDim2.fromScale(0.68, 0.05),
-				INDIGO,
-				false
-			)
-			local id = p.UserId
-			duel.Activated:Connect(function()
-				Remotes.Race:FireServer("duel", id)
-			end)
-		end
-	end
-	if sweep then
-		for _, row in scroll:GetChildren() do
-			if row:IsA("Frame") then
-				for _, item in row:GetChildren() do
-					Motion.slideIn(item :: GuiObject, UDim2.fromScale(0.5, 0), UiMotion.stagger((row :: Frame).LayoutOrder, 0.05, 0.4))
-				end
-			end
-		end
-	end
-	if order == 0 then
-		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, -10, 0, 36)
-		row.BackgroundTransparency = 1
-		row.Parent = scroll
-		label(row, "Nobody else is in this server yet", UDim2.fromScale(1, 0.7), UDim2.fromScale(0, 0.15))
 	end
 end
 
@@ -200,7 +144,11 @@ local function onState(kind: unknown, data: unknown)
 		local frame, text = inviteFrame, inviteText
 		if frame and text and typeof(d.fromId) == "number" then
 			inviteFrom = d.fromId
-			text.Text = `{tostring(d.fromName)} wants to duel you!`
+			text.Text = `{tostring(d.fromName)} {if d.joined then "joined" else "wants"} to duel you!`
+			local score = inviteScore
+			if score then
+				score.Text = if typeof(d.score) == "string" then d.score else ""
+			end
 			frame.Visible = true
 			Motion.pop(frame, 0.6)
 			Motion.wobble(frame, 5)
@@ -255,6 +203,9 @@ local function onState(kind: unknown, data: unknown)
 		end
 		callbacks.onCountdown(d.levelId)
 		local riders = if typeof(d.riders) == "table" then table.concat(d.riders, "  vs  ") else ""
+		if typeof(d.score) == "string" then
+			riders = d.score
+		end
 		local title = if d.duel then "DUEL" else "RACE"
 		countdownToken += 1
 		local token = countdownToken
@@ -298,6 +249,9 @@ local function onState(kind: unknown, data: unknown)
 					end
 				end
 			end
+		end
+		if typeof(d.score) == "string" then
+			table.insert(lines, d.score)
 		end
 		callbacks.onEnded()
 		Hud.showMessage(hudRef, winner, table.concat(lines, "     "), "win")
@@ -358,28 +312,13 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	end)
 	joinButton = join
 	status = label(panel, "", UDim2.fromScale(0.9, 0.045), UDim2.fromScale(0.05, 0.305))
-	label(panel, "DUEL SOMEONE", UDim2.fromScale(0.9, 0.05), UDim2.fromScale(0.05, 0.37))
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.fromScale(0.9, 0.52)
-	scroll.Position = UDim2.fromScale(0.05, 0.44)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 5
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scroll.CanvasSize = UDim2.new()
-	scroll.ZIndex = 6
-	scroll.Parent = panel
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 6)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = scroll
-	list = scroll
+	DuelUi.build(hud, panel)
 	waiting = Motion.loop(status :: TextLabel, 0.7, { TextTransparency = 0.5 })
 
 	-- Duel invite box (outside the panel, so it shows while riding).
 	local invite = Instance.new("Frame")
 	invite.Name = "DuelInvite"
-	invite.Size = UDim2.fromScale(0.3, 0.12)
+	invite.Size = UDim2.fromScale(0.3, 0.15)
 	invite.Position = UDim2.fromScale(0.5, 0.62)
 	invite.AnchorPoint = Vector2.new(0.5, 0.5)
 	invite.BackgroundColor3 = Color3.fromRGB(38, 29, 78)
@@ -399,13 +338,17 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	time.ZIndex = 8
 	time.Parent = invite
 	inviteTime = time
-	inviteText = label(invite, "", UDim2.fromScale(0.9, 0.35), UDim2.fromScale(0.05, 0.08))
+	inviteText = label(invite, "", UDim2.fromScale(0.9, 0.28), UDim2.fromScale(0.05, 0.07))
+	local score = Look.quiet(invite, "Score", "", UDim2.fromScale(0.9, 0.2), UDim2.fromScale(0.05, 0.35), Look.SUB)
+	score.TextXAlignment = Enum.TextXAlignment.Center
+	score.ZIndex = 9
+	inviteScore = score
 	local accept = Look.newButton(
 		invite,
 		"Accept",
 		"ACCEPT",
-		UDim2.fromScale(0.4, 0.38),
-		UDim2.fromScale(0.07, 0.52),
+		UDim2.fromScale(0.4, 0.32),
+		UDim2.fromScale(0.07, 0.59),
 		Theme.giver,
 		true
 	)
@@ -413,8 +356,8 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		invite,
 		"Decline",
 		"NO THANKS",
-		UDim2.fromScale(0.4, 0.38),
-		UDim2.fromScale(0.53, 0.52),
+		UDim2.fromScale(0.4, 0.32),
+		UDim2.fromScale(0.53, 0.59),
 		Theme.hazardMoving,
 		false
 	)
@@ -434,16 +377,6 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	end)
 	inviteFrame = invite
 
-	-- Also opened from the main menu, so fill the list whenever it shows.
-	Hud.onPanelOpen(panel, function()
-		refreshPlayers(true)
-	end)
-	Players.PlayerAdded:Connect(function()
-		refreshPlayers(false)
-	end)
-	Players.PlayerRemoving:Connect(function()
-		task.defer(refreshPlayers, false)
-	end)
 	Remotes.RaceState.OnClientEvent:Connect(onState)
 end
 

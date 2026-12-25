@@ -21,6 +21,7 @@ local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
 local LevelRegistry = require("./LevelRegistry")
 local Progression = require("./Progression")
+local Rivals = require("./Rivals")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
 local Unlocks = require("./Unlocks")
@@ -56,6 +57,7 @@ export type Profile = {
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 	challenges: Challenges.Progress, -- daily and weekly challenges, and the shards they paid
 	unlocked: { string }, -- menu features opened so far (shared/Unlocks), only ever grows
+	rivals: Rivals.Records, -- duel record against each player
 }
 
 local ProfileData = {}
@@ -97,6 +99,7 @@ function ProfileData.new(): Profile
 		eggs = {},
 		challenges = Challenges.new(),
 		unlocked = {},
+		rivals = {},
 	}
 end
 
@@ -224,6 +227,7 @@ function ProfileData.sanitize(value: unknown): Profile
 		p.unlocked = Unlocks.upTo() -- saved before the menu opened up in steps (v1.00): all of it
 	end
 	p.settings = Settings.sanitize(t.settings)
+	p.rivals = Rivals.sanitize(t.rivals)
 	p.challenges = Challenges.sanitize(t.challenges)
 	if typeof(t.stars) == "table" then
 		for id, value in t.stars do
@@ -494,6 +498,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		then choices.equippedSkin
 		else mine.equippedSkin
 	out.settings = table.clone(choices.settings)
+	out.rivals = Rivals.merge(stored.rivals, mine.rivals)
 	out.challenges = Challenges.merge(stored.challenges, mine.challenges)
 	return out
 end

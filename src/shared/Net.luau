@@ -19,6 +19,7 @@ Net.Names = {
 	Notice = "Notice", -- server -> client: (text) short message for the HUD
 	Race = "Race", -- client -> server: ("join" | "leave" | "duel" (userId) | "accept" (userId) | "decline" (userId) | "pick" (levelId))
 	RaceState = "RaceState", -- server -> client: (kind, data) queue / invite / select / picks / chosen / countdown / finished / result / left
+	Duels = "Duels", -- client -> server: () ready, sent once; server -> client: ({ Rivals.Row }) your duel records
 	RacePos = "RacePos", -- server -> client: ({ RiderPos }) other racers, 10 Hz
 	BoxOpened = "BoxOpened", -- server -> client: (reward) a loot box you opened; the client plays the opening
 	Achievement = "Achievement", -- server -> client: (achievementId) just unlocked; the client shows a popup

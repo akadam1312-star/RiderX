@@ -17,10 +17,12 @@ local RunService = game:GetService("RunService")
 local AchievementService = require("./AchievementService")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
+local DuelService = require("./DuelService")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
+local Rivals = require(ReplicatedStorage.Shared.Rivals)
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -38,6 +40,7 @@ type Race = {
 	startAt: number, -- os.clock() of GO (set when the countdown starts)
 	started: boolean,
 	duel: boolean,
+	pair: { Player }, -- a duel's two riders, also after one has left
 	finishTicks: { [Player]: number },
 	finishOrder: { Player },
 	furthest: { [Player]: number },
@@ -101,6 +104,7 @@ local function createRace(list: { Player }, duel: boolean)
 		startAt = math.huge,
 		started = false,
 		duel = duel,
+		pair = if duel then table.clone(list) else {},
 		finishTicks = {},
 		finishOrder = {},
 		furthest = {},
@@ -154,6 +158,16 @@ local function settleMap(race: Race)
 	end
 end
 
+-- In a duel, the score between you and the other rider so far (nil if there is none yet).
+local function duelScore(race: Race, player: Player): string?
+	local a, b = race.pair[1], race.pair[2]
+	if not a or not b then
+		return nil
+	end
+	local r = DuelService.recordOf(player, if player == a then b else a)
+	return if r then Rivals.score(r) else nil
+end
+
 local function startCountdown(race: Race)
 	race.phase = "go"
 	race.startAt = os.clock() + R.countdown
@@ -168,6 +182,7 @@ local function startCountdown(race: Race)
 			seconds = R.countdown,
 			riders = names(race.players),
 			duel = race.duel,
+			score = duelScore(race, p),
 		})
 	end
 end
@@ -195,8 +210,18 @@ local function standings(race: Race): { Types.RaceStanding }
 	return out
 end
 
+-- Put a duel that got as far as GO in both riders' records. Whoever leaves loses; if
+-- neither finished in time, nobody won.
+local function recordDuel(race: Race)
+	local a, b = race.pair[1], race.pair[2]
+	if a and b and race.started then
+		DuelService.record(a, b, race.finishOrder[1] or (if #race.players == 1 then race.players[1] else nil))
+	end
+end
+
 local function endRace(race: Race)
 	races[race.id] = nil
+	recordDuel(race)
 	local table_ = standings(race)
 	for i, p in race.finishOrder do
 		local bonus = if i == 1 then R.winXp elseif i == 2 then R.winXp // 2 else 0
@@ -209,7 +234,7 @@ local function endRace(race: Race)
 		if raceOf[p] == race then
 			raceOf[p] = nil
 			if p.Parent then
-				send(p, "result", { standings = table_, duel = race.duel })
+				send(p, "result", { standings = table_, duel = race.duel, score = duelScore(race, p) })
 			end
 		end
 	end
@@ -241,6 +266,7 @@ local function leaveRace(player: Player)
 	RunManager.cancel(player)
 	if #race.players == 0 then
 		races[race.id] = nil
+		recordDuel(race)
 	elseif not race.started and #race.players == 1 then
 		-- Nobody left to race against, so it's off.
 		local last = race.players[1]
@@ -319,6 +345,25 @@ local function onPick(player: Player, levelId: unknown)
 	end
 end
 
+-- Show `target` a challenge from `from`, if both are free. `joined`: they came to this
+-- server for it.
+local function offerDuel(from: Player, target: Player, joined: boolean): boolean
+	if raceOf[target] or raceOf[from] then
+		return false
+	end
+	invites[target] = { from = from, at = os.clock() }
+	local r = DuelService.recordOf(target, from)
+	send(target, "invite", {
+		fromId = from.UserId,
+		fromName = from.DisplayName,
+		seconds = R.inviteTime,
+		joined = joined,
+		score = if r then Rivals.score(r) else nil,
+	})
+	Remotes.Notice:FireClient(from, `Duel sent to {target.DisplayName}`)
+	return true
+end
+
 local function onRace(player: Player, action: unknown, arg: unknown)
 	if action == "pick" then
 		-- Not throttled, so a last-second change always counts. It costs nothing: `step`
@@ -354,13 +399,9 @@ local function onRace(player: Player, action: unknown, arg: unknown)
 			Remotes.Notice:FireClient(player, `{target.DisplayName} hasn't unlocked racing yet`)
 			return
 		end
-		if raceOf[target] or raceOf[player] then
+		if not offerDuel(player, target, false) then
 			Remotes.Notice:FireClient(player, `{target.DisplayName} is busy racing`)
-			return
 		end
-		invites[target] = { from = player, at = os.clock() }
-		send(target, "invite", { fromId = player.UserId, fromName = player.DisplayName, seconds = R.inviteTime })
-		Remotes.Notice:FireClient(player, `Duel sent to {target.DisplayName}`)
 	elseif action == "accept" or action == "decline" then
 		local invite = invites[player]
 		local from = playerById(arg)
@@ -450,6 +491,9 @@ function RaceService.start()
 	RunManager.hooks.raceFor = raceFor
 	RunManager.hooks.onRunEnd = onRunEnd
 	Remotes.Race.OnServerEvent:Connect(onRace)
+	DuelService.start(function(from: Player, target: Player): boolean
+		return offerDuel(from, target, true)
+	end)
 	local lastQueueSend = 0
 	RunService.Heartbeat:Connect(function()
 		step()

@@ -29,6 +29,7 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
+local Rivals = require(ReplicatedStorage.Shared.Rivals)
 local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
@@ -594,6 +595,15 @@ function Profiles.bumpStat(player: Player, name: Achievements.Stat, value: numbe
 	local new = if mode == "add" then old + math.floor(value) else math.max(old, math.floor(value))
 	p.stats[name] = math.min(new, MAX_SCORE)
 	unsaved[player] = true
+end
+
+-- Count a duel against `other` in the player's records.
+function Profiles.addDuel(player: Player, other: Player, result: Rivals.Result)
+	local p = profiles[player]
+	if p then
+		Rivals.add(p.rivals, other.UserId, other.DisplayName, result, os.time())
+		Profiles.save(player)
+	end
 end
 
 -- Change a setting (see shared/Settings). Returns false if it isn't a valid one.
