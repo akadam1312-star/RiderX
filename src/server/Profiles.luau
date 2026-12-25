@@ -403,6 +403,8 @@ function Profiles.buyFx(player: Player, id: string): (boolean, string?)
 		return false, "Unknown win animation"
 	elseif table.find(p.ownedFx, id) then
 		return false, "Already owned"
+	elseif not WinAnims.isSold(a, workspace:GetServerTimeNow()) then
+		return false, "Not on sale at this time of year"
 	elseif Profiles.balance(p, player.UserId) < a.price then
 		return false, "Not enough shards"
 	end
@@ -447,6 +449,8 @@ function Profiles.buySkin(player: Player, id: string): (boolean, string?)
 		return false, "Unknown skin"
 	elseif table.find(p.ownedSkins, id) then
 		return false, "Already owned"
+	elseif not HudSkins.onSale(s, workspace:GetServerTimeNow()) then
+		return false, "Not on sale right now"
 	elseif Profiles.balance(p, player.UserId) < s.price then
 		return false, "Not enough shards"
 	end

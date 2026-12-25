@@ -111,6 +111,7 @@ export type BikeView = {
 	glowing: { [number]: boolean }, -- the parts that stay lit when it does
 	wake: Wake.Wake?, -- light streaming off it while phasing (not mythics), made on the first phase
 	back: number, -- how far behind the track's middle it is drawn: race rivals pass behind you
+	turn: number, -- turned about the upright, radians: 0 = riding right (the Snow Globe win animation)
 	outlineZ: number, -- flip outlines float just in front of the ride
 	head: HeadWobble.State,
 	lastY: number,
@@ -554,6 +555,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		glowing = {},
 		wake = nil,
 		back = 0,
+		turn = 0,
 		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
 		wheelParts = {},
 		wheelAxles = {},
@@ -1148,7 +1150,7 @@ function BikeView.update(
 	end
 	updateHead(view, dx, y, angle, dt)
 	updateDip(view, dt)
-	local pivot = CFrame.new(x, y, -view.back) * CFrame.Angles(0, 0, angle)
+	local pivot = CFrame.new(x, y, -view.back) * CFrame.Angles(0, view.turn, 0) * CFrame.Angles(0, 0, angle)
 	view.pivot = pivot
 
 	-- Recompute wheel and spoke offsets with spin, and sink the body on its wheels.
