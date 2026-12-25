@@ -130,19 +130,24 @@ function Rivals.score(r: Record): string
 	return `You {r.won} - {r.lost} {r.name}`
 end
 
--- What a friend's invite carries (Roblox hands it to the server when they join from it).
-function Rivals.inviteData(fromId: number): string
-	return `duel:{fromId}`
+-- What a friend's invite carries (Roblox hands it to the server when they join from it):
+-- who sent it, and whether it's for a duel or just to ride on the same server.
+function Rivals.inviteData(fromId: number, toDuel: boolean): string
+	return `{if toDuel then "duel" else "ride"}:{fromId}`
 end
 
--- Who sent the invite, from that text. Anyone can write such a link, so don't trust it
--- with more than asking that player for a duel.
-function Rivals.invitedBy(data: unknown): number?
+-- Who sent the invite and whether it's for a duel, from that text. Anyone can write such a
+-- link, so don't trust it with more than asking that player for a duel, or joining them if
+-- they really are friends.
+function Rivals.invitedBy(data: unknown): (number?, boolean)
 	if typeof(data) ~= "string" then
-		return nil
+		return nil, false
 	end
-	local id = string.match(data, "^duel:(%d+)$")
-	return if id then tonumber(id) else nil
+	local kind, id = string.match(data, "^(%l+):(%d+)$")
+	if not id or (kind ~= "duel" and kind ~= "ride") then
+		return nil, false
+	end
+	return tonumber(id), kind == "duel"
 end
 
 return Rivals

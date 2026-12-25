@@ -53,5 +53,10 @@ do
 	ok("bad data is dropped", #Rivals.rows(clean) == 1 and (Rivals.get(clean, 9) :: Rivals.Record).won == 0)
 end
 
-ok("an invite says who sent it", Rivals.invitedBy(Rivals.inviteData(352702038)) == 352702038)
-ok("other launch data is ignored", Rivals.invitedBy("") == nil and Rivals.invitedBy(nil) == nil and Rivals.invitedBy("duel:x") == nil)
+do
+	local from, toDuel = Rivals.invitedBy(Rivals.inviteData(352702038, true))
+	ok("a duel invite says who sent it", from == 352702038 and toDuel)
+	from, toDuel = Rivals.invitedBy(Rivals.inviteData(352702038, false))
+	ok("so does one just to ride", from == 352702038 and not toDuel)
+end
+ok("other launch data is ignored", Rivals.invitedBy("") == nil and Rivals.invitedBy(nil) == nil and Rivals.invitedBy("duel:x") == nil and Rivals.invitedBy("free:7") == nil)

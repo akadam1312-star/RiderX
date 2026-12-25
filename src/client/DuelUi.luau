@@ -5,10 +5,10 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local SocialService = game:GetService("SocialService")
 
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Hud = require("./Hud")
+local Invite = require("./Invite")
 local Look = require("./Look")
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
@@ -27,11 +27,9 @@ local COLUMNS = { -- the record, one number each
 	{ title = "LOST", x = 0.61 },
 }
 
-local hudRef: Hud.Hud = nil :: any
 local panelRef: Frame = nil :: any
 local list: ScrollingFrame = nil :: any
 local records: { Rivals.Row } = {}
-local asking = false -- waiting for Roblox to say whether you can invite
 
 local function number(parent: Instance, text: string, x: number, color: Color3): TextLabel
 	local l = Look.text(parent, "Number", text, UDim2.fromScale(NUMBER_WIDTH, 0.62), UDim2.fromScale(x, 0.19), color)
@@ -129,31 +127,7 @@ local function refresh(sweep: boolean)
 	end
 end
 
--- Roblox's own friend picker. A friend who joins from it challenges you (server/DuelService).
-local function inviteFriends()
-	local me = Players.LocalPlayer
-	if asking or not me then
-		return
-	end
-	asking = true
-	local ok, can = pcall(function(): boolean
-		return SocialService:CanSendGameInviteAsync(me)
-	end)
-	asking = false
-	if not ok or not can then
-		Hud.showNotice(hudRef, "You can't send invites right now")
-		return
-	end
-	local options = Instance.new("ExperienceInviteOptions")
-	options.PromptMessage = "Invite friends to a duel"
-	options.LaunchData = Rivals.inviteData(me.UserId)
-	pcall(function()
-		SocialService:PromptGameInvite(me, options)
-	end)
-end
-
 function DuelUi.build(hud: Hud.Hud, panel: Frame)
-	hudRef = hud
 	panelRef = panel
 	Look.text(panel, "DuelTitle", "DUEL SOMEONE", UDim2.fromScale(0.45, 0.05), UDim2.fromScale(0.05, 0.38))
 	local invite = Look.newButton(
@@ -165,7 +139,9 @@ function DuelUi.build(hud: Hud.Hud, panel: Frame)
 		INDIGO,
 		true
 	)
-	invite.Activated:Connect(inviteFriends)
+	invite.Activated:Connect(function()
+		Invite.friends(hud, true)
+	end)
 
 	-- As wide as a row (the list leaves 10 px for its scroll bar), so the titles line up.
 	local head = Instance.new("Frame")
