@@ -35,7 +35,7 @@ type Builder = (Tile) -> ()
 export type LevelView = {
 	folder: Folder,
 	backdrop: BasePart,
-	haze: BasePart,
+	mists: { BasePart }, -- one for each of Scenery.MISTS
 	sky: Model, -- the big thing in the sky, pivoted on the middle of the view
 	skyMoving: { MovingPiece },
 	scenery: { [number]: { MovingPiece } }, -- moving background pieces, by tile
@@ -404,37 +404,60 @@ local function sheet(name: string, parent: Instance): BasePart
 	return p
 end
 
--- Mist between the distant scenery and the rest: thickest just below the middle of the
--- view, so what's far away sinks into it.
-local function buildHaze(parent: Instance): BasePart
-	local p = sheet("Haze", parent)
-	p.Transparency = 1
-	local gradient = p:FindFirstChildWhichIsA("UIGradient", true)
-	if gradient then
-		(gradient :: UIGradient).Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(Scenery.HAZE_TOP, 1),
-			NumberSequenceKeypoint.new(Scenery.HAZE_FULL, 1 - Scenery.HAZE),
-			NumberSequenceKeypoint.new(1, 1 - Scenery.HAZE),
-		})
+-- The mist in front of each layer of scenery. Only the lower part of its sheet has anything
+-- on it, so nothing is spent on blending the clear part above.
+local function buildMists(parent: Instance): { BasePart }
+	local mists: { BasePart } = {}
+	if Graphics.isLow() then
+		return mists -- no scenery to sink into it
 	end
-	return p
+	for i, m in Scenery.MISTS do
+		local p = sheet("Mist", parent)
+		p.Transparency = 1
+		p.CFrame = CFrame.new(0, 0, m.z)
+		local frame = p:FindFirstChildWhichIsA("Frame", true)
+		if frame then
+			(frame :: Frame).Position = UDim2.fromScale(0, m.top);
+			(frame :: Frame).Size = UDim2.fromScale(1, 1 - m.top)
+		end
+		local gradient = p:FindFirstChildWhichIsA("UIGradient", true)
+		if gradient then
+			-- Eases in, so there is no line where it starts.
+			local full = (m.full - m.top) / (1 - m.top);
+			(gradient :: UIGradient).Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(full * 0.3, 1 - m.opacity * 0.2),
+				NumberSequenceKeypoint.new(full * 0.7, 1 - m.opacity * 0.8),
+				NumberSequenceKeypoint.new(full, 1 - m.opacity),
+				NumberSequenceKeypoint.new(1, 1 - m.opacity),
+			})
+		end
+		mists[i] = p
+	end
+	return mists
 end
 
-local function paintBackdrop(backdrop: BasePart, haze: BasePart)
+local function paintBackdrop(backdrop: BasePart, mists: { BasePart })
 	local c = World.colors
 	backdrop.Color = c.skyTop
 	local gradient = backdrop:FindFirstChildWhichIsA("UIGradient", true)
 	if gradient then
+		local stops = Scenery.SKY_STOPS;
 		(gradient :: UIGradient).Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, c.skyTop),
-			ColorSequenceKeypoint.new(0.45, c.skyMid),
+			ColorSequenceKeypoint.new(stops[1], c.skyTop),
+			ColorSequenceKeypoint.new(stops[2], c.skyMid),
+			-- Eases into the glow, or a band shows when the camera pulls back.
+			ColorSequenceKeypoint.new((stops[2] + stops[3]) / 2, c.skyMid:Lerp(c.skyLow, 0.35)),
+			ColorSequenceKeypoint.new(stops[3], c.skyLow),
 			ColorSequenceKeypoint.new(1, c.skyLow),
 		})
 	end
-	local mist = haze:FindFirstChildWhichIsA("UIGradient", true)
-	if mist then
-		(mist :: UIGradient).Color = ColorSequence.new(c.haze)
+	for _, p in mists do
+		local mist = p:FindFirstChildWhichIsA("UIGradient", true)
+		if mist then
+			(mist :: UIGradient).Color = ColorSequence.new(c.haze)
+		end
 	end
 end
 
@@ -489,6 +512,8 @@ local function buildPiece(p: Scenery.Piece, parent: Instance): MovingPiece?
 	if p.shape == "disc" then
 		local disc = piece(Vector3.new(0.05, p.w, p.w), FACE_CAMERA, false) :: Part
 		disc.Shape = Enum.PartType.Cylinder
+	elseif p.shape == "slope" then
+		piece(Vector3.new(0.05, p.h, p.w), CFrame.Angles(0, -HALF_PI, 0), true)
 	elseif p.shape == "peak" then
 		-- Two wedges back to back make a triangle in the side view.
 		for side = -1, 1, 2 do
@@ -1067,7 +1092,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	local view: LevelView = {
 		folder = folder,
 		backdrop = sheet("Backdrop", folder),
-		haze = buildHaze(folder),
+		mists = buildMists(folder),
 		sky = Instance.new("Model"),
 		skyMoving = {},
 		scenery = {},
@@ -1089,7 +1114,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 	}
 	addBuilders(view)
 	buildBoards(view)
-	paintBackdrop(view.backdrop, view.haze)
+	paintBackdrop(view.backdrop, view.mists)
 	buildSky(view)
 	folder.Parent = workspace
 	return view
@@ -1154,7 +1179,12 @@ function LevelView.repaint(view: LevelView)
 		dropTile(view, t)
 	end
 	view.firstTile, view.lastTile = nil, nil
-	paintBackdrop(view.backdrop, view.haze)
+	-- Built again because low graphics may have been switched too.
+	for _, p in view.mists do
+		p:Destroy()
+	end
+	view.mists = buildMists(view.folder)
+	paintBackdrop(view.backdrop, view.mists)
 	view.sky:Destroy()
 	buildSky(view)
 	buildBoards(view)
@@ -1270,7 +1300,9 @@ function LevelView.update(
 	end
 	-- The sheets are large but finite; keep them in front of the camera.
 	view.backdrop.CFrame = CFrame.new(cameraX, cameraY, Scenery.BACKDROP)
-	view.haze.CFrame = CFrame.new(cameraX, cameraY, Scenery.HAZE_Z)
+	for i, p in view.mists do
+		p.CFrame = CFrame.new(cameraX, cameraY, Scenery.MISTS[i].z)
+	end
 	local middle = CFrame.new(cameraX, cameraY, 0)
 	view.sky:PivotTo(middle)
 	-- With Reduced Motion or low graphics on the background stands still.
