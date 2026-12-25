@@ -50,8 +50,8 @@ FireColors.BY_RIDE = {
 	["jadewyrm-obsidian"] = { main = { 160, 55, 255 }, tip = { 75, 25, 200 }, second = { 255, 65, 200 } },
 	rothoof = { main = { 155, 255, 35 }, tip = { 45, 145, 25 }, second = { 165, 60, 255 } },
 	["rothoof-frozen"] = { main = { 80, 215, 255 }, tip = { 30, 90, 235 }, second = { 150, 100, 255 } },
-	krampus = { main = { 255, 90, 10 }, tip = { 205, 15, 10 }, second = { 60, 150, 255 } },
-	["krampus-frostbite"] = { main = { 35, 145, 255 }, tip = { 25, 50, 215 }, second = { 255, 45, 50 } },
+	krampus = { main = { 255, 90, 10 }, tip = { 205, 15, 10 }, second = { 92, 96, 104 } },
+	["krampus-frostbite"] = { main = { 35, 145, 255 }, tip = { 25, 50, 215 }, second = { 92, 96, 104 } },
 } :: { [string]: Fire }
 
 -- A ride's own fire, or nil if it burns white.

@@ -116,14 +116,16 @@ function FlameShape.tinted(main: RGB, tip: RGB): ({ { { number } } }, { { number
 	local function dim(c: RGB, share: number): RGB
 		return { c[1] * share, c[2] * share, c[3] * share }
 	end
-	local heart = blend(m, WHITE, 0.55)
+	-- Dark fire, like grey smoke, has a darker core, or it would look white.
+	local hot = math.max(m[1], m[2], m[3])
+	local heart = blend(m, WHITE, 0.55 * hot * hot)
 	return {
 		{ stop(0, BLACK), stop(1, BLACK) },
 		{ stop(0, dim(e, 0.8)), stop(1, dim(e, 0.8)) },
 		{ stop(0, m), stop(0.35, blend(m, e, 0.6)), stop(1, e) },
 		{ stop(0, m), stop(0.5, blend(m, e, 0.3)), stop(1, e) },
 		{ stop(0, m), stop(0.6, m), stop(1, blend(m, e, 0.5)) },
-		{ stop(0, heart), stop(0.5, blend(m, WHITE, 0.3)), stop(1, m) },
+		{ stop(0, heart), stop(0.5, blend(m, WHITE, 0.3 * hot * hot)), stop(1, m) },
 	}, { stop(0, heart), stop(0.3, m), stop(1, e) }
 end
 
