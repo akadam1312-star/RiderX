@@ -122,6 +122,8 @@ local BikeView = {}
 
 local R = Config.Bike.wheelRadius
 local WHEEL_TURN = CFrame.Angles(0, math.pi / 2, 0) -- cylinder axis X -> Z
+-- A WedgePart's right angle, turned to its front (+X) or back (-X) bottom corner.
+local WEDGE_FRONT, WEDGE_BACK = CFrame.Angles(0, math.pi / 2, 0), CFrame.Angles(0, -math.pi / 2, 0)
 local SHELL_LIFETIME = 0.45
 local SHELL_STAGGER = 0.07
 local MAX_SHELLS_PER_FLIP = 3
@@ -165,6 +167,21 @@ local function newPart(model: Model, name: string, size: Vector3, color: Color3,
 	if shape then
 		p.Shape = shape
 	end
+	p.Parent = model
+	return p
+end
+
+local function newWedge(model: Model, name: string, size: Vector3, color: Color3): WedgePart
+	local p = Instance.new("WedgePart")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Size = size
 	p.Parent = model
 	return p
 end
@@ -290,18 +307,7 @@ local function buildBlocks(view: BikeView, spec: Vehicles.Vehicle, colors: { [Ve
 			-- A WedgePart's right angle is at its back bottom (+Z, -Y). Turning it a
 			-- quarter about Y lays that corner at body +X or -X; a half turn about Z then
 			-- moves it to the top.
-			local wedge = Instance.new("WedgePart")
-			wedge.Name = `Tri{i}`
-			wedge.Anchored = true
-			wedge.CanCollide = false
-			wedge.CanQuery = false
-			wedge.CanTouch = false
-			wedge.CastShadow = false
-			wedge.Material = Enum.Material.Neon
-			wedge.Color = color
-			wedge.Size = Vector3.new(depth, math.abs(shape.h or 1), math.abs(shape.w or 1))
-			wedge.Parent = model
-			part = wedge
+			part = newWedge(model, `Tri{i}`, Vector3.new(depth, math.abs(shape.h or 1), math.abs(shape.w or 1)), color)
 			local corner = shape.corner or "bl"
 			local turn = if corner == "br" or corner == "tl" then CFrame.Angles(0, HALF_PI, 0) else CFrame.Angles(0, -HALF_PI, 0)
 			local flip = if corner == "tl" or corner == "tr" then CFrame.Angles(0, 0, math.pi) else CFrame.identity
@@ -594,12 +600,12 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		local function share(c: Color3): { number }
 			return { c.R, c.G, c.B }
 		end
-		local look = PhaseSpirit.palette(share(rgb(spec.body)), share(colors.accent))
+		local look = PhaseSpirit.palette(share(rgb(spec.body)), share(colors.accent), spec.spirit)
 		for tint, c in look.colors do
 			view.spiritColors[tint] = Color3.new(c[1], c[2], c[3])
 		end
 		view.spirit = PhaseSpirit.new(spec.spirit, look.solid, look.density)
-		view.aura = SpiritAura.new()
+		view.aura = SpiritAura.new(spec.spirit == "krampus")
 	end
 
 	-- A wheel of radius r sits at y = r - R so it still meets the ground.
@@ -679,7 +685,13 @@ local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, part
 	if #parts == 0 then
 		for _, st in strokes do
 			local shape = if st.round then Enum.PartType.Cylinder else nil
-			local p = newPart(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), view.spiritColors[st.tint], shape)
+			local color = view.spiritColors[st.tint]
+			local p: BasePart
+			if st.tri then
+				p = newWedge(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), color)
+			else
+				p = newPart(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), color, shape)
+			end
 			p.Transparency = 1
 			table.insert(parts, p)
 		end
@@ -691,14 +703,26 @@ local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, part
 		local p = parts[i]
 		if st.alpha > 0 and not (low and st.detail) then
 			local at = CFrame.new(st.x, st.y, st.z - view.back)
+			local size: Vector3
 			if st.round then
-				p.Size = Vector3.new(0.05, st.width, st.width)
+				size = Vector3.new(0.05, st.width, st.width)
 				at *= WHEEL_TURN
+			elseif st.tri then
+				size = Vector3.new(0.05, st.width, st.len)
+				at *= CFrame.Angles(0, 0, st.angle) * (if st.tri > 0 then WEDGE_FRONT else WEDGE_BACK)
 			else
-				p.Size = Vector3.new(st.len, st.width, 0.05)
+				size = Vector3.new(st.len, st.width, 0.05)
 				at *= CFrame.Angles(0, 0, st.angle)
 			end
-			p.Transparency = 1 - st.alpha
+			-- Resizing a part costs far more than moving it, and most of a spirit is stiff.
+			local old = p.Size
+			if math.abs(old.X - size.X) + math.abs(old.Y - size.Y) + math.abs(old.Z - size.Z) > 0.012 then
+				p.Size = size
+			end
+			local clear = 1 - st.alpha
+			if math.abs(p.Transparency - clear) > 0.004 or clear == 0 then
+				p.Transparency = clear
+			end
 			table.insert(moved, p)
 			table.insert(cframes, at)
 		elseif p.Transparency < 1 then

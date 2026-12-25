@@ -5,8 +5,12 @@
 
 export type Kind = "shark" | "dragon" | "krampus"
 -- line = the body's outline, bone = a brighter one (horns, claws and skull), fine = quieter details, fill = the body inside, accent = the ride's own bright colour,
--- halo = the glow round the body; mist and mote = the wisps and specks that come off it
-export type Tint = "line" | "bone" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote"
+-- halo = the glow round the body; mist and mote = the wisps and specks that come off it.
+-- The rest are what a spirit that is painted in full is made of (shared/KrampusSpirit).
+export type Tint =
+	"line" | "bone" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote"
+	| "cloth" | "clothDark" | "clothLight" | "fur" | "furDark" | "skin" | "skinDark"
+	| "hair" | "hairDark" | "hairLight" | "horn" | "hornDark" | "iron" | "wood" | "coal"
 
 export type Stroke = {
 	x: number,
@@ -19,6 +23,9 @@ export type Stroke = {
 	tint: Tint,
 	detail: boolean, -- left out with low graphics
 	round: boolean?, -- a disc `width` across
+	-- A right-angled triangle `len` long and `width` high, with the right angle at the bottom:
+	-- at the front end (1) or the back end (-1).
+	tri: number?,
 }
 
 export type State = {
@@ -43,6 +50,8 @@ export type State = {
 	eyeAlpha: number,
 	spineX: { number }, -- the path every SPINE_STEP studs, from SPINE_AHEAD in front
 	spineY: { number },
+	lean: number?, -- Krampus: which way he is riding, as an angle that takes time to turn...
+	leanTime: number?, -- ...and when that was worked out
 }
 
 local Kit = {}

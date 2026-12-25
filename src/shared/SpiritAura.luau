@@ -63,7 +63,8 @@ local EYE_GLOWS = { { 1.5, 0.34 }, { 2.6, 0.15 }, { 3.8, 0.06 } } -- size and st
 
 local Z = PhaseSpirit.BACK_Z
 
-function SpiritAura.new(): State
+-- `solid`: the spirit is painted in full, so with low graphics its wisps can go.
+function SpiritAura.new(solid: boolean?): State
 	local strokes: { Stroke } = {}
 	local function add(tint: PhaseSpirit.Tint, detail: boolean, round: boolean?)
 		table.insert(strokes, { x = 0, y = 0, z = 0, angle = 0, len = 0.1, width = 0.1, alpha = 0, tint = tint, detail = detail, round = round == true })
@@ -76,7 +77,7 @@ function SpiritAura.new(): State
 	local wisps: { Wisp } = {}
 	for i = 1, WISPS do
 		for _ = 1, WISP_STROKES do
-			add("mist", i % 2 == 0)
+			add("mist", solid == true or i % 2 == 0)
 		end
 		wisps[i] = { from = 0, age = 0, life = 0, seed = 0 }
 	end
@@ -129,12 +130,15 @@ local function roll(a: State): number
 	return v - math.floor(v)
 end
 
--- A lit stroke of the spirit's outline to come off, or 0.
+-- What can come off a spirit: its outline, or anything on one that is painted in full.
+local SHED: { [PhaseSpirit.Tint]: boolean } = { line = true, bone = true, accent = true, cloth = true, clothLight = true, fur = true, horn = true }
+
+-- A lit stroke of the spirit to come off, or 0.
 local function pick(a: State, s: PhaseSpirit.State): number
 	for _ = 1, 6 do
 		local i = 1 + math.floor(roll(a) * #s.strokes)
 		local o = s.strokes[i]
-		if o and o.alpha > 0.3 and (o.tint == "line" or o.tint == "bone" or o.tint == "accent") then
+		if o and o.alpha > 0.3 and SHED[o.tint] then
 			return i
 		end
 	end
