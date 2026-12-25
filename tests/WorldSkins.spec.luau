@@ -154,7 +154,11 @@ for _, skin in HudSkins.LIST do
 		local again = Scenery.tile(skin.id, index, index * 100, index * 100 + 100, flat)
 		assert(#again == #pieces and again[1].x == pieces[1].x and again[#again].h == pieces[#pieces].h, "a tile changed")
 	end
-	look(Scenery.sky(skin.id), Scenery.MAX_SKY)
+	local sky = Scenery.sky(skin.id)
+	look(sky, Scenery.MAX_SKY)
+	for _, q in sky do
+		assert(not q.move or q.move.kind ~= "sway" or q.move.size < 10, `{skin.name}: something in the sky sways out of view`)
+	end
 	local white: V3 = { 255, 255, 255 }
 	for _, back in backs do
 		local c = contrast(white, back)

@@ -66,6 +66,9 @@ assert(#w2 == 3 and w2[2] == first and w2[3] == last, "wins in shop order")
 local s = Inventory.skins({ "goop", "nope", "water" })
 assert(#s == 3 and s[1] == "" and s[2] == "water" and s[3] == "goop", "skins in shop order")
 assert(#Inventory.skins({}) == 1, "classic look always there")
+local _, always = Inventory.skinCount({})
+local have, withChristmas = Inventory.skinCount({ "goop", "christmas", "nope" })
+assert(have == 2 and withChristmas == always + 1, "a seasonal skin only counts once it's yours")
 
 -- Christmas rides only count towards the total once you have one.
 local function yearRound(list: { Vehicles.Vehicle }): number

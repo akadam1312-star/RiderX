@@ -447,6 +447,8 @@ function Profiles.buySkin(player: Player, id: string): (boolean, string?)
 		return false, "Unknown skin"
 	elseif table.find(p.ownedSkins, id) then
 		return false, "Already owned"
+	elseif not HudSkins.onSale(s, workspace:GetServerTimeNow()) then
+		return false, "Not on sale right now"
 	elseif Profiles.balance(p, player.UserId) < s.price then
 		return false, "Not enough shards"
 	end

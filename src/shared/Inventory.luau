@@ -73,6 +73,20 @@ function Inventory.skins(ownedSkins: { string }): { string }
 	return list
 end
 
+-- How many skins you own and how many there are, without the classic look. A seasonal one
+-- counts once you own it.
+function Inventory.skinCount(ownedSkins: { string }): (number, number)
+	local have, total = 0, 0
+	for _, s in HudSkins.LIST do
+		if s.id ~= HudSkins.CLASSIC then
+			local owned = table.find(ownedSkins, s.id) ~= nil
+			have += if owned then 1 else 0
+			total += if owned or not s.season then 1 else 0
+		end
+	end
+	return have, total
+end
+
 -- How many different rides you have, in whatever colours: owning both a ride and its
 -- recolor counts once.
 function Inventory.models(owned: { string }): number

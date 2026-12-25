@@ -483,6 +483,44 @@ local WORLDS: { [string]: World } = {
 		giverName = "lime",
 		crumbleName = "grey",
 	},
+	-- A village on Christmas Eve: a frozen road under fresh snow, everything that kills you
+	-- in candy cane red, golden gingerbread that crumbles.
+	christmas = {
+		palette = palette("christmas", {
+			track = { 84, 136, 186 },
+			mover = { 150, 62, 205 },
+			crumble = { 214, 158, 36 },
+			spike = { 222, 32, 48 },
+			hazardMoving = { 255, 62, 84 },
+			spinBar = { 255, 91, 86 },
+			zone = { 190, 170, 255 },
+			giver = { 40, 214, 136 },
+			shard = { 255, 244, 196 },
+			skyTop = { 3, 6, 20 },
+			skyMid = { 9, 21, 46 },
+			skyLow = { 28, 58, 84 },
+			far = { 44, 72, 104 },
+			near = { 10, 34, 36 },
+			detail = { 255, 184, 88 },
+			light = { 132, 138, 126 },
+			ambient = { 146, 146, 156 },
+		}),
+		motes = {
+			colors = { { 235, 242, 255 }, { 200, 218, 245 }, { 170, 195, 230 } },
+			min = 0.35,
+			max = 1.0,
+			tall = 1,
+			round = true,
+			tumble = false,
+			rise = -6,
+			wind = -2,
+			sway = 2.5,
+			twinkle = 0,
+			opacity = 0.75,
+		},
+		giverName = "green",
+		crumbleName = "gold",
+	},
 }
 
 local WorldSkins = {}

@@ -624,6 +624,98 @@ TILES.cosmos = function(d: Draw)
 	end)
 end
 
+-- A village in a snowy valley: mountains and rows of firs far off, cottages with the fire
+-- on, and tall firs hung with lights in front.
+TILES.christmas = function(d: Draw)
+	local r, p = d.random, d.pal
+	local snow = mix(p.far, p.light, 0.42)
+	-- A fir: tiers of branches, each with snow on its shoulders.
+	local function fir(x: number, top: number, z: number, size: number, tiers: number, body: Rgb, cap: Rgb)
+		-- From the bottom up, so each tier lies over the one below.
+		for k = tiers, 1, -1 do
+			local w, h = size * (0.42 + 0.29 * k), size * (0.62 + 0.13 * k)
+			local y = top - size * 0.42 * (k - 1)
+			add(d, "peak", x, y - h / 2, z, w, h, 0, cap)
+			add(d, "peak", x, y - h * 0.63, z, w * 0.96, h * 0.74, 0, body)
+		end
+	end
+	along(d, 2, function(x: number)
+		local top, w = d.ground(x) + r(14, 44), r(110, 160)
+		mountain(d, x, top, FAR - 3, w, 130, mix(p.far, p.skyMid, 0.35), mix(p.far, p.light, 0.12), 0.8)
+		add(d, "peak", x, top - 14, FAR - 3, w * 28 / 130, 28, 0, mix(p.far, p.light, 0.2))
+	end)
+	along(d, 4, function(x: number)
+		local top, h = d.ground(x) + r(-16, 6), r(26, 36)
+		add(d, "peak", x, top - h / 2, FAR, h * 0.5, h, 0, mix(p.far, p.near, 0.6))
+	end)
+	-- Snowy hills, with a cottage on every other tile.
+	local home = d.index % 2 == 0
+	along(d, 2, function(x: number, i: number)
+		local size = r(120, 160)
+		local top = d.ground(x) + r(-24, -12)
+		cluster(d, MID - 2, { { x, top - size / 2, size } }, mix(p.far, p.light, 0.1), snow, 0.9)
+		if home and i == 1 then
+			local w, h = r(15, 18), r(9, 11)
+			local wall, dark = mix(p.near, { 96, 58, 44 }, 0.55), mix(p.near, p.skyTop, 0.4)
+			local y = top - 1.5
+			-- Smoke from the chimney, leaning on the wind.
+			local drift = r(0, TAU)
+			for k = 3, 1, -1 do
+				local s = 1.6 + 1.5 * k
+				glow(add(d, "disc", x + w * 0.27 - 0.7 * k * k, y + h + 8 + 3.6 * k, MID, s, s, 0, snow, { kind = "sway", size = 0.4 * k, every = 9, phase = drift - 0.6 * k }), 0.4 - 0.09 * k)
+			end
+			add(d, "block", x + w * 0.27, y + h + 4.5, MID, 2.4, 7, 0, dark)
+			add(d, "block", x + w * 0.27, y + h + 8.2, MID, 3, 1, 0, snow)
+			halo(d, x, y + h * 0.4, MID, 6, w * 1.7, p.detail, 0.04, 3)
+			add(d, "block", x, y + h / 2 - 2, MID, w, h + 4, 0, wall)
+			add(d, "peak", x, y + h + 4, MID, w * 1.32, 9.4, 0, snow)
+			add(d, "peak", x, y + h + 2.3, MID, w * 1.02, 6.6, 0, wall)
+			local fire: Move = { kind = "breathe", size = 0.25, every = 3.4, phase = drift }
+			for side = -1, 1, 2 do
+				glow(add(d, "block", x + side * w * 0.28, y + h * 0.5, MID, 3.2, 3.8, 0, p.detail, fire), 0.85)
+				add(d, "block", x + side * w * 0.28, y + h * 0.5, MID, 0.35, 3.8, 0, dark)
+				add(d, "block", x + side * w * 0.28, y + h * 0.5, MID, 3.2, 0.35, 0, dark)
+			end
+			glow(add(d, "disc", x, y + h + 2.2, MID, 2.2, 2.2, 0, p.detail, fire), 0.7)
+			add(d, "block", x, y + 2.6, MID, 2.8, 5.6, 0, dark)
+		else
+			fir(x + size * 0.12, top + r(12, 18), MID, r(14, 18), 3, mix(p.near, p.far, 0.35), snow)
+		end
+	end)
+	along(d, 2, function(x: number, i: number)
+		local g = d.ground(x)
+		local top, size = g + r(2, 20), r(15, 20)
+		local tiers = 4
+		add(d, "block", x, top - size * 2.6, NEAR, size * 0.16, size * 1.6, 0, mix(p.near, p.skyTop, 0.5))
+		-- It stands in a drift of its own.
+		local drift = r(95, 125)
+		cluster(d, NEAR, { { x + r(-8, 8), top - size * 2.55 - drift / 2, drift } }, mix(p.far, p.skyMid, 0.3), snow, 0.6)
+		fir(x, top, NEAR, size, tiers, p.near, mix(snow, p.light, 0.25))
+		if i == 1 then
+			-- The one with the lights: a string round every tier and a star on top.
+			local bulbs: { Rgb } = { { 235, 70, 62 }, p.detail, { 80, 205, 120 }, { 100, 165, 245 } }
+			for k = 1, 3 do
+				local y, half = top - size * (0.42 * (k - 1) + 0.56), size * (0.15 + 0.1 * k)
+				for n = 0, 2 do
+					local u = n - 1
+					local twinkle: Move = { kind = "breathe", size = 0.75, every = r(2.2, 4), phase = r(0, TAU) }
+					glow(add(d, "disc", x + u * half, y + 1.4 * math.abs(u) - 0.5, NEAR + 0.5, 1.15, 1.15, 0, bulbs[(k + n) % 4 + 1], twinkle), 0.85)
+				end
+			end
+			halo(d, x, top + 0.8, NEAR + 0.5, 2, 9, p.detail, 0.08, 3)
+			for k = 0, 1 do
+				glow(add(d, "block", x, top + 0.8, NEAR + 1, 5, 0.7, math.pi / 4 + k * math.pi / 2, p.detail), 0.9)
+				glow(add(d, "block", x, top + 0.8, NEAR + 1, 6.4, 0.7, k * math.pi / 2, p.detail), 0.9)
+			end
+		elseif d.index % 5 == 3 then
+			-- Not everything in these woods has been good this year.
+			for side = -1, 1, 2 do
+				glow(add(d, "disc", x + size * 0.95 + side * 0.9, g - 9, NEAR, 0.75, 0.75, 0, { 235, 40, 40 }, { kind = "blink", size = 0, every = 4.3, phase = d.index }), 0.8)
+			end
+		end
+	end)
+end
+
 ---------------------------------------------------------------------------------------
 -- One big thing in the sky, placed about the middle of the view and moving with it.
 
@@ -758,6 +850,35 @@ SKIES.cosmos = function(d: Draw)
 	add(d, "disc", 14.9, 36.6, SKY, 4.4, 4.4, 0, p.skyMid)
 end
 
+SKIES.christmas = function(d: Draw)
+	-- A full moon with a sleigh passing in front of it.
+	local p = d.pal
+	stars(d, 20, p.light)
+	local cx, cy = 40, 24
+	orb(d, cx, cy, 25, p.light, 0.72)
+	local dark = p.skyTop
+	local ride: Move = { kind = "sway", size = 2.2, every = 16, phase = 0 }
+	local function part(x0: number, y0: number, x1: number, y1: number, width: number)
+		stroke(d, cx + x0, cy + y0, cx + x1, cy + y1, SKY, width, dark, ride)
+	end
+	-- Flying up to the right: sleigh, sack, driver, then two reindeer.
+	part(-9.6, -2.2, -5.4, -1.4, 1.5)
+	part(-9.9, -1.8, -10.2, 0, 0.6)
+	part(-9.8, -3.7, -4.6, -2.7, 0.3)
+	part(-8.8, -0.7, -8, -0.5, 1.9)
+	part(-6.7, -1, -6.5, 0.7, 1.2)
+	part(-4.6, -0.6, 7.4, 2.3, 0.18)
+	for _, at in { { 0.6, 0.5 }, { 6.2, 1.9 } } do
+		local x, y = at[1], at[2]
+		part(x - 1.3, y - 0.3, x + 1.1, y + 0.3, 1)
+		part(x + 1.2, y + 0.4, x + 1.9, y + 1.6, 0.5)
+		part(x + 1.9, y + 1.6, x + 2.7, y + 1.5, 0.5)
+		part(x + 1.8, y + 1.9, x + 1.3, y + 3.1, 0.22)
+		part(x - 1.4, y - 0.4, x - 2.4, y - 1.7, 0.3)
+		part(x + 1.1, y - 0.1, x + 2.3, y - 1, 0.3)
+	end
+end
+
 ---------------------------------------------------------------------------------------
 
 function Scenery.has(id: string): boolean
@@ -807,10 +928,13 @@ function Scenery.sky(id: string): { Piece }
 	end
 	-- Painted as if it stood at the front of the scenery; moved back, it has to grow to
 	-- look the same.
+	local grown: { [Move]: boolean } = {} -- pieces that move together share one
 	for _, p in d.pieces do
 		p.x, p.y, p.w, p.h = p.x * SKY_SCALE, p.y * SKY_SCALE, p.w * SKY_SCALE, p.h * SKY_SCALE
-		if p.move and p.move.kind == "sway" then
-			p.move.size *= SKY_SCALE
+		local move = p.move
+		if move and move.kind == "sway" and not grown[move] then
+			grown[move] = true
+			move.size *= SKY_SCALE
 		end
 	end
 	return d.pieces
