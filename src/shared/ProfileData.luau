@@ -16,11 +16,13 @@
 
 local Achievements = require("./Achievements")
 local Challenges = require("./Challenges")
+local Config = require("./Config")
 local DailyLevels = require("./DailyLevels")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
 local LevelRegistry = require("./LevelRegistry")
 local Progression = require("./Progression")
+local Rivals = require("./Rivals")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
 local Unlocks = require("./Unlocks")
@@ -53,9 +55,11 @@ export type Profile = {
 	stars: { [string]: number }, -- levelId -> best star rating (1-3), only ever grows
 	dailyStars: { [string]: number }, -- daily level id (one per day) -> best stars
 	dailyShards: { [string]: number }, -- daily level id -> shards it has paid
+	raceShards: { [string]: number }, -- day ("d20812") -> shards won in server races that day
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 	challenges: Challenges.Progress, -- daily and weekly challenges, and the shards they paid
 	unlocked: { string }, -- menu features opened so far (shared/Unlocks), only ever grows
+	rivals: Rivals.Records, -- duel record against each player
 }
 
 local ProfileData = {}
@@ -66,6 +70,7 @@ ProfileData.MAX_SCORE = 1e9
 
 local MAX_BONUS = ProfileData.MAX_BONUS
 local MAX_SCORE = ProfileData.MAX_SCORE
+local MAX_RACE_DAY = 10000 -- only guards against junk
 
 function ProfileData.new(): Profile
 	return {
@@ -94,9 +99,11 @@ function ProfileData.new(): Profile
 		stars = {},
 		dailyStars = {},
 		dailyShards = {},
+		raceShards = {},
 		eggs = {},
 		challenges = Challenges.new(),
 		unlocked = {},
+		rivals = {},
 	}
 end
 
@@ -224,6 +231,7 @@ function ProfileData.sanitize(value: unknown): Profile
 		p.unlocked = Unlocks.upTo() -- saved before the menu opened up in steps (v1.00): all of it
 	end
 	p.settings = Settings.sanitize(t.settings)
+	p.rivals = Rivals.sanitize(t.rivals)
 	p.challenges = Challenges.sanitize(t.challenges)
 	if typeof(t.stars) == "table" then
 		for id, value in t.stars do
@@ -248,6 +256,14 @@ function ProfileData.sanitize(value: unknown): Profile
 	end
 	dailies(t.dailyStars, p.dailyStars, Stars.MAX)
 	dailies(t.dailyShards, p.dailyShards, DailyLevels.MAX_SHARDS)
+	if typeof(t.raceShards) == "table" then
+		for day, value in t.raceShards do
+			local n = count(value, MAX_RACE_DAY)
+			if typeof(day) == "string" and string.match(day, "^d%d+$") and n and n > 0 then
+				p.raceShards[day] = n
+			end
+		end
+	end
 	return p
 end
 
@@ -271,6 +287,9 @@ function ProfileData.balance(p: Profile, purchased: number): number
 	for _, n in p.dailyShards do
 		total += n
 	end
+	for _, n in p.raceShards do
+		total += n
+	end
 	return total - ProfileData.spent(p)
 end
 
@@ -287,6 +306,14 @@ function ProfileData.rateDaily(p: Profile, id: string, stars: number): (number, 
 	p.dailyStars[id] = after
 	p.dailyShards[id] = if due > 0 then due else nil
 	return before, after, due - paid
+end
+
+-- Pay the bonus for a 3-star win in a server race. Returns the shards paid. `now` is
+-- os.time().
+function ProfileData.payRace(p: Profile, now: number): number
+	local day = `d{now // 86400}`
+	p.raceShards[day] = (p.raceShards[day] or 0) + Config.Race.rewardShards
+	return Config.Race.rewardShards
 end
 
 function ProfileData.spent(p: Profile): number
@@ -485,6 +512,9 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		for id, n in src.dailyShards do
 			out.dailyShards[id] = math.max(out.dailyShards[id] or 0, n)
 		end
+		for day, n in src.raceShards do
+			out.raceShards[day] = math.max(out.raceShards[day] or 0, n)
+		end
 	end
 	out.equipped = if table.find(out.owned, choices.equipped) then choices.equipped else mine.equipped
 	out.equippedFx = if choices.equippedFx == "" or table.find(out.ownedFx, choices.equippedFx)
@@ -494,6 +524,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		then choices.equippedSkin
 		else mine.equippedSkin
 	out.settings = table.clone(choices.settings)
+	out.rivals = Rivals.merge(stored.rivals, mine.rivals)
 	out.challenges = Challenges.merge(stored.challenges, mine.challenges)
 	return out
 end

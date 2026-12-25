@@ -29,6 +29,7 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
+local Rivals = require(ReplicatedStorage.Shared.Rivals)
 local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
@@ -330,6 +331,16 @@ function Profiles.submitDaily(player: Player, id: string, stars: number): (numbe
 	return before, after, gained
 end
 
+-- Pay the bonus for a 3-star win in a server race. Returns the shards paid.
+function Profiles.payRace(player: Player): number
+	local p = profiles[player]
+	local paid = if p then ProfileData.payRace(p, os.time()) else 0
+	if paid > 0 then
+		Profiles.save(player)
+	end
+	return paid
+end
+
 -- Bank shards picked up on an infinite run (every run's shards count, finished or
 -- not, since there is no finish). Returns how many were banked.
 function Profiles.bankInfiniteShards(player: Player, count: number): number
@@ -542,6 +553,7 @@ function Profiles.debugResetShards(player: Player)
 	p.stars = {}
 	p.dailyStars = {}
 	p.dailyShards = {}
+	p.raceShards = {}
 	p.infiniteShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
 	Profiles.save(player)
@@ -594,6 +606,15 @@ function Profiles.bumpStat(player: Player, name: Achievements.Stat, value: numbe
 	local new = if mode == "add" then old + math.floor(value) else math.max(old, math.floor(value))
 	p.stats[name] = math.min(new, MAX_SCORE)
 	unsaved[player] = true
+end
+
+-- Count a duel against `other` in the player's records.
+function Profiles.addDuel(player: Player, other: Player, result: Rivals.Result)
+	local p = profiles[player]
+	if p then
+		Rivals.add(p.rivals, other.UserId, other.DisplayName, result, os.time())
+		Profiles.save(player)
+	end
 end
 
 -- Change a setting (see shared/Settings). Returns false if it isn't a valid one.

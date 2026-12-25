@@ -29,6 +29,7 @@ local Remotes = {
 	Notice = event(Net.Names.Notice),
 	Race = event(Net.Names.Race),
 	RaceState = event(Net.Names.RaceState),
+	Duels = event(Net.Names.Duels),
 	RacePos = event(Net.Names.RacePos),
 	InfinitePage = event(Net.Names.InfinitePage),
 	BoxOpened = event(Net.Names.BoxOpened),

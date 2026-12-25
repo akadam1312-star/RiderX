@@ -98,7 +98,7 @@ do
 	end
 	ok("a mythic is in for one hour a day, at any time of day", different >= 20)
 	ok(`mythics can be in as a recolor ({mythicRecolors} days in 200)`, mythicRecolors > 0 and mythicRecolors < 25)
-	ok("mythics start at 600 and climb too", Market.price(last, 0) == 600 and Market.price(last, 1) == 660)
+	ok("mythics start at 800 and climb too", Market.price(last, 0) == 800 and Market.price(last, 1) == 880)
 end
 ok("a window is an hour", Market.window(3599) == 0 and Market.window(3600) == 1 and Market.secondsLeft(3590) == 10)
 

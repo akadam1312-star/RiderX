@@ -210,7 +210,7 @@ end
 -- only be banked once; stars, infinite runs and loot boxes add more. For
 -- legendaries and mythics this is only where the price starts each hour: it climbs with
 -- every sale (shared/Market).
-local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 250, Mythic = 600 }
+local PRICE: { [Rarity]: number } = { Common = 2, Rare = 5, Epic = 10, Legendary = 250, Mythic = 800 }
 
 local function bar(x: number, y: number, x2: number, y2: number, t: number, c: ColorKey): Shape
 	return { kind = "bar", x = x, y = y, x2 = x2, y2 = y2, t = t, c = c }

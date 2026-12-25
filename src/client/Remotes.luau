@@ -29,6 +29,7 @@ return {
 	Notice = get(Net.Names.Notice),
 	Race = get(Net.Names.Race),
 	RaceState = get(Net.Names.RaceState),
+	Duels = get(Net.Names.Duels),
 	RacePos = get(Net.Names.RacePos),
 	InfinitePage = get(Net.Names.InfinitePage),
 	BoxOpened = get(Net.Names.BoxOpened),
