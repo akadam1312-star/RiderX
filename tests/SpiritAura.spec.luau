@@ -19,7 +19,7 @@ local function lit(a: SpiritAura.State): number
 	return n
 end
 
-for _, kind in { "shark", "dragon", "krampus" } :: { PhaseSpirit.Kind } do
+for _, kind in { "shark", "dragon", "krampus", "reindeer" } :: { PhaseSpirit.Kind } do
 	local s, a = PhaseSpirit.new(kind), SpiritAura.new(kind == "krampus")
 	local count = #a.strokes
 	-- Krampus is painted in full, so there are more of him; most of him is stiff, and

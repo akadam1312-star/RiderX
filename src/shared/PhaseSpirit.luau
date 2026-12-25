@@ -4,11 +4,13 @@
 --    surges ahead, snaps its jaws and dives.
 --  * dragon (Jade Wyrm): runs out from the car and coils round it, then unwinds and flies on.
 --  * krampus (Krampus): a hooded giant who looms behind the car (shared/KrampusSpirit).
+--  * reindeer (Rothoof): a dead reindeer that gets up and gallops along (shared/ReindeerSpirit).
 -- A spirit lies along the path the ride has taken, not on the ride itself, so it bends over
 -- hills and round loops and doesn't spin when the ride flips.
 -- shared/SpiritAura adds what drifts off it.
 -- Pure maths so it can be tested headless; client/BikeView draws the strokes.
 
+local ReindeerSpirit = require("./ReindeerSpirit")
 local Kit = require("./SpiritKit")
 local KrampusSpirit = require("./KrampusSpirit")
 
@@ -155,6 +157,7 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb, kind: Kind?): Palette
 		return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
 	end
 	local white, black = { 1, 1, 1 }, { 0, 0, 0 }
+	local ember = { 1, 0.13, 0.1 }
 	local top = math.max(body[1], body[2], body[3])
 	local low = math.min(body[1], body[2], body[3])
 	if top < 0.25 then
@@ -168,6 +171,7 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb, kind: Kind?): Palette
 				fine = mix(body, white, 0.22),
 				fill = mix(body, black, 0.8),
 				accent = accent,
+				ember = ember,
 				halo = smoke,
 				mist = mix(mix(body, white, 0.12), accent, 0.14),
 				mote = mix(mix(body, white, 0.3), accent, 0.2),
@@ -183,6 +187,7 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb, kind: Kind?): Palette
 				fine = mix(body, white, 0.6),
 				fill = mix(body, white, 0.8),
 				accent = accent,
+				ember = ember,
 				halo = mix(body, white, 0.7),
 				mist = mix(body, white, 0.85),
 				mote = white,
@@ -198,6 +203,7 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb, kind: Kind?): Palette
 			fine = mix(body, white, 0.39),
 			fill = mix(body, white, 0.17),
 			accent = accent,
+			ember = ember,
 			halo = mix(body, white, 0.1),
 			mist = mix(body, white, 0.3),
 			mote = mix(body, white, 0.6),
@@ -269,6 +275,8 @@ function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 	}
 	if kind == "krampus" then
 		KrampusSpirit.make(s)
+	elseif kind == "reindeer" then
+		ReindeerSpirit.build(s)
 	end
 	return s
 end
@@ -609,6 +617,8 @@ function PhaseSpirit.step(s: State, x: number, y: number, phasing: boolean, dt: 
 		drawShark(s)
 	elseif s.kind == "krampus" then
 		KrampusSpirit.draw(s)
+	elseif s.kind == "reindeer" then
+		ReindeerSpirit.step(s)
 	else
 		drawDragon(s)
 	end
