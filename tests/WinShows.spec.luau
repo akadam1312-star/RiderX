@@ -1,12 +1,16 @@
 --!strict
--- The drawings behind the three biggest win animations (shared/Accretion, CutStorm and
--- DragonRide): every stroke is sane, nothing jumps between frames, and there are never so
+-- The drawings behind the biggest win animations (shared/Accretion, CutStorm, DragonRide,
+-- and for Christmas KrampusGiant, HellPit and SnowGlobe): every stroke is sane, nothing jumps between frames, and there are never so
 -- many strokes that a phone would choke.
 
 local Accretion = require("../src/shared/Accretion")
 local CutStorm = require("../src/shared/CutStorm")
 local DragonRide = require("../src/shared/DragonRide")
+local HellPit = require("../src/shared/HellPit")
 local Ink = require("../src/shared/Ink")
+local KrampusGiant = require("../src/shared/KrampusGiant")
+local Paint = require("../src/shared/Paint")
+local SnowGlobe = require("../src/shared/SnowGlobe")
 
 print("WinShows")
 
@@ -148,4 +152,82 @@ for _, k in { 1, 0.52, 0.143 } do
 		assert(full <= 1050 and low <= 520, `dragon strokes: {full}, low graphics {low}`)
 	end
 end
+-- The Christmas ones, drawn with a pen: a filled triangle is up to two parts.
+local parts: { [Ink.Tint]: boolean } = {}
+local function sane(tint: Ink.Tint, ...: number)
+	parts[tint] = true
+	for _, v in { ... } do
+		assert(v == v and math.abs(v) < 1000, `{tint} is finite and near`)
+	end
+end
+local pen: Paint.Pen = {
+	line = function(ax, ay, bx, by, z, width, alpha, tint)
+		check(ax, ay, bx, by, z, width, alpha, tint)
+		sane(tint, ax)
+	end,
+	tri = function(ax, ay, bx, by, cx, cy, z, alpha, tint)
+		count += 2
+		sane(tint, ax, ay, bx, by, cx, cy, z, alpha)
+	end,
+	dot = function(x, y, z, across, alpha, tint)
+		count += 1
+		sane(tint, x, y, z, across, alpha)
+	end,
+}
+local function both(name: string, most: number, mostLow: number, draw: (boolean) -> ())
+	local full = counted(function()
+		draw(true)
+	end)
+	local low = counted(function()
+		draw(false)
+	end)
+	assert(full <= most and low <= mostLow, `{name} strokes: {full}, low graphics {low}`)
+end
+
+local pit = HellPit.new(1, 60)
+both("krampus", 860, 720, function(detail)
+	KrampusGiant.draw(pen, {
+		x = 0,
+		y = 6,
+		k = 1,
+		z = -4,
+		handZ = 2,
+		hands = { { x = -11, y = 10, a = 1.4 }, { x = 11, y = 10, a = 1.7 } },
+		grip = 1,
+		roar = 1,
+		eyes = 1.4,
+		lean = 0.1,
+		bow = 0.5,
+		alpha = 1,
+	}, 3.3, detail)
+end)
+both("pit", 680, 380, function(detail)
+	HellPit.still(pen, pit, detail)
+	HellPit.mouth(pen, pit, 1, 1)
+	HellPit.slab(pen, pit, 0, 0, 2, detail)
+	HellPit.alive(pen, pit, 2, 1, detail)
+end)
+-- Most of the snow globe is drawn once and the sky 20 times a second; the rest is drawn every frame.
+both("snow globe, still", 1200, 960, function(detail)
+	SnowGlobe.still(pen, 1, 125, detail)
+	SnowGlobe.ground(pen, 1, 125, 1)
+	SnowGlobe.globe(pen, 1, 1, 1, SnowGlobe.ROOM_Z, detail)
+end)
+both("snow globe, sky", 480, 130, function(detail)
+	SnowGlobe.sky(pen, 1, 125, 2, 1, detail)
+end)
+both("snow globe, moving", 800, 500, function(detail)
+	SnowGlobe.tree(pen, 1, 1, 1, 1, 2, detail)
+	SnowGlobe.presents(pen, 1, 1, 2, detail)
+	SnowGlobe.snowman(pen, 1, 1, 2)
+	SnowGlobe.snow(pen, 1, 125, 2, 1, 1, 1, detail)
+	SnowGlobe.room(pen, 1, 1, 2, detail)
+end)
+-- Up the tree without a jump, and round it as often as it says.
+for i = 1, 200 do
+	local x0, y0, z0 = SnowGlobe.climb((i - 1) / 200)
+	local x1, y1, z1 = SnowGlobe.climb(i / 200)
+	assert(y1 >= y0 and math.abs(x1 - x0) + math.abs(z1 - z0) < 2, "the climb is smooth")
+end
+
 print("  ok")

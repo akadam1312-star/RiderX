@@ -35,8 +35,18 @@ local FIELDS = {
 	"dragon",
 	"roar",
 	"eyes",
+	"z",
+	"turn",
+	"chain",
+	"krampus",
+	"fall",
+	"den",
+	"tree",
+	"strung",
+	"lit",
+	"globe",
 }
-local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust", "front", "jets", "zoom", "cuts", "dragon", "roar", "eyes" }
+local UNIT = { "burst", "tint", "barBreak", "barFade", "flash", "fire", "won", "hide", "ring", "fw", "vortex", "thrust", "front", "jets", "zoom", "cuts", "dragon", "roar", "eyes", "chain", "krampus", "fall", "den", "tree", "strung", "lit", "globe" }
 
 local function get(p: WinPreview.Pose, k: string): number
 	return (p :: any)[k] :: number
@@ -56,6 +66,7 @@ for _, a in WinAnims.LIST do
 	local maxCuts, maxDragon, maxRoar, maxZoom = 0, 0, 0, 0
 	local maxFront, maxJets, frontAtWon = 0, 0, 0
 	local maxRing, maxFw, maxVortex, maxThrust, maxY, maxShells, maxBursts, spin = 0, 0, 0, 0, 0, 0, 0, 0
+	local maxOf: { [string]: number } = {}
 	local lastAngle = 0
 	local prev: WinPreview.Pose? = nil
 	for i = 0, STEPS do
@@ -68,6 +79,7 @@ for _, a in WinAnims.LIST do
 		for _, k in UNIT do
 			local v = get(p, k)
 			assert(v >= -1e-6 and v <= 1 + 1e-6, `{kind} {k} in 0..1 at {t} ({v})`)
+			maxOf[k] = math.max(maxOf[k] or 0, v)
 		end
 		assert(p.sx > 0.1 and p.sy > 0.1, `{kind} ride keeps a size at {t}`)
 		assert(p.y >= p.sy * WinPreview.WHEEL - 1e-6, `{kind} ride stays above the ground at {t}`)
@@ -161,6 +173,12 @@ for _, a in WinAnims.LIST do
 	elseif kind == "dragon" then
 		assert(maxDragon > 0.99 and maxRoar > 0.99 and maxBreak > 0.99, "dragon: flies its whole path and roars")
 		assert(maxY > 4, "dragon: it carries the ride up")
+	elseif kind == "naughty" then
+		assert(maxOf.chain > 0.99 and maxOf.krampus > 0.99 and maxRoar > 0.99, "naughty: chained up, Krampus comes and roars")
+		assert(maxOf.fall > 0.99 and maxOf.den > 0.99, "naughty: down the pit, and he comes up again behind")
+	elseif kind == "snowglobe" then
+		assert(maxOf.tree > 0.99 and maxOf.strung > 0.99 and maxOf.lit > 0.99, "snowglobe: the tree grows, is hung with lights and lit")
+		assert(maxOf.globe > 0.99 and maxY > 4, "snowglobe: over the top, and it is all in a globe")
 	end
 end
 

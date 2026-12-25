@@ -3,9 +3,11 @@
 -- looks is in shared/BarArt) and recolours the rest of the GUI: the outline round all
 -- text, buttons, panel edges, the XP bar and the menu cards. Cosmetic only.
 
+local Season = require("./Season")
+
 local HudSkins = {}
 
-export type Id = "" | "nature" | "water" | "laser" | "goop" | "molten" | "thunder" | "arcade" | "cosmos"
+export type Id = "" | "nature" | "water" | "laser" | "goop" | "molten" | "thunder" | "arcade" | "cosmos" | "christmas"
 
 export type Rgb = { number } -- 0..255 each
 
@@ -23,6 +25,7 @@ export type Skin = {
 	name: string,
 	price: number, -- shards
 	blurb: string,
+	season: string?, -- only sold while this is on (shared/Season); yours to keep once bought
 	palette: Palette,
 }
 
@@ -148,6 +151,20 @@ HudSkins.LIST = {
 			button = { 26, 16, 54 },
 		},
 	},
+	{
+		id = "christmas",
+		name = "Silent Night",
+		price = 60,
+		blurb = "Snow piles up, the lights come on, and a sleigh flies over",
+		season = "christmas",
+		palette = {
+			outline = { 255, 184, 62 },
+			edge = { 176, 44, 50 },
+			bright = { 255, 242, 208 },
+			panel = { 3, 14, 12 },
+			button = { 10, 46, 32 },
+		},
+	},
 } :: { Skin }
 
 local byId: { [string]: Skin } = {}
@@ -163,6 +180,12 @@ end
 -- A skin that has to be bought: a known id other than the classic one.
 function HudSkins.forSale(id: string): Skin?
 	return if id == HudSkins.CLASSIC then nil else byId[id]
+end
+
+-- Can it be bought at this time (use workspace:GetServerTimeNow())? Always, unless it
+-- belongs to a season.
+function HudSkins.onSale(skin: Skin, time: number): boolean
+	return skin.season == nil or Season.isOn(skin.season, time)
 end
 
 return HudSkins

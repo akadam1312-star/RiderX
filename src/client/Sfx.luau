@@ -13,29 +13,31 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local Sfx = {}
 
 local template: Sound? = nil
-local winSound: Sound? = nil -- the win animations' own file
+local winSounds: { [number]: Sound } = {} -- the win animations' own files, by SfxConfig.win.files
+local winSound: Sound? = nil -- the one in use
 local winPlay = 0 -- counts plays and stops, so an old one never touches a new one
 local winPlaying = false
 
-local function loadWinSound()
+local function loadWinSounds()
 	local win = SfxConfig.win
-	if win.sprite <= 0 then
-		return
-	end
 	local group = Instance.new("SoundGroup")
 	group.Name = "WinSfx"
 	group.Volume = win.volume
 	group.Parent = SoundService
-	local s = Instance.new("Sound")
-	s.Name = "WinSfx"
-	s.SoundId = `rbxassetid://{win.sprite}`
-	s.SoundGroup = group
-	s.Parent = group -- starts loading now, long before the first win
-	winSound = s
+	for n, file in win.files do
+		if file.sprite > 0 then
+			local s = Instance.new("Sound")
+			s.Name = "WinSfx"
+			s.SoundId = `rbxassetid://{file.sprite}`
+			s.SoundGroup = group
+			s.Parent = group -- starts loading now, long before the first win
+			winSounds[n] = s
+		end
+	end
 end
 
 function Sfx.start()
-	loadWinSound()
+	loadWinSounds()
 	if SfxConfig.sprite <= 0 then
 		return
 	end
@@ -76,11 +78,16 @@ end
 -- that is still loading joins in at the right moment instead of playing late.
 function Sfx.playWin(kind: string, started: number)
 	Sfx.stopWin()
-	local s = winSound
-	local from, length = SoundCues.winRegion(kind)
+	local file, from, length = SoundCues.winRegion(kind)
+	local s = if file then winSounds[file] else nil
 	if s == nil or from == nil or length == nil then
 		return
 	end
+	local last = winSound
+	if last and last ~= s then
+		last:Stop() -- in another file, so it wouldn't be taken over
+	end
+	winSound = s
 	winPlay += 1
 	local play = winPlay
 	task.spawn(function()

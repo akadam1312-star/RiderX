@@ -2,13 +2,14 @@
 -- The GUI SKINS tab, shared by the shop and the inventory: a scrolling grid with a card
 -- per skin, two a row. Each card has a window with the skin's real phase bar in it; hover
 -- the card (or tap the window on touch) to watch it charge, fill up and go off. The shop
--- shows every skin with its price, the inventory only the ones you own.
+-- shows every skin that's on sale with its price, the inventory only the ones you own.
 -- The server decides on buying and equipping; this only asks.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BarArt = require(ReplicatedStorage.Shared.BarArt)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
+local Season = require(ReplicatedStorage.Shared.Season)
 local Look = require("./Look")
 local Motion = require("./Motion")
 local PhaseBar = require("./PhaseBar")
@@ -135,6 +136,20 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 	tap.ZIndex = 13
 	tap.Parent = window
 
+	if skin.season then
+		local tag = text(
+			window,
+			"Limited",
+			"LIMITED TIME  ·  UNTIL " .. Season.DATES[skin.season].untilText,
+			UDim2.fromScale(0.94, 0.115),
+			UDim2.fromScale(0.03, 0.03),
+			colors.outline
+		)
+		tag.TextXAlignment = Enum.TextXAlignment.Center
+		tag.ZIndex = 12
+		label.Visible = false
+	end
+
 	text(f, "Name", string.upper(skin.name), UDim2.fromScale(0.58, 0.12), UDim2.fromScale(0.05, 0.675), colors.outline)
 	local blurb = Look.quiet(f, "Blurb", skin.blurb, UDim2.fromScale(0.58, 0.15), UDim2.fromScale(0.05, 0.815), Look.SUB)
 	blurb.TextWrapped = true
@@ -243,7 +258,8 @@ function SkinCards.new(panel: Frame, shop: boolean): SkinCards
 
 	local list: SkinCards = { scroll = scroll, cards = {}, shop = shop, view = nil }
 	for i, skin in HudSkins.LIST do
-		buildCard(list, skin, i)
+		-- What won't be here for long comes first.
+		buildCard(list, skin, if skin.season then i - #HudSkins.LIST else i)
 	end
 	return list
 end
@@ -287,7 +303,8 @@ function SkinCards.refresh(list: SkinCards, view: View)
 		local id = card.skin.id
 		local owned = id == HudSkins.CLASSIC or table.find(view.ownedSkins, id) ~= nil
 		local equipped = view.equippedSkin == id
-		card.slot.Visible = list.shop or owned
+		-- Out of season the shop only shows a seasonal skin to those who have it.
+		card.slot.Visible = owned or (list.shop and HudSkins.onSale(card.skin, workspace:GetServerTimeNow()))
 		if before and equipped and before.equippedSkin ~= id then
 			Motion.pop(card.action, 0.8)
 			Motion.sheen(card.frame)

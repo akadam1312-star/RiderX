@@ -63,7 +63,7 @@ local BURST_SECONDS = 0.55
 local TAU = math.pi * 2
 local WHITE: Rgb = { 255, 255, 255 }
 
-local sin, cos, max, min, floor, abs = math.sin, math.cos, math.max, math.min, math.floor, math.abs
+local sin, cos, max, min, floor, ceil, abs = math.sin, math.cos, math.max, math.min, math.floor, math.ceil, math.abs
 
 function BarArt.canvas(): Canvas
 	return { shapes = {}, count = 0 }
@@ -1215,6 +1215,213 @@ art.cosmos = function(c: Canvas, s: State)
 		put(c, x, y, h * 1.3 * sin(p * math.pi), h * 0.08, if up then PALE else BLUE, show * sin(p * math.pi), h)
 	end
 	shockwave(c, s, { 225, 160, 255 }, h * 0.5)
+end
+
+-- Silent Night -----------------------------------------------------------------------
+-- A candy cane in a snowed-in frame, with holly and a bell on each end. As the meter
+-- fills, snow piles up on top, icicles grow and the string of lights comes on bulb by
+-- bulb. When it's ready the lights chase each other and the bells ring; in phase the snow
+-- blows off and a sleigh flies over.
+do
+	local RED: Rgb, GOLD: Rgb, SNOW: Rgb, SHADE: Rgb = { 226, 30, 46 }, { 255, 190, 70 }, { 250, 253, 255 }, { 158, 194, 232 }
+	local PINE: Rgb, LEAF: Rgb = { 18, 74, 48 }, { 52, 142, 78 }
+	local BULBS: { Rgb } = { { 255, 66, 62 }, { 255, 198, 64 }, { 70, 222, 112 }, { 90, 172, 255 } }
+	local DRIFTS, ICICLES, LIGHTS, SWAGS = 10, 7, 10, 4
+
+	-- The string of lights hangs under the bar in swags.
+	local function wireY(s: State, x: number): number
+		local u = x / s.w * SWAGS % 1
+		return s.h * (1.2 + 1.35 * u * (1 - u) + 0.03 * sin(s.t * 1.6 + x / s.h))
+	end
+
+	-- A reindeer at full gallop, its middle at `x`, `y`; `m` is about its height.
+	local function reindeer(c: Canvas, x: number, y: number, m: number, t: number, alpha: number, lead: boolean)
+		local COAT: Rgb, DARK: Rgb = { 176, 118, 70 }, { 112, 70, 42 }
+		local kick1, kick2 = sin(t), sin(t + 1.9)
+		line(c, x - m * 0.26, y + m * 0.08, x - m * (0.42 + 0.14 * kick1), y + m * 0.44, m * 0.09, DARK, alpha)
+		line(c, x - m * 0.2, y + m * 0.08, x - m * (0.18 - 0.16 * kick2), y + m * 0.46, m * 0.09, COAT, alpha)
+		line(c, x + m * 0.22, y + m * 0.08, x + m * (0.42 + 0.12 * kick2), y + m * 0.4, m * 0.09, DARK, alpha)
+		line(c, x + m * 0.18, y + m * 0.08, x + m * (0.26 - 0.16 * kick1), y + m * 0.46, m * 0.09, COAT, alpha)
+		put(c, x, y, m * 0.72, m * 0.3, COAT, alpha, m)
+		line(c, x + m * 0.26, y - m * 0.02, x + m * 0.42, y - m * 0.32, m * 0.17, COAT, alpha)
+		put(c, x + m * 0.52, y - m * 0.34, m * 0.32, m * 0.17, COAT, alpha, m, 14)
+		line(c, x + m * 0.42, y - m * 0.42, x + m * 0.3, y - m * 0.72, m * 0.07, { 232, 206, 160 }, alpha)
+		line(c, x + m * 0.37, y - m * 0.56, x + m * 0.52, y - m * 0.7, m * 0.06, { 232, 206, 160 }, alpha)
+		if lead then
+			dot(c, x + m * 0.68, y - m * 0.31, m * 0.34, { 255, 60, 50 }, 0.35 * alpha)
+			dot(c, x + m * 0.68, y - m * 0.31, m * 0.15, { 255, 70, 60 }, alpha)
+		end
+	end
+
+	local function sleigh(c: Canvas, x: number, y: number, m: number, t: number, alpha: number)
+		-- Reins, then the team in front.
+		line(c, x + m * 0.3, y - m * 0.12, x + m * 2.5, y - m * 0.08, m * 0.05, GOLD, 0.8 * alpha)
+		reindeer(c, x + m * 1.4, y + m * 0.05 * sin(t * 0.5), m, t, alpha, false)
+		reindeer(c, x + m * 2.5, y - m * 0.06 + m * 0.05 * sin(t * 0.5 + 1), m, t + 1.2, alpha, true)
+		-- The sack, him, the sleigh and its runner.
+		dot(c, x - m * 0.4, y - m * 0.24, m * 0.6, { 150, 96, 52 }, alpha)
+		put(c, x + m * 0.08, y - m * 0.2, m * 0.42, m * 0.5, { 206, 24, 38 }, alpha, m)
+		dot(c, x + m * 0.12, y - m * 0.46, m * 0.28, { 255, 206, 170 }, alpha)
+		put(c, x + m * 0.15, y - m * 0.36, m * 0.3, m * 0.22, SNOW, alpha, m)
+		line(c, x + m * 0.08, y - m * 0.6, x - m * 0.14, y - m * 0.68, m * 0.16, { 222, 30, 44 }, alpha)
+		dot(c, x - m * 0.24, y - m * 0.68, m * 0.13, SNOW, alpha)
+		shade(put(c, x - m * 0.05, y + m * 0.14, m * 1.2, m * 0.38, WHITE, alpha, m * 0.17), { 240, 46, 58 }, alpha, { 150, 12, 28 }, alpha, true)
+		line(c, x - m * 0.6, y - m * 0.18, x - m * 0.56, y + m * 0.12, m * 0.14, { 226, 36, 50 }, alpha)
+		put(c, x - m * 0.05, y, m * 1.14, m * 0.07, GOLD, alpha, m)
+		line(c, x - m * 0.66, y + m * 0.45, x + m * 0.6, y + m * 0.45, m * 0.08, GOLD, alpha)
+		line(c, x + m * 0.6, y + m * 0.45, x + m * 0.76, y + m * 0.24, m * 0.08, GOLD, alpha)
+	end
+
+	-- Holly over a bell that swings from the end of the bar.
+	local function ends(c: Canvas, s: State, side: number, on: number)
+		local h, t = s.h, s.t
+		local x = if side < 0 then -h * 0.42 else s.w + h * 0.42
+		local swing = 0.1 * sin(t * 2 + side) + 0.5 * on * sin(t * 9 + side) + 0.6 * kick(s) * sin(t * 24)
+		local dx, dy = -sin(swing), cos(swing)
+		local top = h * 0.42
+		local function at(along: number): (number, number)
+			return x + dx * h * along, top + dy * h * along
+		end
+		local turn = math.deg(swing)
+		local cx, cy = at(1.24)
+		dot(c, cx, cy, h * 0.26, { 176, 108, 24 }, 1)
+		cx, cy = at(0.62)
+		shade(put(c, cx, cy, h * 0.72, h * 0.8, WHITE, 1, h * 0.36, turn), { 255, 226, 130 }, 1, { 208, 126, 26 }, 1)
+		cx, cy = at(0.86)
+		shade(put(c, cx, cy, h * 0.78, h * 0.42, WHITE, 1, h * 0.08, turn), { 255, 226, 130 }, 1, { 208, 126, 26 }, 1)
+		cx, cy = at(1.07)
+		put(c, cx, cy, h * 1.04, h * 0.17, { 255, 208, 96 }, 1, h, turn)
+		cx, cy = at(0.66)
+		put(c, cx - h * 0.18, cy, h * 0.1, h * 0.5, { 255, 250, 220 }, 0.8, h, turn)
+		for i, a in { 200, 340, 270 } do
+			local r = math.rad(a + 3 * sin(t * 1.3 + i))
+			local lx, ly = x + cos(r) * h * 0.5, h * 0.2 + sin(r) * h * 0.42
+			put(c, lx, ly, h * 0.96, h * 0.42, if i == 3 then LEAF else { 34, 112, 62 }, 1, h, math.deg(r))
+		end
+		for i, q in { { -0.2, 0.22 }, { 0.2, 0.24 }, { 0, -0.04 } } do
+			dot(c, x + q[1] * h, h * q[2], h * 0.36, mix(RED, { 255, 90, 84 }, 0.6 * on), 1)
+		end
+	end
+
+	art.christmas = function(c: Canvas, s: State)
+		local w, h, t = s.w, s.h, s.t
+		local on = lit(s)
+		local head = w * s.fill
+		local calm = 1 - s.phase -- the snow is gone while phasing
+		halo(c, s, GOLD, 0.15 + 0.85 * on)
+		-- Icicles, longest where the bar has been full for longest.
+		if calm > 0.05 then
+			for i = 1, ICICLES do
+				local x = w * (i - 0.5 + 0.5 * (hash(i, 2) - 0.5)) / ICICLES
+				local long = h * (0.6 + 0.6 * hash(i, 5)) * (0.45 + 0.55 * smooth((head - x) / (h * 3))) * calm
+				local wide = h * (0.16 + 0.08 * hash(i, 8))
+				shade(put(c, x, h * 1.05 + long * 0.3, wide, long * 0.6 + h * 0.1, WHITE, 1, wide / 2), { 236, 247, 255 }, 0.95, SHADE, 0.9, true)
+				shade(put(c, x, h * 1.05 + long * 0.65, wide * 0.5, long * 0.75, WHITE, 1, wide / 2), SHADE, 0.9, { 214, 236, 255 }, 0.7, true)
+			end
+		end
+		-- Snow on top: drifts that swell as the fill passes under them. Their feet are behind
+		-- the bar.
+		if calm > 0.05 then
+			for i = 1, DRIFTS do
+				local x = w * (i - 0.5) / DRIFTS + h * 0.5 * (hash(i, 3) - 0.5)
+				local deep = 0.35 + 0.65 * smooth((head - x) / (h * 2) + 0.5)
+				local top = h * (0.16 + (0.22 + 0.34 * hash(i, 4)) * deep * calm)
+				local wide = w / DRIFTS * (1.2 + 0.4 * hash(i, 6))
+				local x0, x1 = max(-h * 0.1, x - wide / 2), min(w + h * 0.1, x + wide / 2)
+				shade(put(c, (x0 + x1) / 2, (h * 0.9 - top) / 2, x1 - x0, top + h * 0.9, WHITE, 1, h), SNOW, 1, { 90, 130, 180 }, 1, true)
+			end
+		end
+		trough(c, s, PINE, { 6, 24, 26 }, h * 0.15, h * 0.3)
+		-- The candy cane: red with white stripes winding along it.
+		if head > 1 then
+			local low, high = mix({ 172, 14, 32 }, { 232, 40, 54 }, on), mix({ 240, 48, 60 }, { 255, 120, 112 }, 0.6 * on + 0.4 * s.gain)
+			shade(put(c, head / 2, h / 2, head, h, WHITE, 1, h * 0.2), low, 1, high, 1)
+			local gap = h * 1.65
+			local shift = (t * h * (0.5 + 3 * s.phase)) % gap
+			for i = 0, ceil(w / gap) do
+				local x = i * gap + shift
+				local room = min(x, head - x) / h - 0.42
+				if room > 0 then
+					local a = min(1, room * 3)
+					put(c, x, h / 2, h * 0.36, h * 1.16, SNOW, a, 0, 26)
+					if room > 0.5 and calm > 0.5 then
+						put(c, x + h * 0.5, h / 2, h * 0.09, h * 1.08, SNOW, 0.85 * min(1, (room - 0.5) * 3) * calm, 0, 26)
+					end
+				end
+			end
+			shade(put(c, head / 2, h * 0.27, head, h * 0.3, WHITE, 1, h * 0.12), WHITE, 0.28, WHITE, 0, true)
+			shade(put(c, head / 2, h * 0.8, head, h * 0.4, WHITE, 1, h * 0.12), { 90, 0, 24 }, 0, { 90, 0, 24 }, 0.45, true)
+		end
+		-- The frame's edges, over the ends of the stripes.
+		local rim = mix({ 34, 112, 66 }, GOLD, 0.8 * on)
+		box(c, 0, -h * 0.15, w, 0, rim, 1)
+		box(c, 0, h, w, h * 1.15, mix(PINE, GOLD, 0.6 * on), 1)
+		-- A star rides the end of the fill.
+		if s.fill > 0.01 and s.fill < 0.99 then
+			glow(c, head, h / 2, h * (1.7 + 0.5 * s.gain), GOLD, 0.35 + 0.3 * s.phase)
+			local size = h * (1.25 + 0.12 * sin(t * 5) + 0.4 * s.gain)
+			for k = 0, 1 do
+				put(c, head, h / 2, size, h * 0.14, { 255, 236, 170 }, 1, h, k * 90)
+				put(c, head, h / 2, size * 0.6, h * 0.12, { 255, 236, 170 }, 0.9, h, 45 + k * 90)
+			end
+			dot(c, head, h / 2, h * 0.36, WHITE, 1)
+		end
+		-- A ledge of snow along the top edge, in front of the drifts.
+		if calm > 0.05 then
+			local thick = h * 0.24 * calm
+			shade(put(c, w / 2, -h * 0.13, w + h * 0.3, thick, WHITE, 1, h), SNOW, 1, SHADE, 1, true)
+		end
+		-- The lights: dark until the fill gets there, then on; chasing once it's ready.
+		local reach = max(s.fill, s.phase) * w
+		local steps = SWAGS * 3
+		for i = 0, steps - 1 do
+			local x0, x1 = w * i / steps, w * (i + 1) / steps
+			line(c, x0, wireY(s, x0 + 0.01), x1, wireY(s, x1 - 0.01), h * 0.07, { 30, 96, 60 }, 1)
+		end
+		local chase = max(s.ready, s.phase)
+		for i = 1, LIGHTS do
+			local x = w * (i - 0.5) / LIGHTS
+			local y = wireY(s, x) + h * 0.16
+			local color = BULBS[i % #BULBS + 1]
+			local power = smooth((reach - x) / h + 0.5) * (1 - 0.55 * chase * (0.5 - 0.5 * sin(t * (5 + 7 * s.phase) - i * TAU / 3)))
+			dot(c, x, y, h * 0.92, color, 0.2 * power)
+			dot(c, x, y, h * 0.62, color, 0.3 * power)
+			put(c, x, y, h * 0.27, h * 0.38, mix(mix(color, { 12, 20, 24 }, 0.72), mix(color, WHITE, 0.25), power), 1, h)
+		end
+		for side = -1, 1, 2 do
+			ends(c, s, side, max(on, s.phase))
+		end
+		if s.phase > 0.05 then
+			-- The sleigh crosses from left to right, over and over, on a trail of gold dust.
+			local p = (t / 2.1) % 1
+			local m = h * 0.78
+			local x = -h * 1.2 + (w - h * 0.6) * p
+			local y = -h * (0.62 + 0.14 * sin(p * TAU))
+			local a = s.phase * smooth(p * 9) * smooth((1 - p) * 9)
+			for i = 1, 6 do
+				local q = life(t, i, 0.7)
+				dot(c, max(-h * 2, x - m * 0.5 - h * 2.6 * q), y + h * (0.2 + 0.35 * (hash(i, 2) - 0.5) + 0.2 * q), h * 0.17 * (1 - q), if i % 3 == 0 then SNOW else GOLD, a * (1 - q))
+			end
+			sleigh(c, x, y, m, t * 13, a)
+		elseif s.ready > 0.05 then
+			-- Glints on the snow.
+			for i = 1, 5 do
+				local p, n = life(t, i + 30, 1.3)
+				local x, size = w * hash(i, n), h * 0.62 * sin(p * math.pi)
+				for k = 0, 1 do
+					put(c, x, -h * (0.3 + 0.3 * hash(i, n + 3)), size, h * 0.07, { 255, 240, 190 }, s.ready * sin(p * math.pi), h, k * 90)
+				end
+			end
+		end
+		-- The snow going up in powder as it goes off.
+		if s.burst < BURST_SECONDS and s.phase > 0 then
+			local p = s.burst / BURST_SECONDS
+			for i = 1, 5 do
+				dot(c, w * (i - 0.5) / 5 + h * (hash(i, 4) - 0.5) * 2 * p, -h * (0.2 + 0.8 * p * hash(i, 9)), h * (0.3 + 0.35 * p), SNOW, 0.7 * (1 - p))
+			end
+		end
+		shockwave(c, s, { 255, 224, 150 }, h * 0.3)
+	end
 end
 
 -- Paint -----------------------------------------------------------------------------

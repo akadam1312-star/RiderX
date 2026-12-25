@@ -7,6 +7,7 @@
 -- shared/PhaseSpirit runs him; everything here is drawn afresh each frame from the time.
 
 local Kit = require("./SpiritKit")
+local Paint = require("./Paint")
 
 type Tint = Kit.Tint
 type State = Kit.State
@@ -90,78 +91,10 @@ local function hash(i: number): number
 	return v - math.floor(v)
 end
 
--- Points of the smooth closed curve through `pts`, `per` for each one given.
-local function rounded(pts: { number }, per: number): { number }
-	local out: { number } = {}
-	local n = #pts // 2
-	for i = 1, n do
-		local function at(k: number): (number, number)
-			local j = (i + k - 1) % n + 1
-			return pts[j * 2 - 1], pts[j * 2]
-		end
-		local x0, y0 = at(-1)
-		local x1, y1 = at(0)
-		local x2, y2 = at(1)
-		local x3, y3 = at(2)
-		for step = 0, per - 1 do
-			local t = step / per
-			local function mix(a: number, b: number, c: number, d: number): number
-				return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
-			end
-			table.insert(out, mix(x0, x1, x2, x3))
-			table.insert(out, mix(y0, y1, y2, y3))
-		end
-	end
-	return out
-end
-
--- Cut an outline (clockwise) into triangles: three point numbers each, best shaped first.
-local function triangles(pts: { number }): { { number } }
-	local left: { number } = {}
-	for i = 1, #pts // 2 do
-		left[i] = i
-	end
-	local function area(a: number, b: number, c: number): number
-		local ax, ay = pts[a * 2 - 1], pts[a * 2]
-		return (pts[b * 2 - 1] - ax) * (pts[c * 2] - ay) - (pts[b * 2] - ay) * (pts[c * 2 - 1] - ax)
-	end
-	local out: { { number } } = {}
-	while #left > 3 do
-		local best, score = 1, -math.huge
-		for i = 1, #left do
-			local a, b, c = left[(i - 2) % #left + 1], left[i], left[i % #left + 1]
-			local size = -area(a, b, c)
-			if size <= 1e-6 then
-				continue -- a dent, not a corner
-			end
-			local free = true
-			for _, p in left do
-				if p ~= a and p ~= b and p ~= c and area(a, b, p) <= 0 and area(b, c, p) <= 0 and area(c, a, p) <= 0 then
-					free = false
-					break
-				end
-			end
-			if free then
-				local function gap(p: number, q: number): number
-					return (pts[p * 2 - 1] - pts[q * 2 - 1]) ^ 2 + (pts[p * 2] - pts[q * 2]) ^ 2
-				end
-				local shape = size / math.max(gap(a, b), gap(b, c), gap(c, a)) -- slivers last
-				if shape > score then
-					best, score = i, shape
-				end
-			end
-		end
-		table.insert(out, { left[(best - 2) % #left + 1], left[best], left[best % #left + 1] })
-		table.remove(left, best)
-	end
-	table.insert(out, left)
-	return out
-end
-
-local ROBE_CUTS = triangles(ROBE)
-local FACE_CUTS, SHADOW_CUTS = triangles(FACE), triangles(SHADOW)
-local SACK = rounded({ -0.5, 0.9, 0.9, 0.6, 1.7, -0.7, 1.1, -2.3, -0.8, -2.9, -2.4, -2.0, -2.7, -0.4, -1.8, 0.8 }, 1)
-local SACK_CUTS = triangles(SACK)
+local ROBE_CUTS = Paint.triangles(ROBE)
+local FACE_CUTS, SHADOW_CUTS = Paint.triangles(FACE), Paint.triangles(SHADOW)
+local SACK = Paint.rounded({ -0.5, 0.9, 0.9, 0.6, 1.7, -0.7, 1.1, -2.3, -0.8, -2.9, -2.4, -2.0, -2.7, -0.4, -1.8, 0.8 }, 1)
+local SACK_CUTS = Paint.triangles(SACK)
 
 ---------------------------------------------------------------------------------------
 
@@ -321,28 +254,12 @@ function KrampusSpirit.draw(s: State)
 			bx, by = gx + (bx - gx) * k + wx, gy + (by - gy) * k + wy
 			cx, cy = gx + (cx - gx) * k + wx, gy + (cy - gy) * k + wy
 		end
-		-- Lay it on its longest side, from a to b...
-		local ab, bc, ca = (bx - ax) ^ 2 + (by - ay) ^ 2, (cx - bx) ^ 2 + (cy - by) ^ 2, (ax - cx) ^ 2 + (ay - cy) ^ 2
-		if bc >= ab and bc >= ca then
-			ax, ay, bx, by, cx, cy = bx, by, cx, cy, ax, ay
-		elseif ca >= ab then
-			ax, ay, bx, by, cx, cy = cx, cy, ax, ay, bx, by
-		end
-		local long = math.max(math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2), 1e-3)
-		local ux, uy = (bx - ax) / long, (by - ay) / long
-		local tall = ux * (cy - ay) - uy * (cx - ax)
-		if tall < 0 then -- ...with the third corner on top
-			ax, ay, bx, by = bx, by, ax, ay
-			ux, uy, tall = -ux, -uy, -tall
-		end
-		local foot = math.clamp(ux * (cx - ax) + uy * (cy - ay), 0, long)
-		local angle = math.atan2(uy, ux)
+		local x1, y1, len1, x2, y2, len2, angle, tall = Paint.halves(ax, ay, bx, by, cx, cy)
 		for i, o in { one, two } do
-			local mid = if i == 1 then foot / 2 else (foot + long) / 2
-			o.x, o.y, o.z = ax + ux * mid - uy * tall / 2, ay + uy * mid + ux * tall / 2, z
+			o.x, o.y, o.z = if i == 1 then x1 else x2, if i == 1 then y1 else y2, z
 			o.angle = angle
 			-- A hair too big, so no light shows between neighbours.
-			o.len = math.max(if i == 1 then foot else long - foot, 0.01) + 0.03
+			o.len = math.max(if i == 1 then len1 else len2, 0.01) + 0.03
 			o.width = math.max(tall, 0.01) + 0.03
 			o.alpha = a
 		end

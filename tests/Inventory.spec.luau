@@ -66,6 +66,9 @@ assert(#w2 == 3 and w2[2] == first and w2[3] == last, "wins in shop order")
 local s = Inventory.skins({ "goop", "nope", "water" })
 assert(#s == 3 and s[1] == "" and s[2] == "water" and s[3] == "goop", "skins in shop order")
 assert(#Inventory.skins({}) == 1, "classic look always there")
+local _, always = Inventory.skinCount({})
+local have, withChristmas = Inventory.skinCount({ "goop", "christmas", "nope" })
+assert(have == 2 and withChristmas == always + 1, "a seasonal skin only counts once it's yours")
 
 -- Christmas rides only count towards the total once you have one.
 local function yearRound(list: { Vehicles.Vehicle }): number
@@ -82,7 +85,9 @@ for _, id in { "krampus", "krampus-frostbite" } do
 end
 
 local r, rt, f, ft = Inventory.counts({ other.id }, { first })
-assert(r == 2 and rt == yearRound(Vehicles.LIST) and f == 1 and ft == #WinAnims.LIST, "counts")
+assert(r == 2 and rt == yearRound(Vehicles.LIST) and f == 1 and ft == #WinAnims.LIST - 2, "counts")
+local _, _, f2, ft2 = Inventory.counts({}, { "naughty" })
+assert(f2 == 1 and ft2 == #WinAnims.LIST - 1, "owning a seasonal win animation makes room for it in the count")
 
 -- Recolors: listed right after their ride, and no extra ride in the count.
 do

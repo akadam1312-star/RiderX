@@ -73,6 +73,20 @@ function Inventory.skins(ownedSkins: { string }): { string }
 	return list
 end
 
+-- How many skins you own and how many there are, without the classic look. A seasonal one
+-- counts once you own it.
+function Inventory.skinCount(ownedSkins: { string }): (number, number)
+	local have, total = 0, 0
+	for _, s in HudSkins.LIST do
+		if s.id ~= HudSkins.CLASSIC then
+			local owned = table.find(ownedSkins, s.id) ~= nil
+			have += if owned then 1 else 0
+			total += if owned or not s.season then 1 else 0
+		end
+	end
+	return have, total
+end
+
 -- How many different rides you have, in whatever colours: owning both a ride and its
 -- recolor counts once.
 function Inventory.models(owned: { string }): number
@@ -88,7 +102,7 @@ function Inventory.models(owned: { string }): number
 	return n
 end
 
--- Rides that can only be had at one time of the year don't count towards a total until you
+-- Rides and win animations that can only be had at one time of the year don't count towards a total until you
 -- own them, so a collection can be finished without them.
 local function counted(list: { Vehicles.Vehicle }, owned: { string }): number
 	local n = 0
@@ -114,7 +128,13 @@ end
 
 -- How many of each you own, out of how many there are (the plain win isn't counted).
 function Inventory.counts(owned: { string }, ownedFx: { string }): (number, number, number, number)
-	return Inventory.models(owned), counted(Vehicles.LIST, owned), #Inventory.wins(ownedFx) - 1, #WinAnims.LIST
+	local wins = 0
+	for _, a in WinAnims.LIST do
+		if not a.season or table.find(ownedFx, a.id) then
+			wins += 1
+		end
+	end
+	return Inventory.models(owned), counted(Vehicles.LIST, owned), #Inventory.wins(ownedFx) - 1, wins
 end
 
 return Inventory

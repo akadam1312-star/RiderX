@@ -67,6 +67,18 @@ end
 ok("every skin has art and a price, the classic one is free", ids[""] == true)
 ok("the classic look and unknown skins can't be bought", HudSkins.forSale("") == nil and HudSkins.forSale("nope") == nil)
 
+-- Seasonal skins come and go, the others are always there.
+do
+	local function at(month: number, day: number): number
+		return os.time({ year = 2026, month = month, day = day, hour = 12 })
+	end
+	for _, skin in HudSkins.LIST do
+		assert(HudSkins.onSale(skin, at(12, 25)), `{skin.name} not on sale at Christmas`)
+		assert(HudSkins.onSale(skin, at(7, 1)) == (skin.season == nil), `{skin.name} in July`)
+	end
+	ok("the Christmas skin is only sold around Christmas", (HudSkins.get("christmas") :: HudSkins.Skin).season == "christmas")
+end
+
 local most, mostName = 0, ""
 for _, skin in HudSkins.LIST do
 	local canvas = BarArt.canvas()

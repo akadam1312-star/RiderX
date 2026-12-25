@@ -13,7 +13,6 @@ local TweenService = game:GetService("TweenService")
 
 local BikeView = require("./BikeView")
 local Hud = require("./Hud")
-local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Look = require("./Look")
 local Motion = require("./Motion")
@@ -561,10 +560,10 @@ local function apply(view: View)
 	local count = countLabel
 	if count then
 		-- The classic skin isn't counted, like the plain win.
-		local s = #Inventory.skins(view.ownedSkins) - 1
+		local s, sTotal = Inventory.skinCount(view.ownedSkins)
 		local n, nTotal = Inventory.recolors(view.owned)
 		local recolors = if n > 0 then `   ·   RECOLORS {n}/{nTotal}` else ""
-		count.Text = `RIDES {r}/{rTotal}{recolors}   ·   WIN ANIMATIONS {f}/{fTotal}   ·   SKINS {s}/{#HudSkins.LIST - 1}`
+		count.Text = `RIDES {r}/{rTotal}{recolors}   ·   WIN ANIMATIONS {f}/{fTotal}   ·   SKINS {s}/{sTotal}`
 	end
 	local skins = skinCards
 	if skins then
