@@ -66,14 +66,14 @@ local function label(parent: Instance, text: string, size: UDim2, pos: UDim2): T
 	return l
 end
 
--- With nothing to report, the line says what winning pays.
+-- With nothing to report, the line says which races pay.
 local function setStatus(text: string)
 	local s = status
 	if s then
 		local R = Config.Race
 		s.Text = if text ~= ""
 			then text
-			else `{R.rewardRiders} or more riders: win with {Stars.text(Stars.MAX)} for {R.rewardShards} shards`
+			else `Server race every {R.autoEvery // 60} min: win with {Stars.text(Stars.MAX)} for {R.rewardShards} shards`
 	end
 end
 
@@ -115,8 +115,9 @@ local function showCall(from: string?, seconds: number, startsIn: number?)
 	local token = callToken
 	title.Text = if from then `{from} started a race!` else "SERVER RACE!"
 	local R = Config.Race
-	local prize = `win with {Stars.text(Stars.MAX)} for {R.rewardShards} shards`
-	text.Text = if startsIn then `Starts in {math.ceil(startsIn)} s  ·  {prize}` else `Everyone can join  ·  {prize}`
+	-- Only a race that started by itself pays.
+	local extra = if from then "everyone can join" else `win with {Stars.text(Stars.MAX)} for {R.rewardShards} shards`
+	text.Text = if startsIn then `Starts in {math.ceil(startsIn)} s  ·  {extra}` else "Everyone can join"
 	frame.Visible = true
 	Motion.pop(frame, 0.6)
 	bar.Size = UDim2.new(1, 0, 0, 4)
@@ -128,7 +129,7 @@ local function showCall(from: string?, seconds: number, startsIn: number?)
 				if token ~= callToken then
 					return
 				end
-				text.Text = `Starts in {left} s  ·  {prize}`
+				text.Text = `Starts in {left} s  ·  {extra}`
 			end
 		end)
 	end

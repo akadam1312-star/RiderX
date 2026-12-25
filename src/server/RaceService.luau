@@ -8,7 +8,7 @@
 -- Race: the first to join the queue opens a race, and everyone on the server gets a card
 -- to join it. Once two players are in, it waits a few seconds for more, then starts. With
 -- enough riders on the server one also opens by itself every Config.Race.autoEvery
--- seconds. Winning a race with 3 stars pays shards (see `raceBonus`). Duel: challenge one player in the server; if they accept, the two of you
+-- seconds; winning one of those with 3 stars pays shards (see `raceBonus`). Duel: challenge one player in the server; if they accept, the two of you
 -- race. Either way everyone first picks a map (shared/MapVote settles which one it is),
 -- then comes the countdown.
 
@@ -41,6 +41,7 @@ type Race = {
 	startAt: number, -- os.clock() of GO (set when the countdown starts)
 	started: boolean,
 	duel: boolean,
+	server: boolean, -- it opened by itself: winning can pay shards
 	starters: number, -- riders at GO
 	bonus: number, -- shards the winner got on top
 	finishTicks: { [Player]: number },
@@ -168,7 +169,7 @@ local function stepAuto(now: number)
 end
 
 -- Everyone in: show the map select.
-local function createRace(list: { Player }, duel: boolean)
+local function createRace(list: { Player }, duel: boolean, server: boolean)
 	local race: Race = {
 		id = nextRaceId,
 		players = list,
@@ -180,6 +181,7 @@ local function createRace(list: { Player }, duel: boolean)
 		startAt = math.huge,
 		started = false,
 		duel = duel,
+		server = server,
 		starters = 0,
 		bonus = 0,
 		finishTicks = {},
@@ -299,17 +301,17 @@ end
 -- The bonus for the winner of a server race who also got 3 stars (the ones their finish
 -- shows). Pays it, and returns what to tell them.
 local function raceBonus(race: Race, winner: Player, s: Types.BikeState): string?
-	if race.duel or race.starters < R.rewardRiders then
+	if not race.server then
 		return nil
+	end
+	if race.starters < R.rewardRiders then
+		return `You won! Races with {R.rewardRiders} or more riders pay shards`
 	end
 	if Stars.rate(race.levelId, s.score, s.finishTick or s.tick).stars < Stars.MAX then
 		return `You won! With {Stars.text(Stars.MAX)} it pays {R.rewardShards} shards`
 	end
 	race.bonus = Profiles.payRace(winner)
-	if race.bonus > 0 then
-		return `You won with {Stars.text(Stars.MAX)}  +{race.bonus} shards!`
-	end
-	return `You won with {Stars.text(Stars.MAX)}! No more race shards today`
+	return `You won with {Stars.text(Stars.MAX)}  +{race.bonus} shards!`
 end
 
 -- Has everyone still in the race crossed the line? (Riders who left don't count, whether
@@ -482,7 +484,7 @@ local function onRace(player: Player, action: unknown, arg: unknown)
 		if action == "decline" then
 			Remotes.Notice:FireClient(invite.from, `{player.DisplayName} said no to the duel`)
 		elseif invite.from.Parent and not raceOf[invite.from] and not raceOf[player] then
-			createRace({ invite.from, player }, true)
+			createRace({ invite.from, player }, true, false)
 		end
 	end
 end
@@ -520,8 +522,9 @@ local function step()
 		for i = 1, math.min(#queue, R.maxRacers) do
 			table.insert(list, queue[i])
 		end
+		local server = auto
 		auto = false
-		createRace(list, false)
+		createRace(list, false, server)
 	elseif due then
 		-- Only a race that started by itself gets here: too few wanted in.
 		auto = false

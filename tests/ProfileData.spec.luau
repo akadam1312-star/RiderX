@@ -291,25 +291,18 @@ do
 	ok("unknown and repeated features dropped", #odd.unlocked == 1 and odd.unlocked[1] == "shop")
 end
 
--- Server race bonus: full pay for the first wins of a day, less after, kept on merge.
+-- Server race bonus: every win pays, and it's kept on merge.
 do
-	local R = Config.Race
+	local each = Config.Race.rewardShards
 	local p = ProfileData.new()
 	local now = 20812 * 86400 + 5
-	local total = 0
-	for i = 1, R.rewardsPerDay do
-		local paid = ProfileData.payRace(p, now + i)
-		assert(paid == R.rewardShards, `win {i} of the day pays {paid}`)
-		total += paid
+	for i = 1, 7 do
+		assert(ProfileData.payRace(p, now + i * 20000) == each, `win {i} pays`)
 	end
-	assert(ProfileData.payRace(p, now + 100) == R.rewardAfter, "later wins pay less")
-	total += R.rewardAfter
-	assert(ProfileData.balance(p, 0) == total, "race shards count in the balance")
-	assert(ProfileData.payRace(p, now + 86400) == R.rewardShards, "a new day pays in full again")
-	total += R.rewardShards
+	assert(ProfileData.balance(p, 0) == 7 * each, "race shards count in the balance")
 	local stored = ProfileData.sanitize(ProfileData.toStored(p, nil))
-	assert(ProfileData.balance(stored, 0) == total, "race shards are saved")
-	assert(ProfileData.balance(ProfileData.merge(stored, p), 0) == total, "merging doesn't pay twice")
+	assert(ProfileData.balance(stored, 0) == 7 * each, "race shards are saved")
+	assert(ProfileData.balance(ProfileData.merge(stored, p), 0) == 7 * each, "merging doesn't pay twice")
 	local junk = ProfileData.sanitize({ raceShards = { x = 5, d1 = -4, d2 = "a" }, books = 1 })
 	assert(next(junk.raceShards) == nil, "junk race days are dropped")
 	print("  ok  server race bonus")

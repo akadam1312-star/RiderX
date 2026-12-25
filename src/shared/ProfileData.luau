@@ -304,17 +304,12 @@ function ProfileData.rateDaily(p: Profile, id: string, stars: number): (number, 
 	return before, after, due - paid
 end
 
--- Pay the bonus for a 3-star win in a server race: the full amount for the first ones of
--- the day, less after that. Returns the shards paid. `now` is os.time().
+-- Pay the bonus for a 3-star win in a server race. Returns the shards paid. `now` is
+-- os.time().
 function ProfileData.payRace(p: Profile, now: number): number
-	local R = Config.Race
 	local day = `d{now // 86400}`
-	local paid = p.raceShards[day] or 0
-	local due = if paid < R.rewardShards * R.rewardsPerDay then R.rewardShards else R.rewardAfter
-	if due > 0 then
-		p.raceShards[day] = paid + due
-	end
-	return due
+	p.raceShards[day] = (p.raceShards[day] or 0) + Config.Race.rewardShards
+	return Config.Race.rewardShards
 end
 
 function ProfileData.spent(p: Profile): number
