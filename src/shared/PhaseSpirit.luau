@@ -3,102 +3,42 @@
 --  * shark (Dreadwake): surfaces from under the road around the car, swims with it, then
 --    surges ahead, snaps its jaws and dives.
 --  * dragon (Jade Wyrm): runs out from the car and coils round it, then unwinds and flies on.
+--  * krampus (Krampus): a hooded giant who looms behind the car (shared/KrampusSpirit).
+--  * reindeer (Rothoof): a dead reindeer that gets up and gallops along (shared/ReindeerSpirit).
 -- A spirit lies along the path the ride has taken, not on the ride itself, so it bends over
 -- hills and round loops and doesn't spin when the ride flips.
 -- shared/SpiritAura adds what drifts off it.
 -- Pure maths so it can be tested headless; client/BikeView draws the strokes.
 
-export type Kind = "shark" | "dragon"
--- line = the body's outline, fine = quieter details, fill = the body inside, accent = the ride's own bright colour,
--- halo = the glow round the body; mist and mote = the wisps and specks that come off it
-export type Tint = "line" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote"
+local ReindeerSpirit = require("./ReindeerSpirit")
+local Kit = require("./SpiritKit")
+local KrampusSpirit = require("./KrampusSpirit")
 
-export type Stroke = {
-	x: number,
-	y: number,
-	z: number,
-	angle: number,
-	len: number,
-	width: number,
-	alpha: number, -- 0 = not drawn
-	tint: Tint,
-	detail: boolean, -- left out with low graphics
-	round: boolean?, -- a disc `width` across
-}
+export type Kind = Kit.Kind
+export type Tint = Kit.Tint
+export type Stroke = Kit.Stroke
+export type State = Kit.State
+type Line = Kit.Line
+type Rim = Kit.Rim
 
-export type State = {
-	kind: Kind,
-	strokes: { Stroke }, -- always the same number, in the same order
-	shown: boolean, -- anything to draw this frame
-	time: number,
-	appear: number, -- 0..1: how far it has come out
-	leave: number, -- 0..1: how far it has gone again
-	side: number, -- 1 riding right, -1 riding left: which side of the path is up
-	trailX: { number }, -- where the ride has been, newest first
-	trailY: { number },
-	headX: number, -- smoothed direction of travel
-	headY: number,
-	turn: number, -- how sharply it is bending, radians a stud, smoothed
-	turnRaw: number, -- the same, smoothed once: twice is what keeps a kink in the road from jerking it
-	lag: number, -- studs the smoothed direction is behind the real one
-	solid: number, -- how solid the body is...
-	density: number, -- ...and the aura: a black spirit needs more of both to show
-	eyeX: number,
-	eyeY: number,
-	eyeAlpha: number,
-	spineX: { number }, -- the path every SPINE_STEP studs, from SPINE_AHEAD in front
-	spineY: { number },
-}
+local curve, rimOf, smooth, place, draw = Kit.curve, Kit.rimOf, Kit.smooth, Kit.place, Kit.draw
+local SPINE_STEP, SPINE_AHEAD, SPINE_POINTS = Kit.SPINE_STEP, Kit.SPINE_AHEAD, Kit.SPINE_POINTS
 
 local PhaseSpirit = {}
 
 PhaseSpirit.APPEAR = 0.32 -- seconds
 PhaseSpirit.LEAVE = 0.42
-PhaseSpirit.BACK_Z = -2.3 -- behind the track, which therefore always reads on top
+PhaseSpirit.BACK_Z = Kit.BACK_Z
 
 local TRAIL = 60 -- positions remembered
 local TELEPORT = 20 -- a jump this long in one frame is a new run, not riding
-local SPINE_STEP = 1
-local SPINE_AHEAD = 30
-local SPINE_POINTS = 76
 local HEAD_FOLLOW = 9 -- per second: how fast the spirit turns to a new direction
 local TURN_FOLLOW = 13
 local MAX_TURN = 1 / 15
 local TURN_FADE = 16 -- studs ahead over which the bend straightens out again
-local MIN_ALPHA = 0.02
 
 ---------------------------------------------------------------------------------------
 -- Shapes
-
--- A stroke of a shape at rest: x forward, y up, in studs from the middle of the ride.
-type Line = { ax: number, ay: number, bx: number, by: number, w: number, a: number, tint: Tint, detail: boolean, jaw: boolean }
-
--- A smooth curve through `pts` (x, y, x, y, ...) as `per` strokes between each pair. The
--- width swells in the middle and narrows to a point at both ends, like a brush stroke.
-local function curve(list: { Line }, pts: { number }, per: number, w: number, a: number, tint: Tint, detail: boolean?, jaw: boolean?)
-	local n = #pts // 2
-	local function at(i: number): (number, number)
-		local k = math.clamp(i, 1, n)
-		return pts[k * 2 - 1], pts[k * 2]
-	end
-	local total = (n - 1) * per
-	local px, py = at(1)
-	for step = 1, total do
-		local i = (step - 1) // per + 1
-		local t = (step - (i - 1) * per) / per
-		local x0, y0 = at(i - 1)
-		local x1, y1 = at(i)
-		local x2, y2 = at(i + 1)
-		local x3, y3 = at(i + 2)
-		local function mix(p0: number, p1: number, p2: number, p3: number): number
-			return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t)
-		end
-		local x, y = mix(x0, x1, x2, x3), mix(y0, y1, y2, y3)
-		local swell = 0.35 + 0.65 * math.sin(math.pi * (step - 0.5) / total)
-		table.insert(list, { ax = px, ay = py, bx = x, by = y, w = w * swell, a = a, tint = tint, detail = detail == true, jaw = jaw == true })
-		px, py = x, y
-	end
-end
 
 local JAW_X, JAW_Y = 5.9, 0.7 -- the hinge
 local JAW_OPEN = 0.3 -- radians
@@ -160,35 +100,13 @@ do
 	curve(s, { 0.7, 4.0, -0.2, 4.9, -0.95, 5.6 }, 2, 0.07, 0.45, "fine", true)
 end
 
--- Once round the silhouette from the nose over the back, for the glow outside it: each point
--- and which way is out there. The glow is bands laid edge to edge: wide strokes along the
--- outline would overlap and show as blocks.
-local SHARK_RIM: { { number } } = {}
-do
-	-- The sharp tips are two points each, or the bands would gape there.
-	local around = {
-		9.35, 1.75, 9.2, 2.1, 8.4, 2.4, 6.6, 3.0, 4.4, 3.5, 2.2, 3.7, 1.2, 4.6, 0.1, 5.7, -1.0, 6.45, -1.4, 6.25,
-		-1.1, 5.4, -1.2, 4.4, -1.9, 3.45, -4.2, 3.0, -6.3, 2.4, -8.6, 1.85, -9.8, 2.7, -10.8, 4.0, -11.7, 5.3, -12.0, 5.1,
-		-11.3, 3.6, -10.7, 2.3, -10.6, 1.4, -10.8, 0.4, -11.3, -0.4, -11.0, -0.6, -10.0, 0.4, -8.6, 1.15,
-		-5.6, 0.2, -2.2, -0.45, 1.4, -0.6, 4.4, -0.15, 5.9, 0.1, 7.1, 0.5, 7.8, 1.15, 8.9, 1.55,
-	}
-	local n = #around // 2
-	local function side(i: number): (number, number)
-		local a, b = (i - 1) % n + 1, i % n + 1
-		local dx, dy = around[b * 2 - 1] - around[a * 2 - 1], around[b * 2] - around[a * 2]
-		local m = math.sqrt(dx * dx + dy * dy)
-		return dy / m, -dx / m
-	end
-	for i = 1, n do
-		local ax, ay = side(i - 1)
-		local bx, by = side(i)
-		local ox, oy = ax + bx, ay + by
-		local m = math.max(math.sqrt(ox * ox + oy * oy), 0.01)
-		-- Further out at a corner, so the bands stay as wide going round it, within reason.
-		local far = math.min(2 / m, 1.6)
-		SHARK_RIM[i] = { around[i * 2 - 1], around[i * 2], ox / m * far, oy / m * far }
-	end
-end
+-- The sharp tips are two points each, or the bands would gape there.
+local SHARK_RIM = rimOf({
+	9.35, 1.75, 9.2, 2.1, 8.4, 2.4, 6.6, 3.0, 4.4, 3.5, 2.2, 3.7, 1.2, 4.6, 0.1, 5.7, -1.0, 6.45, -1.4, 6.25,
+	-1.1, 5.4, -1.2, 4.4, -1.9, 3.45, -4.2, 3.0, -6.3, 2.4, -8.6, 1.85, -9.8, 2.7, -10.8, 4.0, -11.7, 5.3, -12.0, 5.1,
+	-11.3, 3.6, -10.7, 2.3, -10.6, 1.4, -10.8, 0.4, -11.3, -0.4, -11.0, -0.6, -10.0, 0.4, -8.6, 1.15,
+	-5.6, 0.2, -2.2, -0.45, 1.4, -0.6, 4.4, -0.15, 5.9, 0.1, 7.1, 0.5, 7.8, 1.15, 8.9, 1.55,
+}, true)
 
 local HEAD_SIZE = 1.45
 local DRAGON_HEAD: { Line } = {}
@@ -231,11 +149,15 @@ local HALO = { { 0.6, 0.17 }, { 1.3, 0.1 }, { 2.2, 0.05 } }
 -- Colours and shares are 0..1; `solid` and `density` go to PhaseSpirit.new.
 type Rgb = { number }
 export type Palette = { colors: { [Tint]: Rgb }, solid: number, density: number }
-function PhaseSpirit.palette(body: Rgb, accent: Rgb): Palette
+function PhaseSpirit.palette(body: Rgb, accent: Rgb, kind: Kind?): Palette
+	if kind == "krampus" then
+		return { colors = KrampusSpirit.colors(body, accent), solid = 1, density = 1 }
+	end
 	local function mix(a: Rgb, b: Rgb, t: number): Rgb
 		return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
 	end
 	local white, black = { 1, 1, 1 }, { 0, 0, 0 }
+	local ember = { 1, 0.13, 0.1 }
 	local top = math.max(body[1], body[2], body[3])
 	local low = math.min(body[1], body[2], body[3])
 	if top < 0.25 then
@@ -245,9 +167,11 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb): Palette
 			density = 1.7,
 			colors = {
 				line = mix(mix(body, white, 0.42), accent, 0.1),
+				bone = mix(body, white, 0.72),
 				fine = mix(body, white, 0.22),
 				fill = mix(body, black, 0.8),
 				accent = accent,
+				ember = ember,
 				halo = smoke,
 				mist = mix(mix(body, white, 0.12), accent, 0.14),
 				mote = mix(mix(body, white, 0.3), accent, 0.2),
@@ -259,9 +183,11 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb): Palette
 			density = 0.85,
 			colors = {
 				line = mix(body, white, 0.8),
+				bone = mix(body, white, 0.9),
 				fine = mix(body, white, 0.6),
 				fill = mix(body, white, 0.8),
 				accent = accent,
+				ember = ember,
 				halo = mix(body, white, 0.7),
 				mist = mix(body, white, 0.85),
 				mote = white,
@@ -273,9 +199,11 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb): Palette
 		density = 1,
 		colors = {
 			line = mix(mix(body, white, 0.55), accent, 0.08),
+			bone = mix(body, white, 0.8),
 			fine = mix(body, white, 0.39),
 			fill = mix(body, white, 0.17),
 			accent = accent,
+			ember = ember,
 			halo = mix(body, white, 0.1),
 			mist = mix(body, white, 0.3),
 			mote = mix(body, white, 0.6),
@@ -298,7 +226,7 @@ function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 		for _ = 1, #HALO * #SHARK_RIM do
 			add("halo", true)
 		end
-	else
+	elseif kind == "dragon" then
 		for _ = 1, BODY do
 			add("line", false)
 			add("line", false)
@@ -322,7 +250,7 @@ function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 			add("halo", true)
 		end
 	end
-	return {
+	local s: State = {
 		kind = kind,
 		strokes = strokes,
 		shown = false,
@@ -345,6 +273,12 @@ function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 		spineX = {},
 		spineY = {},
 	}
+	if kind == "krampus" then
+		KrampusSpirit.make(s)
+	elseif kind == "reindeer" then
+		ReindeerSpirit.build(s)
+	end
+	return s
 end
 
 function PhaseSpirit.reset(s: State)
@@ -355,13 +289,9 @@ function PhaseSpirit.reset(s: State)
 	s.turn = 0
 	s.turnRaw = 0
 	s.lag = 0
+	s.lean = nil
 	table.clear(s.trailX)
 	table.clear(s.trailY)
-end
-
-local function smooth(t: number): number
-	local k = math.clamp(t, 0, 1)
-	return k * k * (3 - 2 * k)
 end
 
 -- Remember where the ride is and which way it's going.
@@ -446,34 +376,6 @@ local function layOut(s: State)
 			ax, ay = cx, cy
 		end
 	end
-end
-
--- The point `along` studs ahead of the ride on its path and `up` studs off it.
-local function place(s: State, along: number, up: number): (number, number)
-	local f = math.clamp((SPINE_AHEAD - along) / SPINE_STEP + 1, 1.001, SPINE_POINTS - 1.001)
-	local i = math.floor(f)
-	local t = f - i
-	local sx, sy = s.spineX, s.spineY
-	-- Blend the directions of the steps either side, so the shape turns smoothly.
-	local a, b = math.max(i - 1, 1), math.min(i + 2, SPINE_POINTS)
-	local dx = (sx[a] - sx[i + 1]) * (1 - t) + (sx[i] - sx[b]) * t
-	local dy = (sy[a] - sy[i + 1]) * (1 - t) + (sy[i] - sy[b]) * t
-	local m = math.max(math.sqrt(dx * dx + dy * dy), 1e-4)
-	local lift = up * s.side
-	return sx[i] + (sx[i + 1] - sx[i]) * t - dy / m * lift, sy[i] + (sy[i + 1] - sy[i]) * t + dx / m * lift
-end
-
-local function draw(o: Stroke, ax: number, ay: number, bx: number, by: number, z: number, width: number, alpha: number, square: boolean?)
-	if alpha < MIN_ALPHA then
-		o.alpha = 0
-		return
-	end
-	local dx, dy = bx - ax, by - ay
-	o.x, o.y, o.z = (ax + bx) / 2, (ay + by) / 2, z
-	o.angle = math.atan2(dy, dx)
-	o.len = math.sqrt(dx * dx + dy * dy) + (if square then 0 else width * 0.6) -- closes the corners of a line
-	o.width = width
-	o.alpha = math.min(alpha, 1)
 end
 
 local SHARK_LINE = 1.7 -- stroke width, as a multiple of the drawing's
@@ -713,6 +615,10 @@ function PhaseSpirit.step(s: State, x: number, y: number, phasing: boolean, dt: 
 	layOut(s)
 	if s.kind == "shark" then
 		drawShark(s)
+	elseif s.kind == "krampus" then
+		KrampusSpirit.draw(s)
+	elseif s.kind == "reindeer" then
+		ReindeerSpirit.step(s)
 	else
 		drawDragon(s)
 	end

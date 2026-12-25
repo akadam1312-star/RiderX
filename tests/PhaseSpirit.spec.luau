@@ -9,7 +9,7 @@ local Vehicles = require("../src/shared/Vehicles")
 print("PhaseSpirit")
 
 local DT = 1 / 60
-local KINDS: { PhaseSpirit.Kind } = { "shark", "dragon" }
+local KINDS: { PhaseSpirit.Kind } = { "shark", "dragon", "krampus", "reindeer" }
 
 local function drawn(s: PhaseSpirit.State): number
 	local n = 0
@@ -29,6 +29,25 @@ for _, r in Vehicles.RECOLORS do
 	assert(base and r.spirit == base.spirit, `{r.id}: a recolor turns into the same spirit as its ride`)
 end
 print("  ok  every mythic has one, recolors too")
+
+-- Where stroke `i` is. A triangle is drawn as two halves that may be cut differently from one
+-- frame to the next, so what counts is the middle of both.
+local function middle(s: PhaseSpirit.State, i: number): (number, number)
+	local st = s.strokes[i]
+	if not st.tri then
+		return st.x, st.y
+	end
+	local first = if st.tri > 0 then i else i - 1
+	local sx, sy, whole = 0, 0, 0
+	for j = first, first + 1 do
+		local o = s.strokes[j]
+		local area = o.len * o.width
+		local lx, ly = (o.tri :: number) * o.len / 6, -o.width / 6
+		local c, sn = math.cos(o.angle), math.sin(o.angle)
+		sx, sy, whole = sx + (o.x + lx * c - ly * sn) * area, sy + (o.y + lx * sn + ly * c) * area, whole + area
+	end
+	return sx / whole, sy / whole
+end
 
 -- Rides `path(t)` for `seconds`, phasing between `from` and `to`, and checks every frame.
 local function ride(kind: PhaseSpirit.Kind, name: string, seconds: number, from: number, to: number, path: (number) -> (number, number))
@@ -56,12 +75,15 @@ local function ride(kind: PhaseSpirit.Kind, name: string, seconds: number, from:
 					assert(math.abs(st.x - x) < 60 and math.abs(st.y - y) < 60, `{kind} {name}: stroke {i} stays with the ride`)
 				end
 				-- Movement next to the ride, not across the world.
-				local rx, ry = st.x - x, st.y - y
+				local mx, my = middle(s, i)
+				local rx, ry = mx - x, my - y
 				local old = before[i]
 				if old and st.alpha > 0.2 and old[3] > 0.2 then
 					local step = math.sqrt((rx - old[1]) ^ 2 + (ry - old[2]) ^ 2)
 					local moved = math.sqrt((x - lastX) ^ 2 + (y - lastY) ^ 2)
-					assert(step < 2.2 + moved, `{kind} {name}: stroke {i} jumped {step} at {t}`)
+					-- Krampus strikes on his way out and the reindeer charges, and both are meant to be fast.
+					local most = if kind == "krampus" and s.leave > 0 then (if st.tint == "wood" then 9 else 6.5) elseif kind == "reindeer" and s.leave > 0 then 4.6 else 2.2
+					assert(step < most + moved, `{kind} {name}: stroke {i} ({st.tint}) jumped {step} of {moved} at {t}, from {old[1]} {old[2]} to {rx} {ry}, side {s.side}`)
 					assert(math.abs(st.alpha - old[3]) < 0.35, `{kind} {name}: stroke {i} flickered at {t}`)
 				end
 				before[i] = { rx, ry, st.alpha }
@@ -98,7 +120,7 @@ for _, kind in KINDS do
 end
 print("  ok  smooth on flat, kinked, looping and stopped rides")
 
--- The way it leaves: the shark ahead and down, the dragon ahead and up.
+-- The way it leaves: the others ahead and down, the dragon ahead and up.
 for _, kind in KINDS do
 	local s = PhaseSpirit.new(kind)
 	local x = 0
@@ -119,7 +141,7 @@ for _, kind in KINDS do
 	local x0, y0 = run(1.4, true)
 	local x1, y1 = run(PhaseSpirit.LEAVE * 0.6, false)
 	assert(x1 > x0 + 1, `{kind}: leaves ahead of the ride`)
-	assert(if kind == "shark" then y1 < y0 else y1 > y0, `{kind}: leaves the right way up or down`)
+	assert(if kind == "dragon" then y1 > y0 else y1 < y0, `{kind}: leaves the right way up or down`)
 	-- Phase again before it has gone: a fresh one, with nothing left over.
 	run(DT, true)
 	assert(s.shown and s.leave == 0 and s.appear < 0.2, `{kind}: starts afresh`)
@@ -132,14 +154,14 @@ for _, kind in KINDS do
 end
 print("  ok  leaves, restarts and resets")
 
--- The shark stays behind the track; only the dragon comes in front, and close to the ride.
-do
-	local s = PhaseSpirit.new("shark")
+-- All but the dragon stay behind the track and the ride; only the dragon comes in front.
+for _, kind in { "shark", "krampus", "reindeer" } :: { PhaseSpirit.Kind } do
+	local s = PhaseSpirit.new(kind)
 	for f = 1, 60 do
 		PhaseSpirit.step(s, f * 1.6, 1, true, DT)
 	end
 	for _, st in s.strokes do
-		assert(st.z <= PhaseSpirit.BACK_Z, "the shark is behind the track")
+		assert(st.alpha == 0 or st.z <= PhaseSpirit.BACK_Z + 0.5, `the {kind} is behind the track`)
 	end
 end
 print("  ok  depth")

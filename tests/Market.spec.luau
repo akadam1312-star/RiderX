@@ -14,11 +14,13 @@ local function ok(name: string, cond: boolean)
 	print(`  ok  {name}`)
 end
 
+local Season = require("../src/shared/Season")
+
 local traded, legendaries = 0, 0
 for _, v in Vehicles.LIST do
 	if Market.isTraded(v) then
 		traded += 1
-		legendaries += if v.rarity == "Legendary" then 1 else 0
+		legendaries += if v.rarity == "Legendary" and not v.season then 1 else 0
 		assert((v.rarity == "Legendary" or v.rarity == "Mythic") and not Market.isAlwaysSold(v), `{v.id} is sold in two places`)
 	elseif v.rarity == "Secret" or v.id == Vehicles.STARTER_ID then
 		assert(not Market.isAlwaysSold(v), `{v.id} must not be for sale`)
@@ -40,7 +42,7 @@ for w = start, start + HOURS - 1 do
 	assert(table.concat(stock, ",") == table.concat(Market.stock(w), ","), "stock not deterministic")
 	for i, id in stock do
 		local v = Vehicles.get(id) :: Vehicles.Vehicle
-		assert(v and Market.isTraded(v), `{id} doesn't belong in the market`)
+		assert(v and Market.isTraded(v) and not v.season, `{id} doesn't belong in the market now`)
 		assert(table.find(stock, id) == i, `{id} is in twice`)
 		if v.recolorOf then
 			recolored += 1
@@ -61,7 +63,7 @@ end
 ok("recolors are only sold when they're in the market", true)
 ok("three new rides every hour, never the same one twice running", true)
 for _, v in Vehicles.LIST do
-	if v.rarity == "Legendary" then
+	if v.rarity == "Legendary" and not v.season then
 		local share = (seen[v.id] or 0) / HOURS
 		assert(math.abs(share - Market.SLOTS / legendaries) < 0.03, `{v.id} is in {share} of the hours`)
 	end
@@ -99,6 +101,57 @@ do
 	ok("a mythic is in for one hour a day, at any time of day", different >= 20)
 	ok(`mythics can be in as a recolor ({mythicRecolors} days in 200)`, mythicRecolors > 0 and mythicRecolors < 25)
 	ok("mythics start at 800 and climb too", Market.price(last, 0) == 800 and Market.price(last, 1) == 880)
+end
+
+-- Christmas
+do
+	local function at(y: number, m: number, d: number, h: number): number
+		return os.time({ year = y, month = m, day = d, hour = h, min = 0, sec = 0 })
+	end
+	local function isOn(m: number, d: number, h: number): boolean
+		return Season.isOn("christmas", at(2026, m, d, h))
+	end
+	ok("Christmas is on from December 1 to January 6", isOn(12, 1, 0) and isOn(12, 31, 23) and isOn(1, 1, 0) and isOn(1, 6, 23))
+	ok("and at no other time", not isOn(11, 30, 23) and not isOn(1, 7, 0) and not isOn(7, 1, 12) and not Season.isOn("nope", at(2026, 12, 25, 0)))
+
+	local hours, hit, times = 0, 0, {} :: { [string]: number }
+	local places = { 0, 0, 0 }
+	for year = 2026, 2035 do
+		local previous = ""
+		for w = Market.window(at(year, 11, 25, 0)), Market.window(at(year + 1, 1, 12, 0)) do
+			local on = Season.isOn("christmas", w * Market.ROTATE_SECONDS)
+			hours += if on then 1 else 0
+			local found = ""
+			local stock = Market.stock(w)
+			assert(#stock == Market.SLOTS, "always three")
+			for i, id in stock do
+				local v = Vehicles.get(id) :: Vehicles.Vehicle
+				if v.season then
+					assert(on and found == "", `{id} is in at the wrong time, or not alone`)
+					found = Vehicles.baseId(id)
+					hit += 1
+					places[i] += 1
+					times[found] = (times[found] or 0) + 1
+				end
+			end
+			assert(found == "" or found ~= previous, `{found} is in two hours in a row`)
+			previous = found
+			local mythic = Market.mythic(w)
+			assert(not mythic or Vehicles.baseId(stock[Market.MYTHIC_SLOT]) == mythic, "the mythic of the day keeps its place")
+		end
+	end
+	local share = hit / hours
+	print(string.format("      %.1f%% of Christmas hours have a Christmas ride", share * 100))
+	ok("about 15% of the hours around Christmas have one", math.abs(share - Market.CHRISTMAS_CHANCE) < 0.015)
+	ok("in any of the three places", places[1] > 200 and places[2] > 200 and places[3] > 200)
+	for _, v in Vehicles.LIST do
+		if v.season then
+			local n = (times[v.id] or 0) / hit
+			assert(v.noBox and Market.isTraded(v) and not Market.isAlwaysSold(v), `{v.id} is only sold at Christmas`)
+			assert(if v.rarity == "Mythic" then math.abs(n - Market.CHRISTMAS_MYTHIC / 2) < 0.05 else n > 0.25, `{v.id} is {n} of them`)
+		end
+	end
+	ok("each of the two mythics is rarer than a legendary, the others take turns", true)
 end
 ok("a window is an hour", Market.window(3599) == 0 and Market.window(3600) == 1 and Market.secondsLeft(3590) == 10)
 
