@@ -5,8 +5,10 @@
 -- the finishers. A crash restarts you at the start of the level, and the race goes on;
 -- your race time keeps running from GO through every crash until you finish.
 --
--- Race: join the queue; once two players are in, it waits a few seconds for more,
--- then starts. Duel: challenge one player in the server; if they accept, the two of you
+-- Race: the first to join the queue opens a race, and everyone on the server gets a card
+-- to join it. Once two players are in, it waits a few seconds for more, then starts. With
+-- enough riders on the server one also opens by itself every Config.Race.autoEvery
+-- seconds. Winning a race with 3 stars pays shards (see `raceBonus`). Duel: challenge one player in the server; if they accept, the two of you
 -- race. Either way everyone first picks a map (shared/MapVote settles which one it is),
 -- then comes the countdown.
 
@@ -23,6 +25,7 @@ local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local R = Config.Race
@@ -38,6 +41,8 @@ type Race = {
 	startAt: number, -- os.clock() of GO (set when the countdown starts)
 	started: boolean,
 	duel: boolean,
+	starters: number, -- riders at GO
+	bonus: number, -- shards the winner got on top
 	finishTicks: { [Player]: number },
 	finishOrder: { Player },
 	furthest: { [Player]: number },
@@ -50,7 +55,12 @@ type Invite = { from: Player, at: number }
 local RaceService = {}
 
 local queue: { Player } = {}
-local queueSince: number? = nil -- when the queue reached two players
+local startsAt: number? = nil -- os.clock() when the queue becomes a race; nil while it needs more riders
+local auto = false -- the open race is one that started by itself
+local callAt: number? = nil -- when to call everyone to the open race; nil if none is open
+local lastCall = -math.huge -- when the last race was opened to everyone
+local told: { [Player]: boolean } = {} -- who knows about the open race
+local nextAuto = os.clock() + R.autoEvery
 local races: { [number]: Race } = {}
 local raceOf: { [Player]: Race } = {}
 local invites: { [Player]: Invite } = {} -- invited player -> invite
@@ -71,9 +81,23 @@ local function names(list: { Player }): { string }
 end
 
 local function sendQueue()
-	local left = if queueSince then math.max(0, math.ceil(queueSince + R.queueWait - os.clock())) else nil
+	local left = if startsAt then math.max(0, math.ceil(startsAt - os.clock())) else nil
 	for _, p in queue do
 		send(p, "queue", { count = #queue, startsIn = left })
+	end
+end
+
+-- Nothing to join any more: take the card off everyone's screen.
+local function closeCall()
+	local list = told
+	told = {}
+	callAt = nil
+	auto = false
+	startsAt = nil
+	for p in list do
+		if p.Parent then
+			send(p, "callEnd", {})
+		end
 	end
 end
 
@@ -81,10 +105,65 @@ local function removeFromQueue(player: Player)
 	local i = table.find(queue, player)
 	if i then
 		table.remove(queue, i)
-		if #queue < 2 then
-			queueSince = nil
+		if not auto then
+			if #queue == 0 then
+				closeCall()
+			elseif #queue < 2 then
+				startsAt = nil
+			end
 		end
 		sendQueue()
+	end
+end
+
+-- Races are for anyone past the tutorial, also before RACE is on their menu: they get the
+-- card like everyone else.
+local function canRace(player: Player): boolean
+	return Profiles.hasFeature(player, "levels")
+end
+
+-- Tell everyone who doesn't know yet and is free to join. Runs every second while a race
+-- is open, so riders who just got here or came out of another race hear of it too.
+local function callEveryone()
+	local now = os.clock()
+	if not callAt or now < callAt or (startsAt and startsAt - now < 3) then
+		return
+	end
+	local left = if startsAt then startsAt - now else nil
+	for _, p in Players:GetPlayers() do
+		if not told[p] and not raceOf[p] and not table.find(queue, p) and canRace(p) then
+			told[p] = true
+			lastCall = now
+			send(p, "call", {
+				from = if auto or not queue[1] then nil else queue[1].DisplayName,
+				seconds = math.min(R.callTime, left or R.callTime),
+				startsIn = left,
+			})
+		end
+	end
+end
+
+-- Every so often a race opens by itself, if there are riders for it.
+local function stepAuto(now: number)
+	local riders, free = 0, 0
+	for _, p in Players:GetPlayers() do
+		if canRace(p) then
+			riders += 1
+			if not raceOf[p] then
+				free += 1
+			end
+		end
+	end
+	if riders < R.autoRiders then
+		nextAuto = math.max(nextAuto, now + R.autoGrace)
+	elseif now >= nextAuto and free >= 2 and not startsAt then
+		nextAuto = now + R.autoEvery
+		auto = true
+		startsAt = now + R.autoWait
+		callAt = now
+		told = {} -- also those who passed on the race somebody was waiting in
+		sendQueue()
+		callEveryone()
 	end
 end
 
@@ -101,6 +180,8 @@ local function createRace(list: { Player }, duel: boolean)
 		startAt = math.huge,
 		started = false,
 		duel = duel,
+		starters = 0,
+		bonus = 0,
 		finishTicks = {},
 		finishOrder = {},
 		furthest = {},
@@ -209,10 +290,26 @@ local function endRace(race: Race)
 		if raceOf[p] == race then
 			raceOf[p] = nil
 			if p.Parent then
-				send(p, "result", { standings = table_, duel = race.duel })
+				send(p, "result", { standings = table_, duel = race.duel, bonus = race.bonus })
 			end
 		end
 	end
+end
+
+-- The bonus for the winner of a server race who also got 3 stars (the ones their finish
+-- shows). Pays it, and returns what to tell them.
+local function raceBonus(race: Race, winner: Player, s: Types.BikeState): string?
+	if race.duel or race.starters < R.rewardRiders then
+		return nil
+	end
+	if Stars.rate(race.levelId, s.score, s.finishTick or s.tick).stars < Stars.MAX then
+		return `You won! With {Stars.text(Stars.MAX)} it pays {R.rewardShards} shards`
+	end
+	race.bonus = Profiles.payRace(winner)
+	if race.bonus > 0 then
+		return `You won with {Stars.text(Stars.MAX)}  +{race.bonus} shards!`
+	end
+	return `You won with {Stars.text(Stars.MAX)}! No more race shards today`
 end
 
 -- Has everyone still in the race crossed the line? (Riders who left don't count, whether
@@ -266,12 +363,14 @@ local function onRunEnd(player: Player, levelId: string, s: Types.BikeState, run
 		race.finishTicks[player] = before + (s.finishTick or s.tick)
 		table.insert(race.finishOrder, player)
 		local place = #race.finishOrder
+		local note = if place == 1 then raceBonus(race, player, s) else nil
 		for _, p in race.players do
-			send(p, "finished", { name = player.DisplayName, place = place })
+			send(p, "finished", { name = player.DisplayName, place = place, note = if p == player then note else nil })
 		end
 		if place == 1 then
 			-- Only a real race counts as a win (a solo race can't happen: it needs two).
-			if #race.players >= 2 and AchievementService.onRaceWin(player) then
+			local unlocked = #race.players >= 2 and AchievementService.onRaceWin(player)
+			if unlocked or race.bonus > 0 then
 				ShopService.sendProfile(player)
 			end
 			race.endsAt = math.min(race.endsAt, os.clock() + R.afterFirst)
@@ -329,16 +428,28 @@ local function onRace(player: Player, action: unknown, arg: unknown)
 	if throttled(player) then
 		return
 	end
-	if (action == "join" or action == "duel") and not Profiles.hasFeature(player, "race") then
+	if action == "duel" and not Profiles.hasFeature(player, "race") then
 		return -- not on their menu yet (shared/Unlocks)
 	end
 	if action == "join" then
+		-- Anyone past the tutorial can answer a call; opening a race takes the menu's RACE.
+		local allowed = if callAt then canRace(player) else Profiles.hasFeature(player, "race")
+		if not allowed then
+			send(player, "callEnd", {})
+			return
+		end
 		if raceOf[player] or table.find(queue, player) then
 			return
 		end
 		table.insert(queue, player)
-		if #queue >= 2 and not queueSince then
-			queueSince = os.clock()
+		told[player] = true
+		local now = os.clock()
+		if not callAt then
+			callAt = math.max(now, lastCall + R.callCooldown)
+			callEveryone()
+		end
+		if #queue >= 2 and not startsAt then
+			startsAt = now + R.queueWait
 		end
 		sendQueue()
 	elseif action == "leave" then
@@ -402,13 +513,25 @@ end
 
 local function step()
 	local now = os.clock()
-	-- Queue: start once two have waited long enough, or the race is full.
-	if #queue >= 2 and queueSince and (now - queueSince >= R.queueWait or #queue >= R.maxRacers) then
+	-- Queue: start once its time is up, or the race is full.
+	local due = startsAt ~= nil and now >= startsAt
+	if #queue >= 2 and (due or #queue >= R.maxRacers) then
 		local list = {}
 		for i = 1, math.min(#queue, R.maxRacers) do
 			table.insert(list, queue[i])
 		end
+		auto = false
 		createRace(list, false)
+	elseif due then
+		-- Only a race that started by itself gets here: too few wanted in.
+		auto = false
+		startsAt = nil
+		if #queue == 0 then
+			closeCall()
+		else
+			Remotes.Notice:FireClient(queue[1], "Nobody else joined yet. You're first in line for the next race")
+			sendQueue()
+		end
 	end
 	for _, race in races do
 		if race.phase == "select" then
@@ -427,6 +550,7 @@ local function step()
 		end
 		if not race.started and now >= race.startAt then
 			race.started = true
+			race.starters = #race.players
 			for _, p in race.players do
 				RunManager.startRaceRun(p, race.levelId, race.id)
 			end
@@ -450,11 +574,13 @@ function RaceService.start()
 	RunManager.hooks.raceFor = raceFor
 	RunManager.hooks.onRunEnd = onRunEnd
 	Remotes.Race.OnServerEvent:Connect(onRace)
-	local lastQueueSend = 0
+	local lastSecond = 0
 	RunService.Heartbeat:Connect(function()
 		step()
-		if os.clock() - lastQueueSend >= 1 and #queue > 0 then
-			lastQueueSend = os.clock()
+		if os.clock() - lastSecond >= 1 then
+			lastSecond = os.clock()
+			stepAuto(lastSecond)
+			callEveryone()
 			sendQueue()
 		end
 	end)
@@ -462,6 +588,7 @@ function RaceService.start()
 		removeFromQueue(player)
 		leaveRace(player)
 		invites[player] = nil
+		told[player] = nil
 		lastRequest[player] = nil
 		for target, invite in invites do
 			if invite.from == player then

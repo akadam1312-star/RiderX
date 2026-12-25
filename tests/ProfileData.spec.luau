@@ -4,6 +4,7 @@
 
 local Achievements = require("../src/shared/Achievements")
 local LevelRegistry = require("../src/shared/LevelRegistry")
+local Config = require("../src/shared/Config")
 local ProfileData = require("../src/shared/ProfileData")
 local Progression = require("../src/shared/Progression")
 local Settings = require("../src/shared/Settings")
@@ -288,4 +289,28 @@ do
 	ok("merging keeps what either copy opened", #m.unlocked == #p.unlocked + 1 and table.find(m.unlocked, "race") ~= nil)
 	local odd = ProfileData.sanitize({ unlocked = { "shop", "gone", 4, "shop" } })
 	ok("unknown and repeated features dropped", #odd.unlocked == 1 and odd.unlocked[1] == "shop")
+end
+
+-- Server race bonus: full pay for the first wins of a day, less after, kept on merge.
+do
+	local R = Config.Race
+	local p = ProfileData.new()
+	local now = 20812 * 86400 + 5
+	local total = 0
+	for i = 1, R.rewardsPerDay do
+		local paid = ProfileData.payRace(p, now + i)
+		assert(paid == R.rewardShards, `win {i} of the day pays {paid}`)
+		total += paid
+	end
+	assert(ProfileData.payRace(p, now + 100) == R.rewardAfter, "later wins pay less")
+	total += R.rewardAfter
+	assert(ProfileData.balance(p, 0) == total, "race shards count in the balance")
+	assert(ProfileData.payRace(p, now + 86400) == R.rewardShards, "a new day pays in full again")
+	total += R.rewardShards
+	local stored = ProfileData.sanitize(ProfileData.toStored(p, nil))
+	assert(ProfileData.balance(stored, 0) == total, "race shards are saved")
+	assert(ProfileData.balance(ProfileData.merge(stored, p), 0) == total, "merging doesn't pay twice")
+	local junk = ProfileData.sanitize({ raceShards = { x = 5, d1 = -4, d2 = "a" }, books = 1 })
+	assert(next(junk.raceShards) == nil, "junk race days are dropped")
+	print("  ok  server race bonus")
 end

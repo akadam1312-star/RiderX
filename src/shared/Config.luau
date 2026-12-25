@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v1.24"
+Config.BUILD = "v1.25"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -111,7 +111,19 @@ Config.Net = {
 }
 
 Config.Race = {
-	queueWait = 10, -- seconds the queue waits for more racers once two have joined
+	queueWait = 15, -- seconds the queue waits for more racers once two have joined
+	callTime = 20, -- seconds the "join this race" card stays on everyone's screen
+	callCooldown = 60, -- at least this long between the calls of two races players start
+	autoEvery = 600, -- seconds between the server races that start by themselves
+	autoRiders = 3, -- ...which need this many riders on the server
+	autoGrace = 60, -- ...and come no sooner than this after there are enough of them
+	autoWait = 25, -- ...and leave everyone this long to join
+	-- The bonus for winning a race with 3 stars. Duels never pay it, and the limits keep it
+	-- from being farmed with a friend or a second account.
+	rewardShards = 20,
+	rewardRiders = 3, -- riders who must be at the start
+	rewardsPerDay = 5, -- this many wins a day (UTC) pay it in full
+	rewardAfter = 3, -- shards for each one after that (0 = nothing)
 	maxRacers = 8,
 	selectTime = 8, -- seconds to pick a map once a race is on
 	revealTime = 2.4, -- seconds the picked map is shown before the countdown

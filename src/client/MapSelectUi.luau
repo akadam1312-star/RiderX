@@ -506,7 +506,7 @@ function MapSelectUi.open(hud: Hud.Hud, o: Options)
 	placeMarks()
 	title.Text = "PICK A MAP"
 	sub.Text = if #o.riders > 2
-		then "Different picks? One of them is drawn."
+		then "Most votes wins. A tie is drawn."
 		else "Different picks? One of the two is drawn."
 	leave.Visible = true
 	clock.Visible = true
@@ -558,6 +558,8 @@ end
 local function reason(levelId: string, why: MapVote.Why): string
 	if why == "agreed" then
 		return if #riders == 2 then "You both picked it" else "Everyone picked it"
+	elseif why == "voted" then
+		return "It got the most votes"
 	elseif why == "only" then
 		return "The only map anyone picked"
 	elseif why == "random" then
@@ -611,9 +613,15 @@ function MapSelectUi.reveal(levelId: string, why: MapVote.Why, seconds: number)
 	-- What the light jumps between: the picks, or any tiles if there were none.
 	local stops: { Tile } = {}
 	if why == "drawn" then
+		local picks: { string } = {}
 		for _, r in riders do
-			local t = if r.pick then tileOf[r.pick] else nil
-			if t and not table.find(stops, t) then
+			if r.pick then
+				table.insert(picks, r.pick)
+			end
+		end
+		for _, id in MapVote.leaders(picks) do
+			local t = tileOf[id]
+			if t then
 				table.insert(stops, t)
 			end
 		end

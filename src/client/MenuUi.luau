@@ -77,7 +77,7 @@ local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlo
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel", feature = "inventory" },
 	{ text = "ACHIEVEMENTS", sub = "And daily and weekly challenges", panel = "AchievementsPanel", feature = "achievements" },
 	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
-	{ text = "RACE", sub = "Duel other riders on this server", panel = "RacePanel", feature = "race" },
+	{ text = "RACE", sub = "Race the whole server, or duel", panel = "RacePanel", feature = "race" },
 }
 -- The cards on the right, away from the column: shop, daily levels, settings.
 local RIGHT_X, RIGHT_WIDTH = 0.7, 0.265

@@ -29,6 +29,14 @@ assert(id == "level09" and why == "only", "the one pick counts if the other didn
 id, why = MapVote.decide({}, 2, last)
 assert(MapVote.isMap(id) and why == "random", "no picks: any map")
 
+-- Bigger races: the most votes wins, and only the most picked maps are in a draw.
+id, why = MapVote.decide({ "level02", "level08", "level08" }, 3, first)
+assert(id == "level08" and why == "voted", "two votes beat one")
+local crowd = { "level02", "level08", "level04", "level08", "level04" }
+assert(table.concat(MapVote.leaders(crowd), ",") == "level08,level04", "the tied maps")
+id, why = MapVote.decide(crowd, 6, last)
+assert(id == "level04" and why == "drawn", "a tie at the top is drawn")
+
 -- Every map has a drawing that shows its track, stays inside its frame and is cheap.
 for _, map in MapVote.MAPS do
 	local sketch = MapSketch.draw(LevelRegistry.get(map) :: Track.CompiledLevel)
