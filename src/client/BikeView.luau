@@ -2,7 +2,7 @@
 -- The bike's look: the smooth model of the ride (client/RideModels), or a version built from
 -- plain blocks while that isn't ready and for ghosts.
 -- Also owns the bike's effects: subtle cyan flip outlines, a white outline burst on a
--- perfect landing, white flames round the wheels at 3+ flips in a chain (the wheels
+-- perfect landing, flames round the wheels at 3+ flips in a chain (the wheels
 -- themselves keep their dim glow), phase shimmer (mythics turn into a
 -- spirit instead, shared/PhaseSpirit) and the crash break-apart.
 -- Used for both the player and the ghost.
@@ -62,7 +62,7 @@ export type BikeView = {
 	baseTransparency: { number },
 	paint: { Color3 }, -- each part's own colour
 	paintBright: { number }, -- and how bright that is, 0..1
-	white: Color3, -- the white of its fire and perfect-landing outline, softer on bright rides
+	white: Color3, -- the white of its perfect-landing outline, softer on bright rides
 	glowFlash: number, -- the screen flash the paint is turned down for
 	wheelRadii: { number },
 	parts: { BasePart },
@@ -84,6 +84,7 @@ export type BikeView = {
 	flamesLit: boolean, -- wheel fire: shared/WheelFire says which way the air blows it,
 	fire: WheelFire.State, -- client/FlameView draws it
 	flames: FlameView.FlameView?, -- made the first time they burn
+	fireRide: string, -- id of the ride whose fire colours it burns in (shared/FireColors): its own
 	flameDepth: { number }, -- how far in front of the ride's middle each wheel's outer face is
 	shells: { Shell },
 	spareShells: { { BasePart } }, -- outline strokes of shells that are done, to use again
@@ -573,6 +574,7 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		flamesLit = false,
 		fire = WheelFire.new(#spec.wheels),
 		flames = nil,
+		fireRide = spec.id,
 		flameDepth = {},
 		shells = {},
 		spareShells = {},
@@ -655,7 +657,7 @@ local function updateFire(view: BikeView, pivot: CFrame, lit: boolean, dt: numbe
 	local flames = view.flames
 	if not flames then
 		local spec = Vehicles.get(view.vehicleId)
-		flames = FlameView.new(view.model, view.flameDepth, not (spec and spec.solidWheels))
+		flames = FlameView.new(view.model, view.flameDepth, not (spec and spec.solidWheels), view.fireRide)
 		view.flames = flames
 	end
 	(flames :: FlameView.FlameView).back = view.back
