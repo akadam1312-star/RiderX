@@ -10,10 +10,12 @@
 
 local CutStorm = require("./CutStorm")
 local DragonRide = require("./DragonRide")
+local HellPit = require("./HellPit")
+local SnowGlobe = require("./SnowGlobe")
 
 local WinPreview = {}
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "cuts" | "dragon"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "cuts" | "dragon" | "snowglobe" | "naughty"
 
 export type Pose = {
 	x: number, -- ride pivot
@@ -42,6 +44,16 @@ export type Pose = {
 	dragon: number, -- how far along its path the dragon's head is (WinPreview.DRAGON), 0 = not there .. 1
 	roar: number, -- the fire it breathes, 0..1
 	eyes: number, -- before it comes, its eyes under the ground: 0 = not there, opening .. 1 = about to burst out
+	z: number, -- how far the ride is towards you
+	turn: number, -- which way it faces, radians about the upright: 0 = right
+	chain: number, -- Krampus's chains round the ride, 0..1
+	krampus: number, -- how far out of his pit he is (WinPreview.PIT), 0..1
+	fall: number, -- how far down the pit the view has gone, 0..1
+	den: number, -- how far he has come up behind the slab at the bottom, 0..1
+	tree: number, -- the Christmas tree's growth (WinPreview.TREE), 0..1
+	strung: number, -- how far up it the lights are hung, 0..1
+	lit: number, -- they and the star are on, 0..1
+	globe: number, -- the view closes down to the snow globe, 0..1
 }
 
 -- One firework: a rocket climbing to (x, y) and then bursting there.
@@ -66,6 +78,11 @@ WinPreview.HOLE_Y = 2.6
 WinPreview.CUTS = CutStorm.new(WinPreview.BAR_X, 3.2, 4.2)
 WinPreview.DRAGON = DragonRide.path(0.143)
 WinPreview.DRAGON_X = WinPreview.START_X - 2
+-- Krampus's pit and the Christmas tree: where they are, and how big.
+WinPreview.PIT = HellPit.new(0.2, 15)
+WinPreview.PIT_X = 0.5
+WinPreview.TREE = 0.16
+WinPreview.TREE_X = 0.5
 
 local W = WinPreview.WHEEL
 local FADE_OUT = 0.3 -- last part of the loop: everything eases back to the start frame
@@ -121,6 +138,16 @@ local function rest(): Pose
 		dragon = 0,
 		roar = 0,
 		eyes = 0,
+		z = 0,
+		turn = 0,
+		chain = 0,
+		krampus = 0,
+		fall = 0,
+		den = 0,
+		tree = 0,
+		strung = 0,
+		lit = 0,
+		globe = 0,
 	}
 end
 
@@ -166,6 +193,16 @@ local function towardsRest(p: Pose, u: number): Pose
 		dragon = 0,
 		roar = 0,
 		eyes = 0,
+		z = lerp(p.z, r.z, u),
+		turn = lerp(p.turn, r.turn, u),
+		chain = lerp(p.chain, r.chain, u),
+		krampus = lerp(p.krampus, r.krampus, u),
+		fall = lerp(p.fall, r.fall, u),
+		den = lerp(p.den, r.den, u),
+		tree = lerp(p.tree, r.tree, u),
+		strung = lerp(p.strung, r.strung, u),
+		lit = lerp(p.lit, r.lit, u),
+		globe = lerp(p.globe, r.globe, u),
 	}
 end
 
@@ -506,6 +543,64 @@ function WinPreview.dragonHead(u: number): number
 	return DragonRide.flight(WinPreview.DRAGON, u)
 end
 
+-- Up the Christmas tree, over the star, and it's all in a snow globe.
+local function snowglobe(t: number): Pose
+	local p = rest()
+	local k, tx = WinPreview.TREE, WinPreview.TREE_X
+	local up, top, down = 0.75, 1.75, 2.35
+	local small = 1 - 0.62 * smooth(t / 0.6)
+	p.sx, p.sy = small, small
+	p.y = W * small
+	p.barFade = smooth(t / 0.3)
+	p.tree = clamp01(t / 0.7)
+	p.strung = clamp01((t - up) / (top - up))
+	local sx, sy = SnowGlobe.climb(0)
+	local foot = tx + sx * k
+	local x1, y1 = SnowGlobe.climb(1)
+	if t < up then
+		p.x = lerp(WinPreview.START_X, foot, smooth(t / up))
+		p.y += sy * k * smooth(t / up)
+		p.turn = -math.pi / 2 * smooth((t - 0.45) / 0.3)
+	elseif t < top then
+		local x, y, z, turn = SnowGlobe.climb(p.strung)
+		p.x, p.y, p.z, p.turn = tx + x * k, y * k + W * small, z * k * 0.6, turn
+	else
+		-- Facing right again (whole turns don't show)
+		local u = clamp01((t - top) / (down - top))
+		p.turn = (1 - smooth(u * 2)) * math.pi / 2
+		p.x = lerp(tx + x1 * k, tx - 13.4 * k, u)
+		p.y = lerp(y1 * k, 0, u * u) + 2.2 * 4 * u * (1 - u) + W * small
+		p.angle = if u < 1 then 2 * math.pi * smooth(u) else 0
+	end
+	p.lit = clamp01((t - 2.0) / 0.2)
+	p.flash = 0.6 * pulse(t, 2.0, 0.3)
+	p.globe = smooth((t - 2.4) / 0.4)
+	p.won = smooth((t - 2.75) / 0.25)
+	return p
+end
+
+-- Chained up, held in front of Krampus's face, and dragged down to the lava.
+local function naughty(t: number): Pose
+	local p = rest()
+	local px = WinPreview.PIT_X
+	local open, yank, land, roar = 0.65, 1.45, 1.95, 2.4
+	p.chain = clamp01((t - 0.2) / 0.3)
+	p.barFade = smooth((t - open) / 0.2)
+	p.krampus = smooth((t - open) / 0.45) * (1 - smooth((t - yank) / 0.35))
+	p.fall = clamp01((t - yank) / (land - yank)) ^ 1.5
+	p.den = smooth((t - land - 0.05) / 0.3)
+	local small = 1 - 0.5 * smooth((t - open) / 0.4)
+	p.sx, p.sy = small, small
+	p.x = lerp(WinPreview.START_X, px, smooth((t - 0.45) / 0.3))
+	p.y = W * small + 0.35 * smooth((t - open) / 0.4) * (1 - smooth((t - land + 0.1) / 0.1))
+	local jerk = math.max(0, t - 0.3)
+	p.angle = 0.25 * math.exp(-3 * jerk) * math.sin(16 * jerk) + (if t > yank and t < land then 0.5 * math.sin((t - yank) / (land - yank) * math.pi) else 0)
+	p.roar = math.max(smooth((t - 1.05) / 0.08) * (1 - smooth((t - 1.3) / 0.08)), smooth((t - roar) / 0.1))
+	p.flash = 0.6 * pulse(t, roar, 0.2)
+	p.won = smooth((t - 2.5) / 0.3)
+	return p
+end
+
 local POSES: { [string]: (number) -> Pose } = {
 	squish = squish,
 	breakthrough = breakthrough,
@@ -518,6 +613,8 @@ local POSES: { [string]: (number) -> Pose } = {
 	headon = headon,
 	cuts = cuts,
 	dragon = dragon,
+	snowglobe = snowglobe,
+	naughty = naughty,
 }
 
 function WinPreview.isKind(kind: string): boolean

@@ -88,7 +88,7 @@ function Inventory.models(owned: { string }): number
 	return n
 end
 
--- Rides that can only be had at one time of the year don't count towards a total until you
+-- Rides and win animations that can only be had at one time of the year don't count towards a total until you
 -- own them, so a collection can be finished without them.
 local function counted(list: { Vehicles.Vehicle }, owned: { string }): number
 	local n = 0
@@ -114,7 +114,13 @@ end
 
 -- How many of each you own, out of how many there are (the plain win isn't counted).
 function Inventory.counts(owned: { string }, ownedFx: { string }): (number, number, number, number)
-	return Inventory.models(owned), counted(Vehicles.LIST, owned), #Inventory.wins(ownedFx) - 1, #WinAnims.LIST
+	local wins = 0
+	for _, a in WinAnims.LIST do
+		if not a.season or table.find(ownedFx, a.id) then
+			wins += 1
+		end
+	end
+	return Inventory.models(owned), counted(Vehicles.LIST, owned), #Inventory.wins(ownedFx) - 1, wins
 end
 
 return Inventory

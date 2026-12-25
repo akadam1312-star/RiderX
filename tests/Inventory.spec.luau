@@ -82,7 +82,9 @@ for _, id in { "krampus", "krampus-frostbite" } do
 end
 
 local r, rt, f, ft = Inventory.counts({ other.id }, { first })
-assert(r == 2 and rt == yearRound(Vehicles.LIST) and f == 1 and ft == #WinAnims.LIST, "counts")
+assert(r == 2 and rt == yearRound(Vehicles.LIST) and f == 1 and ft == #WinAnims.LIST - 2, "counts")
+local _, _, f2, ft2 = Inventory.counts({}, { "naughty" })
+assert(f2 == 1 and ft2 == #WinAnims.LIST - 1, "owning a seasonal win animation makes room for it in the count")
 
 -- Recolors: listed right after their ride, and no extra ride in the count.
 do
