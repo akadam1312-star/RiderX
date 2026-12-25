@@ -46,7 +46,7 @@ Config.Physics = {
 Config.Circle = {
 	accel = 30, -- throttle on a disc (less bite than on the ground)
 	maxSpeed = 45, -- speed relative to the rim
-	landTolerance = math.rad(60), -- a bit kinder than ground landings
+	landTolerance = math.rad(60), -- same as ground landings
 }
 
 -- Curved track (bowls, folds, overhangs). Same rule as discs: hold to stick to it, even
@@ -82,7 +82,7 @@ Config.Score = {
 	-- purpose (sections cleared already pay for distance): flips stay the main score.
 	distanceMeters = 100,
 	studsPerMeter = 4, -- HUD distance readout and distance points
-	landTolerance = math.rad(50), -- landing further off the slope than this ends the run
+	landTolerance = math.rad(60), -- landing further off the slope than this ends the run
 	flipGrace = math.rad(25), -- a flip counts this far before a full 360
 	flameChain = 3, -- white flames around the wheels at this chain size
 	chainWindow = 3.0, -- seconds on the ground without a new flip before the chain resets

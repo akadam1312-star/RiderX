@@ -2,7 +2,9 @@
 -- Every level must be finishable by the bot through the real simulation, picking up
 -- every shard on the way.
 
+local BikeSim = require("../src/shared/BikeSim")
 local Bot = require("./helpers/Bot")
+local Config = require("../src/shared/Config")
 local Fairness = require("./helpers/Fairness")
 local LevelRegistry = require("../src/shared/LevelRegistry")
 local Stars = require("../src/shared/Stars")
@@ -21,11 +23,29 @@ for i, id in LevelRegistry.ORDER do
 		assert(string.find(name, `Level {n}: `, 1, true) == 1, `{id} is named "{name}"`)
 	end
 end
+
+-- The bot takes the first landing that survives, so the kinder the landing rule, the
+-- sloppier it lands and the fewer perfect landings it gets. The star thresholds were set
+-- with it aiming within this much, so it plans with that; its run is then replayed and
+-- rated under the game's real rule.
+local AIM = math.rad(50)
+local function solveCarefully(level: Track.CompiledLevel): (Bot.Result, Types.BikeState)
+	local real = Config.Score.landTolerance
+	assert(real >= AIM, "landings are stricter than the star thresholds were set for")
+	Config.Score.landTolerance = AIM
+	local r = Bot.solve(level, 3, 120)
+	Config.Score.landTolerance = real
+	local s = BikeSim.newState(level)
+	for i = 1, #r.inputs do
+		BikeSim.step(s, tonumber(string.sub(r.inputs, i, i)) :: number, level)
+	end
+	return r, s
+end
+
 local failed = {}
 for _, id in LevelRegistry.ORDER do
 	local level = LevelRegistry.get(id) :: Track.CompiledLevel
-	local r = Bot.solve(level, 3, 120)
-	local s = r.state
+	local r, s = solveCarefully(level)
 	print(
 		string.format(
 			"  %-9s %-9s %-12s x=%5.0f/%-5.0f t=%5.1fs flips=%2d phased=%d coasts=%d",
