@@ -111,7 +111,18 @@ Config.Net = {
 }
 
 Config.Race = {
-	queueWait = 10, -- seconds the queue waits for more racers once two have joined
+	queueWait = 15, -- seconds the queue waits for more racers once two have joined
+	callTime = 20, -- seconds the "join this race" card stays on everyone's screen
+	callCooldown = 60, -- at least this long between the calls of two races players start
+	autoEvery = 600, -- seconds between the server races that start by themselves
+	autoRiders = 3, -- ...which need this many riders on the server
+	autoGrace = 60, -- ...and come no sooner than this after there are enough of them
+	autoWait = 25, -- ...and leave everyone this long to join
+	-- The bonus for winning a race with 3 stars. Only the races that start by themselves pay
+	-- it, so autoEvery also limits how much anyone can earn. Never duels or races a player
+	-- starts: those could be farmed.
+	rewardShards = 20,
+	rewardRiders = 3, -- riders who must be at the start
 	maxRacers = 8,
 	selectTime = 8, -- seconds to pick a map once a race is on
 	revealTime = 2.4, -- seconds the picked map is shown before the countdown

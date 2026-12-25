@@ -1002,6 +1002,7 @@ function RunController.start()
 			BoxOpening.play(reward)
 		end,
 		testMapSelect = RaceUi.testSelect,
+		testRaceCall = RaceUi.testCall,
 	})
 	Remotes.BoxOpened.OnClientEvent:Connect(function(reward: unknown)
 		local r = BoxOpening.parse(reward)

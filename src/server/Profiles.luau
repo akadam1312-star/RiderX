@@ -331,6 +331,16 @@ function Profiles.submitDaily(player: Player, id: string, stars: number): (numbe
 	return before, after, gained
 end
 
+-- Pay the bonus for a 3-star win in a server race. Returns the shards paid.
+function Profiles.payRace(player: Player): number
+	local p = profiles[player]
+	local paid = if p then ProfileData.payRace(p, os.time()) else 0
+	if paid > 0 then
+		Profiles.save(player)
+	end
+	return paid
+end
+
 -- Bank shards picked up on an infinite run (every run's shards count, finished or
 -- not, since there is no finish). Returns how many were banked.
 function Profiles.bankInfiniteShards(player: Player, count: number): number
@@ -543,6 +553,7 @@ function Profiles.debugResetShards(player: Player)
 	p.stars = {}
 	p.dailyStars = {}
 	p.dailyShards = {}
+	p.raceShards = {}
 	p.infiniteShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
 	Profiles.save(player)
