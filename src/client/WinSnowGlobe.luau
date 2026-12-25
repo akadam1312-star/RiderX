@@ -262,7 +262,7 @@ function WinSnowGlobe.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 		local over = smooth((t - 0.3) / 1.1)
 		if low then
 			fx.focus = Vector3.new(ctx.x + AWAY * k * over, ground + LOW, 0)
-			fx.distance = 86
+			fx.distance = 86 + 22 * smooth((t - CLOSE) / 0.6) -- back, to get the globe's foot in
 		else
 			local climb = smooth((t - UP) / 0.5) * (1 - smooth((t - TOP + 0.3) / 0.5))
 			local back = smooth((t - CLOSE) / 0.6)
