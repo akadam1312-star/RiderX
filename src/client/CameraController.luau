@@ -27,8 +27,11 @@ local SMOOTHING = 8
 local FOV = 45
 local FOV_BOOST = 4 -- extra degrees at full phase speed
 local FOV_SMOOTHING = 3
-local PUNCH_FOV = 28 -- a launch starts this many degrees wider, then rushes in
-local PUNCH_RATE = 7 -- how fast it settles (about half a second)
+-- Up close behind the main menu, with the ride between the cards. Studs.
+local CLOSE_DISTANCE = 24
+local CLOSE_X = -0.9 -- where to look, from the ride
+local CLOSE_Y = 0.8
+local PULL_BACK = 0.9 -- seconds from there to the riding view
 local SNAP_RATE = 6 -- how fast a hit's zoom settles (per second)
 local SNAP_MAX = 8 -- degrees
 local ZOOM_OUT_RATE = 2.5 -- easing toward a wider view (per second)
@@ -41,7 +44,9 @@ local fov = FOV
 local distance = DISTANCE
 local lower = 0
 local snapZoom = 0 -- degrees added by the last hits, dying away
-local punch = 0 -- 1 right after a launch, dying away
+local near = 0 -- 1 = up close, 0 = the riding view
+local holdNear = false -- stay up close until `launch`
+local looking: Vector3? = nil -- the middle of the view
 
 -- Something hit: jolt the camera by `r`, shoving it along (dirX, dirY), a unit vector.
 function CameraController.impact(r: Impact.Recipe, dirX: number, dirY: number)
@@ -66,9 +71,20 @@ function CameraController.setVertical(on: boolean)
 	vertical = on
 end
 
--- Rush in on the bike as a run begins. Survives `snap`, which the start of a run calls.
+-- Show the ride up close, until `launch` or `standBack`. These three survive `snap`, which
+-- the start of a run calls.
+function CameraController.closeUp()
+	near, holdNear = 1, true
+end
+
+-- Pull back from up close to the riding view as a run begins.
 function CameraController.launch()
-	punch = 1
+	near, holdNear = 1, false
+end
+
+-- The riding view, right away.
+function CameraController.standBack()
+	near, holdNear = 0, false
 end
 
 -- `speed` is the bike's speed; above the normal cap the view widens a little.
@@ -89,9 +105,12 @@ function CameraController.update(
 		1
 	)
 	fov += (FOV + FOV_BOOST * over - fov) * (1 - math.exp(-FOV_SMOOTHING * dt))
-	punch *= math.exp(-PUNCH_RATE * dt)
+	if not holdNear then
+		-- Loading the level stalls a frame; don't skip ahead for it.
+		near = math.max(0, near - math.min(dt, 1 / 20) / PULL_BACK)
+	end
 	snapZoom *= math.exp(-SNAP_RATE * dt)
-	camera.FieldOfView = fov + PUNCH_FOV * punch + snapZoom
+	camera.FieldOfView = fov + snapZoom
 	local wantD = wantDistance or DISTANCE
 	if vertical then
 		-- The widest views are as far as the scenery is drawn, so those stay as they are.
@@ -113,12 +132,20 @@ function CameraController.update(
 	local kx, ky = Shake.stepKick(shake, dt)
 	sx += kx
 	sy += ky
-	local eye = current + Vector3.new(sx, 2 + sy, distance)
-	camera.CFrame = CFrame.lookAt(eye, current + Vector3.new(sx, sy, 0)) * CFrame.Angles(0, 0, roll)
+	local d, aim = distance, current
+	if near > 0 then
+		local ease = near * near * (3 - 2 * near)
+		d = distance * (CLOSE_DISTANCE / distance) ^ ease -- an even zoom
+		aim = current:Lerp(Vector3.new(x + CLOSE_X, y + CLOSE_Y, 0), (distance - d) / (distance - CLOSE_DISTANCE))
+	end
+	looking = aim
+	local eye = aim + Vector3.new(sx, 2 * d / DISTANCE + sy, d)
+	camera.CFrame = CFrame.lookAt(eye, aim + Vector3.new(sx, sy, 0)) * CFrame.Angles(0, 0, roll)
 end
 
 function CameraController.snap()
 	focus = nil
+	looking = nil
 	distance = DISTANCE
 	lower = 0
 	snapZoom = 0
@@ -126,12 +153,12 @@ function CameraController.snap()
 end
 
 function CameraController.focusX(): number
-	local f = focus
+	local f = looking
 	return if f then f.X else 0
 end
 
 function CameraController.focusY(): number
-	local f = focus
+	local f = looking
 	return if f then f.Y else 0
 end
 

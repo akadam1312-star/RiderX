@@ -1196,7 +1196,7 @@ function LevelView.update(
 	stream(view, cameraX)
 	local eye = workspace.CurrentCamera.CFrame.Position
 	-- Is something this big at `x` in view? Half the view is no wider than it is far away, even
-	-- on the widest phone, and half as much again while a run's opening rush widens it. What
+	-- on the widest phone; half as much again covers hits that widen it for a moment. What
 	-- isn't in view gets put in its place when it comes in.
 	local function seen(x: number, size: number): boolean
 		return math.abs(x - eye.X) < 1.5 * eye.Z + size
