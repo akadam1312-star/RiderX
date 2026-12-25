@@ -12,6 +12,7 @@ local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
+local FriendService = require("./FriendService")
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local LegendaryMarket = require("./LegendaryMarket")
 local Market = require(ReplicatedStorage.Shared.Market)
@@ -218,6 +219,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 	xp500 = function(player)
 		Profiles.addXp(player, 500)
 		return "+500 XP"
+	end,
+	friend = function(player)
+		local n = FriendService.debugPretend(player)
+		return `Pretend friends here: {n}`
 	end,
 	box1 = function(player)
 		Profiles.debugGrantBox(player)

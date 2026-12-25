@@ -20,6 +20,8 @@ local AchievementService = require("./AchievementService")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
 local DuelService = require("./DuelService")
+local FriendService = require("./FriendService")
+local Friends = require(ReplicatedStorage.Shared.Friends)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local Profiles = require("./Profiles")
@@ -309,7 +311,7 @@ local function endRace(race: Race)
 	for i, p in race.finishOrder do
 		local bonus = if i == 1 then R.winXp elseif i == 2 then R.winXp // 2 else 0
 		if bonus > 0 and p.Parent then
-			Profiles.addXp(p, bonus)
+			Profiles.addXp(p, bonus + Friends.extraXp(bonus, FriendService.count(p)))
 			ShopService.sendProfile(p)
 		end
 	end

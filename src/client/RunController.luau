@@ -15,6 +15,7 @@ local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
 local FinishUi = require("./FinishUi")
+local Friends = require(ReplicatedStorage.Shared.Friends)
 local Fx = require("./Fx")
 local GlassFx = require("./GlassFx")
 local Graphics = require("./Graphics")
@@ -539,6 +540,7 @@ local function onRunResult(id: unknown, r: unknown)
 		bestTicks = res.bestTicks
 	end
 	local xpGained = if typeof(res.xpGained) == "number" then res.xpGained else 0
+	hud.friendXp = if typeof(res.friendXp) == "number" then res.friendXp else 0
 	local shardsGained = if typeof(res.shardsGained) == "number" then res.shardsGained else 0
 	-- A solo finish hands these over one by one (FinishUi), and so does an infinite run
 	-- (InfiniteEndUi); any other run just shows them.
@@ -1102,6 +1104,16 @@ function RunController.start()
 		daily = playFromMenu,
 		dailyStars = dailyStars,
 	})
+
+	local me = Players.LocalPlayer
+	if me then
+		local function showFriends()
+			local n = me:GetAttribute(Friends.ATTRIBUTE)
+			Hud.setFriends(hud, if typeof(n) == "number" then n else 0)
+		end
+		me:GetAttributeChangedSignal(Friends.ATTRIBUTE):Connect(showFriends)
+		showFriends()
+	end
 
 	Recording.start(hud, {
 		setVehicle = setVehicle,

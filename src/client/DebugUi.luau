@@ -34,6 +34,7 @@ type Action = { id: string, label: string }
 local ACTIONS: { Action } = {
 	{ id = "shards100", label = "+100 SHARDS" },
 	{ id = "xp500", label = "+500 XP" },
+	{ id = "friend", label = "PRETEND A FRIEND IS HERE" },
 	{ id = "box1", label = "+1 LOOT BOX (REAL)" },
 	{ id = "unlockAll", label = "UNLOCK ALL RIDES" },
 	{ id = "unlockRecolors", label = "UNLOCK ALL RECOLORS" },

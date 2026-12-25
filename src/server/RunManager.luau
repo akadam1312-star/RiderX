@@ -14,6 +14,8 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local ChallengeService = require("./ChallengeService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local FriendService = require("./FriendService")
+local Friends = require(ReplicatedStorage.Shared.Friends)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
@@ -92,14 +94,21 @@ local function sendGhostIfChanged(player: Player, d: PlayerData, levelId: string
 	Remotes.Ghost:FireClient(player, levelId, if best then best.ghost else nil, if best then best.ticks else nil)
 end
 
--- XP for a run, however it ended. Tells the player about a level up and sends the updated
--- profile.
-local function grantXp(player: Player, run: Run): number
+-- XP for a run, however it ended, with the bonus for friends on the server. Tells the
+-- player about a level up and sends the updated profile. Returns all of the XP, and how
+-- much of it was the bonus.
+local function grantXp(player: Player, run: Run): (number, number)
 	local s = run.state
 	local isInfinite = run.levelId == Infinite.ID
-	local xp = Progression.runXp(s.totalFlips, s.status == "finished", s.maxX - run.level.def.startX, isInfinite)
-	if xp <= 0 then
-		return 0
+	local base = Progression.runXp(s.totalFlips, s.status == "finished", s.maxX - run.level.def.startX, isInfinite)
+	if base <= 0 then
+		return 0, 0
+	end
+	local friends = FriendService.count(player)
+	local extra = Friends.extraXp(base, friends)
+	local xp = base + extra
+	if Friends.countsAsTogether(base, friends) then
+		Profiles.bumpStat(player, "friendRuns", 1, "add")
 	end
 	local before, after = Profiles.addXp(player, xp)
 	if after > before then
@@ -107,7 +116,7 @@ local function grantXp(player: Player, run: Run): number
 		Remotes.Notice:FireClient(player, if box then `LEVEL {after}!  Loot box ready in the shop` else `LEVEL {after}!`)
 	end
 	ShopService.sendProfile(player)
-	return xp
+	return xp, extra
 end
 
 local function infiniteScore(run: Run): number
@@ -157,7 +166,10 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	d.run = nil
 	local s = run.state
 	local earned = invalidReason == nil or counts == true
-	local xpGained = if earned then grantXp(player, run) else 0
+	local xpGained, friendXp = 0, 0
+	if earned then
+		xpGained, friendXp = grantXp(player, run)
+	end
 	local result: Types.RunResult
 	if run.levelId == Infinite.ID then
 		-- No timer in infinite: the score is flip points plus distance, and a run that
@@ -179,6 +191,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			bestScore = if p then p.bestInfinite else score,
 			shardsGained = gained,
 			xpGained = xpGained,
+			friendXp = friendXp,
 			infinite = Infinite.breakdown(s, layout, previousBest),
 			standing = standing,
 		}
@@ -202,6 +215,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			bestTicks = if best then best.ticks else nil,
 			isBest = false,
 			xpGained = xpGained,
+			friendXp = friendXp,
 		}
 	elseif s.status == "finished" then
 		local ticks = s.finishTick or s.tick
@@ -234,6 +248,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			isBest = isBest,
 			shardsGained = gained,
 			xpGained = xpGained,
+			friendXp = friendXp,
 			stars = rate.stars,
 			bestStars = starsAfter,
 			starShards = starShards,
@@ -253,6 +268,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			bestTicks = if best then best.ticks else nil,
 			isBest = false,
 			xpGained = xpGained,
+			friendXp = friendXp,
 		}
 	end
 	Remotes.Snapshot:FireClient(player, run.id, s)
