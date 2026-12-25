@@ -6,6 +6,8 @@
 -- client/FlameView draws each curve as a few soft bands of light over each other, from a
 -- wide faint glow to a thin white core, over a black outline. Pure maths, so it can be tested
 -- and previewed headless.
+--
+-- It burns white unless the ride has a fire of its own (shared/FireColors).
 
 local WheelFire = require("./WheelFire")
 
@@ -18,6 +20,7 @@ export type Lick = {
 	alpha: number, -- 0..1, how brightly it burns
 	front: boolean, -- burns in front of the ride rather than behind it
 	bare: boolean, -- no outline: it lies on the tyre, and would only dirty the white
+	second: boolean, -- burns in the fire's second colour (mythics)
 }
 export type Ember = { x: number, y: number, len: number, wide: number, angle: number, heat: number, alpha: number }
 -- One band of light in a lick. Stops are {how far along, value}.
@@ -37,6 +40,9 @@ FlameShape.TONGUES = 10 -- per wheel, always burning
 FlameShape.MANTLE = 10 -- per wheel, wrapped round the tyre and flowing to the back
 FlameShape.LOOSE = 5 -- per wheel, torn off
 FlameShape.EMBERS = 14
+-- Mythics only, after all the others:
+FlameShape.COMETS = 4 -- per wheel, racing round the tyre
+FlameShape.TAILS = 2 -- per wheel, long ones that wind round each other
 
 local BLACK, SMOKE, SILVER, PALE, WHITE = { 0.01, 0.02, 0.03 }, { 0.42, 0.47, 0.53 }, { 0.68, 0.73, 0.78 }, { 0.86, 0.9, 0.93 }, { 1, 1, 1 }
 local function stop(at: number, c: { number }): { number }
@@ -96,12 +102,40 @@ FlameShape.LAYERS = {
 
 FlameShape.EMBER_COLOR = { stop(0, WHITE), stop(0.4, PALE), stop(1, SMOKE) }
 
+type RGB = { number }
+
+local function blend(a: RGB, b: RGB, t: number): RGB
+	return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
+end
+
+-- Colours for every layer, and for the embers, of a fire that is `main` at its heart and `tip`
+-- at its edges (both 0..255). The core stays nearly white, so flames and white tyre are one.
+function FlameShape.tinted(main: RGB, tip: RGB): ({ { { number } } }, { { number } })
+	local m: RGB = { main[1] / 255, main[2] / 255, main[3] / 255 }
+	local e: RGB = { tip[1] / 255, tip[2] / 255, tip[3] / 255 }
+	local function dim(c: RGB, share: number): RGB
+		return { c[1] * share, c[2] * share, c[3] * share }
+	end
+	local heart = blend(m, WHITE, 0.55)
+	return {
+		{ stop(0, BLACK), stop(1, BLACK) },
+		{ stop(0, dim(e, 0.8)), stop(1, dim(e, 0.8)) },
+		{ stop(0, m), stop(0.35, blend(m, e, 0.6)), stop(1, e) },
+		{ stop(0, m), stop(0.5, blend(m, e, 0.3)), stop(1, e) },
+		{ stop(0, m), stop(0.6, m), stop(1, blend(m, e, 0.5)) },
+		{ stop(0, heart), stop(0.5, blend(m, WHITE, 0.3)), stop(1, m) },
+	}, { stop(0, heart), stop(0.3, m), stop(1, e) }
+end
+
 local ARC = math.rad(235) -- how far round the tyre the fire goes
 local WAVE = 9 -- radians a second the flames sway at
 local FOOT = 0.84 -- where flames start, as a share of the radius: inside the white of the tyre
 local MANTLE_LIFE = 0.5 -- seconds a flame takes to flow round to the back
 local LOOSE_LIFE = 0.45
 local EMBER_LIFE = 0.7
+local MYTHIC_SIZE = 1.25 -- how much longer a mythic's tongues are
+local COMET_TURN = 9 -- radians a second they race round the tyre
+local TAIL_WAVE = 11 -- radians a second the tails wind at
 
 local function hash(a: number, b: number): number
 	local v = math.sin(a * 12.9898 + b * 78.233) * 43758.5453
@@ -184,21 +218,42 @@ end
 -- All the licks of one wheel: tongues first, then the mantle, then loose ones, then the trail.
 FlameShape.LICKS = FlameShape.TONGUES + FlameShape.MANTLE + FlameShape.LOOSE + WheelFire.PUFFS_PER_WHEEL
 
-function FlameShape.newLicks(count: number?): { Lick }
+-- `mythic` adds the comets and tails, and gives some of the tongues the second colour.
+function FlameShape.newLicks(count: number?, mythic: boolean?): { Lick }
 	local out: { Lick } = {}
-	for k = 1, count or FlameShape.LICKS do
-		table.insert(out, { x = { 0, 0, 0, 0 }, y = { 0, 0, 0, 0 }, width = 0, alpha = 0, front = k % 3 ~= 0 or k > FlameShape.TONGUES, bare = false })
+	local plain = count or FlameShape.LICKS
+	for k = 1, plain + (if mythic then FlameShape.COMETS + FlameShape.TAILS else 0) do
+		local extra = k > plain
+		table.insert(out, {
+			x = { 0, 0, 0, 0 },
+			y = { 0, 0, 0, 0 },
+			width = 0,
+			alpha = 0,
+			front = k % 3 ~= 0 or k > FlameShape.TONGUES,
+			bare = extra and k <= plain + FlameShape.COMETS,
+			second = mythic == true and (extra or k % 3 == 2 and k <= FlameShape.TONGUES or k % 2 == 0 and k > FlameShape.TONGUES + FlameShape.MANTLE),
+		})
+	end
+	if mythic then
+		-- One tail is in the main colour. They burn behind the ride, or they would hide it.
+		out[#out].second = false
+		for k = #out - FlameShape.TAILS + 1, #out do
+			out[k].front = false
+		end
 	end
 	return out
 end
 
 -- Shape the fire of wheel number `wheel`, radius `r`, centred on (cx, cy), `t` seconds on.
--- `power` (0..1) is how far it has flared up.
+-- `power` (0..1) is how far it has flared up. Licks made for a mythic burn longer, and their
+-- comets and tails are shaped too.
 function FlameShape.licks(out: { Lick }, fire: WheelFire.State, wheel: number, cx: number, cy: number, r: number, t: number, power: number)
 	local bx, by = WheelFire.direction(fire)
 	local tx, ty = WheelFire.tipDirection(fire)
 	local back = math.atan2(by, bx) + fire.swirl
 	local count = FlameShape.TONGUES
+	local mythic = #out > FlameShape.LICKS
+	local size = if mythic then MYTHIC_SIZE else 1
 	for k = 1, count do
 		local u = (k - 0.5) / count
 		local side = (u - 0.5) * 2 -- -1..1 round the arc
@@ -210,7 +265,7 @@ function FlameShape.licks(out: { Lick }, fire: WheelFire.State, wheel: number, c
 		-- Longest in the middle of the slipstream; each breathes at its own pace.
 		local middle = 1 - side * side
 		local breath = 0.72 + 0.4 * math.noise(t * 4.2, seed * 1.7) + 0.16 * math.sin(t * (6 + hash(k, wheel) * 4) + seed)
-		local len = r * (0.75 + 1.75 * middle * (0.7 + 0.5 * hash(k, wheel + 9))) * fire.stretch * breath * (0.35 + 0.65 * power)
+		local len = r * (0.75 + 1.75 * middle * (0.7 + 0.5 * hash(k, wheel + 9))) * fire.stretch * breath * (0.35 + 0.65 * power) * size
 		local width = r * (0.34 + 0.3 * middle) * (0.85 + 0.3 * hash(wheel, k))
 		bend(out[k], cx + rx * r * FOOT, cy + ry * r * FOOT, dx, dy, ex, ey, len, t * WAVE + seed * 1.3, width, power * (0.75 + 0.25 * middle))
 	end
@@ -257,6 +312,48 @@ function FlameShape.licks(out: { Lick }, fire: WheelFire.State, wheel: number, c
 		local swell = math.sin(math.pi * math.min(1, age * 1.15 + 0.05))
 		local len = r * (0.7 + 0.8 * h2) * fire.stretch * (0.4 + 0.6 * swell)
 		bend(out[count + FlameShape.MANTLE + k], x, y, ex, ey, ex, ey, len, t * WAVE + h1 * 6, r * 0.34 * (0.4 + 0.6 * swell), power * math.max(0, swell) * 0.9)
+	end
+	if not mythic then
+		return
+	end
+	-- Comets: the head leads the way the wheel rolls and the rest follows round the tyre. They
+	-- pull in underneath, where the road is.
+	for k = 1, FlameShape.COMETS do
+		local head = -t * COMET_TURN + (k / FlameShape.COMETS) * 2 * math.pi + wheel * 0.8
+		local span = math.rad(74 + 14 * math.sin(t * 5 + k * 2.1))
+		local fx, fy, gx, gy = math.cos(head), math.sin(head), math.cos(head + span), math.sin(head + span)
+		local out1 = r * (1.2 - 0.24 * math.max(0, -fy))
+		local out2 = r * (1.36 - 0.38 * math.max(0, -gy))
+		local reach = 4 / 3 * math.tan(span / 4)
+		set(out[FlameShape.LICKS + k], {
+			cx + fx * out1,
+			cx + (fx - fy * reach) * out1,
+			cx + (gx + gy * reach) * out2,
+			cx + gx * out2,
+		}, {
+			cy + fy * out1,
+			cy + (fy + fx * reach) * out1,
+			cy + (gy - gx * reach) * out2,
+			cy + gy * out2,
+		}, r * 0.3 * (1 - 0.35 * math.max(0, -fy)), power * 0.95)
+	end
+	-- Tails: two long flames swinging opposite ways, so they cross over and over.
+	local ex, ey = unit(tx + bx, ty + by + 0.12)
+	for k = 1, FlameShape.TAILS do
+		local side = if k % 2 == 0 then 1 else -1
+		local len = r * 5.2 * fire.stretch * (0.3 + 0.7 * power)
+		local wave = t * TAIL_WAVE + wheel * 1.9
+		local function at(along: number, swing: number): (number, number)
+			local w = side * swing * r
+			return cx + ex * along * len - ey * w, cy + ey * along * len + ex * w
+		end
+		local x1, y1 = at(0, 0)
+		x1 += ex * r * 0.8 - ey * side * r * 0.35
+		y1 += ey * r * 0.8 + ex * side * r * 0.35
+		local x2, y2 = at(0.42, 1.1 * math.sin(wave))
+		local x3, y3 = at(0.74, 1.5 * math.sin(wave - 2.2))
+		local x4, y4 = at(1, 0.65 * math.sin(wave - 3.6))
+		set(out[FlameShape.LICKS + FlameShape.COMETS + k], { x1, x2, x3, x4 }, { y1, y2, y3, y4 }, r * 0.46, power * 0.85)
 	end
 end
 

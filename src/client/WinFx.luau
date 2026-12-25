@@ -181,6 +181,7 @@ local function monster(fx: Player_, ctx: Context): Step
 				g.part:Destroy()
 			end
 			local view = BikeView.new(false, "monster", fx.folder)
+			view.fireRide = fx.bike.vehicleId -- it is still your ride: keep its fire
 			table.insert(fx.extraViews, view)
 			truck = view
 			shake(fx, 0.35)
@@ -486,7 +487,7 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 			while x - lastFlameX > 2.2 do
 				lastFlameX += 2.2
 				local fy = groundAt(ctx.level, lastFlameX, gy)
-				local plume = table.remove(spare) or FlameView.plume(fx.folder, 3, true)
+				local plume = table.remove(spare) or FlameView.plume(fx.folder, 3, true, bike.vehicleId)
 				table.insert(flames, { plume = plume, born = t, x = lastFlameX, y = fy, seed = rng:NextNumber(0, 100) })
 			end
 			if x > camX + 90 then
