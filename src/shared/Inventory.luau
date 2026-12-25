@@ -88,6 +88,19 @@ function Inventory.models(owned: { string }): number
 	return n
 end
 
+-- Rides that can only be had at one time of the year don't count towards a total until you
+-- own them, so a collection can be finished without them.
+local function counted(list: { Vehicles.Vehicle }, owned: { string }): number
+	local n = 0
+	for _, v in list do
+		local recolor = Vehicles.recolorOf(v.id)
+		if not v.season or table.find(owned, v.id) or (recolor and table.find(owned, recolor.id)) then
+			n += 1
+		end
+	end
+	return n
+end
+
 -- Recolors owned, out of how many there are.
 function Inventory.recolors(owned: { string }): (number, number)
 	local n = 0
@@ -96,12 +109,12 @@ function Inventory.recolors(owned: { string }): (number, number)
 			n += 1
 		end
 	end
-	return n, #Vehicles.RECOLORS
+	return n, counted(Vehicles.RECOLORS, owned)
 end
 
 -- How many of each you own, out of how many there are (the plain win isn't counted).
 function Inventory.counts(owned: { string }, ownedFx: { string }): (number, number, number, number)
-	return Inventory.models(owned), #Vehicles.LIST, #Inventory.wins(ownedFx) - 1, #WinAnims.LIST
+	return Inventory.models(owned), counted(Vehicles.LIST, owned), #Inventory.wins(ownedFx) - 1, #WinAnims.LIST
 end
 
 return Inventory

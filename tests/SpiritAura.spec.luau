@@ -19,10 +19,16 @@ local function lit(a: SpiritAura.State): number
 	return n
 end
 
-for _, kind in { "shark", "dragon" } :: { PhaseSpirit.Kind } do
-	local s, a = PhaseSpirit.new(kind), SpiritAura.new()
+for _, kind in { "shark", "dragon", "krampus", "reindeer" } :: { PhaseSpirit.Kind } do
+	local s, a = PhaseSpirit.new(kind), SpiritAura.new(kind == "krampus")
 	local count = #a.strokes
-	assert(#s.strokes + count < 560, `{kind}: {#s.strokes + count} strokes is too many for a phone`)
+	-- Krampus is painted in full, so there are more of him; most of him is stiff, and
+	-- client/BikeView only resizes what changes shape.
+	local most, mostLow = 560, 290
+	if kind == "krampus" then
+		most, mostLow = 960, 430
+	end
+	assert(#s.strokes + count < most, `{kind}: {#s.strokes + count} strokes is too many for a phone`)
 	local plain = 0
 	for _, list in { s.strokes, a.strokes } do
 		for _, o in list do
@@ -31,7 +37,7 @@ for _, kind in { "shark", "dragon" } :: { PhaseSpirit.Kind } do
 			end
 		end
 	end
-	assert(plain < 290, `{kind}: {plain} strokes is too many for low graphics`)
+	assert(plain < mostLow, `{kind}: {plain} strokes is too many for low graphics`)
 	local x = 0
 	local function run(seconds: number, phasing: boolean)
 		for _ = 1, math.floor(seconds / DT + 0.5) do

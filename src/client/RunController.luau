@@ -29,7 +29,6 @@ local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LeaderboardUi = require("./LeaderboardUi")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
-local MenuSlope = require(ReplicatedStorage.Shared.MenuSlope)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local LevelView = require("./LevelView")
@@ -80,6 +79,7 @@ local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by
 
 local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
+local opening = Infinite.opening() -- behind the main menu, and until an infinite run starts
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
 local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
@@ -88,7 +88,7 @@ local raceFinishTicks: number? = nil -- race clock when you crossed the line
 local lastLevelId = levelId -- the last level you were on (never infinite or a daily level)
 local dailyTier: DailyLevels.Tier? = nil -- set while on a daily level
 local menuState: Types.BikeState? = nil -- the parked bike behind the main menu
-local startState: Types.BikeState? = nil -- the parked bike during a race countdown
+local startState: Types.BikeState? = nil -- the parked bike until the run starts
 -- The map flying past behind the map select: where the view is, and the untouched level.
 type Flyover = { x: number, y: number, state: Types.BikeState }
 local flyover: Flyover? = nil
@@ -209,16 +209,17 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	stayOnLevel = false
 	flyover = nil
 	startState = nil
+	CameraController.standBack()
 	WinFx.stop()
 	clearEndScreens()
 	if id == Infinite.ID then
-		-- The course is built once the server sends the seed (a new one every run).
+		-- The course is built once the server sends the seed (a new one every run). They all
+		-- open the same way, so from the main menu this changes nothing on screen.
 		levelId = id
 		dailyTier = nil
 		infiniteGen = nil
-		if levelView then
-			LevelView.destroy(levelView)
-			levelView = nil
+		if level ~= opening or not levelView then
+			showLevel(opening)
 		end
 	else
 		local nextLevel = LevelRegistry.get(id)
@@ -251,6 +252,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 		awaitingStart = false
 		return
 	end
+	startState = BikeSim.newState(level)
 	local tip: string? = if level.def.cues then nil else "Hold to ride" -- the tutorial shows it
 	if dailyTier then
 		for _, d in DailyLevels.on(DailyLevels.dayOf(serverTime())) do
@@ -274,8 +276,9 @@ local function playTarget(): (string, string)
 	return lastLevelId, last.def.name
 end
 
--- Drop whatever is going on and show the main menu over a plain slope. The last level
--- stays picked, but every way out of the menu loads its level again.
+-- Drop whatever is going on and show the main menu over the start of an infinite run,
+-- with your ride up close. The last level stays picked, but every way out of the menu
+-- loads its level again.
 local function openMenu()
 	RaceUi.leave()
 	Remotes.RequestStart:FireServer("") -- ends the run on the server too, so it counts right away
@@ -284,13 +287,14 @@ local function openMenu()
 	LeaderboardUi.focus(rode) -- the leaderboard opens on what you just rode
 	Hud.hideMessage(hud)
 	CameraController.snap()
-	showLevel(MenuSlope)
+	CameraController.closeUp()
+	showLevel(opening)
 	menuState = BikeSim.newState(level)
 	local _, playName = playTarget()
 	MenuUi.open(playName)
 end
 
--- Leave the menu and ride `id`.
+-- Leave the menu and ride `id`: the camera pulls back from the ride into the run.
 local function playFromMenu(id: string)
 	MenuUi.close()
 	RaceUi.leave()

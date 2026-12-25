@@ -950,6 +950,12 @@ function Infinite.newCourse(seed: number): (Track.CompiledLevel, Generator)
 	return Track.compile(gen.def), gen
 end
 
+-- The stretch every infinite run opens with, on its own: what's behind the main menu, and
+-- on screen until the server sends the run's seed.
+function Infinite.opening(): Track.CompiledLevel
+	return Track.compile(Infinite.newGenerator(0).def)
+end
+
 -- True once the bike has reached the last page: time to add the next one.
 function Infinite.needsPage(gen: Generator, x: number): boolean
 	return x >= gen.pages[#gen.pages]

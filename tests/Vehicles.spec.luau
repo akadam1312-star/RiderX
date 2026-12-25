@@ -77,7 +77,9 @@ for _, v in Vehicles.LIST do
 	local head, left, right, screen = false, 0, 0, false
 	for _, sh in v.shapes do
 		local z, d = sh.z or 0, sh.d or 0
-		assert(math.abs(z) + d / 2 < 0.7, `{v.id}: a {sh.c} {sh.kind} reaches past the wheels`)
+		-- Balls say where they are in studs; the rest is widened with the ride.
+		local room = if sh.studs then Vehicles.trackWidth(wide) / 2 else 0.7
+		assert(math.abs(z) + d / 2 < room, `{v.id}: a {sh.c} {sh.kind} reaches past the wheels`)
 		screen = screen or sh.c == "screen"
 		if sh.x > 0 and z < 0 then
 			left += 1
@@ -103,7 +105,8 @@ for _, v in Vehicles.LIST do
 	local share = Vehicles.trackWidth(wide) / (front - back)
 	assert(share > (if v.id == "limo" then 0.27 else 0.3) and share < 0.6, `{v.id}: width is {share} of its length`)
 	print(`  {v.id} width/length {string.format("%.2f", share)}`)
-	assert(left > 0 and left == right, `{v.id}: front is lopsided ({left} left, {right} right)`)
+	-- (One of Rothoof's antlers has snapped off, and one eye is gone.)
+	assert(left > 0 and (left == right or Vehicles.baseId(v.id) == "rothoof"), `{v.id}: front is lopsided ({left} left, {right} right)`)
 end
 print("  ok  car fronts and drivers")
 
@@ -138,7 +141,7 @@ end
 assert(open == 11, `{open} open rides`)
 print("  ok  open rides and riders")
 
-assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 9 and counts.Mythic == 2 and counts.Secret == 8, "rarity counts")
+assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 11 and counts.Mythic == 4 and counts.Secret == 8, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)
 
 -- Recolors: one for every ride you can win or buy, told apart from it and from each other.

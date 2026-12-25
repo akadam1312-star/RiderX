@@ -1208,7 +1208,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	frame.Parent = hud.gui
 	root = frame
 
-	-- Darkest behind the buttons, fading out so the level shows on the right.
+	-- Darkest behind the buttons, clear from the edge of the column on, where the ride is.
 	local shade = Instance.new("Frame")
 	shade.Name = "Shade"
 	shade.Size = UDim2.fromScale(1, 1)
@@ -1219,6 +1219,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	gradient.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.15),
 		NumberSequenceKeypoint.new(0.35, 0.5),
+		NumberSequenceKeypoint.new(0.42, 0.9),
 		NumberSequenceKeypoint.new(1, 0.9),
 	})
 	gradient.Parent = shade
