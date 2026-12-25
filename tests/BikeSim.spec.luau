@@ -210,3 +210,30 @@ do
 	assert(t.score == 2 * S.flipPoints, `plain double scored {t.score}`)
 	print("  scoring: perfect landings double flip points")
 end
+
+-- Landing on your side: dropped onto flat ground, up to 60 degrees off is saved, nose or
+-- tail first, and further than that still ends the run.
+do
+	local flat = Track.compile({
+		id = "flat",
+		name = "Flat",
+		startX = 0,
+		pieces = { { { x = -20, y = 0 }, { x = 400, y = 0 } } },
+		spikes = {},
+		givers = {},
+		finishX = 380,
+		killY = -60,
+	})
+	for _, case in { { 58, true }, { -58, true }, { 63, false }, { -63, false } } do
+		local degrees, lands = case[1] :: number, case[2] :: boolean
+		local s = BikeSim.newState(flat)
+		s.grounded, s.airTicks = false, 30
+		s.x, s.y, s.vx, s.vy = 60, 8, 50, -20
+		s.angle, s.angVel = math.rad(degrees), 0
+		while s.status == "running" and not s.grounded do
+			BikeSim.step(s, 0, flat)
+		end
+		assert((s.status == "running") == lands, `landing {degrees} degrees off: {s.status}`)
+	end
+	print("  landing: 60 degrees off is saved, more is not")
+end
