@@ -23,18 +23,21 @@ function Explorer.solve(level: Track.CompiledLevel, tries: number): Bot.Result
 		if best.state.status == "finished" then
 			break
 		end
-		-- The longer it's stuck, the further back it starts changing things.
+		-- The longer it's stuck, the further back it starts changing things; past a few
+		-- sections back it starts over near where it's stuck.
 		local failX = best.state.x
-		local back = 250 + since * 25
+		local back = 250 + since * 25 % 900
 		local coasts: { Bot.Coast } = {}
 		for _, c in best.coasts do
 			if c.x1 < failX - back then
 				table.insert(coasts, c)
 			end
 		end
+		-- Now and then a long easing-off: some pieces want a much lower speed.
+		local longest = if since % 3 == 2 then 250 else 90
 		for _ = 1, 1 + math.floor(between(0, 2.99)) do
 			local x0 = failX - between(10, back)
-			table.insert(coasts, { x0 = x0, x1 = x0 + between(5, 90) })
+			table.insert(coasts, { x0 = x0, x1 = x0 + between(5, longest) })
 		end
 		local r = Bot.run(level, 0, true, coasts)
 		since += 1

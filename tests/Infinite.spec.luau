@@ -31,7 +31,7 @@ for score = 1, 200 do
 end
 
 -- What a rider actually meets: ride many live courses page by page, and look at the
--- sections reached around a score. Levels 21-30 stuff by 70, the hardest dailies by 150.
+-- sections reached around a score. Levels 21-30 stuff by 55, the hardest dailies by 130.
 do
 	local function share(at: number, tier: number): number
 		local hits, total = 0, 0
@@ -56,11 +56,11 @@ do
 		end
 		return hits / total
 	end
-	local early, at70, at150, hardest = share(12, 4), share(70, 5), share(150, 5), share(150, 6)
-	print(string.format("  hard sections: %.0f%% at 12, %.0f%% at 70, %.0f%% at 150 (%.0f%% hardest)", early * 100, at70 * 100, at150 * 100, hardest * 100))
+	local early, at55, at130, hardest = share(10, 4), share(55, 5), share(130, 5), share(130, 6)
+	print(string.format("  hard sections: %.0f%% at 10, %.0f%% at 55, %.0f%% at 130 (%.0f%% hardest)", early * 100, at55 * 100, at130 * 100, hardest * 100))
 	assert(early < 0.15, "too hard too soon")
-	assert(at70 > 0.6, "not at levels 21-30 by 70")
-	assert(at150 > 0.9 and hardest > 0.6, "not at the hardest daily levels by 150")
+	assert(at55 > 0.6, "not at levels 21-30 by 55")
+	assert(at130 > 0.9 and hardest > 0.6, "not at the hardest daily levels by 130")
 end
 
 -- The bot has to get through short courses from the start (InfiniteDeep.spec does the ones

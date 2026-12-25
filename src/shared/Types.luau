@@ -170,6 +170,8 @@ export type LevelDef = {
 	-- Phase-jump marks: x positions where phasing on the run-up is how you clear the
 	-- jump ahead. Drawn as chevrons on the track.
 	boosts: { number }?,
+	-- Chevrons in the air showing which way to go. Only drawn; they don't touch the ride.
+	arrows: { ArrowDef }?,
 	-- Shards to pick up. Only banked when the level is finished, and each one only once
 	-- per player (the server remembers which).
 	shards: { Vec2 }?,
@@ -187,6 +189,9 @@ export type LevelDef = {
 	cameraZones: { CameraZone }?,
 	crumbles: { CrumbleDef }?,
 }
+
+-- `angle` in radians: 0 points right.
+export type ArrowDef = { x: number, y: number, angle: number }
 
 export type CameraZone = { x0: number, x1: number, distance: number, lower: number? }
 

@@ -775,21 +775,27 @@ local function buildOrbit(o: Types.ObstacleDef, orbit: Types.Orbit, parent: Inst
 	end
 end
 
+-- One teal chevron pointing `angle` radians round from right.
+local function buildChevron(name: string, x: number, y: number, angle: number, size: number, parent: Instance)
+	local at = CFrame.new(x, y, 0.5) * CFrame.Angles(0, 0, angle)
+	for side = -1, 1, 2 do
+		local bar = basePart({
+			name = name,
+			size = Vector3.new(1.3 * size, 0.3 * size, 0.3),
+			cframe = at * CFrame.new(0, side * 0.4 * size, 0) * CFrame.Angles(0, 0, -side * math.rad(45)),
+			color = World.colors.giver,
+			parent = parent,
+		})
+		bar.Transparency = 0.2
+	end
+end
+
 -- Phase-jump mark: three teal chevrons on the track pointing the way.
 local function buildBoostMark(level: Track.CompiledLevel, x: number, parent: Instance)
 	for i = 0, 2 do
 		local cx = x + i * 2.2
 		local gy = (Track.heightAt(level, cx) or 0) + 1.6
-		for side = -1, 1, 2 do
-			local bar = basePart({
-				name = "PhaseJumpMark",
-				size = Vector3.new(1.3, 0.3, 0.3),
-				cframe = CFrame.new(cx, gy + side * 0.4, 0.5) * CFrame.Angles(0, 0, -side * math.rad(45)),
-				color = World.colors.giver,
-				parent = parent,
-			})
-			bar.Transparency = 0.2
-		end
+		buildChevron("PhaseJumpMark", cx, gy, 0, 1, parent)
 	end
 end
 
@@ -963,6 +969,11 @@ local function addBuilders(view: LevelView)
 	for _, bx in def.boosts or {} do
 		at(bx, function(tile)
 			buildBoostMark(level, bx, tile.folder)
+		end)
+	end
+	for _, a in def.arrows or {} do
+		at(a.x, function(tile)
+			buildChevron("WayMark", a.x, a.y, a.angle, 2, tile.folder)
 		end)
 	end
 	for _, c in def.cues or {} do

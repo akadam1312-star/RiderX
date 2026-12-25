@@ -7,6 +7,7 @@
 
 local Config = require("./Config")
 local InfiniteHard = require("./InfiniteHard")
+local InfiniteTricky = require("./InfiniteTricky")
 local LevelKit = require("./LevelKit")
 local Track = require("./Track")
 local Types = require("./Types")
@@ -24,6 +25,10 @@ export type Chunk = {
 	-- Has a phase block, but ends so long after it that you're back at normal speed: a
 	-- fussy section can follow.
 	settled: boolean?,
+	-- Fussy, but nothing in it moves: needs a sensible speed and no exact moment, so it can
+	-- follow the section before closely.
+	still: boolean?,
+	often: number?, -- comes up this many times as often as others of its tier (1)
 	build: (Kit) -> (),
 }
 
@@ -92,6 +97,7 @@ Infinite.CHUNKS = {
 		name = "double hop",
 		tier = 1,
 		fussy = true,
+		still = true,
 		build = function(k)
 			for _ = 1, 2 do
 				LevelKit.kicker(k, 35, 8)
@@ -118,6 +124,7 @@ Infinite.CHUNKS = {
 		name = "peak chain",
 		tier = 2,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 40)
 			LevelKit.peak(k, 30, 60)
@@ -452,6 +459,7 @@ Infinite.CHUNKS = {
 		name = "gap jumps",
 		tier = 1,
 		fussy = true,
+		still = true,
 		build = function(k)
 			for _ = 1, 3 do
 				LevelKit.kicker(k, 30, 8)
@@ -624,6 +632,7 @@ Infinite.CHUNKS = {
 		name = "dishes",
 		tier = 3,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.dishes(k, 3)
@@ -634,6 +643,7 @@ Infinite.CHUNKS = {
 		name = "overhang drop",
 		tier = 3,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 90)
 			LevelKit.overhang(k, 19, 135)
@@ -647,6 +657,7 @@ Infinite.CHUNKS = {
 		name = "split road",
 		tier = 2,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.split(k)
@@ -657,6 +668,7 @@ Infinite.CHUNKS = {
 		name = "humps",
 		tier = 3,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.humps(k, 3)
@@ -667,6 +679,7 @@ Infinite.CHUNKS = {
 		name = "split, high shut",
 		tier = 3,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 80)
 			LevelKit.split(k, "high")
@@ -677,6 +690,7 @@ Infinite.CHUNKS = {
 		name = "switchback",
 		tier = 3,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 70)
 			LevelKit.switchback(k)
@@ -688,6 +702,7 @@ Infinite.CHUNKS = {
 		tier = 3,
 		drops = true,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 60)
 			LevelKit.paperclip(k)
@@ -698,6 +713,7 @@ Infinite.CHUNKS = {
 		name = "split, low shut",
 		tier = 3,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 80)
 			LevelKit.split(k, "low")
@@ -709,6 +725,7 @@ Infinite.CHUNKS = {
 		tier = 3,
 		drops = true,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 80)
 			LevelKit.well(k)
@@ -719,6 +736,7 @@ Infinite.CHUNKS = {
 		name = "pillar",
 		tier = 3,
 		fussy = true,
+		still = true,
 		build = function(k)
 			LevelKit.flat(k, 90)
 			LevelKit.pillar(k)
@@ -757,8 +775,10 @@ Infinite.CHUNKS = {
 	},
 } :: { Chunk }
 
-for _, c in InfiniteHard do
-	table.insert(Infinite.CHUNKS, c)
+for _, list in { InfiniteHard, InfiniteTricky } do
+	for _, c in list do
+		table.insert(Infinite.CHUNKS, c)
+	end
 end
 
 -- Tiny deterministic RNG (same numbers on client and server, no Roblox Random needed).
@@ -774,14 +794,14 @@ local function rng(seed: number): () -> number
 end
 
 -- How hard a section you reach on so many points is: the tier it is most likely to come
--- from. Straight lines between these. 70 is levels 21-30, 150 the hardest daily levels.
+-- from. Straight lines between these. 55 is levels 21-30, 130 the hardest daily levels.
 Infinite.CURVE = {
 	{ score = 0, d = 1 },
-	{ score = 20, d = 2.4 },
-	{ score = 45, d = 3.8 },
-	{ score = 70, d = 5 },
-	{ score = 110, d = 5.5 },
-	{ score = 150, d = 6.2 },
+	{ score = 12, d = 2.3 },
+	{ score = 30, d = 3.7 },
+	{ score = 55, d = 5 },
+	{ score = 95, d = 5.6 },
+	{ score = 130, d = 6.2 },
 }
 
 function Infinite.difficultyForScore(score: number): number
@@ -808,7 +828,7 @@ end
 
 local function weight(chunk: Chunk, d: number): number
 	local off = chunk.tier - d
-	return math.exp(-off * off / 0.45)
+	return math.exp(-off * off / 0.45) * (chunk.often or 1)
 end
 
 export type Placed = { x: number, name: string, points: number }
@@ -822,6 +842,7 @@ export type Generator = {
 	def: Types.LevelDef,
 	last: Chunk?,
 	runOut: number,
+	cut: number, -- road trimmed off the end of the last section
 	afterPhase: boolean,
 	layout: { Placed },
 	pages: { number }, -- x where each page starts
@@ -838,6 +859,37 @@ function Infinite.sectionPoints(chunk: Chunk): number
 	return chunk.tier + 1
 end
 
+-- Cuts the empty road at the end of a section down to `keep` studs, so the next one comes
+-- sooner. Never closer than CLEAR to a hazard: one phase has to cover hazards that are
+-- close together, so two sections' hazards must not run into one group. Returns how much
+-- it cut.
+local CLEAR = 75
+local function trimTail(k: Kit, keep: number): number
+	local piece = k.piece
+	local last, before = piece[#piece], piece[#piece - 1]
+	if not before or last.y ~= before.y then
+		return 0
+	end
+	local x = before.x + keep
+	local function clear(at: number, reach: number)
+		x = math.max(x, at + reach + CLEAR)
+	end
+	for _, sp in k.spikes do
+		clear(sp.x, sp.w / 2)
+	end
+	for _, o in k.obstacles do
+		local reach = math.max(o.hx, o.hy) * 1.42
+		clear(o.x, reach + (if o.motion then math.abs(o.motion.dx) else 0) + (if o.orbit then o.orbit.r else 0))
+	end
+	for _, r in k.rotors do
+		clear(r.x, r.radius + (if r.motion then math.abs(r.motion.dx) else 0))
+	end
+	local cut = math.max(0, last.x - x)
+	last.x -= cut
+	k.x = last.x
+	return cut
+end
+
 -- `d`: how hard, `score`: what the shards go by.
 local function addSection(gen: Generator, d: number, score: number)
 	local k = gen.kit
@@ -851,10 +903,6 @@ local function addSection(gen: Generator, d: number, score: number)
 	end
 	local shards = shardCount(rand, score)
 	local runOut = math.max(gen.runOut, 10 + shards * 8)
-	LevelKit.flat(k, runOut)
-	for i = 1, shards do
-		LevelKit.shard(k, -runOut + 2 + i * 8)
-	end
 	local total = 0
 	local pool: { Chunk } = {}
 	local weights: { number } = {}
@@ -875,12 +923,28 @@ local function addSection(gen: Generator, d: number, score: number)
 			break
 		end
 	end
+	-- Sections that need timing get the full stretch of road to time them on.
+	if chosen.fussy and not chosen.still then
+		runOut = math.max(runOut, 30) + gen.cut
+	end
+	LevelKit.flat(k, runOut)
+	for i = 1, shards do
+		LevelKit.shard(k, -runOut + 2 + i * 8)
+	end
 	table.insert(gen.layout, { x = k.x, name = chosen.name, points = Infinite.sectionPoints(chosen) })
 	local giversBefore = #k.givers
 	chosen.build(k)
 	gen.last = chosen
 	gen.afterPhase = #k.givers > giversBefore and not chosen.settled
-	gen.runOut = if gen.afterPhase then 120 else 30
+	-- The further in, the less empty road between one section and the next.
+	local busy = math.clamp((d - 1) / 3, 0, 1)
+	gen.cut = 0
+	if gen.afterPhase then
+		gen.runOut = 75
+	else
+		gen.runOut = 25 - 13 * busy
+		gen.cut = trimTail(k, 45 - 15 * busy)
+	end
 end
 
 -- A new generator with just the opening stretch built.
@@ -904,6 +968,7 @@ function Infinite.newGenerator(seed: number): Generator
 		movers = k.movers,
 		obstacles = k.obstacles,
 		boosts = k.boosts,
+		arrows = k.arrows,
 		shards = k.shards,
 		rotors = k.rotors,
 		pits = k.pits,
@@ -920,6 +985,7 @@ function Infinite.newGenerator(seed: number): Generator
 		def = def,
 		last = nil,
 		runOut = 30,
+		cut = 0,
 		afterPhase = false,
 		layout = {},
 		pages = {},
