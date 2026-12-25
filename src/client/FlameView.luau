@@ -1,16 +1,20 @@
 --!strict
 -- Draws the wheel fire. shared/FlameShape shapes it; here every lick is a few curved beams
 -- of light on top of each other, and every ember a small glowing streak.
+-- Legendary and mythic rides burn in their own colours (shared/FireColors).
 -- Beams can't be seen in ViewportFrames, so rides in shop windows have no fire.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local FireColors = require(ReplicatedStorage.Shared.FireColors)
 local FlameShape = require(ReplicatedStorage.Shared.FlameShape)
 local Graphics = require("./Graphics")
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
 
 type Band = { beam: Beam, tip: Attachment, layer: number, on: boolean, level: number }
 type Streak = { foot: Attachment, bands: { Band } }
+-- A fire's colours, ready to use: one sequence per layer, for each of its (up to) two fires.
+type Paint = { main: { ColorSequence }, second: { ColorSequence }, embers: { { number } }, embers2: { { number } }, mythic: boolean }
 type Wheel = { licks: { FlameShape.Lick }, streaks: { Streak }, embers: { BasePart } }
 
 export type FlameView = {
@@ -21,6 +25,7 @@ export type FlameView = {
 	inside: boolean, -- bikes: most of the fire burns in the wheel's own plane, behind the rider
 	power: number, -- 0..1, how far it has flared up
 	burning: boolean, -- anything to see
+	paint: Paint,
 }
 
 local FlameView = {}
@@ -34,15 +39,9 @@ local LIFT = 0.12 -- studs the light of the flames is drawn in front of their ou
 local FIRST_LOOSE = FlameShape.TONGUES + FlameShape.MANTLE + 1
 local FIRST_TRAIL = FIRST_LOOSE + FlameShape.LOOSE
 
-local colors: { ColorSequence } = {}
 local tongueFades: { { NumberSequence } } = {}
 local looseFades: { { NumberSequence } } = {}
 for i, layer in FlameShape.LAYERS do
-	local keys: { ColorSequenceKeypoint } = {}
-	for _, s in layer.color do
-		table.insert(keys, ColorSequenceKeypoint.new(s[1], Color3.new(s[2], s[3], s[4])))
-	end
-	colors[i] = ColorSequence.new(keys)
 	local function fades(stops: { { number } }): { NumberSequence }
 		local out: { NumberSequence } = {}
 		for level = 1, LEVELS do
@@ -58,12 +57,52 @@ for i, layer in FlameShape.LAYERS do
 	looseFades[i] = fades(FlameShape.looseAlpha(layer))
 end
 
-local function emberColor(heat: number): Color3
-	local r, g, b = FlameShape.at(FlameShape.EMBER_COLOR, heat)
-	return Color3.new(r, g, b)
+local function sequence(stops: { { number } }): ColorSequence
+	local keys: { ColorSequenceKeypoint } = {}
+	for _, s in stops do
+		table.insert(keys, ColorSequenceKeypoint.new(s[1], Color3.new(s[2], s[3], s[4])))
+	end
+	return ColorSequence.new(keys)
 end
 
-local function newBand(holder: Part, foot: Attachment, index: number): Band
+local white: Paint
+do
+	local layers: { ColorSequence } = {}
+	for i, layer in FlameShape.LAYERS do
+		layers[i] = sequence(layer.color)
+	end
+	white = { main = layers, second = layers, embers = FlameShape.EMBER_COLOR, embers2 = FlameShape.EMBER_COLOR, mythic = false }
+end
+local paints: { [FireColors.Fire]: Paint } = {}
+
+local function paintFor(rideId: string?): Paint
+	local fire = if rideId then FireColors.get(rideId) else nil
+	if not fire then
+		return white
+	end
+	local known = paints[fire]
+	if known then
+		return known
+	end
+	local function tint(main: { number }, tip: { number }): ({ ColorSequence }, { { number } })
+		local layers, embers = FlameShape.tinted(main, tip)
+		local out: { ColorSequence } = {}
+		for i, stops in layers do
+			out[i] = sequence(stops)
+		end
+		return out, embers
+	end
+	local main, embers = tint(fire.main, fire.tip)
+	local paint: Paint = { main = main, second = main, embers = embers, embers2 = embers, mythic = false }
+	if fire.second then
+		paint.second, paint.embers2 = tint(fire.second, fire.second)
+		paint.mythic = true
+	end
+	paints[fire] = paint
+	return paint
+end
+
+local function newBand(holder: Part, foot: Attachment, index: number, colors: { ColorSequence }): Band
 	local layer = FlameShape.LAYERS[index]
 	local tip = Instance.new("Attachment")
 	tip.Parent = holder
@@ -96,27 +135,29 @@ local function newHolder(parent: Instance): Part
 	return holder
 end
 
-local function newStreak(holder: Part, small: boolean): Streak
+local function newStreak(holder: Part, small: boolean, colors: { ColorSequence }): Streak
 	local foot = Instance.new("Attachment")
 	foot.Parent = holder
 	local streak: Streak = { foot = foot, bands = {} }
 	for i, layer in FlameShape.LAYERS do
 		if not (small and layer.detail) then
-			table.insert(streak.bands, newBand(holder, foot, i))
+			table.insert(streak.bands, newBand(holder, foot, i, colors))
 		end
 	end
 	return streak
 end
 
--- Fire for wheels whose outer faces are `depth` studs in front of the ride's middle.
-function FlameView.new(parent: Instance, depth: { number }, inside: boolean): FlameView
+-- Fire for wheels whose outer faces are `depth` studs in front of the ride's middle, in the
+-- colours of the ride `rideId`.
+function FlameView.new(parent: Instance, depth: { number }, inside: boolean, rideId: string?): FlameView
+	local paint = paintFor(rideId)
 	local holder = newHolder(parent)
-	local view: FlameView = { holder = holder, wheels = {}, depth = depth, back = 0, inside = inside, power = 0, burning = false }
+	local view: FlameView = { holder = holder, wheels = {}, depth = depth, back = 0, inside = inside, power = 0, burning = false, paint = paint }
 	for _ in depth do
-		local wheel: Wheel = { licks = FlameShape.newLicks(), streaks = {}, embers = {} }
-		for n = 1, FlameShape.LICKS do
+		local wheel: Wheel = { licks = FlameShape.newLicks(nil, paint.mythic), streaks = {}, embers = {} }
+		for n, l in wheel.licks do
 			-- The trail is small and gone in a blink.
-			table.insert(wheel.streaks, newStreak(holder, n >= FIRST_TRAIL))
+			table.insert(wheel.streaks, newStreak(holder, n >= FIRST_TRAIL and n <= FlameShape.LICKS, if l.second then paint.second else paint.main))
 		end
 		for _ = 1, FlameShape.EMBERS do
 			local p = Instance.new("Part")
@@ -235,14 +276,15 @@ function FlameView.update(view: FlameView, fire: WheelFire.State, centres: { num
 			-- Most of it burns on the outside of the wheel, so the tyre is in flames, and the rest
 			-- behind it. A car's other wheels are too far away to tell.
 			local z = if l.front then face + 0.03 elseif view.inside then -face - 0.03 - LIFT else -face - 0.12
-			drawLick(wheel.streaks[i], l, i >= FIRST_LOOSE, ox, oy, z, low)
+			drawLick(wheel.streaks[i], l, i >= FIRST_LOOSE and i <= FlameShape.LICKS, ox, oy, z, low)
 		end
 		for k, p in wheel.embers do
 			local e = FlameShape.ember(fire, w, k, cx, cy, r, t)
 			local alpha = if low and k % 2 == 0 then 0 else e.alpha * view.power
 			if alpha > 0.02 then
 				p.Size = Vector3.new(math.max(0.05, e.len), math.max(0.05, e.wide), 0.05)
-				p.Color = emberColor(e.heat)
+				local red, green, blue = FlameShape.at(if k % 4 < 2 then view.paint.embers else view.paint.embers2, e.heat)
+				p.Color = Color3.new(red, green, blue)
 				p.Transparency = 1 - alpha
 				table.insert(sparks, p)
 				table.insert(places, CFrame.new(e.x, e.y, (if k % 2 == 0 then face + 0.2 else -face - 0.2) - view.back) * CFrame.Angles(0, 0, e.angle))
@@ -257,10 +299,12 @@ end
 -- A fire by itself, for win animations: a jet, an engine or a patch on the ground.
 export type Plume = { holder: Part, licks: { FlameShape.Lick }, streaks: { Streak } }
 
-function FlameView.plume(parent: Instance, tongues: number, small: boolean): Plume
+-- White, unless it is the fire of the ride `rideId`.
+function FlameView.plume(parent: Instance, tongues: number, small: boolean, rideId: string?): Plume
+	local paint = paintFor(rideId)
 	local plume: Plume = { holder = newHolder(parent), licks = FlameShape.newLicks(tongues), streaks = {} }
-	for _ = 1, tongues do
-		table.insert(plume.streaks, newStreak(plume.holder, small))
+	for n = 1, tongues do
+		table.insert(plume.streaks, newStreak(plume.holder, small, if n % 2 == 0 then paint.second else paint.main))
 	end
 	return plume
 end
