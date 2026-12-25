@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
+local FinishShow = require(ReplicatedStorage.Shared.FinishShow)
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
@@ -42,6 +43,7 @@ export type Hud = {
 	message: TextLabel,
 	subMessage: TextLabel,
 	finishStars: { TextLabel }, -- the three stars over the finish message
+	starRow: Frame, -- what holds them
 	levelStars: { [string]: TextLabel }, -- star row on each level picker button
 	popup: TextLabel,
 	messageToken: number, -- bumped on every show and hide, so an old fade can't clear a new message
@@ -314,7 +316,7 @@ function Hud.new(isTouch: boolean): Hud
 	local message = label(gui, {
 		name = "Message",
 		size = UDim2.new(0.6, 0, 0.12, 0),
-		position = UDim2.fromScale(0.5, 0.4),
+		position = UDim2.fromScale(0.5, FinishShow.MIDDLE.title),
 		anchor = Vector2.new(0.5, 0.5),
 		text = "",
 	})
@@ -330,7 +332,7 @@ function Hud.new(isTouch: boolean): Hud
 	local starRow = Instance.new("Frame")
 	starRow.Name = "FinishStars"
 	starRow.Size = UDim2.fromScale(0.24, 0.085)
-	starRow.Position = UDim2.fromScale(0.5, 0.3)
+	starRow.Position = UDim2.fromScale(0.5, FinishShow.MIDDLE.stars)
 	starRow.AnchorPoint = Vector2.new(0.5, 0.5)
 	starRow.BackgroundTransparency = 1
 	starRow.Parent = gui
@@ -417,6 +419,7 @@ function Hud.new(isTouch: boolean): Hud
 		message = message,
 		subMessage = subMessage,
 		finishStars = finishStars,
+		starRow = starRow,
 		levelStars = {},
 		popup = popup,
 		messageToken = 0,
@@ -661,7 +664,7 @@ function Hud.release(hud: Hud, counter: Counter)
 	if counter == "xp" and notice then
 		hud.heldNotice = nil
 		Hud.showNotice(hud, notice)
-		hud.notice.Position = UDim2.fromScale(0.5, 0.215) -- above the stars
+		hud.notice.Position = UDim2.fromScale(0.5, FinishShow.MIDDLE.notice) -- above the stars
 	end
 end
 
@@ -1100,11 +1103,19 @@ local function hideStars(hud: Hud)
 	end
 end
 
+-- How far down the screen the finish message and its stars are. The next message puts them
+-- back in the middle.
+function Hud.placeFinish(hud: Hud, title: number, stars: number)
+	hud.message.Position = UDim2.fromScale(0.5, title)
+	hud.starRow.Position = UDim2.fromScale(0.5, stars)
+end
+
 -- "crash" shakes the title, "win" lights it up.
 export type MessageMood = "crash" | "win"
 
 function Hud.showMessage(hud: Hud, title: string, sub: string?, mood: MessageMood?)
 	hideStars(hud)
+	Hud.placeFinish(hud, FinishShow.MIDDLE.title, FinishShow.MIDDLE.stars)
 	hud.messageToken += 1
 	local message, subMessage = hud.message, hud.subMessage
 	-- The same title again (the server confirming a crash) only updates the line under it.

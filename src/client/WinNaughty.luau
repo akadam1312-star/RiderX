@@ -543,9 +543,9 @@ function WinNaughty.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 		local size = if low then 1 else 1.5
 		local wantY, wantFar
 		if low then
-			wantY = LOW + (if t > YANK then math.min(0, ry - hold) else 0)
-			wantY = math.max(wantY, floor + LOW)
-			wantFar = 86
+			wantY = LOW * WinKit.LEVEL_ZOOM + (if t > YANK then math.min(0, ry - hold) else 0)
+			wantY = math.max(wantY, floor + LOW * WinKit.LEVEL_ZOOM)
+			wantFar = 86 * WinKit.LEVEL_ZOOM
 		elseif t < YANK then
 			-- Creep in; back off as he comes out; in on his face for the roar.
 			local creep = smooth((t - 0.2) / 1.8)

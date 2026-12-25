@@ -107,6 +107,12 @@ function Motion.home(obj: GuiObject): UDim2
 	return obj.Position
 end
 
+-- Give `obj` a new resting place and put it there.
+function Motion.setHome(obj: GuiObject, home: UDim2)
+	obj:SetAttribute("Home", home)
+	obj.Position = home
+end
+
 -- Give `obj` a new resting place and glide there.
 function Motion.moveHome(obj: GuiObject, home: UDim2)
 	if Motion.home(obj) == home then

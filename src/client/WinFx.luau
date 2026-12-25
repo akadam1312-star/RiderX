@@ -66,7 +66,7 @@ local WinFx = {}
 local R = Config.Bike.wheelRadius
 local CAMERA_DISTANCE = 80
 local CAMERA_EASE = 0.35 -- seconds to move over from the riding camera
-local GROUND_DROP = 0.34 -- on a level finish the ground sits this far below mid-screen
+local GROUND_DROP = 0.35 -- on a level finish the ground sits this far below mid-screen
 local RENDER_NAME = "PhaseFlipperWinFx"
 local WHITE = Color3.new(1, 1, 1)
 
@@ -509,7 +509,9 @@ local function breakthrough(fx: Player_, ctx: Context): Step
 		if t > 1.2 and not fx.wonAt then
 			showWon(fx)
 		end
-		fx.focus = Vector3.new(camX, ground0 + 5, 0)
+		-- Up close on a level finish: keep up with you for a moment, or you're gone at once.
+		local along = if ctx.underHud then 14 * clamp01(t / 0.6) else 0
+		fx.focus = Vector3.new(camX + along, ground0 + 5, 0)
 		fx.distance = CAMERA_DISTANCE
 	end
 end
@@ -525,11 +527,17 @@ local function fireworks(fx: Player_, ctx: Context): Step
 	local colors = fireworkColors()
 	for i = 1, 7 do
 		local x = ctx.x + rng:NextNumber(-26, 34)
+		local top = rng:NextNumber(28, 44)
+		if ctx.underHud then
+			-- Lower, and either side of the numbers.
+			x = ctx.x + 4 + (if i % 2 == 0 then 1 else -1) * rng:NextNumber(19, 30)
+			top = rng:NextNumber(16, 28)
+		end
 		local launch = 0.25 + (i - 1) * 0.32 + rng:NextNumber(-0.05, 0.05)
 		table.insert(rockets, {
 			part = neon("Rocket", Vector3.new(0.5, 1.6, 0.5), CFrame.new(x, ground, -6), WHITE, fx.folder),
 			from = Vector3.new(x, ground, -6),
-			to = Vector3.new(x + rng:NextNumber(-4, 4), ground + rng:NextNumber(28, 44), -6),
+			to = Vector3.new(x + rng:NextNumber(-4, 4), ground + top, -6),
 			at = launch,
 			color = colors[(i - 1) % #colors + 1],
 			burst = false,
@@ -566,7 +574,7 @@ local function fireworks(fx: Player_, ctx: Context): Step
 		end
 		stepSparks(sparks, t, dt)
 		fx.focus = Vector3.new(ctx.x + 4, ground + 18, 0)
-		fx.distance = 105
+		fx.distance = if ctx.underHud then 95 else 105
 	end
 end
 
@@ -628,7 +636,8 @@ local function liftoff(fx: Player_, ctx: Context): Step
 		if y > camY + 60 and not starburst then
 			starburst = true
 			BikeView.setVisible(bike, false)
-			burstAt(fx, sparks, Vector3.new(x - 4, camY + 26, -4), t, Theme.star, 30, 34)
+			local at = if ctx.underHud then Vector3.new(ctx.x + 32, ground + 31, -4) else Vector3.new(x - 4, camY + 26, -4)
+			burstAt(fx, sparks, at, t, Theme.star, 30, 34)
 		end
 		if t > 1.3 and not fx.wonAt then
 			showWon(fx)
@@ -728,11 +737,11 @@ local function headon(fx: Player_, ctx: Context): Step
 	local ground = groundAt(ctx.level, x0, ctx.y - R)
 	local SWING, GO, STOP = 0.9, 1.0, 1.55
 	local RUN = 24 -- how far you charge
-	local STAND_OFF = if ctx.underHud then 20 else 15 -- from where you stop to the camera
+	local STAND_OFF = if ctx.underHud then 16 else 15 -- from where you stop to the camera
 	local drop = math.max(0, ctx.y - R - ground) -- finished in the air: come down first
 	local lean = math.atan2(math.sin(ctx.angle), math.cos(ctx.angle))
 	-- How far below mid-screen the ride sits, as a share of the screen, and the tilt for it.
-	local low = if ctx.underHud then 0.27 else 0.1
+	local low = if ctx.underHud then 0.23 else 0.1
 	local tilt = math.atan(low * 2 * math.tan(math.rad(workspace.CurrentCamera.FieldOfView) / 2))
 
 	-- A black stage with a low sun behind you, since the level is only dressed for the
@@ -994,6 +1003,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 		focus = Vector3.new(ctx.x, ctx.y, 0),
 		distance = CAMERA_DISTANCE,
 		view = nil,
+		low = nil,
 		quick = nil,
 		undo = nil,
 		shakeUntil = 0,
@@ -1024,6 +1034,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 	Sfx.playWin(kind, fx.started)
 	local smoothFocus = fx.focus
 	local smoothDistance = fx.distance
+	local smoothLow = fx.low or GROUND_DROP
 	-- After the normal camera, so this one wins.
 	RunService:BindToRenderStep(RENDER_NAME, Enum.RenderPriority.Camera.Value + 2, function(dt: number)
 		if current ~= fx then
@@ -1035,6 +1046,7 @@ function WinFx.play(kind: Kind, ctx: Context)
 		local k = 1 - math.exp(-(fx.quick or 6) * dt)
 		smoothFocus = smoothFocus:Lerp(fx.focus, k)
 		smoothDistance += (fx.distance - smoothDistance) * k
+		smoothLow += ((fx.low or GROUND_DROP) - smoothLow) * k
 		local offset = Vector3.zero
 		local left = fx.shakeUntil - os.clock()
 		if left > 0 then
@@ -1051,12 +1063,15 @@ function WinFx.play(kind: Kind, ctx: Context)
 			target = view * CFrame.new(offset * 0.3)
 		else
 			local focus = smoothFocus + offset
+			local distance = smoothDistance
 			if ctx.underHud then
-				-- Keep the ground low on screen, clear of the numbers.
-				local viewHeight = 2 * smoothDistance * math.tan(math.rad(camera.FieldOfView) / 2)
-				focus = Vector3.new(focus.X, math.max(focus.Y, ground + GROUND_DROP * viewHeight + offset.Y), focus.Z)
+				-- Closer than in a race, and with the ground low on screen, clear of the numbers.
+				distance *= WinKit.LEVEL_ZOOM
+				local viewHeight = 2 * distance * math.tan(math.rad(camera.FieldOfView) / 2)
+				local up = (smoothFocus.Y - ground) * WinKit.LEVEL_ZOOM
+				focus = Vector3.new(focus.X, ground + math.max(up, smoothLow * viewHeight) + offset.Y, focus.Z)
 			end
-			target = CFrame.lookAt(focus + Vector3.new(0, 2, smoothDistance), focus)
+			target = CFrame.lookAt(focus + Vector3.new(0, 2, distance), focus)
 		end
 		if jolt.Z ~= 0 then
 			target *= CFrame.Angles(0, 0, jolt.Z)

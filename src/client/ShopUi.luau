@@ -373,16 +373,14 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 	end)
 end
 
--- Seasonal win animations come first while they're on sale, and leave the shop with the
--- season, except for whoever owns them.
-local function sortFxCards()
+-- Seasonal win animations leave the shop with their season, except for whoever owns them.
+local function refreshSeasonal()
 	local now = workspace:GetServerTimeNow()
 	local view = lastView
-	for i, c in fxCards do
+	for _, c in fxCards do
 		local a = c.anim
 		if a.season then
 			local sold = WinAnims.isSold(a, now)
-			c.slot.LayoutOrder = if sold then i - 100 else i
 			c.slot.Visible = sold or (view ~= nil and table.find(view.ownedFx, a.id) ~= nil)
 			c.rarity.Text = string.upper(a.rarity) .. (if sold then ` · UNTIL {Season.DATES[a.season].untilText}` else "")
 		end
@@ -640,10 +638,15 @@ function ShopUi.build(hud: Hud.Hud)
 	end
 	fxGrid:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeFxCells)
 	sizeFxCells()
-	for i, a in WinAnims.LIST do
+	-- Cheapest first, so the rare ones are further down. The seasonal ones too.
+	local byPrice = table.clone(WinAnims.LIST)
+	table.sort(byPrice, function(x: WinAnims.WinAnim, y: WinAnims.WinAnim)
+		return x.price < y.price
+	end)
+	for i, a in byPrice do
 		buildFxCard(hud, fxGrid, a, i)
 	end
-	sortFxCards()
+	refreshSeasonal()
 	tabPages.win = { hint, fxGrid }
 
 	-- GUI SKINS.
@@ -664,7 +667,7 @@ function ShopUi.build(hud: Hud.Hud)
 	shopPanel = panel
 	Hud.onPanelOpen(panel, function()
 		applyWaiting()
-		sortFxCards() -- a season may have begun or ended
+		refreshSeasonal() -- a season may have begun or ended
 		-- Cards in sight rise into place one after another.
 		scroll.CanvasPosition = Vector2.zero
 		local sorted = table.clone(cards)
@@ -782,7 +785,7 @@ local function apply(view: View)
 			WinPreviewView.setVehicle(c.rig, previewRide)
 		end
 	end
-	sortFxCards()
+	refreshSeasonal()
 	for _, c in fxCards do
 		local owned = table.find(view.ownedFx, c.anim.id) ~= nil
 		local equipped = view.equippedFx == c.anim.id
