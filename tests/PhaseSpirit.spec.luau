@@ -9,7 +9,7 @@ local Vehicles = require("../src/shared/Vehicles")
 print("PhaseSpirit")
 
 local DT = 1 / 60
-local KINDS: { PhaseSpirit.Kind } = { "shark", "dragon", "krampus" }
+local KINDS: { PhaseSpirit.Kind } = { "shark", "dragon", "krampus", "reindeer" }
 
 local function drawn(s: PhaseSpirit.State): number
 	local n = 0
@@ -61,8 +61,8 @@ local function ride(kind: PhaseSpirit.Kind, name: string, seconds: number, from:
 				if old and st.alpha > 0.2 and old[3] > 0.2 then
 					local step = math.sqrt((rx - old[1]) ^ 2 + (ry - old[2]) ^ 2)
 					local moved = math.sqrt((x - lastX) ^ 2 + (y - lastY) ^ 2)
-					-- Krampus strikes on his way out, and claws are meant to be fast.
-					local most = if kind == "krampus" and s.leave > 0 then 4.6 else 2.2
+					-- Krampus strikes on his way out and the reindeer charges, and both are meant to be fast.
+					local most = if (kind == "krampus" or kind == "reindeer") and s.leave > 0 then 4.6 else 2.2
 					assert(step < most + moved, `{kind} {name}: stroke {i} jumped {step} at {t}`)
 					assert(math.abs(st.alpha - old[3]) < 0.35, `{kind} {name}: stroke {i} flickered at {t}`)
 				end
@@ -100,7 +100,7 @@ for _, kind in KINDS do
 end
 print("  ok  smooth on flat, kinked, looping and stopped rides")
 
--- The way it leaves: the shark and Krampus ahead and down, the dragon ahead and up.
+-- The way it leaves: the others ahead and down, the dragon ahead and up.
 for _, kind in KINDS do
 	local s = PhaseSpirit.new(kind)
 	local x = 0
@@ -134,8 +134,8 @@ for _, kind in KINDS do
 end
 print("  ok  leaves, restarts and resets")
 
--- The shark and Krampus stay behind the track and the ride; only the dragon comes in front.
-for _, kind in { "shark", "krampus" } :: { PhaseSpirit.Kind } do
+-- All but the dragon stay behind the track and the ride; only the dragon comes in front.
+for _, kind in { "shark", "krampus", "reindeer" } :: { PhaseSpirit.Kind } do
 	local s = PhaseSpirit.new(kind)
 	for f = 1, 60 do
 		PhaseSpirit.step(s, f * 1.6, 1, true, DT)

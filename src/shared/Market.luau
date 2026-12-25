@@ -13,7 +13,7 @@
 -- starting price. It is in the stock under its own id, so everyone sees which it is.
 --
 -- Around Christmas (shared/Season), some hours one of the three places goes to a Christmas
--- ride instead: a legendary, or now and then the Christmas mythic. They are sold nowhere
+-- ride instead: a legendary, or now and then a mythic. They are sold nowhere
 -- else and at no other time.
 --
 -- Every other ride (except secret ones) is always on sale at its own price.
@@ -30,7 +30,7 @@ Market.MYTHIC_EVERY = 24 -- a mythic is in for one hour out of this many
 Market.MYTHIC_SLOT = 2 -- the place it takes: the middle one
 Market.CHRISTMAS = "christmas" -- the season, and Vehicle.season of its rides
 Market.CHRISTMAS_CHANCE = 0.15 -- of an hour in the season having a Christmas ride
-Market.CHRISTMAS_MYTHIC = 0.2 -- of that one being the mythic
+Market.CHRISTMAS_MYTHIC = 0.4 -- of that one being a mythic, any of them as likely
 Market.STEP = 1.1 -- how much dearer each sale makes the next one
 -- The climb stops at this many times the starting price (reached after 17 sales).
 -- Without a ceiling a busy hour would price a ride out of everyone's reach: 100 sales
@@ -144,11 +144,15 @@ function Market.christmas(window: number): (string?, number)
 	end
 	local mythics = ofRarity("Mythic", Market.CHRISTMAS)
 	if #mythics > 0 and wantsMythic(window) and not wantsMythic(window - 1) then
-		return mythics[1 + window % #mythics], place
+		return mythics[1 + math.floor(chance(window, 198491317) * #mythics) % #mythics], place
 	end
-	-- They take turns by the hour, starting one further each day.
+	-- Any of them, but when several hours in a row have one they take turns.
 	local ids = ofRarity("Legendary", Market.CHRISTMAS)
-	return ids[1 + (window + window // 24) % #ids], place
+	local first = window
+	while isIn(first - 1) do
+		first -= 1
+	end
+	return ids[1 + (math.floor(chance(first, 141650939) * #ids) + window - first) % #ids], place
 end
 
 -- Ride ids on sale in an hour, recolors under their own. Legendaries are dealt from a shuffled deck, so none comes

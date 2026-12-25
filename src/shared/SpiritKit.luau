@@ -3,10 +3,11 @@
 -- light along the path a ride has taken. shared/PhaseSpirit runs the spirits; bigger ones
 -- have a file of their own.
 
-export type Kind = "shark" | "dragon" | "krampus"
+export type Kind = "shark" | "dragon" | "krampus" | "reindeer"
 -- line = the body's outline, bone = a brighter one (horns, claws and skull), fine = quieter details, fill = the body inside, accent = the ride's own bright colour,
--- halo = the glow round the body; mist and mote = the wisps and specks that come off it
-export type Tint = "line" | "bone" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote"
+-- halo = the glow round the body; mist and mote = the wisps and specks that come off it;
+-- ember = red light, whatever the ride's colours
+export type Tint = "line" | "bone" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote" | "ember"
 
 export type Stroke = {
 	x: number,

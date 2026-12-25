@@ -54,11 +54,11 @@ Recolors.BY_RIDE = {
 	regent = { key = "rose", name = "Rose Regent", body = { 225, 95, 130 }, accent = { 255, 220, 165 }, rims = { 235, 175, 125 } },
 	moonliner = { key = "sunliner", name = "Sunliner", body = { 235, 110, 25 }, accent = { 255, 220, 110 }, rims = { 235, 180, 70 } },
 	grimsleigh = { key = "midnight", name = "Midnight Sleigh", body = { 34, 32, 62 }, accent = { 255, 70, 60 }, rims = { 235, 70, 60 } },
-	bonehoof = { key = "ashen", name = "Ashen Bonehoof", body = { 34, 25, 24 }, accent = { 255, 120, 40 }, rims = { 235, 110, 40 } },
 	gingerdread = { key = "burnt", name = "Burnt Gingerdread", body = { 44, 30, 30 }, accent = { 255, 95, 130 }, rims = { 235, 85, 120 } },
 	-- Mythic
 	dreadwake = { key = "albino", name = "Albino Dreadwake", body = { 212, 216, 226 }, accent = { 255, 25, 60 }, rims = { 235, 45, 70 } },
 	jadewyrm = { key = "obsidian", name = "Obsidian Wyrm", body = { 34, 29, 46 }, accent = { 190, 80, 255 }, rims = { 165, 75, 240 } },
+	rothoof = { key = "frozen", name = "Frozen Rothoof", body = { 118, 150, 178 }, accent = { 90, 225, 255 }, rims = { 85, 200, 235 } },
 	krampus = { key = "frostbite", name = "Frostbite Krampus", body = { 186, 206, 226 }, accent = { 40, 170, 255 }, rims = { 50, 160, 240 } },
 } :: { [string]: Recolor }
 

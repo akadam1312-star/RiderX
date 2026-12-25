@@ -148,10 +148,10 @@ do
 		if v.season then
 			local n = (times[v.id] or 0) / hit
 			assert(v.noBox and Market.isTraded(v) and not Market.isAlwaysSold(v), `{v.id} is only sold at Christmas`)
-			assert(if v.rarity == "Mythic" then math.abs(n - Market.CHRISTMAS_MYTHIC) < 0.05 else n > 0.2, `{v.id} is {n} of them`)
+			assert(if v.rarity == "Mythic" then math.abs(n - Market.CHRISTMAS_MYTHIC / 2) < 0.05 else n > 0.25, `{v.id} is {n} of them`)
 		end
 	end
-	ok("the mythic is the rare one, the others take turns", true)
+	ok("each of the two mythics is rarer than a legendary, the others take turns", true)
 end
 ok("a window is an hour", Market.window(3599) == 0 and Market.window(3600) == 1 and Market.secondsLeft(3590) == 10)
 
