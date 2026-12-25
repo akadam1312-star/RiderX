@@ -29,6 +29,7 @@ local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LeaderboardUi = require("./LeaderboardUi")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local MenuSlope = require(ReplicatedStorage.Shared.MenuSlope)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local LevelView = require("./LevelView")
@@ -84,7 +85,7 @@ local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
-local lastLevelId = levelId -- the level behind the main menu (never infinite or a daily level)
+local lastLevelId = levelId -- the last level you were on (never infinite or a daily level)
 local dailyTier: DailyLevels.Tier? = nil -- set while on a daily level
 local menuState: Types.BikeState? = nil -- the parked bike behind the main menu
 local startState: Types.BikeState? = nil -- the parked bike during a race countdown
@@ -273,7 +274,8 @@ local function playTarget(): (string, string)
 	return lastLevelId, last.def.name
 end
 
--- Drop whatever is going on and show the main menu over the start of the last level.
+-- Drop whatever is going on and show the main menu over a plain slope. The last level
+-- stays picked, but every way out of the menu loads its level again.
 local function openMenu()
 	RaceUi.leave()
 	Remotes.RequestStart:FireServer("") -- ends the run on the server too, so it counts right away
@@ -282,6 +284,7 @@ local function openMenu()
 	LeaderboardUi.focus(rode) -- the leaderboard opens on what you just rode
 	Hud.hideMessage(hud)
 	CameraController.snap()
+	showLevel(MenuSlope)
 	menuState = BikeSim.newState(level)
 	local _, playName = playTarget()
 	MenuUi.open(playName)
