@@ -16,6 +16,7 @@ export type Input = {
 	three: number,
 	xp: number,
 	shards: number, -- new shards, picked up and from stars
+	raised: boolean?, -- up at the top, with a win animation playing below
 }
 
 -- A moment something happens (a sound, sparks, a counter going up). `n` is which star,
@@ -49,9 +50,26 @@ local FinishShow = {}
 
 FinishShow.MAX_FLYING = 10
 
+-- Heights on screen of everything on a level finish.
+export type Layout = {
+	stars: number,
+	title: number, -- the finish time
+	points: number,
+	hint: number,
+	rank: number, -- daily levels: your place on the leaderboard
+	notice: number, -- a level up
+}
+FinishShow.MIDDLE = { stars = 0.3, title = 0.4, points = 0.54, hint = 0.635, rank = 0.165, notice = 0.215 } :: Layout
+-- Closer together under the score, so a win animation gets the rest of the screen.
+FinishShow.RAISED = { stars = 0.125, title = 0.215, points = 0.325, hint = 0.405, rank = 0.905, notice = 0.49 } :: Layout
+
+function FinishShow.layout(raised: boolean?): Layout
+	return if raised then FinishShow.RAISED else FinishShow.MIDDLE
+end
+
 -- Where things rest.
-FinishShow.POINTS = { x = 0.5, y = 0.54 }
-FinishShow.TIME = { x = 0.755, y = 0.575 }
+FinishShow.POINTS = { x = 0.5, y = FinishShow.MIDDLE.points }
+local TIME_X, TIME_BELOW = 0.755, 0.035 -- the time bonus: beside the points, a bit lower
 FinishShow.XP = { x = 0.08, y = 0.925 } -- the player level, bottom left
 FinishShow.SHARDS = { x = 0.06, y = 0.89 } -- the shard counter, bottom left
 
@@ -101,6 +119,7 @@ function FinishShow.plan(raw: Input): Plan
 		three = raw.three,
 		xp = whole(raw.xp),
 		shards = whole(raw.shards),
+		raised = raw.raised,
 	}
 	local total = input.score + input.timeBonus
 	local beats: { Beat } = {}
@@ -140,8 +159,8 @@ function FinishShow.plan(raw: Input): Plan
 
 	local settled = math.max(starAt, (mergeAt or landed) + countSeconds)
 	beat(settled + 0.1, "hint", 0)
-	local home = FinishShow.POINTS
-	local payout, last = FinishShow.payout(input.xp, input.shards, settled + 0.15, home.x - 0.16, home.y, beat)
+	local payout, last =
+		FinishShow.payout(input.xp, input.shards, settled + 0.15, FinishShow.POINTS.x - 0.16, FinishShow.layout(input.raised).points, beat)
 	table.sort(beats, function(a: Beat, b: Beat)
 		return a.at < b.at
 	end)
@@ -180,7 +199,7 @@ function FinishShow.points(plan: Plan, t: number): Pose?
 	if p <= 0 then
 		return nil
 	end
-	local home = FinishShow.POINTS
+	local home = { x = FinishShow.POINTS.x, y = FinishShow.layout(plan.input.raised).points }
 	if p < 1 then
 		local e = p * p
 		return {
@@ -210,7 +229,8 @@ function FinishShow.time(plan: Plan, t: number): Pose?
 	if not hit or t <= TIME_IN or t >= hit then
 		return nil
 	end
-	local rest = FinishShow.TIME
+	local pointsY = FinishShow.layout(plan.input.raised).points
+	local rest = { x = TIME_X, y = pointsY + TIME_BELOW }
 	local p = (t - TIME_IN) / TIME_FLY
 	if p < 1 then
 		local e = 1 - (1 - p) ^ 3
@@ -228,7 +248,7 @@ function FinishShow.time(plan: Plan, t: number): Pose?
 	local e = q * q
 	return {
 		x = mix(rest.x, FinishShow.POINTS.x + 0.06, e) + 0.018 * wind,
-		y = mix(rest.y, FinishShow.POINTS.y, e) + 0.012 * wind,
+		y = mix(rest.y, pointsY, e) + 0.012 * wind,
 		rotation = mix(-12, 0, e) - 4 * wind,
 		scale = mix(1, 0.7, e),
 		alpha = 1 - 0.5 * e,

@@ -34,6 +34,10 @@ local function inkOf(c: Color3): Color3
 	return Color3.new(v, v, v)
 end
 
+-- On a level finish the camera is this much nearer than the animations ask for: they are
+-- laid out small, for the part of the screen below the numbers.
+local LEVEL_ZOOM = 0.55
+
 export type Step = (t: number, dt: number) -> ()
 
 export type Show = {
@@ -46,6 +50,7 @@ export type Show = {
 	focus: Vector3,
 	distance: number,
 	view: CFrame?, -- set by an animation that places the camera itself
+	low: number?, -- on a level finish: how far below mid-screen the ground sits, as a share of the screen (GROUND_DROP if not set)
 	quick: number?, -- how fast the camera follows focus and distance (6 if not set)
 	undo: (() -> ())?, -- gives back what an animation changed outside its folder
 	shakeUntil: number,
@@ -378,6 +383,7 @@ local function newFireball(fx: Show, at: Vector3, size: number, count: number): 
 end
 
 return {
+	LEVEL_ZOOM = LEVEL_ZOOM,
 	inkOf = inkOf,
 	newFireball = newFireball,
 	newVeil = newVeil,

@@ -380,16 +380,20 @@ function WinDragon.play(fx: WinKit.Show, ctx: WinKit.Context): WinKit.Step
 
 		-- Lean in to the eyes, jump back as it bursts out, lag along behind its flight, close in
 		-- on its head while the power builds, then back from the blast.
+		if low then
+			-- Up a bit while the eyes are open under the road, and over to where the fire goes.
+			fx.low = if t < RISE then 0.3 else nil
+		end
 		if t < RISE then
 			local stare = Ink.smooth((t - WAKE + 0.1) / 0.5)
 			local creep = clamp01((t - GLARE) / (HUSH - GLARE))
-			fx.focus = Vector3.new(ctx.x + (12 + (if low then 0 else 14 + 4 * creep) * stare) * k, ground + (if low then LOW else 10 - 11 * stare), 0)
+			fx.focus = Vector3.new(ctx.x + (12 + (if low then 0 else 14 + 4 * creep) * stare) * k, ground + (if low then 10 else 10 - 11 * stare), 0)
 			fx.distance = if low then 86 else 84 - 22 * stare - 8 * creep
 		else
 			local close = if low then 0 else charge ^ 0.7 * (1 - Ink.smooth(d / 0.35))
 			local hx, hy = DragonRide.body(path, head, 12 * k, 0, t, 0)
 			local follow = if low then 0 else 0.2 * (1 - rest)
-			fx.focus = Vector3.new(ctx.x + (12 + 5 * rest) * k + 20 * close + (hx - 12) * follow, ground + (if low then LOW else 18 + 9 * rest - 2 * close + (hy - 18) * follow), 0)
+			fx.focus = Vector3.new(ctx.x + (12 + (if low then 14 else 5) * rest) * k + 20 * close + (hx - 12) * follow, ground + (if low then LOW else 18 + 9 * rest - 2 * close + (hy - 18) * follow), 0)
 			fx.distance = if low then 86 else 104 + 8 * rest - 34 * close
 		end
 	end

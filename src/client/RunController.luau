@@ -589,6 +589,10 @@ local function onRunResult(id: unknown, r: unknown)
 		end
 		local mood: Hud.MessageMood? = if res.isBest then "win" else nil
 		if fullShow then
+			-- Your win animation plays below the numbers, which move up for it. With none
+			-- equipped the finish stays as it is.
+			local win = equippedWin()
+			local showWin = win ~= "basic" and not GuiService.ReducedMotionEnabled
 			Hud.showMessage(hud, title, "", mood)
 			FinishUi.play({
 				score = res.score,
@@ -598,11 +602,9 @@ local function onRunResult(id: unknown, r: unknown)
 				three = th.three,
 				xp = xpGained,
 				shards = shardsGained,
+				raised = showWin,
 			}, hint, res.standing)
-			-- Your win animation plays behind the numbers. With none equipped the finish
-			-- stays as it is.
-			local win = equippedWin()
-			if win ~= "basic" and not GuiService.ReducedMotionEnabled then
+			if showWin then
 				playWin(win, true)
 			end
 		else

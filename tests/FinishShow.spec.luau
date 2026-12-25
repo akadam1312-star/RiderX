@@ -99,3 +99,20 @@ for id, th in Stars.LEVELS do
 	end
 	assert(stars == 2 and rate.stars == 2, `{id}: two stars at its threshold`)
 end
+
+-- With a win animation the same sequence plays further up, in the same order on screen and
+-- clear of the part below.
+do
+	local input = { score = 20, timeBonus = 10, stars = 2, two = 11, three = 40, xp = 50, shards = 5 }
+	local high = table.clone(input) :: FinishShow.Input
+	high.raised = true
+	local a, b = FinishShow.plan(input), FinishShow.plan(high)
+	assert(#a.beats == #b.beats and a.length == b.length, "same timing")
+	local rest = FinishShow.points(b, b.length) :: FinishShow.Pose
+	assert(math.abs(rest.y - FinishShow.RAISED.points) < 1e-6, "points rest at the top")
+	assert(b.payout.fromY == FinishShow.RAISED.points, "XP and shards come out of the points")
+	for _, l in { FinishShow.MIDDLE, FinishShow.RAISED } do
+		assert(l.stars < l.title and l.title < l.points and l.points < l.hint, "in order")
+	end
+	assert(FinishShow.RAISED.hint < 0.45 and FinishShow.RAISED.rank > 0.85, "the middle is free")
+end

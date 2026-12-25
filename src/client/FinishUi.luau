@@ -32,6 +32,7 @@ type Parts = {
 local parts: Parts? = nil
 local connection: RBXScriptConnection? = nil
 local standing: Types.Standing? = nil
+local layout = FinishShow.MIDDLE
 
 function FinishUi.build(hud: Hud.Hud)
 	local holder = Instance.new("Frame")
@@ -42,14 +43,13 @@ function FinishUi.build(hud: Hud.Hud)
 	holder.Parent = hud.gui
 	local hint = Payout.text(holder, "Hint", 0.6, 0.036, 1)
 	hint.FontFace = Look.BODY
-	hint.Position = UDim2.fromScale(0.5, 0.635)
 	parts = {
 		hud = hud,
 		time = Payout.text(holder, "Time", 0.3, 0.07, 1),
 		points = Payout.text(holder, "Points", 0.42, 0.095, 2),
 		hint = hint,
 		payout = Payout.build(hud, holder),
-		rank = RankUi.build(holder, UDim2.fromScale(0.52, 0.135), UDim2.fromScale(0.5, 0.165), 4),
+		rank = RankUi.build(holder, UDim2.fromScale(0.52, 0.135), UDim2.fromScale(0.5, FinishShow.MIDDLE.rank), 4),
 	}
 end
 
@@ -91,6 +91,10 @@ local function onBeat(p: Parts, beat: FinishShow.Beat)
 		end
 	elseif beat.kind == "xp" or beat.kind == "shard" then
 		Payout.land(p.payout, beat.kind, beat.n)
+		if beat.kind == "xp" then
+			-- A level up shows as the XP lands; keep it clear of the rest.
+			hud.notice.Position = UDim2.fromScale(0.5, layout.notice)
+		end
 	elseif beat.kind == "hint" then
 		if standing then
 			RankUi.show(p.rank, standing)
@@ -125,6 +129,10 @@ function FinishUi.play(input: FinishShow.Input, hint: string, place: Types.Stand
 	hideFlying(p)
 	RankUi.hide(p.rank)
 	standing = place
+	layout = FinishShow.layout(input.raised)
+	Hud.placeFinish(p.hud, layout.title, layout.stars)
+	Motion.setHome(p.hint, UDim2.fromScale(0.5, layout.hint))
+	Motion.setHome(p.rank.frame, UDim2.fromScale(0.5, layout.rank))
 	local plan = FinishShow.plan(input)
 	p.hint.Text = hint
 	p.hint.TextTransparency = 1
