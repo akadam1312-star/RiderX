@@ -3,18 +3,21 @@
 -- plain blocks while that isn't ready and for ghosts.
 -- Also owns the bike's effects: subtle cyan flip outlines, a white outline burst on a
 -- perfect landing, flames round the wheels at 3+ flips in a chain (the wheels
--- themselves keep their dim glow), phase shimmer (mythics turn into a
--- spirit instead, shared/PhaseSpirit) and the crash break-apart.
+-- themselves keep their dim glow), phase shimmer (legendaries add an effect of their own,
+-- shared/LegendPhase; mythics turn into a spirit instead, shared/PhaseSpirit), the light
+-- trail legendaries and mythics leave after a perfect landing, and the crash break-apart.
 -- Used for both the player and the ghost.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local FireColors = require(ReplicatedStorage.Shared.FireColors)
 local FlameView = require("./FlameView")
 local Graphics = require("./Graphics")
 local Theme = require("./Theme")
 local HeadWobble = require(ReplicatedStorage.Shared.HeadWobble)
 local Impact = require(ReplicatedStorage.Shared.Impact)
+local LegendPhase = require(ReplicatedStorage.Shared.LegendPhase)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local PhaseSpirit = require(ReplicatedStorage.Shared.PhaseSpirit)
 local RideModels = require("./RideModels")
@@ -110,7 +113,13 @@ export type BikeView = {
 	spiritShown: boolean,
 	veil: number, -- 0..1: how far a mythic's body has faded into its spirit
 	glowing: { [number]: boolean }, -- the parts that stay lit when it does
-	wake: Wake.Wake?, -- light streaming off it while phasing (not mythics), made on the first phase
+	wake: Wake.Wake?, -- light streaming off it while phasing (not mythics), made when first lit
+	own: Color3?, -- legendaries and mythics: the two colours of their fire, for their effects
+	ownTip: Color3?,
+	trailLeft: number, -- seconds more it leaves a light trail after a perfect landing
+	legend: LegendPhase.State?, -- legendaries: their small phase effect
+	legendParts: { BasePart },
+	legendShown: boolean,
 	back: number, -- how far behind the track's middle it is drawn: race rivals pass behind you
 	turn: number, -- turned about the upright, radians: 0 = riding right (the Snow Globe win animation)
 	outlineZ: number, -- flip outlines float just in front of the ride
@@ -133,6 +142,9 @@ local ECHO_COUNT = 4 -- phase afterimages alive at once
 local ECHO_EVERY = 0.06 -- seconds between afterimages
 local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
 local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
+local TRAIL_TIME = 0.45 -- seconds of light trail after a perfect landing...
+local TRAIL_PER_FLIP = 0.2 -- ...and more for each flip
+local TRAIL_FLIPS = 4
 -- A mythic's body fades into the dark while its eyes, gills or horns stay lit, with a soft
 -- band of light running back along it: smooth, where other rides flicker.
 local VEIL = 0.72 -- how see-through the body gets
@@ -555,6 +567,12 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		veil = 0,
 		glowing = {},
 		wake = nil,
+		own = nil,
+		ownTip = nil,
+		trailLeft = 0,
+		legend = nil,
+		legendParts = {},
+		legendShown = false,
 		back = 0,
 		turn = 0,
 		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
@@ -610,6 +628,17 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		end
 		view.spirit = PhaseSpirit.new(spec.spirit, look.solid, look.density)
 		view.aura = SpiritAura.new(spec.spirit == "krampus")
+	end
+
+	local fire = if isGhost then nil else FireColors.get(spec.id)
+	if fire then
+		local main = rgb(fire.main)
+		view.own, view.ownTip = main, rgb(fire.tip)
+		local style = LegendPhase.styleOf(spec.id)
+		if style then
+			view.legend = LegendPhase.new(style, view.outlineZ)
+			view.spiritColors = { accent = main, fine = rgb(fire.tip), bone = main:Lerp(WHITE, 0.75) }
+		end
 	end
 
 	-- A wheel of radius r sits at y = r - R so it still meets the ground.
@@ -684,7 +713,7 @@ function BikeView.steadyGlow(view: BikeView, flash: number)
 	end
 end
 
--- Draw a spirit's or its aura's strokes on `parts`, which are made the first time.
+-- Draw the strokes of a spirit, its aura or a legendary's phase effect on `parts`, which are made the first time.
 local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, parts: { BasePart })
 	if #parts == 0 then
 		for _, st in strokes do
@@ -797,6 +826,37 @@ local function hideSpirit(view: BikeView)
 	hideStrokes(view.auraParts)
 end
 
+local function updateLegend(view: BikeView, legend: LegendPhase.State, x: number, y: number, angle: number, phasing: boolean, dt: number)
+	LegendPhase.step(legend, x, y, angle, phasing and view.scale == 1, dt)
+	if legend.shown then
+		drawStrokes(view, legend.strokes, view.legendParts)
+	elseif view.legendShown then
+		hideStrokes(view.legendParts)
+	end
+	view.legendShown = legend.shown
+end
+
+local function hideLegend(view: BikeView)
+	view.trailLeft = 0
+	if view.legend then
+		LegendPhase.reset(view.legend)
+	end
+	view.legendShown = false
+	hideStrokes(view.legendParts)
+end
+
+-- Light streaming off the ride: while phasing, and for a moment after a perfect landing.
+local function updateWake(view: BikeView, pivot: CFrame, phasing: boolean, jumped: boolean, dt: number)
+	local lit = phasing or view.trailLeft > 0
+	view.trailLeft = math.max(0, view.trailLeft - dt)
+	if lit and not view.wake then
+		view.wake = Wake.new(view.model, view.wheelAxles, view.wheelRadii)
+	end
+	if view.wake then
+		Wake.update(view.wake, pivot, view.scale, lit, jumped, view.own, view.ownTip)
+	end
+end
+
 local function setPhasing(view: BikeView, phasing: boolean)
 	if view.isGhost then
 		return
@@ -889,13 +949,21 @@ function BikeView.popOutline(view: BikeView, chainCount: number)
 end
 
 -- Perfect landing: a white outline of the whole bike that swells out and fades. Bigger
--- jumps swell further, and from a double up a cyan one chases it.
+-- jumps swell further, and from a double up a cyan one chases it. A legendary's or a
+-- mythic's is in its own colour and there from the first flip.
 function BikeView.popPerfect(view: BikeView, flips: number?)
 	local extra = math.clamp((flips or 1) - 1, 0, 3)
 	local now = os.clock()
 	addShell(view, view.white, now, 1.9 + 0.35 * extra, 0.55, 0.1)
-	if extra > 0 then
-		addShell(view, World.colors.outline, now + 0.08, 1.6 + 0.3 * extra, 0.55, 0.2)
+	if extra > 0 or view.own then
+		addShell(view, view.own or World.colors.outline, now + 0.08, 1.6 + 0.3 * extra, 0.55, 0.2)
+	end
+end
+
+-- Perfect landing in a run: legendaries and mythics leave a light trail for a moment.
+function BikeView.lightTrail(view: BikeView, flips: number)
+	if view.own then
+		view.trailLeft = TRAIL_TIME + TRAIL_PER_FLIP * math.min(flips, TRAIL_FLIPS)
 	end
 end
 
@@ -989,7 +1057,7 @@ local function updateEchoes(view: BikeView, phasing: boolean)
 		echo.anchor = view.pivot
 		local width = OUTLINE_WIDTH * math.sqrt(view.scale)
 		for j, p in echo.parts do
-			p.Color = World.colors.outline -- the skin may have changed since they were made
+			p.Color = view.own or World.colors.outline -- the skin may have changed since they were made
 			local e = (view.outlineEdges :: { Edge })[j]
 			local o = e.cf
 			-- Sit just behind the ride so the real one always reads on top.
@@ -1046,6 +1114,7 @@ function BikeView.explode(view: BikeView)
 	putOut(view)
 	hideEchoes(view)
 	hideSpirit(view)
+	hideLegend(view)
 	if view.wake then
 		Wake.clear(view.wake)
 	end
@@ -1068,6 +1137,7 @@ function BikeView.reset(view: BikeView)
 	table.clear(view.shells)
 	hideEchoes(view)
 	hideSpirit(view)
+	hideLegend(view)
 	putOut(view)
 	if view.wake then
 		Wake.clear(view.wake)
@@ -1187,27 +1257,32 @@ function BikeView.update(
 	workspace:BulkMoveTo(view.parts, world, Enum.BulkMoveMode.FireCFrameChanged)
 
 	updateFire(view, pivot, chain >= Config.Score.flameChain, dt)
+	local jumped = math.abs(dx) > 50
 	local spirit = view.spirit
 	if spirit then
 		updateSpirit(view, spirit, x, y, phasing, dt)
+		updateWake(view, pivot, false, jumped, dt)
 	else
 		setPhasing(view, phasing)
 		if not view.isGhost then
 			updateEchoes(view, phasing and not Graphics.isLow())
-			if phasing and not view.wake then
-				view.wake = Wake.new(view.model, view.wheelAxles, view.wheelRadii)
-			end
-			if view.wake then
-				Wake.update(view.wake, pivot, view.scale, phasing, math.abs(dx) > 50)
+			updateWake(view, pivot, phasing, jumped, dt)
+			if view.legend then
+				updateLegend(view, view.legend, x, y, angle, phasing, dt)
 			end
 		end
 	end
 	updateShells(view)
 end
 
--- The colour a mythic's phase kicks in with; nil for other rides.
+-- The colour a legendary's or a mythic's phase kicks in with; nil for other rides.
 function BikeView.phaseColor(view: BikeView): Color3?
-	return if view.spirit then view.spiritColors.accent else nil
+	return if view.spirit then view.spiritColors.accent else view.own
+end
+
+-- The colours a legendary's or a mythic's perfect landing bursts in; nil for other rides.
+function BikeView.burstColors(view: BikeView): (Color3?, Color3?)
+	return view.own, view.ownTip
 end
 
 -- Draw the ride `s` times its size (cosmetic only).
