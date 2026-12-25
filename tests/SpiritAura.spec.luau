@@ -19,7 +19,7 @@ local function lit(a: SpiritAura.State): number
 	return n
 end
 
-for _, kind in { "shark", "dragon" } :: { PhaseSpirit.Kind } do
+for _, kind in { "shark", "dragon", "krampus" } :: { PhaseSpirit.Kind } do
 	local s, a = PhaseSpirit.new(kind), SpiritAura.new()
 	local count = #a.strokes
 	assert(#s.strokes + count < 560, `{kind}: {#s.strokes + count} strokes is too many for a phone`)

@@ -2,6 +2,7 @@
 -- The shop's LEGENDARY tab. The three rides on sale this hour stand up front on
 -- big cards, each with its price, how many were sold and what the next one will cost.
 -- Once a day a mythic takes one of the three places, in red.
+-- Around Christmas a Christmas ride may take one; those have a card only while they're in.
 -- Any of the three can be in as a recolor for the hour: its card shows that instead.
 -- The rest wait in a row underneath; ones you own can be ridden from either place.
 -- The rules are in shared/Market. The server decides on buying; this only asks, and sends
@@ -15,6 +16,7 @@ local Look = require("./Look")
 local Market = require(ReplicatedStorage.Shared.Market)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local Season = require(ReplicatedStorage.Shared.Season)
 local ShardsUi = require("./ShardsUi")
 local Theme = require("./Theme")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
@@ -56,6 +58,9 @@ local PITCH = "3 LEGENDARIES EVERY HOUR. EACH ONE SOLD MAKES THE NEXT 10% DEARER
 local MYTHIC_PITCH = "A MYTHIC IS IN, FOR THIS HOUR ONLY!"
 local RECOLOR_PITCH = "A RECOLORED LEGENDARY IS IN, FOR THIS HOUR ONLY!"
 local MYTHIC_RECOLOR_PITCH = "A MYTHIC RECOLOR IS IN, FOR THIS HOUR ONLY!"
+local CHRISTMAS_PITCH = "A CHRISTMAS NIGHTMARE IS IN, FOR THIS HOUR ONLY!"
+local CHRISTMAS_TEASE = "CHRISTMAS NIGHTMARES TURN UP HERE UNTIL " .. Season.DATES[Market.CHRISTMAS].untilText
+local FROST = Color3.fromRGB(190, 235, 255) -- anything about Christmas
 local RISE = Color3.fromRGB(255, 120, 90) -- the price went up
 local SUB_TEXT = Color3.fromRGB(225, 205, 165)
 local DIM_TEXT = Color3.fromRGB(150, 140, 120)
@@ -67,6 +72,7 @@ local PREVIEW_FOV = 7.5 -- closer in than the RIDES tab: these windows are wider
 local cards: { Card } = {}
 local timer: TextLabel? = nil
 local pitch: TextLabel? = nil
+local tease: TextLabel? = nil -- shown while Christmas rides can turn up
 local state: Market.State = { window = -1, sold = {} }
 local lastView: View? = nil
 local shownWindow = -1
@@ -85,6 +91,14 @@ local function colorOf(v: Vehicles.Vehicle): Color3
 	return if isMythic(v) then RED else GOLD
 end
 
+-- The flag on a card: that it's a recolor, or a Christmas ride.
+local function paintTag(c: Card)
+	local v = c.vehicle
+	local words = c.tag:FindFirstChild("Text") :: TextLabel
+	words.Text = if v.recolorOf then "RECOLOR" else "CHRISTMAS"
+	Look.paintRecolorTag(c.tag, if v.recolorOf then colorOf(v) else FROST, Color3.fromRGB(v.accent[1], v.accent[2], v.accent[3]))
+end
+
 -- Have a card show `v`, its own ride or that one's recolor.
 local function show(c: Card, v: Vehicles.Vehicle)
 	if c.vehicle == v then
@@ -97,9 +111,7 @@ local function show(c: Card, v: Vehicles.Vehicle)
 		c.view = nil
 	end
 	c.light.BackgroundColor3 = colorOf(v)
-	if v.recolorOf then
-		Look.paintRecolorTag(c.tag, colorOf(v), Color3.fromRGB(v.accent[1], v.accent[2], v.accent[3]))
-	end
+	paintTag(c)
 end
 
 local function currentWindow(): number
@@ -203,6 +215,7 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 		hovered = false,
 		shownSold = 0,
 	}
+	paintTag(card)
 	table.insert(cards, card)
 	f.MouseEnter:Connect(function()
 		card.hovered = true
@@ -221,35 +234,54 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	end)
 end
 
+-- The place a ride has in the stock, in its own paint or its recolor.
+local function inStock(rideId: string, stock: { string }): number?
+	for i, id in stock do
+		if Vehicles.baseId(id) == rideId then
+			return i
+		end
+	end
+	return nil
+end
+
 -- Put this hour's three up front and the others in the row below.
 local function arrange()
 	local stock = Market.stock(shownWindow)
 	local label = pitch
 	if label then
+		local christmas = Market.christmas(shownWindow) ~= nil
 		local mythic = Market.mythic(shownWindow) ~= nil
-		label.Text = if mythic then MYTHIC_PITCH else PITCH
-		label.TextColor3 = if mythic then RED else SUB_TEXT
+		label.Text = if christmas then CHRISTMAS_PITCH elseif mythic then MYTHIC_PITCH else PITCH
+		label.TextColor3 = if christmas then FROST elseif mythic then RED else SUB_TEXT
 		for _, id in stock do
 			local v = Vehicles.get(id)
-			if v and v.recolorOf and (isMythic(v) or not mythic) then
+			if v and v.recolorOf and not christmas and (isMythic(v) or not mythic) then
 				label.Text = if mythic then MYTHIC_RECOLOR_PITCH else RECOLOR_PITCH
 				label.TextColor3 = colorOf(v):Lerp(Theme.text, 0.35)
 			end
 		end
 	end
-	local waiting = #cards - #stock
+	local hint = tease
+	if hint then
+		hint.Visible = Season.isOn(Market.CHRISTMAS, shownWindow * Market.ROTATE_SECONDS)
+	end
+	local waiting = -#stock
+	for _, c in cards do
+		if not c.base.season or inStock(c.base.id, stock) then
+			waiting += 1
+		end
+	end
 	local at = 0
 	for _, c in cards do
-		local place: number? = nil
-		local shown = c.base
-		for i, id in stock do
-			if Vehicles.baseId(id) == c.base.id then
-				place = i
-				shown = Vehicles.get(id) or shown
-			end
-		end
+		local place = inStock(c.base.id, stock)
+		local shown = if place then Vehicles.get(stock[place]) or c.base else c.base
 		show(c, shown)
-		c.tag.Visible = shown.recolorOf ~= nil
+		c.tag.Visible = shown.recolorOf ~= nil or shown.season ~= nil
+		c.slot.Visible = place ~= nil or not c.base.season
+		if not c.slot.Visible then
+			c.big = false
+			continue
+		end
 		c.big = place ~= nil
 		c.shownSold = soldOf(c.vehicle.id)
 		if place then
@@ -355,6 +387,9 @@ function LegendaryUi.build(hud: Hud.Hud, panel: Frame): Frame
 	left.TextXAlignment = Enum.TextXAlignment.Right
 	timer = left
 	Look.quiet(p, "Waiting", "BACK ANOTHER HOUR", UDim2.fromScale(0.4, 0.04), UDim2.fromScale(0, 0.73), DIM_TEXT)
+	local hint = Look.quiet(p, "Christmas", CHRISTMAS_TEASE, UDim2.fromScale(0.58, 0.04), UDim2.fromScale(0.42, 0.73), FROST)
+	hint.TextXAlignment = Enum.TextXAlignment.Right
+	tease = hint
 
 	for _, v in Vehicles.LIST do
 		if Market.isTraded(v) then
@@ -387,7 +422,7 @@ function LegendaryUi.cascade()
 	local list: { GuiObject } = {}
 	for _, big in { true, false } do
 		for _, c in cards do
-			if c.big == big then
+			if c.big == big and c.slot.Visible then
 				table.insert(list, c.frame)
 			end
 		end
@@ -399,7 +434,7 @@ end
 local function fillPreviews()
 	for _, big in { true, false } do
 		for _, c in cards do
-			if c.big == big and not c.view then
+			if c.big == big and c.slot.Visible and not c.view then
 				local view = BikeView.new(false, c.vehicle.id, c.world)
 				BikeView.placeStatic(view, CFrame.new())
 				c.view = view

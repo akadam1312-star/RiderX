@@ -12,9 +12,14 @@
 -- Now and then a ride comes in as its recolor (shared/Recolors) for the hour, at the same
 -- starting price. It is in the stock under its own id, so everyone sees which it is.
 --
+-- Around Christmas (shared/Season), some hours one of the three places goes to a Christmas
+-- ride instead: a legendary, or now and then the Christmas mythic. They are sold nowhere
+-- else and at no other time.
+--
 -- Every other ride (except secret ones) is always on sale at its own price.
 
 local Recolors = require("./Recolors")
+local Season = require("./Season")
 local Vehicles = require("./Vehicles")
 
 local Market = {}
@@ -23,6 +28,9 @@ Market.ROTATE_SECONDS = 3600
 Market.SLOTS = 3
 Market.MYTHIC_EVERY = 24 -- a mythic is in for one hour out of this many
 Market.MYTHIC_SLOT = 2 -- the place it takes: the middle one
+Market.CHRISTMAS = "christmas" -- the season, and Vehicle.season of its rides
+Market.CHRISTMAS_CHANCE = 0.15 -- of an hour in the season having a Christmas ride
+Market.CHRISTMAS_MYTHIC = 0.2 -- of that one being the mythic
 Market.STEP = 1.1 -- how much dearer each sale makes the next one
 -- The climb stops at this many times the starting price (reached after 17 sales).
 -- Without a ceiling a busy hour would price a ride out of everyone's reach: 100 sales
@@ -54,10 +62,11 @@ function Market.secondsLeft(time: number): number
 	return Market.ROTATE_SECONDS - (time % Market.ROTATE_SECONDS)
 end
 
-local function ofRarity(rarity: Vehicles.Rarity): { string }
+-- The rides of a rarity, all year round or only of one season.
+local function ofRarity(rarity: Vehicles.Rarity, season: string?): { string }
 	local ids: { string } = {}
 	for _, v in Vehicles.LIST do
-		if v.rarity == rarity then
+		if v.rarity == rarity and v.season == season then
 			table.insert(ids, v.id)
 		end
 	end
@@ -67,6 +76,18 @@ end
 local function seeded(n: number): number
 	local state = n % 2147483647
 	return if state <= 0 then state + 2147483646 else state
+end
+
+-- An even number from 0 to 1 for an hour; `salt` keeps different questions about the same
+-- hour apart. The bit shifts matter: multiplying alone comes round at regular hours, and
+-- players would soon see the pattern.
+local function chance(window: number, salt: number): number
+	local state = (window * 7919 + salt) % 4294967296
+	for _ = 1, 4 do
+		state = bit32.bxor(state, bit32.rshift(state, 15))
+		state = (state * 48271 + 12345) % 4294967296
+	end
+	return bit32.bxor(state, bit32.rshift(state, 16)) / 4294967296
 end
 
 -- Every legendary, shuffled for one round of the market.
@@ -105,6 +126,31 @@ local function isRecolored(window: number, place: number): boolean
 	return state / 2147483647 < Recolors.MARKET_CHANCE
 end
 
+-- The Christmas ride on sale in an hour and the place it takes, or nil (it may come as its
+-- recolor, see `stock`). Never the same one two hours in a row.
+function Market.christmas(window: number): (string?, number)
+	local function isIn(w: number): boolean
+		return Season.isOn(Market.CHRISTMAS, w * Market.ROTATE_SECONDS) and chance(w, 49979687) < Market.CHRISTMAS_CHANCE
+	end
+	local function wantsMythic(w: number): boolean
+		return isIn(w) and chance(w, 67867967) < Market.CHRISTMAS_MYTHIC
+	end
+	if not isIn(window) then
+		return nil, 0
+	end
+	local place = 1 + math.floor(chance(window, 86028121) * Market.SLOTS) % Market.SLOTS
+	if Market.mythic(window) and place == Market.MYTHIC_SLOT then
+		place = place % Market.SLOTS + 1 -- not in the way of the mythic of the day
+	end
+	local mythics = ofRarity("Mythic", Market.CHRISTMAS)
+	if #mythics > 0 and wantsMythic(window) and not wantsMythic(window - 1) then
+		return mythics[1 + window % #mythics], place
+	end
+	-- They take turns by the hour, starting one further each day.
+	local ids = ofRarity("Legendary", Market.CHRISTMAS)
+	return ids[1 + (window + window // 24) % #ids], place
+end
+
 -- Ride ids on sale in an hour, recolors under their own. Legendaries are dealt from a shuffled deck, so none comes
 -- back before every other one has had a turn, and never two hours in a row. When a mythic is in,
 -- the legendary whose place it takes sits that turn out.
@@ -136,6 +182,10 @@ function Market.stock(window: number): { string }
 	local mythic = Market.mythic(window)
 	if mythic then
 		stock[Market.MYTHIC_SLOT] = mythic
+	end
+	local christmas, at = Market.christmas(window)
+	if christmas then
+		stock[at] = christmas
 	end
 	for place, id in stock do
 		local recolor = Vehicles.recolorOf(id)

@@ -67,8 +67,22 @@ local s = Inventory.skins({ "goop", "nope", "water" })
 assert(#s == 3 and s[1] == "" and s[2] == "water" and s[3] == "goop", "skins in shop order")
 assert(#Inventory.skins({}) == 1, "classic look always there")
 
+-- Christmas rides only count towards the total once you have one.
+local function yearRound(list: { Vehicles.Vehicle }): number
+	local n = 0
+	for _, v in list do
+		n += if v.season then 0 else 1
+	end
+	return n
+end
+assert(yearRound(Vehicles.LIST) < #Vehicles.LIST, "there are seasonal rides")
+for _, id in { "krampus", "krampus-frostbite" } do
+	local have, total = Inventory.counts({ id }, {})
+	assert(have == 2 and total == yearRound(Vehicles.LIST) + 1, `owning {id} makes room for it in the count`)
+end
+
 local r, rt, f, ft = Inventory.counts({ other.id }, { first })
-assert(r == 2 and rt == #Vehicles.LIST and f == 1 and ft == #WinAnims.LIST, "counts")
+assert(r == 2 and rt == yearRound(Vehicles.LIST) and f == 1 and ft == #WinAnims.LIST, "counts")
 
 -- Recolors: listed right after their ride, and no extra ride in the count.
 do
@@ -77,7 +91,7 @@ do
 	assert(#both == 4 and both[2] == other and both[3] == r1, "a recolor sits next to its ride")
 	assert(Inventory.models({ r1.id, other.id }) == 2 and Inventory.models({ r1.id }) == 2, "a ride and its recolor count once")
 	local n, total = Inventory.recolors({ r1.id, other.id })
-	assert(n == 1 and total == #Vehicles.RECOLORS, "recolors are counted apart")
+	assert(n == 1 and total == yearRound(Vehicles.RECOLORS), "recolors are counted apart")
 end
 
 print("  ok")

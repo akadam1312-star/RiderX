@@ -138,7 +138,7 @@ end
 assert(open == 11, `{open} open rides`)
 print("  ok  open rides and riders")
 
-assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 9 and counts.Mythic == 2 and counts.Secret == 8, "rarity counts")
+assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 12 and counts.Mythic == 3 and counts.Secret == 8, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)
 
 -- Recolors: one for every ride you can win or buy, told apart from it and from each other.

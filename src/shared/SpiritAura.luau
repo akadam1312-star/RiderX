@@ -134,7 +134,7 @@ local function pick(a: State, s: PhaseSpirit.State): number
 	for _ = 1, 6 do
 		local i = 1 + math.floor(roll(a) * #s.strokes)
 		local o = s.strokes[i]
-		if o and o.alpha > 0.3 and (o.tint == "line" or o.tint == "accent") then
+		if o and o.alpha > 0.3 and (o.tint == "line" or o.tint == "bone" or o.tint == "accent") then
 			return i
 		end
 	end
