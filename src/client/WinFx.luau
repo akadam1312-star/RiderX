@@ -27,6 +27,11 @@
 --                 (client/WinCuts, black, white and red until it blows: client/WinInk)
 --   dragon        a giant dragon bursts out of the road, scoops you up and takes you
 --                 through a loop on its neck, then roars fire (client/WinDragon)
+--   snowglobe     (Christmas) a Christmas tree grows, you ride up round it hanging the
+--                 lights and set off the star, and it's all in a snow globe
+--                 (client/WinSnowGlobe)
+--   naughty       (Christmas) Krampus chains you up, climbs out of the road and drags you
+--                 down to a lake of lava (client/WinNaughty)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -42,9 +47,11 @@ local WinBlackHole = require("./WinBlackHole")
 local WinCuts = require("./WinCuts")
 local WinDragon = require("./WinDragon")
 local WinKit = require("./WinKit")
+local WinNaughty = require("./WinNaughty")
+local WinSnowGlobe = require("./WinSnowGlobe")
 local World = require("./World")
 
-export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "cuts" | "dragon" | "basic"
+export type Kind = "monster" | "reassemble" | "squish" | "breakthrough" | "fireworks" | "liftoff" | "slam" | "blackhole" | "headon" | "cuts" | "dragon" | "snowglobe" | "naughty" | "basic"
 
 export type Context = WinKit.Context
 type Player_ = WinKit.Show
@@ -930,6 +937,8 @@ local BUILDERS: { [Kind]: (Player_, Context) -> Step } = {
 	cuts = WinCuts.play,
 	dragon = WinDragon.play,
 	headon = headon,
+	snowglobe = WinSnowGlobe.play,
+	naughty = WinNaughty.play,
 	basic = basic,
 }
 

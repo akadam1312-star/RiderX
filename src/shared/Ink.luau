@@ -8,6 +8,15 @@
 -- colour, violet = the anti-gravity purple, deep = the dark inside of a body, belly = its paler
 -- underside, ember = orange fire, eye = a red glow, ink = flat black.
 export type Tint = "hot" | "warm" | "edge" | "violet" | "deep" | "belly" | "ember" | "eye" | "ink"
+	-- Krampus (shared/KrampusGiant) and the pit he comes out of (HellPit), whose heat1..heat8
+	-- run from black to blazing
+	| "cloth" | "clothDark" | "clothLight" | "rim" | "fur" | "furDark" | "skin" | "skinDark" | "hair" | "hairDark" | "hairLight"
+	| "horn" | "hornDark" | "iron" | "coal" | "rock" | "rockDark"
+	| "heat1" | "heat2" | "heat3" | "heat4" | "heat5" | "heat6" | "heat7" | "heat8"
+	-- The snow globe (shared/SnowGlobe): sky1 is the top of its sky, sky8 the horizon
+	| "sky1" | "sky2" | "sky3" | "sky4" | "sky5" | "sky6" | "sky7" | "sky8"
+	| "snow" | "snowShade" | "snowDark" | "hill" | "pine" | "pineDark" | "pineLight" | "wood" | "woodDark" | "woodLight"
+	| "red" | "green" | "blue" | "gold" | "goldDark" | "room" | "glass" | "aurora"
 
 export type Line = (ax: number, ay: number, bx: number, by: number, z: number, width: number, alpha: number, tint: Tint) -> ()
 

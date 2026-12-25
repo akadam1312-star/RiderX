@@ -10,8 +10,12 @@ local BikeView = require("./BikeView")
 local Brush = require("./Brush")
 local CutStorm = require(ReplicatedStorage.Shared.CutStorm)
 local DragonRide = require(ReplicatedStorage.Shared.DragonRide)
+local HellPit = require(ReplicatedStorage.Shared.HellPit)
 local Ink = require(ReplicatedStorage.Shared.Ink)
+local KrampusGiant = require(ReplicatedStorage.Shared.KrampusGiant)
+local Paint = require(ReplicatedStorage.Shared.Paint)
 local Skin = require("./Skin")
+local SnowGlobe = require(ReplicatedStorage.Shared.SnowGlobe)
 local Theme = require("./Theme")
 local WinKit = require("./WinKit")
 local WinPreview = require(ReplicatedStorage.Shared.WinPreview)
@@ -63,6 +67,13 @@ local CAMERA_DISTANCE = 21
 local CLOSE = 0.5 -- share of that when it zooms in on the ride
 local JETS = 12
 local rng = Random.new(7)
+
+-- The Christmas ones come with their own colours.
+local HELL: Brush.Paints = table.clone(HellPit.PAINTS)
+for tint, c in KrampusGiant.PAINTS do
+	HELL[tint] = c
+end
+local PAINTS: { [string]: Brush.Paints } = { naughty = HELL, snowglobe = SnowGlobe.PAINTS }
 
 local function neon(name: string, color: Color3, parent: Instance): Part
 	local p = Instance.new("Part")
@@ -164,7 +175,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	local hole = neon("Hole", VOID, world)
 	hole.Material = Enum.Material.SmoothPlastic
 	hole.Shape = Enum.PartType.Ball
-	local brush = Brush.new(world)
+	local brush = Brush.new(world, PAINTS[kind])
 	local exhaust: { BasePart } = {}
 	for i = 1, 4 do
 		local e = neon("Exhaust" .. i, FIRE_HOT, world)
@@ -195,7 +206,7 @@ function WinPreviewView.new(parent: GuiObject, kind: string, vehicleId: string):
 	won.BackgroundTransparency = 1
 	won.Size = UDim2.fromScale(0.7, 0.22)
 	-- The dragon coils where the words usually are.
-	won.Position = UDim2.fromScale(0.15, if kind == "dragon" then 0.77 else 0.08)
+	won.Position = UDim2.fromScale(0.15, if kind == "dragon" or kind == "naughty" then 0.77 elseif kind == "snowglobe" then 0.01 else 0.08)
 	won.Font = Enum.Font.GothamBlack
 	won.TextScaled = true
 	won.Text = "YOU WON"
@@ -258,6 +269,88 @@ function WinPreviewView.fill(rig: Rig, t: number): boolean
 	return true
 end
 
+-- Krampus, his pit and his chains. Coming down the pit is the pit going up past the window.
+local function drawNaughty(rig: Rig, p: WinPreview.Pose, now: number)
+	local brush, pit = rig.brush, WinPreview.PIT
+	local pen = brush.pen
+	local k, x = pit.k, WinPreview.PIT_X
+	local risen = p.fall * pit.depth
+	brush.start(x, risen)
+	local open = math.min(1, p.krampus * 3 + p.fall * 20)
+	rig.ground.Transparency = if open > 0 then 1 else 0
+	if open > 0 then
+		HellPit.still(pen, pit, false)
+		for side = -1, 1, 2 do -- what's left of the road
+			pen.line(side * pit.half * open, -0.125, side * 30, -0.125, 0.3, 0.25, 1, "edge")
+		end
+		if p.fall < 0.5 then
+			HellPit.mouth(pen, pit, open, 1)
+		end
+		HellPit.slab(pen, pit, 0, 0, now, false)
+		HellPit.alive(pen, pit, now, p.roar, false)
+	end
+	local rx, ry = p.x - x, p.y - risen
+	if p.krampus > 0.01 or p.den > 0.01 then
+		local below = p.den > 0.01
+		local floor = -pit.depth
+		local y = if below then floor + (-42 + 46.5 * p.den) * k else (-38 + 44 * p.krampus) * k - risen
+		local hx = (if below then 11.4 else 11) * k
+		local hy = if below then floor + (-30 + 31.4 * p.den) * k else y + 5 * k
+		local a = if below then -1.55 else 1.4
+		KrampusGiant.draw(pen, {
+			x = 0,
+			y = y,
+			k = k,
+			z = -4.2,
+			handZ = if below and p.den < 0.6 then -3.1 else 2,
+			hands = { { x = -hx, y = hy, a = a }, { x = hx, y = hy, a = math.pi - a } },
+			grip = if below then 0.25 else 1,
+			roar = p.roar,
+			eyes = 1 + 0.4 * p.roar,
+			lean = 0,
+			bow = 0.4 + 0.5 * p.roar,
+			alpha = 1,
+		}, now, false)
+		if not below then
+			for side = -1, 1, 2 do
+				Paint.chain(pen, side * hx, hy, rx, ry, 0.1, 0.3, 2.2, 1, true)
+			end
+		end
+	elseif p.chain > 0 and p.fall == 0 then
+		for side = -1, 1, 2 do
+			local ax, ay = side * 0.4, -1.4
+			Paint.chain(pen, ax, ay, ax + (rx - ax) * p.chain, ay + (ry - ay) * p.chain, 0, 0.3, 2.2, 1, true)
+		end
+	end
+	if p.chain >= 1 then
+		for i = -1, 1, 2 do
+			Paint.chain(pen, rx - 0.9 * i * p.sx, ry - 0.6 * p.sy, rx + 0.5 * i * p.sx, ry + 0.9 * p.sy, 0, 0.3, 2.1, 1, false)
+		end
+	end
+end
+
+local function drawSnowGlobe(rig: Rig, p: WinPreview.Pose, now: number)
+	local brush, k = rig.brush, WinPreview.TREE
+	local pen = brush.pen
+	brush.start(WinPreview.TREE_X, 0)
+	if p.tree <= 0 then
+		rig.ground.Transparency = 0
+		return
+	end
+	rig.ground.Transparency = 1
+	local wide = 110
+	SnowGlobe.still(pen, k, wide, false)
+	-- This camera looks down a little: snow from the road back to the hills.
+	pen.line(-wide * k, -1.5, wide * k, -1.5, -4.9, 3, 1, "snowDark")
+	SnowGlobe.sky(pen, k, wide, now, p.lit, false)
+	SnowGlobe.ground(pen, k, wide, p.tree)
+	SnowGlobe.tree(pen, k, p.tree, p.strung, p.lit, now, false)
+	SnowGlobe.presents(pen, k, p.lit, now, false)
+	SnowGlobe.snowman(pen, k, p.lit, now)
+	SnowGlobe.snow(pen, k, wide, now, 1, 0, 0, false)
+	SnowGlobe.globe(pen, k, p.globe, p.globe, 3, false)
+end
+
 -- Pose everything `t` seconds into the loop.
 function WinPreviewView.show(rig: Rig, t: number)
 	local p = WinPreview.pose(rig.kind, t)
@@ -278,7 +371,7 @@ function WinPreviewView.show(rig: Rig, t: number)
 	rig.ground.Color = if inked then WHITE else World.colors.track
 
 	-- The ride: scaled about its pivot, pieces thrown out along their own directions.
-	local pivot = CFrame.new(p.x, p.y, 0) * CFrame.Angles(0, 0, p.angle)
+	local pivot = CFrame.new(p.x, p.y, p.z) * CFrame.Angles(0, p.turn, 0) * CFrame.Angles(0, 0, p.angle)
 	for i, part in rig.parts do
 		local off = rig.offsets[i]
 		local pos = off.Position
@@ -370,6 +463,12 @@ function WinPreviewView.show(rig: Rig, t: number)
 	if p.cuts > 0 and p.barBreak < 0.5 then
 		local cuts = WinPreview.CUTS
 		CutStorm.draw(brush.line, cuts, p.cuts * CutStorm.length(cuts), 1.5, 0.3, 0, p.barBreak * 2, false, true)
+	end
+
+	if rig.kind == "naughty" then
+		drawNaughty(rig, p, now)
+	elseif rig.kind == "snowglobe" then
+		drawSnowGlobe(rig, p, now)
 	end
 
 	-- The dragon: its eyes under the ground, then all of it, and its fire.

@@ -30,17 +30,28 @@ SfxConfig.flipSteps = { 0, 3, 5, 7, 10, 12, 15, 17 }
 SfxConfig.bigFlipPitch = 0.03
 SfxConfig.bigFlipVolume = 0.08
 
--- The three biggest win animations have a whole soundtrack each, all in a second uploaded
--- file made by tools/compose_win_sfx.py, which has every hit at the second it is seen. One
+-- The biggest win animations have a whole soundtrack each, in uploaded files of their own.
+-- The tools that make them have every hit at the second it is seen. In a file there is one
 -- window of `slot` seconds each, in this order. Paste the uploaded number into `sprite`;
--- 0 = they play without sound.
+-- 0 = the ones in that file play without sound.
 SfxConfig.win = {
-	sprite = 81105296859298, -- phaseflipper-win-sfx.mp3, uploaded by adam
 	slot = 13,
-	effects = {
-		{ name = "blackhole", length = 8.5 },
-		{ name = "cuts", length = 8 },
-		{ name = "dragon", length = 12.5 },
+	files = {
+		{ -- tools/compose_win_sfx.py
+			sprite = 81105296859298, -- phaseflipper-win-sfx.mp3, uploaded by adam
+			effects = {
+				{ name = "blackhole", length = 8.5 },
+				{ name = "cuts", length = 8 },
+				{ name = "dragon", length = 12.5 },
+			},
+		},
+		{ -- tools/compose_christmas_sfx.py
+			sprite = 0, -- phaseflipper-christmas-sfx.mp3, not uploaded yet
+			effects = {
+				{ name = "naughty", length = 12 },
+				{ name = "snowglobe", length = 12.5 },
+			},
+		},
 	},
 	volume = 0.5, -- louder than the riding effects: this is the moment
 	musicShare = 0.25, -- how much of the music is left while one plays

@@ -3,6 +3,7 @@
 
 local Progression = require("../src/shared/Progression")
 local Recolors = require("../src/shared/Recolors")
+local Season = require("../src/shared/Season")
 local Vehicles = require("../src/shared/Vehicles")
 local WinAnims = require("../src/shared/WinAnims")
 
@@ -117,15 +118,27 @@ end
 -- Win animations: unique ids, look-up works, and each dearer and no less rare than the last.
 local seenFx: { [string]: boolean } = {}
 local lastPrice, lastRank = 0, 0
+local seasonalFx = 0
+local function at(month: number, day: number): number
+	return os.time({ year = 2027, month = month, day = day, hour = 12 })
+end
 for _, a in WinAnims.LIST do
 	assert(not seenFx[a.id], `duplicate win animation {a.id}`)
 	seenFx[a.id] = true
 	assert(WinAnims.get(a.id) == a, `get {a.id}`)
 	local rank = table.find(Vehicles.RARITY_ORDER, a.rarity)
+	if a.season then
+		seasonalFx += 1
+		assert(rank and rank >= 1 and a.price > 0 and Season.DATES[a.season], `{a.id} has a rarity, a price and a season`)
+		assert(WinAnims.isSold(a, at(12, 25)) and WinAnims.isSold(a, at(1, 6)), `{a.id} is sold over Christmas`)
+		assert(not WinAnims.isSold(a, at(1, 7)) and not WinAnims.isSold(a, at(7, 1)), `{a.id} is not sold the rest of the year`)
+		continue
+	end
+	assert(WinAnims.isSold(a, at(7, 1)), `{a.id} is sold all year`)
 	assert(rank and rank >= lastRank, `{a.id} is less rare than a cheaper one`)
 	assert(a.price > lastPrice * 1.2, `{a.id} should clearly cost more than the one before`)
 	lastPrice, lastRank = a.price, rank
 end
-ok("win animations are unique", #WinAnims.LIST == 11)
+ok("win animations are unique", #WinAnims.LIST == 13 and seasonalFx == 2)
 ok("win animations get steadily dearer and rarer", lastRank == table.find(Vehicles.RARITY_ORDER, "Mythic" :: Vehicles.Rarity))
 ok("unknown win animation is nil", WinAnims.get("nope") == nil and WinAnims.get("") == nil)
