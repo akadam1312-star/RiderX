@@ -48,15 +48,17 @@ assert(SoundCues.region("land3") == 3 * SfxConfig.slot, "file order")
 print("  ok  sprite layout")
 
 -- Each win animation with a sound of its own is a real one, inside its window of the file.
-for i, fx in SfxConfig.win.effects do
-	local real = false
-	for _, a in WinAnims.LIST do
-		real = real or a.id == fx.name
+for n, file in SfxConfig.win.files do
+	for i, fx in file.effects do
+		local real = false
+		for _, a in WinAnims.LIST do
+			real = real or a.id == fx.name
+		end
+		assert(real, `{fx.name} is a win animation`)
+		assert(fx.length > 0 and fx.length < SfxConfig.win.slot, `{fx.name} fits its slot`)
+		local at, start, length = SoundCues.winRegion(fx.name)
+		assert(at == n and start == (i - 1) * SfxConfig.win.slot and length == fx.length, `{fx.name} is in its file`)
 	end
-	assert(real, `{fx.name} is a win animation`)
-	assert(fx.length > 0 and fx.length < SfxConfig.win.slot, `{fx.name} fits its slot`)
-	local start, length = SoundCues.winRegion(fx.name)
-	assert(start == (i - 1) * SfxConfig.win.slot and length == fx.length, `{fx.name} is in the file`)
 end
 assert(SoundCues.winRegion("squish") == nil, "the others have none")
 print("  ok  win animations")
