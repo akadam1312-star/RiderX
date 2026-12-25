@@ -442,9 +442,10 @@ local function handleEvent(e: Types.SimEvent)
 			Hud.popLanding(hud, bike.pivot.Position, Hud.flipName(e.flips, e.perfect), hit.power)
 			if e.perfect then
 				BikeView.popPerfect(bike, e.flips)
+				BikeView.lightTrail(bike, e.flips)
 			end
 		end
-		Fx.landing(x, y, angle, vx, e.perfect, hit)
+		Fx.landing(x, y, angle, vx, e.perfect, hit, BikeView.burstColors(bike))
 		BikeView.sink(bike, hit.dip)
 		CameraController.impact(hit, math.sin(angle), -math.cos(angle)) -- into the ground
 	elseif e.kind == "Crash" then

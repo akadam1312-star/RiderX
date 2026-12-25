@@ -1,0 +1,443 @@
+--!strict
+-- What each legendary does while it phases: a small effect of its own, in the colours of its
+-- wheel fire (shared/FireColors), on top of the usual flicker and afterimages. Mythics turn
+-- into a whole spirit instead (shared/PhaseSpirit); these stay close to the car on purpose.
+--  * spiral (Vortex GT): two threads of air corkscrew round it.
+--  * ribbons (Aurora V12): northern lights wave off its roof.
+--  * scan (Shadow Interceptor): it is a hologram, scanned line by line.
+--  * lance (Sunlance): a spear of light on the nose, pushing bow waves aside.
+--  * arcs (Riptide): lightning crawls over the body.
+--  * burner (Cinder Rally): an afterburner.
+--  * sand (Dune Baron): a dust devil chases it.
+--  * chevrons (Violet Regent): its chevrons glide off the back.
+--  * moon (Moonliner): a crescent moon goes round it.
+--  * wisps (Grim Sleigh): marsh lights follow it.
+--  * sprinkles (Gingerdread): sugar sprinkles whirl out behind.
+-- Everything is worked out from the time alone, relative to the ride, so it can't be outrun
+-- or pile up. Pure maths so it can be tested headless; client/BikeView draws the strokes.
+
+local Kit = require("./SpiritKit")
+local Vehicles = require("./Vehicles")
+
+export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "wisps" | "sprinkles"
+-- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
+-- bone = the main colour, white-hot.
+export type Stroke = Kit.Stroke
+
+export type State = {
+	style: Style,
+	strokes: { Stroke }, -- always the same number, in the same order
+	shown: boolean, -- anything to draw this frame
+	time: number,
+	level: number, -- 0..1: how far it has come out
+	reach: number, -- how far in front of (and behind) the ride's middle it is drawn
+	headX: number?, -- smoothed direction of travel
+	headY: number,
+	lastX: number,
+	lastY: number,
+}
+
+local LegendPhase = {}
+
+-- By ride id; a recolor does what its ride does, in its own colours.
+LegendPhase.STYLES = {
+	vortex = "spiral",
+	aurora = "ribbons",
+	shadow = "scan",
+	sunlance = "lance",
+	riptide = "arcs",
+	cinder = "burner",
+	dunebaron = "sand",
+	regent = "chevrons",
+	moonliner = "moon",
+	grimsleigh = "wisps",
+	gingerdread = "sprinkles",
+} :: { [string]: Style }
+
+LegendPhase.REACH = 7.5 -- studs from the ride's middle: nothing is ever drawn further out
+LegendPhase.APPEAR = 7 -- per second
+LegendPhase.LEAVE = 9
+
+local PI, TAU = math.pi, 2 * math.pi
+local MIDDLE = 0.25 -- height of the middle of a car, from the ride's own middle
+local FAR = -0.35 -- depth of what is behind the car: hidden by its near side, but over the light it leaves
+local TELEPORT = 20 -- a jump this long in one frame is a new run, not riding
+local HEAD_FOLLOW = 12 -- per second: how fast it swings round to a new direction
+
+function LegendPhase.styleOf(rideId: string): Style?
+	return LegendPhase.STYLES[Vehicles.baseId(rideId)]
+end
+
+local function hash(i: number, k: number): number
+	local v = math.sin(i * 91.17 + k * 47.31) * 24634.6345
+	return v - math.floor(v)
+end
+
+-- 0 at both ends of 0..1 and 1 in the middle.
+local function swell(u: number): number
+	return math.sin(PI * math.clamp(u, 0, 1))
+end
+
+---------------------------------------------------------------------------------------
+-- Drawing. Pens fill in the strokes one after another, off one sheet. A pen works in studs
+-- from the ride's middle, x forward, y up, turned with the ride or with the way it is going.
+
+type Sheet = { strokes: { Stroke }, n: number }
+type Pen = {
+	sheet: Sheet,
+	x: number,
+	y: number,
+	c: number,
+	s: number,
+	z: number, -- how far in front "1" is
+	level: number,
+}
+
+local function put(p: Pen, x: number, y: number, z: number, angle: number, len: number, width: number, alpha: number, tint: Kit.Tint, detail: boolean?): Stroke
+	local sheet = p.sheet
+	sheet.n += 1
+	if not sheet.strokes[sheet.n] then
+		local new: Stroke = { x = 0, y = 0, z = 0, angle = 0, len = 0.1, width = 0.1, alpha = 0, tint = tint, detail = detail == true }
+		sheet.strokes[sheet.n] = new
+	end
+	local o = sheet.strokes[sheet.n]
+	o.x, o.y, o.z = p.x + x * p.c - y * p.s, p.y + x * p.s + y * p.c, z * p.z
+	o.angle = angle + math.atan2(p.s, p.c)
+	o.len, o.width = math.max(len, 0.01), math.max(width, 0.01)
+	local a = math.clamp(alpha, 0, 1) * p.level
+	o.alpha = if a < 0.02 then 0 else a
+	return o
+end
+
+local function line(p: Pen, ax: number, ay: number, bx: number, by: number, z: number, width: number, alpha: number, tint: Kit.Tint, detail: boolean?)
+	local dx, dy = bx - ax, by - ay
+	put(p, (ax + bx) / 2, (ay + by) / 2, z, math.atan2(dy, dx), math.sqrt(dx * dx + dy * dy) + width * 0.25, width, alpha, tint, detail)
+end
+
+local function dot(p: Pen, x: number, y: number, z: number, size: number, alpha: number, tint: Kit.Tint, detail: boolean?)
+	put(p, x, y, z, 0, size, size, alpha, tint, detail).round = true
+end
+
+-- A long point from (x, y), forwards (dir 1) or backwards (-1), `half` high either side.
+local function spike(p: Pen, x: number, y: number, z: number, dir: number, len: number, half: number, alpha: number, tint: Kit.Tint)
+	-- Two right-angled triangles, back to back.
+	local top = put(p, x + dir * len / 2, y + half / 2, z, 0, len, half, alpha, tint)
+	top.tri = -dir
+	local under = put(p, x + dir * len / 2, y - half / 2, z, PI, len, half, alpha, tint)
+	under.tri = dir
+end
+
+---------------------------------------------------------------------------------------
+-- The effects. Each gets the time and two pens: `body` turns with the ride, `air` points
+-- the way it is going, whatever flips it does.
+
+type Painter = (t: number, body: Pen, air: Pen) -> ()
+local PAINT: { [Style]: Painter } = {}
+
+PAINT.spiral = function(t: number, _: Pen, p: Pen)
+	local n = 30
+	for strand = 0, 1 do
+		local px, py = 0, 0
+		for i = 0, n do
+			local u = i / n
+			local turn = TAU * 1.5 * u - 9 * t + strand * PI
+			local r = 0.75 + 0.75 * swell(u)
+			local x, y = 3.6 - 8.8 * u, MIDDLE + r * math.sin(turn)
+			if i > 0 then
+				local near = math.cos(turn - TAU * 0.75 / n)
+				local fade = swell((i - 0.5) / n)
+				line(p, px, py, x, y, if near > 0 then 1 else FAR, 0.04 + 0.1 * fade, fade * (0.72 + 0.23 * near), if strand == 0 then "accent" else "fine")
+			end
+			px, py = x, y
+		end
+	end
+end
+
+PAINT.ribbons = function(t: number, _: Pen, p: Pen)
+	local n = 18
+	for k = 0, 3 do
+		local px, py = 0, 0
+		for i = 0, n do
+			local u = i / n
+			local x = -0.6 - 5.6 * u
+			local y = 1.35 - 0.36 * k + 0.35 * u + (0.08 + 0.5 * u) * math.sin(5.5 * u - 6.5 * t + 0.55 * k)
+			if i > 0 then
+				local fade = swell((i - 0.3) / (n + 0.4))
+				line(p, px, py, x, y, FAR, 0.04 + 0.11 * fade, fade * (0.95 - 0.14 * k), if k == 0 then "bone" elseif k == 1 then "accent" else "fine", k == 3)
+			end
+			px, py = x, y
+		end
+	end
+end
+
+-- About how long a car is at a height, either side of its middle.
+local function halfAt(y: number): number
+	local k = math.clamp((y - 0.2) / 1.2, 0, 1)
+	return 3.05 - 1.9 * k * k * (3 - 2 * k)
+end
+
+PAINT.scan = function(t: number, p: Pen, _: Pen)
+	for i = 0, 8 do
+		local u = (0.55 * t + i / 9) % 1
+		local y = -0.8 + 2.2 * u
+		put(p, -0.15, y, 1, 0, 2 * halfAt(y), 0.06, 0.7 * swell(u), if i % 3 == 0 then "bone" else "accent", i % 3 == 1)
+	end
+	-- The beam that does the scanning, back and forth, and what it leaves behind.
+	for i = 0, 3 do
+		local along = 2.9 * math.sin(3.4 * (t - 0.035 * i))
+		local top = 1.55 - 0.11 * along * along
+		put(p, along, (top - 0.9) / 2, 1, PI / 2, top + 0.9, 0.12 - 0.02 * i, 0.95 * 0.5 ^ i, if i == 0 then "bone" else "fine")
+	end
+end
+
+PAINT.lance = function(t: number, _: Pen, p: Pen)
+	spike(p, 3.0, MIDDLE - 0.1, FAR, 1, 2.9 + 0.2 * math.sin(17 * t), 0.24, 0.6, "accent")
+	spike(p, 3.0, MIDDLE - 0.1, FAR, 1, 2.1 + 0.15 * math.sin(17 * t + 1), 0.11, 1, "bone")
+	local n = 8
+	for wave = 0, 1 do
+		local f = (1.5 * t + wave / 2) % 1
+		for side = -1, 1, 2 do
+			local px, py = 0, 0
+			for i = 0, n do
+				local u = i / n
+				local x = 6.2 - 2.4 * f - 4.0 * u
+				local y = MIDDLE - 0.1 + side * (1.1 + 1.0 * f) * math.sqrt(u)
+				if i > 0 then
+					local fade = 1 - (i - 0.5) / n
+					line(p, px, py, x, y, FAR, 0.05 + 0.12 * fade, 0.95 * fade * swell(f), if wave == 0 then "accent" else "fine")
+				end
+				px, py = x, y
+			end
+		end
+	end
+end
+
+PAINT.arcs = function(t: number, p: Pen, _: Pen)
+	local n = 7
+	for arc = 0, 2 do
+		-- A new bolt each time the last one has died away, never all at once.
+		local beat = t / 0.3 + arc / 3
+		local roll, f = math.floor(beat) * 3 + arc, beat % 1
+		local from = TAU * hash(roll, 1)
+		local over = (0.9 + 0.8 * hash(roll, 2)) * (if hash(roll, 3) < 0.5 then -1 else 1)
+		local glow = swell(f) ^ 0.6
+		for layer = 0, 1 do
+			local px, py = 0, 0
+			for i = 0, n do
+				local a = from + over * i / n
+				local out = 1 + (if i == 0 or i == n then 0 else 0.34 * (hash(roll, 4 + i) - 0.4))
+				local x, y = 3.2 * out * math.cos(a), MIDDLE + 1.15 * out * math.sin(a)
+				if i > 0 then
+					if layer == 0 then
+						line(p, px, py, x, y, 1, 0.24, 0.3 * glow, "fine", true)
+					else
+						line(p, px, py, x, y, 1.03, 0.09, glow, "bone")
+					end
+				end
+				px, py = x, y
+			end
+		end
+	end
+end
+
+PAINT.burner = function(t: number, p: Pen, air: Pen)
+	local x, y = -2.9, -0.05
+	local function beat(k: number): number
+		return 1 + 0.09 * math.sin(23 * t + k) + 0.06 * math.sin(37 * t + 2 * k)
+	end
+	spike(p, x, y, FAR, -1, 3.9 * beat(0), 0.68, 0.5, "fine")
+	spike(p, x, y, FAR + 0.02, -1, 2.9 * beat(1), 0.44, 0.75, "accent")
+	spike(p, x, y, FAR + 0.04, -1, 1.8 * beat(2), 0.22, 1, "bone")
+	for i = 1, 3 do -- the knots of light in a jet
+		local size = 0.27 - 0.05 * i
+		put(p, x - (0.55 + 0.62 * i) * beat(1), y, FAR + 0.06, PI / 4, size, size, 0.95 - 0.2 * i, "bone")
+	end
+	for i = 1, 9 do
+		local u = (t * (1.1 + 0.5 * hash(i, 1)) + hash(i, 2)) % 1
+		local ex = -2.9 - 3.6 * u
+		local ey = y + (hash(i, 3) - 0.4) * (0.4 + 1.9 * u) + 0.12 * math.sin(9 * t + i)
+		put(air, ex, ey, FAR, 0.4 * (0.4 - hash(i, 3)), 0.3 - 0.12 * u, 0.1, 0.95 * swell(u), if i % 2 == 0 then "accent" else "bone", i > 5)
+	end
+end
+
+PAINT.sand = function(t: number, _: Pen, p: Pen)
+	-- The devil: one thread wound into a funnel, swaying after the car.
+	local n = 54
+	local px, py = 0, 0
+	for i = 0, n do
+		local u = i / n
+		local a = TAU * 4.5 * u + 11 * t
+		local r = 0.18 + 0.95 * u ^ 1.3
+		local x = -4.8 + 0.4 * u + (0.05 + 0.25 * u) * math.sin(4 * t - 2.4 * u) + r * math.cos(a)
+		local y = -0.85 + 2.5 * u - 0.24 * r * math.sin(a)
+		if i > 0 then
+			local near = math.sin(a - TAU * 2.25 / n)
+			line(p, px, py, x, y, FAR, 0.09 + 0.03 * near, (0.62 + 0.33 * near) * (1 - 0.6 * u ^ 3), if u < 0.35 then "bone" elseif u < 0.75 then "accent" else "fine")
+		end
+		px, py = x, y
+	end
+	for i = 1, 14 do
+		local u = hash(i, 1)
+		local a = TAU * hash(i, 2) + t * (8 - 3 * u)
+		local r = 0.5 + 1.0 * u
+		dot(p, -4.8 + 0.4 * u + r * math.cos(a), -0.75 + 2.5 * u + 0.12 * math.sin(a), FAR, 0.1 + 0.07 * hash(i, 3), 0.65 + 0.3 * math.sin(a), if i % 3 == 0 then "bone" else "accent", i > 8)
+	end
+end
+
+PAINT.chevrons = function(t: number, _: Pen, p: Pen)
+	for i = 0, 4 do
+		local f = (0.85 * t + i / 5) % 1
+		local x = 1.6 - 7.4 * f
+		local h = 1.45 - 0.75 * f
+		local glow = swell(f) ^ 0.7
+		for side = -1, 1, 2 do
+			line(p, x, MIDDLE, x - 0.75 * h, MIDDLE + side * h, FAR, 0.17 - 0.06 * f, 0.95 * glow, "accent")
+			line(p, x - 0.38, MIDDLE, x - 0.38 - 0.6 * h, MIDDLE + side * 0.8 * h, FAR, 0.07, 0.8 * glow, "fine", true)
+		end
+	end
+end
+
+PAINT.moon = function(t: number, _: Pen, p: Pen)
+	local function orbit(a: number): (number, number)
+		return 4.1 * math.cos(a), MIDDLE + 0.65 + 0.35 * math.cos(a) + 0.8 * math.sin(a)
+	end
+	local at = -3.6 * t
+	local function depth(a: number): number
+		return if math.sin(a) < 0 then 1 else FAR -- in front of the car on its way along the bottom
+	end
+	-- Its trail
+	local n = 16
+	local px, py = orbit(at + 0.16)
+	for i = 1, n do
+		local a = at + 0.16 + 0.12 * i
+		local x, y = orbit(a)
+		local left = 1 - (i - 0.5) / n
+		line(p, px, py, x, y, depth(a), 0.03 + 0.1 * left, 0.8 * left, if i <= 6 then "accent" else "fine")
+		px, py = x, y
+	end
+	-- A crescent: strokes round an arc, thick in the middle and pointed at the tips.
+	local mx, my = orbit(at)
+	local z = depth(at) * 1.03
+	local parts, r = 18, 0.62
+	local bend = 0.72 * PI
+	for i = 1, parts do
+		local a0 = PI + 0.35 + bend * (2 * (i - 1) / parts - 1)
+		local a1 = a0 + 2 * bend / parts
+		local fat = 0.03 + 0.3 * swell((i - 0.5) / parts) ^ 1.3
+		local inner = r - fat / 2
+		line(p, mx + inner * math.cos(a0), my + inner * math.sin(a0), mx + inner * math.cos(a1), my + inner * math.sin(a1), z, fat, 1, "bone")
+	end
+	for i = 1, 6 do
+		local x, y = -4.4 + 1.7 * i + 0.5 * hash(i, 1), MIDDLE + (if i % 2 == 0 then 1.55 else 1.95) + 0.3 * hash(i, 2)
+		dot(p, x - 1.4, y, FAR, 0.13 + 0.06 * hash(i, 3), 0.5 + 0.45 * math.sin(5 * t + 2.3 * i), "bone", i > 3)
+	end
+end
+
+PAINT.wisps = function(t: number, _: Pen, p: Pen)
+	for k = 0, 3 do
+		local x = -2.9 - 0.75 * k + 0.35 * math.sin(2.3 * t + 1.9 * k)
+		local y = MIDDLE + 0.35 + 0.95 * math.sin(2.4 * k + 0.6) + 0.35 * math.sin(3.1 * t + 1.7 * k)
+		local lit = 0.85 + 0.15 * math.sin(7 * t + 2.1 * k)
+		local n = 6
+		local px, py = x, y
+		for i = 1, n do
+			local nx = x - 0.32 * i
+			local ny = y + 0.05 * i * math.sin(0.9 * i - 8 * t + k) + 0.03 * i
+			local left = 1 - (i - 1) / n
+			line(p, px, py, nx, ny, FAR, 0.05 + 0.2 * left, 0.75 * left * lit, if i <= 3 then "accent" else "fine", k == 3)
+			px, py = nx, ny
+		end
+		dot(p, x, y, FAR + 0.02, 0.62, 0.35 * lit, "accent", true)
+		dot(p, x, y, FAR + 0.04, 0.32, lit, "bone")
+	end
+end
+
+PAINT.sprinkles = function(t: number, _: Pen, p: Pen)
+	local TINTS: { Kit.Tint } = { "accent", "fine", "bone" }
+	for i = 1, 30 do
+		local u = (t * (0.9 + 0.35 * hash(i, 1)) + hash(i, 2)) % 1
+		local a = TAU * hash(i, 3) - 5 * u
+		local r = (0.35 + 1.25 * u) * (0.6 + 0.4 * hash(i, 4))
+		local x, y = -1.8 - 4.4 * u, MIDDLE + 0.1 + r * math.sin(a)
+		if i <= 20 then
+			local spin = TAU * hash(i, 5) + t * (5 + 4 * hash(i, 6)) * (if i % 2 == 0 then 1 else -1)
+			put(p, x, y, FAR, spin, 0.42, 0.15, swell(u) ^ 0.5, TINTS[i % 3 + 1], i > 13)
+		else
+			dot(p, x, y, FAR, 0.13, 0.8 * swell(u), "bone", true)
+		end
+	end
+end
+
+---------------------------------------------------------------------------------------
+
+local function paint(s: State, x: number, y: number, angle: number)
+	local sheet: Sheet = { strokes = s.strokes, n = 0 }
+	local function pen(c: number, sn: number): Pen
+		return { sheet = sheet, x = x, y = y, c = c, s = sn, z = s.reach, level = s.level }
+	end
+	PAINT[s.style](s.time, pen(math.cos(angle), math.sin(angle)), pen(s.headX or 1, s.headY))
+end
+
+-- `reach` = how far in front of the ride's middle its near side is.
+function LegendPhase.new(style: Style, reach: number): State
+	local s: State = {
+		style = style,
+		strokes = {},
+		shown = false,
+		time = 0,
+		level = 0,
+		reach = reach,
+		headX = nil,
+		headY = 0,
+		lastX = 0,
+		lastY = 0,
+	}
+	paint(s, 0, 0, 0) -- lays out every stroke, unseen
+	return s
+end
+
+function LegendPhase.reset(s: State)
+	s.level = 0
+	s.shown = false
+	s.headX = nil
+	for _, o in s.strokes do
+		o.alpha = 0
+	end
+end
+
+-- The ride is at (x, y), turned by `angle`.
+function LegendPhase.step(s: State, x: number, y: number, angle: number, phasing: boolean, dt: number)
+	local dx, dy = x - s.lastX, y - s.lastY
+	s.lastX, s.lastY = x, y
+	if not phasing and s.level == 0 then
+		s.shown = false
+		s.headX = nil
+		return
+	end
+	local far = math.sqrt(dx * dx + dy * dy)
+	local hx = s.headX
+	if not hx then
+		s.headX, s.headY = math.cos(angle), math.sin(angle)
+		if far > 0.05 and far < TELEPORT then
+			s.headX, s.headY = dx / far, dy / far
+		end
+	elseif far > 0.05 and far < TELEPORT then
+		local k = 1 - math.exp(-HEAD_FOLLOW * dt)
+		local nx, ny = hx + (dx / far - hx) * k, s.headY + (dy / far - s.headY) * k
+		local m = math.sqrt(nx * nx + ny * ny)
+		if m > 0.05 then
+			s.headX, s.headY = nx / m, ny / m
+		end
+	end
+	s.time += dt
+	local want = if phasing then 1 else 0
+	s.level += (want - s.level) * (1 - math.exp(-(if phasing then LegendPhase.APPEAR else LegendPhase.LEAVE) * dt))
+	if not phasing and s.level < 0.03 then
+		LegendPhase.reset(s)
+		return
+	end
+	s.shown = true
+	paint(s, x, y, angle)
+end
+
+return LegendPhase

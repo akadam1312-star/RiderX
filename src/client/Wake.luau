@@ -2,6 +2,7 @@
 -- The light a ride leaves behind while phasing: a bright thread off its back wheel, a
 -- thinner one off its top, and a faint sheet between them. They follow every turn it makes,
 -- so a flip in phase draws a curl. Mythics have a spirit instead (shared/PhaseSpirit).
+-- Legendaries and mythics also leave one, in their own colours, after a perfect landing.
 
 local Graphics = require("./Graphics")
 local World = require("./World")
@@ -79,25 +80,26 @@ function Wake.new(parent: Instance, axles: { Vector3 }, radii: { number }): Wake
 	return wake
 end
 
--- Move it with the ride. `jumped` = the ride was put somewhere else: draw no line there.
-function Wake.update(wake: Wake, pivot: CFrame, scale: number, phasing: boolean, jumped: boolean)
+-- Move it with the ride; `lit` = it is leaving light behind now. `jumped` = the ride was put
+-- somewhere else: draw no line there. `main` and `tip` are for rides with colours of their own.
+function Wake.update(wake: Wake, pivot: CFrame, scale: number, lit: boolean, jumped: boolean, main: Color3?, tip: Color3?)
 	if jumped then
 		Wake.clear(wake)
 	end
-	if not phasing and not wake.on then
+	if not lit and not wake.on then
 		return -- what is left of it fades where it is
 	end
 	wake.holder.CFrame = pivot
-	local on = phasing and scale == 1
+	local on = lit and scale == 1
 	if on == wake.on then
 		return
 	end
 	wake.on = on
 	local low = Graphics.isLow()
-	local color = World.colors.outline -- the skin may have changed since last time
+	local color = main or World.colors.outline -- the skin may have changed since last time
 	for i, trail in wake.trails do
 		local s = STRANDS[i]
-		trail.Color = ColorSequence.new(color:Lerp(WHITE, s.white), color)
+		trail.Color = ColorSequence.new(color:Lerp(WHITE, s.white), tip or color)
 		trail.Enabled = on and not (low and s.detail)
 	end
 end
