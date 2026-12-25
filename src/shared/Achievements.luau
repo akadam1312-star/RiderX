@@ -24,9 +24,10 @@ export type Stat =
 	| "raceWins" -- races won (first place)
 	| "level" -- player level
 	| "rides" -- rides owned
+	| "friendRuns" -- runs ridden with a friend on the server (shared/Friends)
 	| "eggs" -- menu secrets found (shared/EasterEggs)
 
-export type Category = "Flips" | "Landings" | "Phase" | "Levels" | "Infinite" | "Races" | "Collection" | "Secrets"
+export type Category = "Flips" | "Landings" | "Phase" | "Levels" | "Infinite" | "Races" | "Friends" | "Collection" | "Secrets"
 
 export type Achievement = {
 	id: string,
@@ -43,9 +44,9 @@ export type Stats = { [string]: number }
 
 -- Stats that are counted by the server as runs happen and stored in the profile. The
 -- rest (cleared, infinite, level, rides, eggs) are worked out from other profile data.
-Achievements.STORED_STATS = { "bestJump", "bestChain", "flips", "perfects", "phased", "phaseRun", "raceWins" }
+Achievements.STORED_STATS = { "bestJump", "bestChain", "flips", "perfects", "phased", "phaseRun", "raceWins", "friendRuns" }
 
-Achievements.CATEGORY_ORDER = { "Flips", "Landings", "Phase", "Levels", "Infinite", "Races", "Collection", "Secrets" } :: { Category }
+Achievements.CATEGORY_ORDER = { "Flips", "Landings", "Phase", "Levels", "Infinite", "Races", "Friends", "Collection", "Secrets" } :: { Category }
 
 -- Goals for "clear every level" are filled in by the caller (the level count lives in
 -- LevelRegistry, which this module doesn't load so the client panel stays light).
@@ -84,6 +85,9 @@ local LIST: { Achievement } = {
 	-- Races
 	{ id = "race1", name = "First Place", desc = "Win a race", category = "Races", stat = "raceWins", goal = 1 },
 	{ id = "race10", name = "Champion", desc = "Win 10 races", category = "Races", stat = "raceWins", goal = 10, reward = "trophy", shards = 40 },
+	-- Friends. No shards: a second account would be an easy way to get them.
+	{ id = "friend1", name = "Better Together", desc = "Ride with a friend on your server", category = "Friends", stat = "friendRuns", goal = 1 },
+	{ id = "friend25", name = "Inseparable", desc = "Ride 25 runs with a friend on your server", category = "Friends", stat = "friendRuns", goal = 25, reward = "tandem" },
 	-- Collection
 	{ id = "level10", name = "Rising Star", desc = "Reach player level 10", category = "Collection", stat = "level", goal = 10 },
 	{ id = "level25", name = "Veteran", desc = "Reach player level 25", category = "Collection", stat = "level", goal = 25, shards = 40 },

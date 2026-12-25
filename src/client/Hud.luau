@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
+local Friends = require(ReplicatedStorage.Shared.Friends)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
@@ -52,6 +53,8 @@ export type Hud = {
 	shards: TextLabel,
 	playerLevel: TextLabel,
 	xpFill: Frame,
+	friends: TextLabel, -- the XP bonus for friends on the server, under the XP bar
+	friendXp: number, -- what that bonus was in the last run, shown when its XP lands
 	gains: { [Counter]: TextLabel }, -- the "+5" beside a corner counter
 	held: { [Counter]: boolean }, -- see Hud.hold
 	waiting: { [Counter]: number }, -- the total each held counter will show
@@ -158,7 +161,7 @@ end
 local function gainLabel(counter: TextLabel, color: Color3, after: number): TextLabel
 	local l = label(counter, {
 		name = "Gain",
-		size = UDim2.fromScale(0.4, 1.3),
+		size = UDim2.fromScale(0.8, 1.3),
 		position = UDim2.fromScale(0, 0.5),
 		anchor = Vector2.new(0, 0.5),
 		align = Enum.TextXAlignment.Left,
@@ -232,6 +235,15 @@ function Hud.new(isTouch: boolean): Hud
 	xpFill.BackgroundColor3 = Color3.new(1, 1, 1)
 	xpFill.BorderSizePixel = 0
 	xpFill.Parent = xpBar
+	-- Part of the bar, so it goes wherever the bar goes.
+	local friends = label(xpBar, {
+		name = "Friends",
+		size = UDim2.fromScale(2.4, 3.8),
+		position = UDim2.fromScale(0, 2),
+		text = "",
+		align = Enum.TextXAlignment.Left,
+	})
+	friends.TextColor3 = Theme.phaseBright
 	local notice = label(gui, {
 		name = "Notice",
 		size = UDim2.new(0.5, 0, 0.04, 0),
@@ -416,6 +428,8 @@ function Hud.new(isTouch: boolean): Hud
 		shards = shards,
 		playerLevel = playerLevel,
 		xpFill = xpFill,
+		friends = friends,
+		friendXp = 0,
 		gains = { shards = gainLabel(shards, Theme.shard, 1.8), xp = gainLabel(playerLevel, Theme.phaseBright, 0.6) },
 		held = {},
 		waiting = {},
@@ -651,6 +665,20 @@ function Hud.release(hud: Hud, counter: Counter)
 	end
 end
 
+-- Say what the friends on this server are worth, or nothing without any.
+function Hud.setFriends(hud: Hud, count: number)
+	local text = if count > 0
+		then `{count} {if count == 1 then "FRIEND" else "FRIENDS"} HERE  {Friends.bonusText(count)}`
+		else ""
+	if hud.friends.Text == text then
+		return
+	end
+	hud.friends.Text = text
+	if count > 0 then
+		Motion.pop(hud.friends, 1.4)
+	end
+end
+
 local GAIN_FADE = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 1.6)
 
 -- Pop "+n" beside a corner counter. It stays a moment, then fades.
@@ -663,6 +691,11 @@ function Hud.gain(hud: Hud, counter: Counter, amount: number)
 	l.TextTransparency = 0
 	Motion.pop(l, 1.8)
 	Motion.tween(l, GAIN_FADE, { TextTransparency = 1 })
+	if counter == "xp" and hud.friendXp > 0 then
+		l.Text ..= `  ({hud.friendXp} FROM FRIENDS)`
+		hud.friendXp = 0
+		Motion.pop(hud.friends, 1.4)
+	end
 end
 
 -- A short message in the middle of the screen that fades out. Level ups wait for the XP

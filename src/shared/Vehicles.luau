@@ -769,6 +769,7 @@ local BICYCLE_WHEELS = wheels({ x = -1.9, r = 1, w = 0.18 }, { x = 1.9, r = 1, w
 local EBIKE_WHEELS = wheels({ x = -1.9, r = 1, w = 0.26 }, { x = 1.9, r = 1, w = 0.26 })
 local TRIKE_WHEELS = wheels({ x = -1.9, r = 0.85, w = 0.24, z = 0.86 }, { x = -1.1, r = 0.85, w = 0.24, z = 0.86 }, { x = 1.9, r = 0.8, w = 0.28 })
 local CHOPPER_WHEELS = wheels({ x = -2.7, r = 1, w = 0.56 }, { x = 2.9, r = 0.9, w = 0.3 })
+local TANDEM_WHEELS = wheels({ x = -2.6, r = 1, w = 0.18 }, { x = 2.6, r = 1, w = 0.18 })
 local TRAIN_WHEELS =
 	wheels({ x = -1.9, r = 0.55 }, { x = -0.65, r = 0.55 }, { x = 0.65, r = 0.55 }, { x = 1.9, r = 0.55 })
 local GYRO_WHEELS = wheels({ x = 0, r = 1.45, w = 0.6 })
@@ -2954,6 +2955,60 @@ local LIST: { Vehicle } = {
 				{ c = "dark", on = { 1.7, 0.42, 2.3, 0.25, 2.85, -0.2, 2.85, -0.3, 2.6, -0.45 }, from = 0.66, to = 0.9, d = 0.5, lift = 0.035 }, -- grille
 			},
 		}), rider(-0.35, 0.15, 1.2, 0.72, 1.6, -0.15, 0.24)),
+	},
+	{
+		id = "tandem",
+		name = "Plus One",
+		rarity = "Secret",
+		price = 0,
+		body = { 235, 88, 78 },
+		accent = { 80, 215, 200 },
+		-- A bicycle for two, for riding with friends. The wheels are drawn wider apart
+		-- than the physics wheels, like the chopper's.
+		wheels = TANDEM_WHEELS,
+		hub = "accent",
+		shapes = add(add(bike(TANDEM_WHEELS, 0.26, car(TANDEM_WHEELS, {
+			noArches = true,
+			under = {
+				line("accent", 0.1, { -2.6, 0.12, -1.0, 0.24 }), -- chain to the back pedals
+				line("accent", 0.1, { -2.6, -0.12, -1.0, -0.24 }),
+				line("accent", 0.1, { -1.0, 0.24, 0.95, 0.24 }), -- and on to the front ones
+				line("accent", 0.1, { -1.0, -0.24, 0.95, -0.24 }),
+			},
+			hull = {
+				{
+					bar(-2.6, 0, -1.62, 1.2, 0.13, "body"), -- stays
+					bar(-2.6, 0, -1.0, 0, 0.13, "body"),
+					bar(-1.0, 0, -1.7, 1.4, 0.17, "body"), -- seat tubes
+					bar(0.95, 0, 0.27, 1.4, 0.17, "body"),
+					bar(-1.0, 0, 0.95, 0, 0.2, "body"), -- between the pedals
+					bar(-1.58, 1.12, 1.95, 1.28, 0.17, "body"), -- top tube
+					bar(-1.0, 0, 0.36, 1.15, 0.14, "body"), -- brace
+					bar(0.95, 0, 2.0, 1.1, 0.2, "body"), -- down tube
+					bar(1.88, 1.6, 2.1, 0.95, 0.2, "body"), -- head tube
+				},
+				line("body", 0.14, { 2.1, 0.95, 2.3, 0.5, 2.6, 0 }), -- curved fork
+				arc("body", 0.1, -2.6, 0, 1.13, 50, 165, 6), -- mudguards
+				arc("body", 0.1, 2.6, 0, 1.13, 35, 125, 5),
+				line("accent", 0.12, { 1.88, 1.6, 1.78, 1.92, 2.02, 1.95 }), -- bars
+				line("accent", 0.12, { 0.3, 1.3, -0.12, 1.62, -0.25, 1.92 }), -- the back rider's, off the front seat
+			},
+			panels = {
+				{ disc(-1.0, 0, 0.5, "accent"), disc(0.95, 0, 0.5, "accent") }, -- chainrings
+				{
+					disc(-1.0, 0, 0.26, "dark"),
+					disc(0.95, 0, 0.26, "dark"),
+					bar(-2.08, 1.48, -1.43, 1.45, 0.17, "shade"), -- saddles
+					bar(-0.1, 1.48, 0.55, 1.45, 0.17, "shade"),
+				},
+			},
+			trim = {
+				bar(-1.15, 0.3, -0.85, -0.3, 0.08, "light"), -- cranks
+				bar(0.8, 0.3, 1.1, -0.3, 0.08, "light"),
+				box(-3.65, 0.45, 0.12, 0.2, "tail"),
+				disc(2.2, 1.55, 0.26, "light"), -- lamp
+			},
+		})), rider(-1.73, 1.55, -0.2, 1.93, -0.85, -0.1)), rider(0.25, 1.55, 1.9, 1.9, 1.1, -0.1)),
 	},
 	{
 		id = "oddball",

@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SocialService = game:GetService("SocialService")
 
+local Friends = require(ReplicatedStorage.Shared.Friends)
 local Hud = require("./Hud")
 local Look = require("./Look")
 local Motion = require("./Motion")
@@ -158,7 +159,7 @@ function DuelUi.build(hud: Hud.Hud, panel: Frame)
 	local invite = Look.newButton(
 		panel,
 		"InviteFriends",
-		"INVITE FRIENDS",
+		`INVITE FRIENDS  {Friends.bonusText(1)}`,
 		UDim2.fromScale(0.36, 0.07),
 		UDim2.fromScale(0.59, 0.37),
 		INDIGO,
