@@ -181,19 +181,6 @@ local function trough(c: Canvas, s: State, frame: Rgb, empty: Rgb, border: numbe
 	box(c, 0, 0, s.w, s.h, empty, 1, round)
 end
 
--- The fill, darker at the start and brightest at its end. Each step covers everything
--- from its start to the end of the fill, so there are never gaps between them.
-local function bands(c: Canvas, s: State, steps: number, inset: number, from: Rgb, to: Rgb)
-	local x1 = inset + (s.w - inset * 2) * s.fill
-	if x1 - inset < 0.5 then
-		return
-	end
-	for i = 0, steps - 1 do
-		local x0 = inset + (x1 - inset) * i / steps
-		box(c, x0, inset, x1, s.h - inset, mix(from, to, if steps > 1 then i / (steps - 1) else 1), 1)
-	end
-end
-
 -- A see-through mark inside the fill, left out where it would poke out of it.
 local function inFill(s: State, x: number, half: number): boolean
 	return x - half >= 0 and x + half <= s.w * s.fill
@@ -217,6 +204,32 @@ local function halo(c: Canvas, s: State, color: Rgb, strength: number)
 	end
 end
 
+-- What makes the fill look like glass or metal and not a flat strip: light along its top
+-- that fades down, shade along its bottom that fades up.
+local function gloss(c: Canvas, s: State, inset: number, strength: number, dark: Rgb, round: number?)
+	local x1 = inset + (s.w - inset * 2) * s.fill
+	if x1 - inset < 1 then
+		return
+	end
+	local h = s.h - inset * 2
+	local mid, wide = (inset + x1) / 2, x1 - inset
+	shade(put(c, mid, inset + h * 0.23, wide, h * 0.46, WHITE, 1, round), WHITE, 0.5 * strength, WHITE, 0.06 * strength, true)
+	shade(put(c, mid, inset + h * 0.76, wide, h * 0.48, WHITE, 1, round), dark, 0, dark, 0.5 * strength, true)
+end
+
+-- The fill as one shape that brightens towards its end.
+local function beam(c: Canvas, s: State, inset: number, from: Rgb, to: Rgb, round: number?)
+	local x1 = inset + (s.w - inset * 2) * s.fill
+	if x1 - inset >= 0.5 then
+		shade(put(c, (inset + x1) / 2, s.h / 2, x1 - inset, s.h - inset * 2, WHITE, 1, round), from, 1, to, 1)
+	end
+end
+
+-- Shade under the upper lip of the empty part, so it reads as a groove.
+local function groove(c: Canvas, s: State, color: Rgb, round: number)
+	shade(put(c, s.w / 2, s.h * 0.24, s.w, s.h * 0.48, WHITE, 1, round), { 0, 0, 0 }, 0.6, color, 0, true)
+end
+
 local function pulse(s: State): number
 	return 0.5 + 0.5 * sin(s.t * 6)
 end
@@ -238,22 +251,39 @@ art[""] = function(c: Canvas, s: State)
 	local head = w * s.fill
 	halo(c, s, TEAL, on + 0.5 * s.gain)
 	trough(c, s, mix({ 0, 120, 105 }, BRIGHT, on * 0.7), { 6, 20, 24 }, h * 0.08, h * 0.2)
-	bands(c, s, 14, h * 0.1, mix({ 0, 95, 88 }, { 60, 220, 190 }, on), mix({ 0, 175, 150 }, BRIGHT, on * 0.7 + 0.3 * s.gain))
-	-- Slanted streaks running towards the end of the fill, much faster in phase.
-	local gap = h * 1.5
-	local shift = (t * h * 2.2) % gap
-	for i = 0, 11 do
+	groove(c, s, { 6, 20, 24 }, h * 0.2)
+	-- Marks waiting in the empty part; the charge runs over them.
+	for i = 1, 15 do
+		put(c, w * i / 16, h / 2, max(1, h * 0.05), h * (if i % 4 == 0 then 0.7 else 0.26), TEAL, if i % 4 == 0 then 0.5 else 0.3)
+	end
+	beam(c, s, h * 0.1, mix({ 0, 84, 84 }, { 40, 205, 180 }, on), mix({ 0, 205, 170 }, BRIGHT, on * 0.75 + 0.25 * s.gain), h * 0.1)
+	-- Arrows running towards the end of the fill, brighter as they near it, much faster in
+	-- phase.
+	local gap = h * 1.3
+	local shift = (t * h * (1.6 + 4 * s.phase)) % gap
+	for i = 0, floor(w / gap) do
 		local x = i * gap + shift
-		if inFill(s, x, h * 0.45) then
-			put(c, x, h / 2, h * 0.28, h * 0.8, WHITE, 0.14 + 0.16 * on, 0, 24)
+		if inFill(s, x, h * 0.5) and x < head - h * 0.6 then
+			local a = (0.12 + 0.5 * (x / head) ^ 2) * (0.75 + 0.25 * on) * min(1, (x - h * 0.4) / h)
+			for k = -1, 1, 2 do
+				put(c, x, h * (0.5 + 0.17 * k), h * 0.52, h * 0.13, BRIGHT, a, h, -42 * k)
+			end
 		end
 	end
-	for i = 1, 3 do
-		put(c, w * i / 4, h / 2, max(1, h * 0.06), h * 0.8, { 0, 12, 14 }, 0.55)
+	gloss(c, s, h * 0.1, 0.8, { 0, 30, 40 }, h * 0.1)
+	-- When it's ready a shine sweeps across.
+	if s.ready > 0.05 then
+		local x = (t * 0.55 % 1) * w * 1.3 - w * 0.15
+		if inFill(s, x, h * 0.9) then
+			put(c, x, h / 2, h * 0.5, h * 0.8, WHITE, 0.5 * s.ready, 0, 0)
+			put(c, x - h * 0.45, h / 2, h * 0.14, h * 0.8, WHITE, 0.4 * s.ready, 0, 0)
+		end
 	end
 	-- The head: a hot edge with a light round it.
 	if s.fill > 0.01 and s.fill < 0.995 then
-		glow(c, head, h / 2, h * 1.9, BRIGHT, 0.22 + 0.3 * s.phase + 0.3 * s.gain)
+		glow(c, head, h / 2, h * 2, BRIGHT, 0.26 + 0.3 * s.phase + 0.3 * s.gain)
+		-- A streak of light trailing off it both ways.
+		shade(put(c, max(head / 2, head - h * 1.1), h / 2, min(head, h * 2.2), h * 0.22, WHITE, 1, h), BRIGHT, 0, WHITE, 0.9)
 		put(c, head - h * 0.08, h / 2, h * 0.16, h * 1.12, WHITE, 0.95, h * 0.08)
 	end
 	-- Side brackets.
@@ -386,12 +416,12 @@ do
 		if head > 1 then
 			local dark, light = mix({ 125, 30, 215 }, { 175, 80, 255 }, on), mix({ 200, 90, 255 }, { 245, 205, 255 }, on * 0.8 + 0.2 * s.gain)
 			shade(put(c, head / 2, h / 2, head, h * 0.76, WHITE, 1, h * 0.3), dark, 1, light, 1)
-			for i = 1, 2 do
-				local p, n = life(t, i + 20, 1.5)
-				local x = w * hash(i, n + 9)
-				if inFill(s, x, h * 0.25) then
-					dot(c, x, h * (0.78 - 0.45 * p), h * 0.26 * sin(p * math.pi), { 250, 225, 255 }, 0.5)
-				end
+			-- A wet shine along the top of it.
+			shade(put(c, head / 2, h * 0.27, max(1, head - h * 0.4), h * 0.18, WHITE, 1, h), WHITE, 0.15, WHITE, 0.5)
+			local p, n = life(t, 21, 1.5)
+			local x = w * hash(1, n + 9)
+			if inFill(s, x, h * 0.25) then
+				dot(c, x, h * (0.78 - 0.45 * p), h * 0.26 * sin(p * math.pi), { 250, 225, 255 }, 0.5)
 			end
 			-- It creeps forward in fat lobes.
 			if s.fill < 0.99 and head > h * 0.5 then
@@ -408,7 +438,7 @@ do
 			local low = h * (0.25 + 0.08 * sin(t * (0.7 + 0.5 * hash(i, 32)) + i * 1.9))
 			put(c, x, low / 2 - h * 0.05, h * (0.22 + 0.18 * hash(i, 33)), low + h * 0.1, BLACK, 1, h)
 		end
-		put(c, w * 0.3, -h * 0.03, w * 0.44, h * 0.06, SHINE, 0.4 + 0.25 * on, h)
+		shade(put(c, w * 0.3, -h * 0.02, w * 0.44, h * 0.09, SHINE, 1, h), SHINE, 0.6 + 0.3 * on, SHINE, 0)
 		shockwave(c, s, { 190, 110, 255 }, h * 0.5)
 	end
 end
@@ -446,16 +476,27 @@ art.laser = function(c: Canvas, s: State)
 	-- Emitters.
 	for side = -1, 1, 2 do
 		local x = if side < 0 then -h * 0.25 else w + h * 0.25
-		put(c, x, h / 2, h * 0.5, h * 1.24, { 66, 70, 82 }, 1, h * 0.1)
+		shade(put(c, x, h / 2, h * 0.5, h * 1.24, WHITE, 1, h * 0.1), { 128, 134, 152 }, 1, { 40, 42, 52 }, 1, true)
 		put(c, x, h / 2, h * 0.5, h * 0.62, { 34, 36, 44 }, 1, h * 0.06)
 		put(c, x + side * h * 0.16, h / 2, h * 0.18, h * 0.4, mix(RED, HOT, on), 1, h * 0.06)
 	end
 	-- The fill is one fat beam: red outside, white hot in the middle.
-	bands(c, s, 5, h * 0.12, mix({ 165, 10, 24 }, { 255, 40, 50 }, on), mix({ 255, 45, 60 }, { 255, 120, 110 }, on))
+	groove(c, s, { 22, 7, 10 }, h * 0.08)
+	beam(c, s, h * 0.12, mix({ 120, 4, 18 }, { 235, 26, 40 }, on), mix({ 255, 40, 56 }, { 255, 110, 100 }, on))
 	if head > h * 0.3 then
 		local core = h * (0.18 + 0.05 * sin(t * 17) + 0.16 * s.phase + 0.1 * s.gain)
-		box(c, h * 0.12, h / 2 - core, head, h / 2 + core, { 255, 135, 125 }, 0.75)
-		box(c, h * 0.12, h / 2 - core / 2, head, h / 2 + core / 2, { 255, 235, 230 }, 1)
+		-- The heart of it swells out of nothing towards the scope.
+		local x0 = h * 0.12
+		local mid, wide = (x0 + head) / 2, head - x0
+		shade(put(c, mid, h / 2 - core * 0.75, wide, core * 1.5, WHITE, 1), { 255, 120, 110 }, 0, { 255, 150, 140 }, 0.85, true)
+		shade(put(c, mid, h / 2 + core * 0.75, wide, core * 1.5, WHITE, 1), { 255, 150, 140 }, 0.85, { 255, 120, 110 }, 0, true)
+		shade(put(c, mid, h / 2, wide, core * 0.9, WHITE, 1, h), { 255, 160, 150 }, 0.8, { 255, 245, 240 }, 1)
+		-- Pulses racing down it.
+		for i = 1, 3 do
+			local p = life(t * (1 + 2 * s.phase), i, 1.1)
+			local long = min(h * 1.6, wide * 0.4)
+			shade(put(c, x0 + long / 2 + (wide - long) * p, h / 2, long, core * 1.5, WHITE, 1, h), WHITE, 0, WHITE, 0.75 * sin(p * math.pi))
+		end
 	end
 	-- Range marks.
 	for i = 1, 9 do
@@ -471,6 +512,7 @@ art.laser = function(c: Canvas, s: State)
 		local dx, dy = cos(a), sin(a)
 		line(c, x + dx * size * 0.36, h / 2 + dy * size * 0.36, x + dx * size * 0.62, h / 2 + dy * size * 0.62, h * 0.09, HOT, 0.95)
 	end
+	glow(c, x, h / 2, h * 0.7, HOT, 0.5 + 0.4 * on)
 	shockwave(c, s, RED, h * 0.1)
 end
 
@@ -506,12 +548,17 @@ do
 		local head = w * s.fill
 		halo(c, s, { 120, 220, 70 }, 0.9 * on)
 		trough(c, s, { 92, 60, 34 }, { 20, 26, 14 }, h * 0.16, h * 0.26)
+		-- Light on the top board, shadow on the bottom one.
+		shade(put(c, w / 2, -h * 0.08, w, h * 0.15, WHITE, 1, h * 0.06), { 150, 104, 62 }, 1, { 98, 64, 36 }, 1, true)
+		shade(put(c, w / 2, h * 1.08, w, h * 0.15, WHITE, 1, h * 0.06), { 84, 54, 30 }, 1, { 46, 28, 16 }, 1, true)
+		groove(c, s, { 20, 26, 14 }, h * 0.1)
 		-- Wood grain.
 		for i = 0, 5 do
 			local x = w * (i + 0.2 + 0.5 * hash(i)) / 6
 			put(c, x, if i % 2 == 0 then -h * 0.08 else h * 1.08, h * 1.4, h * 0.05, { 58, 36, 20 }, 0.9, h)
 		end
-		bands(c, s, 10, h * 0.06, mix({ 62, 145, 40 }, { 130, 220, 70 }, on), mix({ 135, 215, 65 }, { 235, 255, 165 }, on * 0.7 + 0.3 * s.gain))
+		beam(c, s, h * 0.06, mix({ 44, 128, 42 }, { 104, 208, 66 }, on), mix({ 150, 226, 66 }, { 235, 255, 165 }, on * 0.7 + 0.3 * s.gain), h * 0.12)
+		gloss(c, s, h * 0.06, 0.75, { 10, 60, 20 }, h * 0.12)
 		-- Sunlight drifting through the fill.
 		for i = 1, 6 do
 			local p, n = life(t, i, 3)
@@ -601,25 +648,42 @@ art.water = function(c: Canvas, s: State)
 	end
 	-- Tank: the glass is behind the water, its rim in front.
 	trough(c, s, mix({ 70, 130, 170 }, { 170, 225, 255 }, on), { 5, 20, 44 }, h * 0.1, h * 0.12)
-	local columns = 40
-	local wide = w / columns
-	local deep, shallow = mix({ 14, 100, 215 }, { 40, 150, 255 }, on), mix({ 40, 165, 245 }, { 150, 230, 255 }, on * 0.8 + 0.2 * s.gain)
-	for i = 0, floor(columns / 2) - 1 do
-		local x0 = i * wide * 2
-		local x1 = min(x0 + wide * 2, head)
-		if x1 > x0 + 0.5 then
-			-- The far side of the water, a little higher and darker.
-			box(c, x0, h - surface((x0 + x1) / 2, 2) - h * 0.1, x1 + 1, h, { 12, 74, 170 }, 1)
+	local deep, shallow = mix({ 10, 82, 200 }, { 36, 140, 255 }, on), mix({ 44, 176, 248 }, { 150, 230, 255 }, on * 0.8 + 0.2 * s.gain)
+	-- The body of the water is one shape. Its surface is strokes laid along the wave, so it's
+	-- a smooth line and not a row of steps: a dark swell behind, the water, foam on top.
+	local fat = h * 0.4
+	local x0, x1 = fat * 0.45, head - fat * 0.45
+	local function crest(steps: number, layer: number, lift: number, thick: number, from: Rgb, to: Rgb, alpha: number)
+		local ax, ay = x0, h - surface(x0, layer) + lift
+		for i = 1, steps do
+			local bx = x0 + (x1 - x0) * i / steps
+			local by = h - surface(bx, layer) + lift
+			local color = mix(from, to, (i - 0.5) / steps)
+			-- Where the wave stands high, fill in under the stroke, down to the body.
+			local under = (ay + by) / 2
+			if thick == fat and under < h * 0.45 then
+				box(c, ax - 0.5, under, bx + 0.5, h * 0.5, color, alpha)
+			end
+			if thick == fat and (i == 1 or i == steps) then
+				-- Square off the round ends against the glass and the front.
+				local out = if i == 1 then 0 else head
+				local at = if i == 1 then ax else bx
+				box(c, min(out, at), if i == 1 then ay else by, max(out, at), h * 0.5, color, alpha)
+			end
+			line(c, ax, ay, bx, by, thick, color, alpha)
+			ax, ay = bx, by
 		end
 	end
-	for i = 0, columns - 1 do
-		local x0 = i * wide
-		local x1 = min(x0 + wide, head)
-		if x1 > x0 + 0.5 then
-			local top = h - surface((x0 + x1) / 2, 0)
-			box(c, x0, top, x1 + 0.6, h, mix(deep, shallow, (i + 0.5) / columns / max(s.fill, 0.05)), 1)
-			box(c, x0, top, x1 + 0.6, top + h * 0.1, FOAM, 0.85)
-		end
+	if x1 > x0 then
+		local steps = max(3, ceil(22 * s.fill))
+		crest(ceil(steps / 2), 2, h * 0.12, fat, { 10, 62, 156 }, { 16, 92, 190 }, 1)
+		crest(steps, 0, fat / 2, fat, deep, shallow, 1)
+		shade(put(c, head / 2, h * 0.71, head, h * 0.58, WHITE, 1, h * 0.08), deep, 1, shallow, 1)
+		-- Darker toward the bottom, as deep water is.
+		shade(put(c, head / 2, h * 0.7, head, h * 0.6, WHITE, 1, h * 0.08), { 2, 30, 110 }, 0, { 2, 30, 110 }, 0.55, true)
+		crest(steps, 0, h * 0.05, h * 0.11, mix(FOAM, shallow, 0.45), FOAM, 0.95)
+	elseif head > 0.5 then
+		box(c, 0, h * 0.2, head, h, shallow, 1)
 	end
 	-- Foam where the wave breaks.
 	if s.fill > 0.02 and s.fill < 0.99 then
@@ -887,6 +951,7 @@ do
 			local from, to = mix({ 190, 125, 10 }, { 250, 196, 45 }, on), mix({ 255, 212, 60 }, { 255, 248, 200 }, on * 0.8 + 0.2 * s.gain)
 			shade(put(c, head / 2, h / 2, head, h * 0.84, WHITE, 1, h * 0.08), from, 1, to, 1)
 		end
+		gloss(c, s, h * 0.08, 0.5, { 110, 50, 0 }, h * 0.08)
 		-- Lightning inside the fill, ending at its head.
 		if head > h * 1.5 then
 			bolt(s, 1, h * 0.2, h / 2, head - h * 0.1, h / 2, h * 0.32, 9, 1)
@@ -931,8 +996,8 @@ do
 				trace(c, 3, h * 0.075, mix(BLUE, PALE, 0.55), 0.9, 0.65)
 			end
 			if s.phase > 0.05 then
-				bolt(s, 4, x0, y, x1, y + h * 0.1, h * 0.34, 10, 1)
-				trace(c, 10, h * 0.065, YELLOW, s.phase, 0)
+				bolt(s, 4, x0, y, x1, y + h * 0.1, h * 0.34, 9, 1)
+				trace(c, 9, h * 0.065, YELLOW, s.phase, 0)
 			end
 		elseif s.fill > 0.03 then
 			local reach = (x1 - x0) * (0.06 + 0.4 * s.fill)
@@ -1165,22 +1230,34 @@ art.cosmos = function(c: Canvas, s: State)
 	local x1 = head
 	if x1 > 1 then
 		local from, to = mix(VIOLET, { 175, 120, 255 }, on), mix(PINK, { 255, 215, 240 }, on * 0.8 + 0.2 * s.gain)
-		for i = 0, 11 do
-			box(c, max(h * 0.08, x1 * i / 12), h * 0.08, max(h * 0.08, x1), h * 0.92, mix(from, to, i / 11), 1, if i == 0 then h * 0.42 else 0)
-		end
+		beam(c, s, h * 0.08, from, to, h * 0.42)
 		for i = 1, 8 do
 			local x = (w * hash(i, 1) + t * h * (0.35 + 0.3 * hash(i, 2)) * (1 + 5 * s.phase)) % w
 			local size = h * (0.35 + 0.3 * hash(i, 6))
 			if inFill(s, x + size * 0.4, size) then
-				put(c, x, h * (0.35 + 0.3 * hash(i, 7)), size * 2, size, if i % 2 == 0 then { 255, 190, 235 } else { 150, 165, 255 }, 0.3, size)
+				-- A puff in two layers, soft at its edge.
+				local y, color = h * (0.38 + 0.24 * hash(i, 7)), if i % 2 == 0 then { 255, 190, 235 } else { 150, 165, 255 }
+				put(c, x, y, size * 2, size, color, 0.2, size)
+				put(c, x + size * 0.1, y - size * 0.05, size * 1.2, size * 0.6, color, 0.22, size)
+			end
+		end
+	end
+	gloss(c, s, h * 0.08, 0.6, { 40, 0, 90 }, h * 0.3)
+	-- Stars caught in it.
+	for i = 1, 6 do
+		local x = w * (i - 0.5 + 0.5 * (hash(i, 14) - 0.5)) / 6
+		if inFill(s, x, h * 0.4) then
+			local size = h * (0.3 + 0.3 * abs(sin(t * (1 + hash(i, 15)) + i * 2)))
+			for k = 0, 1 do
+				put(c, x, h * (0.3 + 0.4 * hash(i, 16)), size, h * 0.07, WHITE, 0.85, h, k * 90)
 			end
 		end
 	end
 	-- Comet.
 	if s.fill > 0.02 and s.fill < 0.995 then
 		for i = 1, 3 do
-			local long = min(head, h * (0.9 + 0.8 * i))
-			put(c, head - long / 2, h / 2, long, h * (0.42 - 0.1 * i), PALE, 0.35, h)
+			local long = min(head, h * (1.2 + 1.3 * i))
+			shade(put(c, head - long / 2, h / 2, long, h * (0.72 - 0.17 * i), WHITE, 1, h), PALE, 0, WHITE, 0.6)
 		end
 		glow(c, head, h / 2, h * 1.8, PALE, 0.35 + 0.3 * s.phase)
 		dot(c, head - h * 0.1, h / 2, h * 0.7, WHITE, 1)
@@ -1197,11 +1274,26 @@ art.cosmos = function(c: Canvas, s: State)
 		moon()
 	end
 	glow(c, px, py, size * 1.5, PINK, 0.25 + 0.4 * on)
-	dot(c, px, py, size, { 100, 60, 190 }, 1)
-	dot(c, px - size * 0.06, py - size * 0.06, size * 0.84, { 160, 90, 225 }, 1)
-	put(c, px - size * 0.08, py - size * 0.16, size * 0.62, size * 0.13, { 235, 160, 240 }, 0.8, size, -14)
-	put(c, px, py + size * 0.04, size * 2, size * 0.13, mix({ 255, 200, 120 }, PALE, on * 0.6), 1, size, -14)
-	put(c, px - size * 0.02, py + size * 0.17, size * 0.8, size * 0.1, { 120, 70, 200 }, 0.9, size, -14)
+	-- The ring goes all the way round: its far half, the planet, then its near half.
+	local ringColor, dusk, dawn = mix({ 255, 200, 120 }, PALE, on * 0.6), { 74, 34, 160 }, { 236, 150, 240 }
+	local tilt = math.rad(-14)
+	local function half(from: number, color: Rgb)
+		local ax, ay = 0, 0
+		for i = 0, 8 do
+			local a = from + math.pi * i / 8
+			local ex, ey = cos(a) * size, sin(a) * size * 0.24
+			local bx, by = px + ex * cos(tilt) - ey * sin(tilt), py + ex * sin(tilt) + ey * cos(tilt)
+			if i > 0 then
+				line(c, ax, ay, bx, by, size * 0.11, color, 1)
+			end
+			ax, ay = bx, by
+		end
+	end
+	half(math.pi, mix(ringColor, dusk, 0.45))
+	shade(put(c, px, py, size, size, WHITE, 1, size, -14), dawn, 1, dusk, 1, true)
+	put(c, px - size * 0.08, py - size * 0.22, size * 0.62, size * 0.1, { 255, 205, 248 }, 0.75, size, -14)
+	put(c, px + size * 0.05, py + size * 0.33, size * 0.62, size * 0.08, { 50, 20, 124 }, 0.7, size, -14)
+	half(0, ringColor)
 	if sin(turn) >= 0 then
 		moon()
 	end
