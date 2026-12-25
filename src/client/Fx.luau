@@ -52,6 +52,7 @@ local CORE_LIFE = 0.14
 -- The glint is a four-pointed star. Each ray is stacked strokes, longer as they get thinner,
 -- so it narrows to a point: { length, thickness, 0 = along or 1 = across }.
 local GLINT = { { 2.2, 0.28, 0 }, { 1.2, 0.6, 0 }, { 0.55, 1, 0 }, { 1.5, 0.28, 1 }, { 0.8, 0.6, 1 }, { 0.4, 1, 1 } }
+local CROWN = 9 -- rays of light off a legendary's or a mythic's perfect landing
 local DOME = math.pi * 1.05 -- a landing ring only shows above the ground
 local FLASH_FADE = 9 -- per second
 local EDGE_FADE = 5
@@ -294,8 +295,9 @@ function Fx.flip(x: number, y: number, angle: number, vx: number, chain: number)
 end
 
 -- Touching down: sparks fan off the wheels and a ring bursts up off the ground. A hard
--- landing without flips just kicks up sparks.
-function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: boolean, hit: Impact.Recipe)
+-- landing without flips just kicks up sparks. `main` and `tip` are for rides with colours of
+-- their own: a perfect one bursts in those, with a crown of light standing up off the ground.
+function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: boolean, hit: Impact.Recipe, main: Color3?, tip: Color3?)
 	if hit.power <= 0 then
 		return
 	end
@@ -303,11 +305,16 @@ function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: bo
 	local gy = y - math.cos(angle) * WHEEL_DROP
 	local up = angle + math.pi / 2
 	local p = hit.power
+	local own = perfect and hit.rings > 0 and main ~= nil
+	if own then
+		TINTS.own = main :: Color3
+		TINTS.ownTip = tip or main :: Color3
+	end
 	-- Low sprays both ways along the ground, so the hit reads as wide as it is hard.
 	for side = -1, 1, 2 do
 		Sparks.burst(pool, gx, gy, {
 			count = math.ceil(hit.sparks / 2),
-			tint = "cyan",
+			tint = if own then "ownTip" else "cyan",
 			speed = 18 + 34 * p,
 			angle = up - side * 1.05,
 			spread = 0.45,
@@ -319,10 +326,10 @@ function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: bo
 			transparency = 0.25,
 		})
 	end
-	for i = 1, hit.rings do
+	for i = 1, if own then math.max(hit.rings, 2) else hit.rings do
 		Rings.burst(ringPool, gx, gy, {
 			to = hit.ring * (1 + 0.35 * (i - 1)),
-			tint = if perfect and i == 1 then "white" else "cyan",
+			tint = if perfect and i == 1 then "white" elseif own then "own" else "cyan",
 			angle = angle,
 			arc = DOME,
 			squash = 0.6,
@@ -337,7 +344,7 @@ function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: bo
 	if perfect and hit.rings > 0 then
 		Sparks.burst(pool, gx, gy, {
 			count = hit.sparks,
-			tint = "white",
+			tint = if own then "own" else "white",
 			speed = 24 + 30 * p,
 			angle = up,
 			spread = 1.2,
@@ -348,6 +355,27 @@ function Fx.landing(x: number, y: number, angle: number, vx: number, perfect: bo
 			width = 0.09 + 0.05 * p,
 			transparency = 0.05,
 		})
+		if own then
+			for i = 0, CROWN - 1 do
+				local side = 2 * i / (CROWN - 1) - 1
+				Sparks.burst(pool, gx, gy, {
+					count = 1,
+					tint = if i % 2 == 0 then "own" else "ownTip",
+					speed = 62 + 45 * p,
+					angle = up + 1.15 * side,
+					spread = 0.04,
+					life = 0.42 + 0.15 * p,
+					gravity = 0,
+					drag = 6,
+					stretch = 0.075,
+					minLength = 0.8,
+					inheritX = vx * CARRY,
+					width = 0.2 + 0.1 * p,
+					transparency = 0,
+					z = -1.9, -- behind the road, like the rings
+				})
+			end
+		end
 		if hit.flash > 0 then
 			burn(gx, gy, vx, angle, 5 + 6 * p, 0.4)
 		end
