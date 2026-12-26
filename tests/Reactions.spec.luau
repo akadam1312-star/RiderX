@@ -150,8 +150,7 @@ for _, skin in HudSkins.LIST do
 		Reactions.step(m, 0.1, STILL)
 	end
 	Reactions.draw(m)
-	-- Only the stardust behind the sleigh stays.
-	assert(m.shown <= (if skin.id == "christmas" then 16 else 0), `{skin.name}: {m.shown} extra pieces left over`)
+	assert(m.shown == 0, `{skin.name}: extra pieces left over`)
 	for kind, on in m.on do
 		assert(not on or kind == "pupil" or kind == "sleigh", `{skin.name}: "{kind}" never rests`)
 	end
@@ -200,43 +199,57 @@ for _, case in { { chain = 12, phasing = false }, { chain = 0, phasing = true },
 end
 ok("lightning never strobes", true)
 
--- The sleigh goes round the moon: across the front one way, behind it, and out again, in
--- small steps, also while it loops.
+-- The sleigh waits in front of the moon. After a perfect landing it flies round it: out one
+-- side, behind it, back on the other side and to its place, in small steps.
 do
-	local moon, nose, seat = nil, nil, nil
+	local moon, seat = nil, nil
 	for _, p in pieces.christmas do
 		if p.role and p.role.kind == "sleigh" then
 			seat = seat or p
-			nose = p
 		elseif not p.role and p.shape == "disc" and p.z < -110 and p.w > 30 and p.opacity > 0.5 then
 			moon = p
 		end
 	end
-	assert(moon and nose and seat, "no moon or no sleigh")
+	assert(moon and seat, "no moon or no sleigh")
 	local m = Reactions.new("christmas")
-	local front, behind, left, right = false, false, false, false
 	local lastX, lastY = nil, nil
-	for tick = 1, 60 * 30 do
-		if tick == 300 or tick == 900 or tick == 1200 then
-			Reactions.land(m, 4, nil)
+	-- Rides on for a while; says where the sleigh has been.
+	local function ride(seconds: number): { [string]: boolean }
+		local been = {}
+		for _ = 1, math.round(60 * seconds) do
+			Reactions.step(m, 1 / 60, STILL)
+			local c = pose(seat, m)
+			local x, y = seat.x + c.dx, seat.y + c.dy
+			if lastX and lastY then
+				assert(math.abs(x - lastX) + math.abs(y - lastY) < 4, `the sleigh jumps {x - lastX}, {y - lastY}`)
+			end
+			lastX, lastY = x, y
+			local over = math.abs(x - moon.x) < moon.w * 0.3
+			been.front = been.front or (over and seat.z + c.dz > moon.z + 0.5)
+			been.behind = been.behind or (over and seat.z + c.dz < moon.z - 0.5)
+			been.left = been.left or x < moon.x - moon.w * 0.7
+			been.right = been.right or x > moon.x + moon.w * 0.7
+			assert(math.abs(x) < 105 * Reactions.SKY_SCALE, "the sleigh leaves the sky")
+			assert(seat.z + c.dz <= Scenery.FRONT and seat.z + c.dz > Scenery.BACKDROP + 0.6, "the sleigh leaves its layer")
 		end
-		Reactions.step(m, 1 / 60, STILL)
-		local c = pose(seat, m)
-		local x, y = seat.x + c.dx, seat.y + c.dy
-		if lastX and lastY then
-			-- A loop is quicker than the flight.
-			local limit = if m.perfect < Reactions.perfectTime(m) then 7 else 3
-			assert(math.abs(x - lastX) + math.abs(y - lastY) < limit, `the sleigh jumps {x - lastX}, {y - lastY} at {tick / 60} s`)
-		end
-		lastX, lastY = x, y
-		local over = math.abs(x - moon.x) < moon.w * 0.3
-		front = front or (over and seat.z + c.dz > moon.z + 0.5)
-		behind = behind or (over and seat.z + c.dz < moon.z - 0.5)
-		left = left or x < moon.x - moon.w * 0.7
-		right = right or x > moon.x + moon.w * 0.7
-		assert(math.abs(x) < 105 * Reactions.SKY_SCALE, "the sleigh leaves the sky")
-		assert(nose.z + c.dz <= Scenery.FRONT and seat.z + c.dz > Scenery.BACKDROP + 0.6, "the sleigh leaves its layer")
+		return been
 	end
-	assert(front and behind and left and right, `the sleigh doesn't go round the moon: front {front}, behind {behind}, left {left}, right {right}`)
+	local function waits(been: { [string]: boolean }): boolean
+		return not (been.behind or been.left or been.right)
+	end
+	assert(waits(ride(20)), "the sleigh flies without a perfect flip")
+	for flips = 1, 4 do
+		Reactions.land(m, flips, nil)
+		local been = ride(Reactions.perfectTime(m) + 1)
+		assert(been.front and been.behind and been.left and been.right, `{flips} flips: the sleigh doesn't go round the moon`)
+		assert(waits(ride(5)), "the sleigh doesn't stop")
+	end
+	-- The next perfect landings come while it's still on its way.
+	for _ = 1, 6 do
+		Reactions.land(m, 1, nil)
+		ride(1.7)
+	end
+	ride(Reactions.perfectTime(m) + 1)
+	assert(waits(ride(5)), "the sleigh never comes back")
 end
-ok("the sleigh orbits the moon, behind it and back", true)
+ok("a perfect flip sends the sleigh round the moon and back", true)

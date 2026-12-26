@@ -720,16 +720,57 @@ TILES.goop = function(d: Draw)
 	end
 end
 
--- Storm clouds over ridge after ridge, and lightning.
+-- A village on a hill a long way off: a church and a row of houses with their lights on.
+local function village(d: Draw, x: number, z: number)
+	local r, p = d.random, d.pal
+	local top = d.ground(x) + r(5, 9)
+	local ground, wall = mix(p.near, p.far, 0.12), mix(p.near, p.skyTop, 0.6)
+	local roof, lamp: Rgb = mix(p.far, p.crest, 0.3), { 255, 196, 110 }
+	-- Their light in the rain, behind them.
+	halo(d, x, top + 2, z - 1, 18, 62, lamp, 0.024, 4)
+	-- The hill, falling away far below on both sides.
+	add(d, "rise", x - 65, top - 32, z, 110, 60, 0, ground)
+	add(d, "block", x, top - 57, z, 20.2, 110, 0, ground)
+	add(d, "slope", x + 65, top - 32, z, 110, 60, 0, ground)
+	local function window(wx: number, wy: number, w: number, h: number)
+		local flicker: Move = { kind = "breathe", size = 0.3, every = r(3, 7), phase = r(0, TAU) }
+		glow(add(d, "block", wx, wy, z + 0.4, w, h, 0, lamp, flicker), 0.9)
+	end
+	-- A house on the hill, `tall` up to its roof.
+	local function house(at: number, w: number, tall: number, side: number)
+		-- The hill drops away from the middle.
+		local foot = top - 2 - math.max(0, math.abs(at) - 10) * 0.545
+		local hx = x + at
+		add(d, "block", hx, foot + tall / 2 - 1.4, z, w, tall + 2.8, 0, wall)
+		add(d, "peak", hx, foot + tall + w * 0.32, z, w + 1.6, w * 0.64, 0, roof)
+		window(hx + side * w * 0.2, foot + tall * 0.58, 1.3, 1.6)
+	end
+	house(-24, 6.4, r(5, 7), 1)
+	house(-15.5, 5.4, r(6, 9), -1)
+	house(-7, 7, r(4.5, 6), -1)
+	house(8.5, 6, r(5, 7.5), 1)
+	house(16.5, 7.2, r(4.5, 6.5), -1)
+	house(26, 5.6, r(5, 8), 1)
+	-- The church stands over them.
+	add(d, "block", x + 0.8, top + 5, z, 4.8, 14, 0, wall)
+	add(d, "peak", x + 0.8, top + 17, z, 6.2, 10, 0, roof)
+	window(x + 0.8, top + 8.6, 1.3, 2.4)
+end
+
 TILES.thunder = function(d: Draw)
 	local r, p = d.random, d.pal
 	local storm = mix(p.near, p.skyTop, 0.5) -- what the clouds darken to
 	local snow = mix(p.far, p.crest, 0.36)
 	range(d, FAR, 2, 14, 42, 2.9, mix(p.far, p.skyMid, 0.2), mix(p.far, p.skyLow, 0.75), 12, snow, mix(p.far, p.crest, 0.16))
-	range(d, MID, 2, -14, 10, 7.3, mix(p.near, p.skyTop, 0.15), mix(p.near, p.far, 0.75))
+	-- Every other stretch has a village, with fewer mountains in its way.
+	local lived = d.index % 2 == 0
+	range(d, MID, if lived then 1 else 2, -14, if lived then 2 else 10, 7.3, mix(p.near, p.skyTop, 0.15), mix(p.near, p.far, 0.75))
 	hills(d, NEAR, 3, function(x)
 		return -34 + 7 * rolling(x, 3.3)
 	end, mix(p.near, p.skyTop, 0.45))
+	if lived then
+		village(d, d.x0 + 50 + r(-12, 12), MID + 5)
+	end
 	along(d, 2, function(x: number)
 		-- A thinner bank further off.
 		local y, size = d.ground(x) + r(50, 64), r(17, 25)
@@ -1226,7 +1267,8 @@ SKIES.christmas = function(d: Draw)
 	for _, c in { { -5, 4.5, 5 }, { 4.5, 1, 7 }, { -2, -5.5, 4 }, { 6, 7, 2.6 }, { -8, -1.5, 2.6 }, { 1.5, 8, 2 } } do
 		glow(add(d, "disc", cx + c[1], cy + c[2], SKY, c[3], c[3], 0, p.skyMid), 0.12)
 	end
-	-- The sleigh flies round and round the moon (shared/Reactions). Black against the moon,
+	-- The sleigh waits here and flies round the moon after a perfect flip
+	-- (shared/Reactions). Black against the moon,
 	-- in colour where the light falls on it. k says which reindeer a piece is part of (0 is
 	-- the sleigh), plus 0.25 or 0.5 for a leg that swings one way or the other.
 	local dark = p.skyTop

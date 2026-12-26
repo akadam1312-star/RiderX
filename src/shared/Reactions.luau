@@ -76,7 +76,11 @@ export type Mood = {
 	spot: Spot?, -- the mountain it struck
 	seed: number, -- another one every time
 	orbit: number, -- how far the sleigh is round the moon, in radians
-	orbitAt: number, -- where it was at the last perfect landing
+	orbitFrom: number, -- where it was at the last perfect landing...
+	orbitTo: number, -- ...where that flight ends, back in front of the moon...
+	orbitPace: number, -- ...how fast it was already going, in radians a second...
+	orbitTime: number, -- ...and how long the flight takes
+	fly: number, -- 0 while it waits, 1 in flight, gliding
 	-- The camera and the ride, in the world.
 	eyeX: number,
 	eyeY: number,
@@ -125,6 +129,9 @@ Reactions.MOON = { 36, 22 }
 local LONG_CHAIN = 2 -- a chain this long is still ordinary...
 local FULL_CHAIN = 9 -- ...and this long is as wild as it gets
 
+-- The sleigh waits in front of the moon.
+local ORBIT_REST = -math.pi / 2
+
 function Reactions.new(id: string): Mood
 	return {
 		id = id,
@@ -141,8 +148,12 @@ function Reactions.new(id: string): Mood
 		wasPhasing = false,
 		spot = nil,
 		seed = 1,
-		orbit = 4.4,
-		orbitAt = 0,
+		orbit = ORBIT_REST,
+		orbitFrom = ORBIT_REST,
+		orbitTo = ORBIT_REST,
+		orbitPace = 0,
+		orbitTime = 4.2,
+		fly = 0,
 		eyeX = 0,
 		eyeY = 0,
 		eyeZ = 80,
@@ -186,13 +197,30 @@ end
 ---------------------------------------------------------------------------------------
 -- What happened
 
+-- Where the sleigh is `since` seconds into its flight, and how fast it goes: off gently (or
+-- as fast as it was going already), and slowly back to its place.
+local function flight(m: Mood, since: number): (number, number)
+	local u = math.clamp(since / m.orbitTime, 0, 1)
+	local way = m.orbitTo - m.orbitFrom
+	local kick = m.orbitPace * m.orbitTime
+	local at = m.orbitFrom + kick * u * (1 - u) ^ 2 + way * u * u * (3 - 2 * u)
+	local pace = (kick * (1 - u) * (1 - 3 * u) + 6 * way * u * (1 - u)) / m.orbitTime
+	return at, pace
+end
+
 -- A perfect landing with this many flips. `spot` is the mountain it strikes, if any.
 function Reactions.land(m: Mood, flips: number, spot: Spot?)
+	-- The sleigh sets off round the moon, twice for a big one. On its way already? Then it
+	-- goes on from there and still flies a whole round.
+	local _, pace = flight(m, m.perfect)
+	m.orbitFrom, m.orbitPace = m.orbit, pace
+	local rounds = math.ceil((m.orbit - ORBIT_REST) / TAU - 0.01) + (if flips >= 3 then 2 else 1)
+	m.orbitTo = ORBIT_REST + rounds * TAU
+	m.orbitTime = 1.6 + 2.6 * (m.orbitTo - m.orbitFrom) / TAU
 	m.perfect = 0
 	m.power = math.clamp(flips, 1, 4)
 	m.spot = spot
 	m.seed += 1
-	m.orbitAt = m.orbit
 end
 
 function Reactions.crashed(m: Mood)
@@ -206,7 +234,7 @@ local function perfectTime(m: Mood): number
 	if id == "cosmos" then
 		return 1.7 + 0.35 * m.power
 	elseif id == "christmas" then
-		return 1.3 * math.min(m.power, 2) + 2.2
+		return m.orbitTime
 	elseif id == "arcade" then
 		return math.max(0.5 * m.power + 0.2, 1.4)
 	elseif id == "thunder" then
@@ -221,7 +249,6 @@ end
 Reactions.perfectTime = perfectTime
 
 local CRASH_TIME = 4
-local HURRY = 1.1 -- radians a second the sleigh does after a perfect landing
 
 -- When each role does something.
 local AWAKE: { [string]: (m: Mood, landed: boolean, crashed: boolean) -> boolean } = {
@@ -298,11 +325,8 @@ function Reactions.step(m: Mood, dt: number, i: Input)
 	m.clear = glide(m.clear, if i.finished then 1 else 0, 0.6, 2, dt)
 	m.flow = (m.flow + dt * (0.5 + 1.7 * m.chain)) % 1000
 	m.perfect = math.min(m.perfect + dt, NEVER)
-	if m.perfect < perfectTime(m) then
-		m.orbit = m.orbitAt + HURRY * m.perfect
-	else
-		m.orbit += dt * (0.5 + 0.6 * m.chain)
-	end
+	m.orbit = flight(m, m.perfect)
+	m.fly = glide(m.fly, if m.perfect < m.orbitTime - 0.6 then 1 else 0, 1.6, 1.3, dt)
 	m.crash = math.min(m.crash + dt, NEVER)
 	m.phased = math.min(m.phased + dt, NEVER)
 	if i.phasing and not m.wasPhasing then
@@ -347,13 +371,6 @@ end
 
 local WHITE: Rgb = { 255, 255, 255 }
 local SUN_COLORS: { Rgb } = { { 255, 90, 170 }, { 90, 225, 255 }, { 255, 215, 80 }, { 120, 240, 130 }, { 190, 130, 255 } }
-
--- The sleigh's loop: how far round it is, `since` seconds after the landing.
-local LOOP_R = 6
-local function loopTurn(m: Mood, since: number): number
-	local loops = math.min(m.power, 2)
-	return TAU * loops * smooth(0, 1.3 * loops, since)
-end
 
 -- 0 when the ring is whole, 1 when its pieces are furthest apart.
 local function broken(since: number): number
@@ -401,16 +418,15 @@ local function depthAt(near: number): number
 	return if near < 0 then -4 else 2
 end
 
--- Which way the sleigh loops: the way it faces halfway through, so it never turns over.
-local function loopWay(m: Mood): number
-	local _, _, near = sleighAt(m.orbitAt + HURRY * perfectTime(m) / 2)
-	return if near < 0 then -1 else 1
-end
-
 function ROLES.sleigh(p, r, m, c)
 	local s = Reactions.SKY_SCALE
 	local a = m.orbit
 	local x, y, near = sleighAt(a)
+	-- Waiting, it hovers a little higher, and the reindeer only paw the air.
+	local rest = 1 - smooth(0, 1, m.fly)
+	y += rest * (3 + 0.8 * math.sin(m.t * 0.9))
+	x += rest * 1.5 * math.sin(m.t * 0.5)
+	local life = 1 - 0.65 * rest
 	-- It turns as it goes round: all of its side in front, its nose or tail at the ends, and
 	-- its other side behind the moon.
 	local face = math.clamp(near * 1.7, -1, 1)
@@ -418,24 +434,18 @@ function ROLES.sleigh(p, r, m, c)
 	local deer = math.floor(r.k)
 	-- The reindeer gallop one after the other, and their legs swing.
 	local beat = m.t * 8 - deer * 1.1
-	local lift = if deer > 0 then 0.55 * math.sin(beat) * s else 0.25 * math.sin(m.t * 3) * s
+	local lift = if deer > 0 then 0.55 * life * math.sin(beat) * s else 0.25 * math.sin(m.t * 3) * s
 	local swing = r.k - deer
 	local rot = p.rot
 	if swing > 0 then
-		rot += 0.55 * math.sin(beat + (if swing < 0.4 then 0 else 2.4))
+		rot += 0.55 * life * math.sin(beat + (if swing < 0.4 then 0 else 2.4))
 	end
-	-- Climbing or diving along its way round, and the loop after a perfect landing.
-	local tilt = 0.17 * face + 0.05 * math.sin(m.t * 1.3)
-	local loop = 0
-	if m.perfect < perfectTime(m) then
-		loop = loopTurn(m, m.perfect) * loopWay(m)
-	end
-	tilt += loop
+	-- Climbing or diving along its way round.
+	local tilt = 0.17 * face * (1 - 0.5 * rest) + 0.05 * math.sin(m.t * 1.3)
 	local ox, oy = (p.x - r.cx) * face * size, (p.y - r.cy + lift) * size
 	local cos, sin = math.cos(tilt), math.sin(tilt)
-	local up = LOOP_R * s
-	c.dx = x * s + up * math.sin(loop) + ox * cos - oy * sin - p.x
-	c.dy = y * s + up * (1 - math.cos(loop)) + ox * sin + oy * cos - p.y
+	c.dx = x * s + ox * cos - oy * sin - p.x
+	c.dy = y * s + ox * sin + oy * cos - p.y
 	c.dz = depthAt(near)
 	-- A stroke seen from the side of the turn is shorter and steeper.
 	local rx, ry = math.cos(rot) * face, math.sin(rot)
@@ -771,7 +781,7 @@ function SHOWS.christmas(m, p, landed)
 		end
 	end
 	-- Stardust in the sleigh's wake.
-	for i = 1, 16 do
+	for i = 1, if m.fly > 0 then 16 else 0 do
 		local at = m.orbit - 0.2 - 0.055 * i
 		local x, y, near = sleighAt(at)
 		-- Each speck stays where it was left, so it drifts back along the way.
@@ -786,22 +796,22 @@ function SHOWS.christmas(m, p, landed)
 		if near < 0 then
 			fade *= smooth(MOON_EDGE, MOON_EDGE + 1, math.sqrt((x - Reactions.SLEIGH[1]) ^ 2 + (y - Reactions.SLEIGH[2]) ^ 2))
 		end
-		put(m, true, px, py, if near < 0 then -124.5 else SHOW_SKY, size, size, 0, if speck % 3 == 0 then WHITE else { 255, 205, 110 }, fade * (0.6 + 0.4 * math.sin(m.t * 9 + speck * 2)))
+		put(m, true, px, py, if near < 0 then -124.5 else SHOW_SKY, size, size, 0, if speck % 3 == 0 then WHITE else { 255, 205, 110 }, m.fly * fade * (0.6 + 0.4 * math.sin(m.t * 9 + speck * 2)))
 	end
 	-- Presents out of the sleigh.
 	if landed then
-		local loops = math.min(m.power, 2)
 		local n = 2 + 2 * m.power
 		for i = 1, n do
-			local out = 1.3 * loops * (0.15 + 0.75 * i / n)
+			local out = m.orbitTime * 0.52 * i / n
 			local since = m.perfect - out
 			if since > 0 and since < 2.1 then
-				local fromX, fromY = sleighAt(m.orbitAt + HURRY * out)
-				local way = loopWay(m)
-				local a = loopTurn(m, out)
-				local x = fromX + way * (LOOP_R * math.sin(a) - 6) + (chance(m.seed * 9 + i) - 0.5) * 12 * since
-				local y = fromY + LOOP_R * (1 - math.cos(a)) - 3 * since - 9 * since * since
+				local fromX, fromY, near = sleighAt((flight(m, out)))
+				local x = fromX - 6 * near + (chance(m.seed * 9 + i) - 0.5) * 12 * since
+				local y = fromY - 3 * since - 9 * since * since
 				local see = 1 - smooth(1.4, 2.1, since)
+				if near < 0 and math.abs(fromX - Reactions.SLEIGH[1]) < MOON_EDGE + 4 then
+					see = 0 -- dropped behind the moon
+				end
 				local turn = since * (1.5 + 2 * chance(i)) * (if i % 2 == 0 then 1 else -1)
 				skyPut(m, false, x, y, 2.8, 2.5, turn, GIFTS[i % 4 + 1], see)
 				skyPut(m, false, x, y, 0.6, 2.5, turn, p.light, see)
