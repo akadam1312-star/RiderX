@@ -30,7 +30,7 @@ local STRAIGHT = 0.07 -- radians: pieces that bend less than this are drawn as o
 -- Levels whose best side the search below can't see: the frame's left and right end.
 local FRAMES: { [string]: { x0: number, x1: number } } = {
 	level03 = { x0 = 1280, x1 = 1660 }, -- the biggest jump
-	level04 = { x0 = 980, x1 = 1300 }, -- both lifts and the ground on either side
+	level04 = { x0 = 1090, x1 = 1410 }, -- both lifts and the ground on either side
 	level05 = { x0 = 820, x1 = 1220 },
 	level06 = { x0 = 340, x1 = 680 },
 	level15 = { x0 = 150, x1 = 1550 }, -- the whole climb and the drop
