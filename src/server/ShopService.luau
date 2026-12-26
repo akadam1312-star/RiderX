@@ -19,6 +19,8 @@ local Market = require(ReplicatedStorage.Shared.Market)
 local Profiles = require("./Profiles")
 local Purchases = require("./Purchases")
 local Remotes = require("./Remotes")
+local ShardPacks = require(ReplicatedStorage.Shared.ShardPacks)
+local Telemetry = require("./Telemetry")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
@@ -38,6 +40,7 @@ function ShopService.sendProfile(player: Player)
 	-- features unlock.
 	AchievementService.check(player)
 	Profiles.unlockMenu(player)
+	Telemetry.update(player)
 	local view = Profiles.view(player, ShopService.isDebugUser(player))
 	if view then
 		Remotes.Profile:FireClient(player, view)
@@ -59,6 +62,7 @@ end
 
 local function openBox(player: Player)
 	local r = Profiles.openBox(player)
+	Telemetry.earned(player, "Loot boxes")
 	if not r then
 		notice(player, "No loot boxes to open")
 	else
@@ -103,6 +107,7 @@ local function buyLegendary(player: Player, v: Vehicles.Vehicle, seen: number)
 		refuse(reason or "Can't buy that")
 		return
 	end
+	Telemetry.bought(player, `Ride: {v.name}`, `Ride, {v.rarity}`, sale.price)
 	notice(player, `Unlocked {v.name} for {sale.price} shards!`)
 	ShopService.sendProfile(player)
 end
@@ -152,6 +157,9 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		local a = WinAnims.get(vehicleId)
 		if action == "buyFx" and a then
 			local ok, reason = Profiles.buyFx(player, vehicleId)
+			if ok then
+				Telemetry.bought(player, `Win animation: {a.name}`, "Win animation", a.price)
+			end
 			notice(player, if ok then `Unlocked {a.name}!` else reason or "Can't buy that")
 		elseif action == "equipFx" and (a or vehicleId == "") then
 			Profiles.equipFx(player, vehicleId)
@@ -163,6 +171,9 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		if action == "buySkin" then
 			local s = HudSkins.forSale(vehicleId)
 			local ok, reason = Profiles.buySkin(player, vehicleId)
+			if ok and s then
+				Telemetry.bought(player, `GUI skin: {s.name}`, "GUI skin", s.price)
+			end
 			notice(player, if ok and s then `Unlocked {s.name}!` else reason or "Can't buy that")
 		else
 			Profiles.equipSkin(player, vehicleId) -- checks you own it
@@ -193,6 +204,9 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 			return
 		end
 		local ok, reason = Profiles.buy(player, vehicleId)
+		if ok then
+			Telemetry.bought(player, `Ride: {v.name}`, `Ride, {v.rarity}`, v.price)
+		end
 		notice(player, if ok then `Unlocked {v.name}!` else reason or "Can't buy that")
 	elseif action == "equip" then
 		Profiles.equip(player, vehicleId)
@@ -312,7 +326,11 @@ function ShopService.start()
 	Remotes.Shop.OnServerEvent:Connect(onShop)
 	Remotes.Debug.OnServerEvent:Connect(onDebug)
 	LegendaryMarket.start()
-	Purchases.start(function(player: Player, shards: number)
+	Purchases.start(function(player: Player, shards: number, productId: number)
+		local pack = ShardPacks.byProduct(productId)
+		if pack then
+			Telemetry.boughtPack(player, pack.name, pack.robux)
+		end
 		notice(player, `+{shards} shards! Thank you!`)
 		ShopService.sendProfile(player)
 	end)
@@ -320,6 +338,7 @@ function ShopService.start()
 		LegendaryMarket.send(player)
 		task.spawn(function()
 			Purchases.load(player)
+			Telemetry.forgetBalance(player)
 			if player.Parent then
 				ShopService.sendProfile(player) -- does nothing until the profile is in too
 			end

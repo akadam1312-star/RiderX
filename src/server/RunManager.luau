@@ -24,10 +24,12 @@ local Leaderboards = require("./Leaderboards")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Profiles = require("./Profiles")
 local Progression = require(ReplicatedStorage.Shared.Progression)
+local PlayerStats = require(ReplicatedStorage.Shared.PlayerStats)
 local Remotes = require("./Remotes")
 local RunClock = require(ReplicatedStorage.Shared.RunClock)
 local ShopService = require("./ShopService")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Telemetry = require("./Telemetry")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -44,6 +46,8 @@ type Run = {
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
 	daily: ("open" | "debug")?, -- a daily level: one of today's, or another tried from the debug menu
 	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
+	isRace: boolean, -- left out of the level statistics
+	moved: boolean, -- got going, so it counts for the statistics
 }
 
 type PlayerData = {
@@ -138,20 +142,37 @@ local function bankInfinite(player: Player, run: Run): number
 	return if run.levelId == Infinite.ID then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
 end
 
+-- Statistics for a run that is over (see Telemetry.rideEnded).
+local function report(player: Player, run: Run, gaveUp: string?)
+	if run.moved and not run.isRace then
+		local gen = run.gen
+		Telemetry.rideEnded(player, {
+			levelId = run.levelId,
+			level = run.level,
+			state = run.state,
+			layout = if gen then gen.layout else nil,
+			score = if gen then infiniteScore(run) else 0,
+		}, gaveUp)
+	end
+end
+
 -- End the player's run without a result screen (left for another level, a race or the
--- game). What they did up to here counts as if they had crashed.
-local function abandon(player: Player, d: PlayerData)
+-- game). What they did up to here counts as if they had crashed. `how` says what they left
+-- for, for the statistics.
+local function abandon(player: Player, d: PlayerData, how: string)
 	local run = d.run
 	d.run = nil
 	if not run then
 		return
 	end
+	report(player, run, how)
 	grantXp(player, run)
 	if run.levelId == Infinite.ID then
 		local score = infiniteScore(run)
 		local isBest = Profiles.submitInfinite(player, score)
 		local kept = bankInfinite(player, run)
 		local won = Profiles.payInfiniteOffer(player, score)
+		Telemetry.earned(player, "Infinite")
 		if won > 0 then
 			Remotes.Notice:FireClient(player, `+{won} shards for {score} points in infinite!`)
 		elseif isBest then
@@ -169,6 +190,9 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	d.run = nil
 	local s = run.state
 	local earned = invalidReason == nil or counts == true
+	if earned then
+		report(player, run, invalidReason)
+	end
 	local xpGained, friendXp = 0, 0
 	if earned then
 		xpGained, friendXp = grantXp(player, run)
@@ -185,6 +209,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local isBest = Profiles.submitInfinite(player, score)
 		local offerShards = Profiles.payInfiniteOffer(player, score)
 		local gained = bankInfinite(player, run) + offerShards
+		Telemetry.earned(player, "Infinite")
 		local p = Profiles.get(player)
 		result = {
 			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
@@ -244,6 +269,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			starsAfter = rate.stars -- a debug try: rated, but not saved or paid
 		end
 		gained += starShards
+		Telemetry.earned(player, if run.daily then "Daily levels" else "Levels")
 		result = {
 			kind = "finish",
 			score = s.score,
@@ -309,7 +335,8 @@ end
 -- Start a run for `player` on `levelId` (infinite gets a fresh seed). `raceId` tags
 -- runs that are part of a race, so the client knows to show it as one.
 local function startRun(player: Player, d: PlayerData, levelId: string, raceId: number?)
-	abandon(player, d)
+	local old = d.run
+	abandon(player, d, if old and old.levelId == levelId then "Restarted" else "Switched level")
 	local isInfinite = levelId == Infinite.ID
 	local now = os.clock()
 	d.lastStart = now
@@ -350,6 +377,8 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		ghost = if isInfinite then nil else Ghost.newRecording(),
 		gen = gen,
 		daily = daily,
+		isRace = raceId ~= nil,
+		moved = false,
 	}
 	if not isInfinite then
 		ensureLoaded(player, d, levelId)
@@ -364,7 +393,7 @@ local function onRequestStart(player: Player, levelId: unknown)
 	end
 	local d = dataFor(player)
 	if levelId == "" then
-		abandon(player, d) -- back to the menu
+		abandon(player, d, "Went to the menu")
 		return
 	end
 	if os.clock() - d.lastStart < NetCfg.startCooldown then
@@ -412,7 +441,7 @@ end
 function RunManager.cancel(player: Player)
 	local d = players[player]
 	if d then
-		abandon(player, d)
+		abandon(player, d, "Left the race")
 	end
 end
 
@@ -485,6 +514,13 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		run.queueHead = 1
 	end
 
+	if not run.moved and s.maxX > run.level.def.startX + PlayerStats.MOVED then
+		run.moved = true
+		if not run.isRace then
+			Telemetry.rode(player, run.levelId)
+		end
+	end
+
 	local lag = elapsed - s.tick / Config.TICK_RATE
 	run.forgiven = RunClock.forgive(run.forgiven, lag, s.tick - before)
 	if s.status ~= "running" then
@@ -508,8 +544,9 @@ function RunManager.start()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		local d = players[player]
 		if d then
-			abandon(player, d) -- saves; the profile is still there
+			abandon(player, d, "Left the game") -- saves; the profile is still there
 		end
+		Telemetry.left(player)
 		players[player] = nil
 		BestTimes.forget(player)
 	end)
