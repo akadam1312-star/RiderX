@@ -151,7 +151,10 @@ local function abandon(player: Player, d: PlayerData)
 		local score = infiniteScore(run)
 		local isBest = Profiles.submitInfinite(player, score)
 		local kept = bankInfinite(player, run)
-		if isBest then
+		local won = Profiles.payInfiniteOffer(player, score)
+		if won > 0 then
+			Remotes.Notice:FireClient(player, `+{won} shards for {score} points in infinite!`)
+		elseif isBest then
 			Remotes.Notice:FireClient(player, `New best in your last run: {score}!`)
 		elseif kept > 0 then
 			Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
@@ -180,7 +183,8 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local previousBest = if before then before.bestInfinite else 0
 		local standing = Leaderboards.finish(player, Leaderboard.INFINITE, score)
 		local isBest = Profiles.submitInfinite(player, score)
-		local gained = bankInfinite(player, run)
+		local offerShards = Profiles.payInfiniteOffer(player, score)
+		local gained = bankInfinite(player, run) + offerShards
 		local p = Profiles.get(player)
 		result = {
 			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
@@ -193,6 +197,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			xpGained = xpGained,
 			friendXp = friendXp,
 			infinite = Infinite.breakdown(s, layout, previousBest),
+			offerShards = offerShards,
 			standing = standing,
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)

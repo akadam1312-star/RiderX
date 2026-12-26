@@ -25,6 +25,7 @@ export type Callbacks = {
 	tryMenu: (number) -> (), -- the menu with this many unlock steps open
 	testMapSelect: () -> (),
 	testRaceCall: () -> (),
+	testInfiniteOffer: () -> (),
 }
 
 local DebugUi = {}
@@ -86,8 +87,8 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	cells.ZIndex = 6
 	cells.Parent = panel
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromScale(0.46, 0.085)
-	grid.CellPadding = UDim2.fromScale(0.03, 0.022)
+	grid.CellSize = UDim2.fromScale(0.46, 0.066)
+	grid.CellPadding = UDim2.fromScale(0.03, 0.014)
 	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	grid.VerticalAlignment = Enum.VerticalAlignment.Center
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
@@ -166,6 +167,10 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	add("TEST RACE CALL", function()
 		Hud.closePanels(hud)
 		cb.testRaceCall()
+	end)
+
+	add("SHOW TRY INFINITE CARD", function()
+		cb.testInfiniteOffer()
 	end)
 
 	-- Every version of every daily level in turn. Stars and shards only count on today's two.

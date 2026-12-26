@@ -594,6 +594,60 @@ PICTURES.updraft = function(s: Sheet, u: number, t: number)
 	bike(s, x, y, 0, s.pal.track, ends(u))
 end
 
+-- The track that never ends, scrolling by under the bike: hills, a ramp, a gap and a flip
+-- over it, faded out on both sides. For the TRY INFINITE card.
+do
+	local LAP = 1240 -- pixels of track that come round again and again
+	local LIP, EDGE, DOWN = 800, 965, 1005 -- the ramp's end, where the ground goes on, where the bike lands
+	local FLOOR = GROUND + 8
+	local CLIMB = 46 -- how high the ramp goes
+	local BIKE_X = 360
+	local FADE = 190
+
+	local function height(w: number): number
+		w = w % LAP
+		if w < 640 then
+			return FLOOR - 21 * (1 - cos(TAU * w / 320))
+		elseif w < 900 then -- carries on past its end, for the front wheel
+			local k = (w - 640) / (LIP - 640)
+			return FLOOR - CLIMB * k * k
+		end
+		return FLOOR
+	end
+
+	PICTURES.endless = function(s: Sheet, u: number, t: number)
+		local at = u * LAP
+		local function seen(x: number): number
+			return ease(math.min(x - 10, LessonArt.W - 10 - x) / FADE)
+		end
+		local step = 31
+		-- Pieces keep their place on the track, so they don't crawl along it.
+		local first = math.ceil((at - BIKE_X + 12) / step) * step
+		for w = first, first + 930, step do
+			local x = w - at + BIKE_X
+			local here = w % LAP
+			if x + step > LessonArt.W - 12 or (here > LIP - step + 1 and here < EDGE) then
+				continue
+			end
+			line(s.canvas, x, height(w) + 4, x + step, height(here + step) + 4, 8, s.pal.crest, seen(x + step / 2))
+		end
+		local reach = 26 * SCALE
+		if at < LIP or at >= DOWN then
+			local back, front = height(at - reach), height(at + reach)
+			bike(s, BIKE_X, (back + front) / 2 - AXLE, math.atan2(back - front, 2 * reach), s.pal.track, 1)
+		else
+			local a = (at - LIP) / (DOWN - LIP)
+			local back, front = height(LIP - reach), height(LIP + reach)
+			local lip, turn = (back + front) / 2, math.atan2(back - front, 2 * reach)
+			local y = lip + (FLOOR - lip) * a - 4 * 72 * a * (1 - a)
+			bike(s, BIKE_X, y - AXLE, turn + (TAU - turn) * a, s.pal.giver, 1)
+		end
+		-- Speed lines, except in the air, where they would cross the turning bike.
+		local calm = if at < LIP then ramp(LIP - at, 0, 60) else ramp(at, DOWN, DOWN + 60)
+		streaks(s, BIKE_X - 6, height(at) - AXLE - 8, t, WHITE, 0.55 * calm)
+	end
+end
+
 -- Seconds a loop takes.
 local LENGTH: { [string]: number } = {
 	go = 2.6,
@@ -615,6 +669,7 @@ local LENGTH: { [string]: number } = {
 	bar = 2.8,
 	float = 3.4,
 	updraft = 2.8,
+	endless = 3.6,
 }
 -- The moment that says it best, as a share of the loop.
 local STILL: { [string]: number } = {
@@ -637,6 +692,7 @@ local STILL: { [string]: number } = {
 	bar = 0.6,
 	float = 0.5,
 	updraft = 0.5,
+	endless = 0.71,
 }
 
 function LessonArt.sheet(touch: boolean): Sheet

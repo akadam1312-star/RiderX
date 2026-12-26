@@ -22,6 +22,7 @@ local Challenges = require(ReplicatedStorage.Shared.Challenges)
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local InfiniteOffer = require(ReplicatedStorage.Shared.InfiniteOffer)
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
 local Leaderboards = require("./Leaderboards")
@@ -45,6 +46,7 @@ export type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	infiniteOffer: InfiniteOffer.State,
 	xp: number,
 	boxes: number, -- loot boxes ready to open
 	ownedFx: { string },
@@ -354,6 +356,26 @@ function Profiles.bankInfiniteShards(player: Player, count: number): number
 	return n
 end
 
+-- The TRY INFINITE card is on the player's screen. Returns false if they aren't due it.
+function Profiles.offerInfinite(player: Player): boolean
+	local p = profiles[player]
+	if not p or not ProfileData.offerInfinite(p) then
+		return false
+	end
+	Profiles.save(player)
+	return true
+end
+
+-- Pay the goal of that card if an infinite run reached it. Returns the shards paid.
+function Profiles.payInfiniteOffer(player: Player, score: number): number
+	local p = profiles[player]
+	local paid = if p then ProfileData.payInfiniteOffer(p, score) else 0
+	if paid > 0 then
+		Profiles.save(player)
+	end
+	return paid
+end
+
 -- Record an infinite mode score. Returns true if it beat the saved high score.
 function Profiles.submitInfinite(player: Player, score: number): boolean
 	local p = profiles[player]
@@ -559,6 +581,7 @@ function Profiles.debugResetShards(player: Player)
 	p.dailyShards = {}
 	p.raceShards = {}
 	p.infiniteShards = 0
+	p.offerShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
 	Profiles.save(player)
 end
@@ -811,6 +834,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		equipped = p.equipped,
 		collected = p.collected,
 		bestInfinite = p.bestInfinite,
+		infiniteOffer = ProfileData.offerState(p),
 		xp = p.xp,
 		boxes = Profiles.boxesReady(p),
 		ownedFx = table.clone(p.ownedFx),

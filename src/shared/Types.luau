@@ -302,6 +302,7 @@ export type RunResult = {
 	timeBonus: number?,
 	rating: number?,
 	infinite: InfiniteBreakdown?, -- infinite mode only
+	offerShards: number?, -- infinite: shards paid by the "try infinite" goal (included in shardsGained)
 	standing: Standing?, -- infinite and today's daily levels, once the leaderboard has loaded
 }
 
