@@ -118,6 +118,7 @@ local SKY = -120
 local SHOW_SKY = -117
 
 -- Where the things in the sky are, in the sky's own measure.
+Reactions.ECLIPSE = { 40, 19 }
 Reactions.PLANET = { 42, 20 }
 Reactions.SLEIGH = { 40, 24 }
 Reactions.SNAIL = { -30, 27 }
@@ -250,6 +251,11 @@ Reactions.perfectTime = perfectTime
 
 local CRASH_TIME = 4
 
+-- The default world answers everything.
+local function stirred(m: Mood, landed: boolean, crashed: boolean): boolean
+	return landed or crashed or m.chain > 0 or m.phase > 0
+end
+
 -- When each role does something.
 local AWAKE: { [string]: (m: Mood, landed: boolean, crashed: boolean) -> boolean } = {
 	ring = function(_, landed, crashed)
@@ -309,6 +315,9 @@ local AWAKE: { [string]: (m: Mood, landed: boolean, crashed: boolean) -> boolean
 	pane = function(_, _, crashed)
 		return crashed
 	end,
+	edge = stirred,
+	glass = stirred,
+	corona = stirred,
 	-- Only marks where a mountain's top is.
 	vent = function()
 		return false
@@ -380,6 +389,12 @@ end
 -- How far the goop's eye is squeezed shut from laughing.
 local function laughing(m: Mood): number
 	return swell(m.crash, 0.12, 2.8, 0.3)
+end
+
+-- After a crash the light of the default world goes out, and comes back bit by bit: `k` from
+-- 0 to 1 says how late this bit is.
+local function dark(m: Mood, k: number): number
+	return smooth(0, 0.2, m.crash) * (1 - smooth(0, 0.25, m.crash - 1.2 - 1.8 * k))
 end
 
 local ROLES: { [string]: (p: Base, r: Role, m: Mood, c: Change) -> () } = {}
@@ -650,6 +665,42 @@ function ROLES.pane(_, r, m, c)
 	c.opacity *= 1 - smooth(0, 0.15, m.crash) * (1 - smooth(0, 0.12, m.crash - 1 - 0.35 * (4 - r.k)))
 end
 
+-- How bright the crystal at `x` is: a perfect landing sends light through them, outward from
+-- the ride, and in a long chain it keeps running.
+local function shine(m: Mood, x: number, z: number): number
+	local lit = 0
+	if m.perfect < perfectTime(m) then
+		local from = aim(m, z)
+		local delay = math.min(math.abs(x - from) / 75, 1.7)
+		lit = swell(m.perfect - delay, 0.1, 1.2, 1) * math.min(1, 0.7 + 0.1 * m.power)
+	end
+	local run = (0.5 + 0.5 * math.cos(x * 0.05 - m.flow * 0.5 * TAU)) ^ 3
+	return math.min(1, math.max(lit, run * math.min(1, m.chain * 2), 0.5 * m.phase)) * (1 - dark(m, chance(math.floor(x))))
+end
+
+function ROLES.edge(p, _, m, c)
+	local lit = shine(m, p.x, p.z)
+	c.opacity = math.max(c.opacity * (1 - dark(m, chance(math.floor(p.x)))), 0.9 * lit * math.min(1, 0.4 + 5 * c.opacity))
+	c.sy *= 1 + 0.9 * lit
+end
+
+function ROLES.glass(p, _, m, c)
+	c.heat = 0.8 * shine(m, p.x, p.z)
+end
+
+-- k = the angle on the rim.
+function ROLES.corona(_, r, m, c)
+	local lit = 0
+	if m.perfect < perfectTime(m) then
+		lit = swell(m.perfect, 0.12, 1.4 + 0.25 * m.power, 1)
+	end
+	-- Restless in a long chain.
+	local wild = m.chain * (0.5 + 0.5 * math.sin(r.k * 5 - m.t * 6) * math.sin(r.k * 3 + m.t * 4))
+	c.opacity = math.max(c.opacity, lit, wild) * (1 - dark(m, r.k / TAU % 1))
+	c.heat = 0.6 * lit
+	c.sy *= 1 + 0.9 * lit + 0.7 * wild
+end
+
 Reactions.ROLES = ROLES
 
 -- What a piece's role changes; `c` comes in as its usual motion left it.
@@ -717,6 +768,86 @@ end
 
 type Pal = WorldSkins.Palette
 local SHOWS: { [string]: (m: Mood, p: Pal, landed: boolean) -> () } = {}
+
+-- The default world.
+SHOWS[HudSkins.CLASSIC] = function(m: Mood, p: Pal, landed: boolean)
+	local cx, cy = Reactions.ECLIPSE[1], Reactions.ECLIPSE[2]
+	local pale = mix(p.light, WHITE, 0.4)
+	if landed then
+		-- The light breaks through at one spot on the rim, like at the end of a real eclipse,
+		-- and rings of light run out over the sky.
+		local since = m.perfect
+		local see = swell(since, 0.12, 1.5 + 0.25 * m.power, 1.2)
+		local gx, gy = cx + 13.2 * math.cos(0.75), cy + 13.2 * math.sin(0.75)
+		local size = 0.7 + 0.2 * m.power
+		for k = 6, 1, -1 do
+			local s = (1.6 + 25 * (k / 6) ^ 1.6) * size
+			skyPut(m, true, gx, gy, s, s, 0, if k < 3 then WHITE else pale, (if k < 3 then 0.5 else 0.07) * see)
+		end
+		for k = 1, 3 do
+			-- Streaks across it that end in a point.
+			local long = (22 + 30 * k) * size * (0.6 + 0.4 * smooth(0, 0.4, since))
+			skyPut(m, false, gx, gy, long, 1.1 / k, 0, pale, 0.4 * see)
+			skyPut(m, false, gx, gy, long * 0.3, 0.8 / k, 1.1, pale, 0.35 * see)
+		end
+		for ring = 1, if m.power >= 3 then 2 else 1 do
+			local out = (since - 0.3 * (ring - 1)) / 1.6
+			if out > 0 and out < 1 then
+				local far = 14 + 80 * (1 - (1 - out) ^ 2)
+				local width = 1.1 * (1 - 0.6 * out)
+				for i = 0, 27 do
+					-- A stroke is a little longer than asked; without that they'd meet in dots.
+					local a, b = i / 28 * TAU, (i + 1) / 28 * TAU - 0.5 * width / far
+					skyLine(m, cx + math.cos(a) * far, cy + math.sin(a) * far, cx + math.cos(b) * far, cy + math.sin(b) * far, width, pale, 0.45 * (1 - out) ^ 1.3)
+				end
+			end
+		end
+		-- Splinters of light thrown up between the crystals.
+		for i = 1, 4 + 2 * m.power do
+			local seed = m.seed * 13 + i * 3
+			local age = since - 0.5 * chance(seed)
+			if age > 0 then
+				local x = m.eyeX - 62 + 124 * chance(seed + 1)
+				local y = m.eyeY - 26 + 12 * chance(seed + 2) + 26 * (1 - math.exp(-1.6 * age))
+				local s = 0.7 + 0.9 * chance(seed + 3)
+				put(m, false, x, y, -62, s, s, math.pi / 4 + age * (chance(seed + 4) - 0.5) * 3, pale, 0.8 * swell(age, 0.15, 2.2, 1.4))
+			end
+		end
+	end
+	-- Arcs of light circle the eclipse, one more for every step of the chain.
+	if m.chain > 0 then
+		for ring = 1, 3 do
+			local on = smooth(0.33 * (ring - 1), 0.33 * ring, m.chain)
+			local far = 13.5 + 3.4 * ring
+			local from = m.t * (1.5 - 0.35 * ring) * (if ring == 2 then -1 else 1) + ring * 2
+			local n = 9
+			for k = 0, n - 1 do
+				-- Bright and thick in front, thinning out behind.
+				local a, b = from + k * 0.21, from + (k + 1) * 0.21
+				local tail = (if ring == 2 then n - k else k + 1) / n
+				skyLine(m, cx + math.cos(a) * far, cy + math.sin(a) * far, cx + math.cos(b) * far, cy + math.sin(b) * far, 0.25 + 0.75 * tail, pale, 0.85 * on * tail ^ 1.5)
+			end
+		end
+	end
+	-- Phasing draws light out of the ground, up into the eclipse.
+	if m.phase > 0 then
+		for i = 1, 15 do
+			local u = (m.t * (0.45 + 0.25 * chance(i)) + chance(i + 30)) % 1
+			local fromX = -100 + 200 * chance(i * 3)
+			local function at(v: number): (number, number)
+				local w = v * v
+				return fromX + (cx - fromX) * w, -34 + (cy + 34) * (0.35 * v + 0.65 * w)
+			end
+			local ax, ay = at(u)
+			local bx, by = at(math.min(1, u + 0.07))
+			-- Into the dark disc, not over it.
+			local far = math.sqrt((bx - cx) ^ 2 + (by - cy) ^ 2)
+			local see = m.phase * math.sin(u * math.pi) ^ 0.5 * smooth(13.5, 17, far)
+			skyLine(m, ax, ay, bx, by, 1.1, p.light, 0.25 * see)
+			skyLine(m, (ax + bx) / 2, (ay + by) / 2, bx, by, 0.5, pale, 0.9 * see)
+		end
+	end
+end
 
 function SHOWS.cosmos(m, p)
 	-- Shooting stars, more of them the longer the chain.

@@ -247,47 +247,40 @@ end
 
 local TILES: { [string]: (Draw) -> () } = {}
 
--- Fields of dark crystals, each with a side in the light and a glowing edge.
+-- The default world is kept calm on purpose, so the road, the ride and what kills you stand
+-- out: a few big dark crystals far away, small groups below the road, and nothing near.
+-- Their edges only light up when something happens (shared/Reactions).
 TILES[""] = function(d: Draw)
 	local r, p = d.random, d.pal
-	-- Its tip is at x, top; it leans by `a`.
-	local function crystal(x: number, top: number, z: number, w: number, h: number, a: number, body: Rgb, lit: Rgb, edge: number)
+	hills(d, FAR - 6, 5, function(x)
+		return 4 + 10 * rolling(x, 2.4)
+	end, mix(p.far, p.skyLow, 0.35))
+	-- Its tip is at x, top; it leans by `a`. `edge` is how much the lit edge shows at rest.
+	local function crystal(x: number, top: number, z: number, w: number, a: number, body: Rgb, lit: Rgb, edge: number)
 		local cos, sin = math.cos(a), math.sin(a)
-		local tip = w * 0.95
+		local tip, long = w * 0.95, 130
 		local function piece(shape: Shape, u: number, v: number, pw: number, ph: number, color: Rgb): Piece
 			return add(d, shape, x + u * cos + v * sin, top + u * sin - v * cos, z, pw, ph, a, color)
 		end
-		piece("block", 0, tip + h / 2, w, h, body)
-		piece("block", w * 0.27, tip + h / 2, w * 0.46, h, lit)
-		piece("rise", -w / 4, tip / 2, w / 2, tip, mix(body, lit, 0.3))
-		piece("slope", w / 4, tip / 2, w / 2, tip, mix(lit, p.light, 0.18))
-		if edge > 0 then
-			local ex, ey = x + w / 2 * cos + tip * sin, top + w / 2 * sin - tip * cos
-			glow(stroke(d, x, top, ex, ey, z, 0.38, p.light), edge)
-			glow(add(d, "block", ex + 13 * sin, ey - 13 * cos, z, 0.3, 26, a, p.detail), edge * 0.6)
-		end
+		local glare = mix(lit, p.light, 0.7)
+		piece("block", -w / 4, tip + long / 2, w / 2 + 0.2, long, body)
+		piece("rise", -w / 4, tip / 2, w / 2, tip, body)
+		act(piece("block", w / 4, tip + long / 2, w / 2, long, lit), "glass", 0, 0, 0, glare)
+		act(piece("slope", w / 4, tip / 2, w / 2, tip, mix(lit, p.light, 0.05)), "glass", 0, 0, 0, glare)
+		-- Down the slope from the tip, then down its side.
+		local ex, ey = x + w / 2 * cos + tip * sin, top + w / 2 * sin - tip * cos
+		act(glow(stroke(d, x, top, ex, ey, z, 0.35, p.light), edge), "edge", 0)
+		act(glow(stroke(d, ex, ey, ex + 26 * sin, ey - 26 * cos, z, 0.3, p.light), edge * 0.4), "edge", 0)
 	end
-	along(d, 5, function(x: number)
-		crystal(x, d.ground(x) + r(6, 48), FAR, r(15, 28), 150, r(-0.2, 0.2), mix(p.far, p.skyLow, 0.12), mix(p.far, p.skyLow, 0.55), 0)
+	along(d, 3, function(x: number)
+		local w = r(15, 25)
+		crystal(x, d.ground(x) + r(4, 34), FAR, w, r(-0.12, 0.12), mix(p.far, p.skyLow, 0.1), mix(p.far, p.skyLow, 0.95), 0.16)
 	end)
-	along(d, 2, function(x: number)
-		local top = d.ground(x) + r(8, 28)
-		for _, c in { { -11, -15, 0.22 }, { 12, -11, -0.2 }, { 0, 0, 0 } } do
-			crystal(x + c[1], top + c[2] + r(-4, 4), MID, r(11, 16), 130, c[3] + r(-0.05, 0.05), mix(p.near, p.far, 0.35), mix(p.far, p.skyLow, 0.25), 0.5)
+	along(d, 1, function(x: number)
+		local top = d.ground(x) + r(-20, -12)
+		for _, c in { { -10, -10, 0.2 }, { 11, -7, -0.18 }, { 0, 0, 0.02 } } do
+			crystal(x + c[1], top + c[2], MID, r(10, 14), c[3], mix(p.near, p.skyTop, 0.1), mix(p.near, p.far, 0.9), 0.26)
 		end
-	end)
-	along(d, 2, function(x: number)
-		local top = d.ground(x) + r(-20, -5)
-		for _, c in { { 9, -9, -0.24 }, { 0, 0, 0.06 } } do
-			crystal(x + c[1], top + c[2], NEAR, r(9, 14), 110, c[3] + r(-0.06, 0.06), mix(p.near, p.skyTop, 0.5), mix(p.near, p.far, 0.4), 0.8)
-		end
-	end)
-	along(d, 2, function(x: number)
-		-- Splinters hanging in the air.
-		local y, w = d.ground(x) + r(26, 48), r(2.2, 4)
-		local bob: Move = { kind = "sway", size = 0.9, every = r(8, 13), phase = r(0, TAU) }
-		add(d, "peak", x, y + w * 0.9, MID, w, w * 1.8, 0, mix(p.far, p.light, 0.3), bob)
-		add(d, "peak", x, y - w * 0.6, MID, w, w * 1.2, math.pi, mix(p.far, p.light, 0.12), bob)
 	end)
 end
 
@@ -1077,15 +1070,19 @@ end
 SKIES[""] = function(d: Draw)
 	-- An eclipse: a black disc with the light spilling round its lower left edge.
 	local p = d.pal
+	local cx, cy = Reactions.ECLIPSE[1], Reactions.ECLIPSE[2]
 	stars(d, 18, p.light)
-	halo(d, 40, 19, SKY, 27, 88, p.light, 0.026, 13)
-	add(d, "disc", 40, 19, SKY, 27, 27, 0, p.skyTop)
-	for k = 0, 13 do
-		-- Thickest in the middle of the arc, down to nothing at its ends.
-		local a0, a1 = math.rad(125 + 14.3 * k), math.rad(125 + 14.3 * (k + 1))
-		local thick = 0.2 + 1.1 * math.sin((k + 0.5) / 14 * math.pi)
+	halo(d, cx, cy, SKY, 27, 86, p.light, 0.023, 13)
+	add(d, "disc", cx, cy, SKY, 27, 27, 0, p.skyTop)
+	for k = 0, 24 do
+		-- Thickest in the middle of the arc, down to nothing at its ends. The rest of the
+		-- way round only shows when it flares up.
+		local a0, a1 = math.rad(125 + 14.4 * k), math.rad(125 + 14.4 * (k + 1))
+		local seen = k < 14
+		local thick = if seen then 0.2 + 1.1 * math.sin((k + 0.5) / 14 * math.pi) else 0.4
 		local at = 13.6 - thick / 2
-		glow(stroke(d, 40 + math.cos(a0) * at, 19 + math.sin(a0) * at, 40 + math.cos(a1) * at, 19 + math.sin(a1) * at, SKY, thick, mix(p.light, p.outline, 0.35)), 1)
+		local rim = stroke(d, cx + math.cos(a0) * at, cy + math.sin(a0) * at, cx + math.cos(a1) * at, cy + math.sin(a1) * at, SKY, thick, mix(p.light, p.outline, 0.35))
+		act(glow(rim, if seen then 1 else 0), "corona", a0, cx, cy)
 	end
 end
 
