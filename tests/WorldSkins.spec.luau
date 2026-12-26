@@ -131,8 +131,13 @@ for _, skin in HudSkins.LIST do
 	-- Everything big behind the action: the sky and the scenery.
 	local backs: { V3 } = { p.skyTop, p.skyMid, p.skyLow, p.haze }
 	local function look(list: { Scenery.Piece }, limit: number)
-		most = math.max(most, #list)
-		assert(#list <= limit, `{skin.name}: {#list} pieces`)
+		local seen = 0
+		for _, q in list do
+			seen += if q.opacity > 0 then 1 else 0
+		end
+		most = math.max(most, seen)
+		assert(seen <= limit, `{skin.name}: {seen} pieces`)
+		assert(#list - seen <= Scenery.MAX_HIDDEN, `{skin.name}: {#list - seen} hidden pieces`)
 		for _, q in list do
 			assert(q.z <= Scenery.FRONT and q.z > Scenery.BACKDROP + 0.6, `{skin.name}: scenery at z {q.z}`)
 			assert(q.w > 0 and q.h > 0, `{skin.name}: empty piece`)

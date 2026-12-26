@@ -439,6 +439,8 @@ local function crashFx()
 	CameraController.impact(hit, if vx >= 0 then 1 else -1, 0)
 end
 
+local wasInFront = false -- leading the race, last frame
+
 local function handleEvent(e: Types.SimEvent)
 	Sfx.onEvent(e)
 	if e.kind == "Flip" then
@@ -454,6 +456,9 @@ local function handleEvent(e: Types.SimEvent)
 			if e.perfect then
 				BikeView.popPerfect(bike, e.flips)
 				BikeView.lightTrail(bike, e.flips)
+				if levelView then
+					LevelView.celebrate(levelView, e.flips)
+				end
 			end
 		end
 		Fx.landing(x, y, angle, vx, e.perfect, hit, BikeView.burstColors(bike))
@@ -462,6 +467,9 @@ local function handleEvent(e: Types.SimEvent)
 	elseif e.kind == "Crash" then
 		BikeView.explode(bike)
 		crashFx()
+		if levelView then
+			LevelView.crashed(levelView)
+		end
 		onCrash(e.reason)
 	elseif e.kind == "PhaseStart" then
 		local x, y, _, vx = bikePose()
@@ -986,6 +994,12 @@ local function onRender(dt: number)
 		elseif dailyTier then (if dailyTier == "hard" then "dailyHard" else "dailyEasy")
 		else MusicMix.levelMode(levelNumber)
 	Music.update(dt, musicMode, s, Sfx.musicShare())
+	-- The background cheers when you take the lead.
+	local inFront = Music.isLeading()
+	if inFront and not wasInFront and levelView and s and s.status == "running" then
+		LevelView.celebrate(levelView, 2)
+	end
+	wasInFront = inFront
 	local prof = profile
 	local gen = infiniteGen
 	local infScore: number? = nil
