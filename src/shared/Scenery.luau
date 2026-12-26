@@ -247,48 +247,16 @@ end
 
 local TILES: { [string]: (Draw) -> () } = {}
 
--- Fields of dark crystals, each with a side in the light and a glowing edge.
+-- The default world is kept plain on purpose, so the road, the ride and what kills you are
+-- all there is to look at: two soft lines of hills far away, nothing near and no edges.
 TILES[""] = function(d: Draw)
-	local r, p = d.random, d.pal
-	-- Its tip is at x, top; it leans by `a`.
-	local function crystal(x: number, top: number, z: number, w: number, h: number, a: number, body: Rgb, lit: Rgb, edge: number)
-		local cos, sin = math.cos(a), math.sin(a)
-		local tip = w * 0.95
-		local function piece(shape: Shape, u: number, v: number, pw: number, ph: number, color: Rgb): Piece
-			return add(d, shape, x + u * cos + v * sin, top + u * sin - v * cos, z, pw, ph, a, color)
-		end
-		piece("block", 0, tip + h / 2, w, h, body)
-		piece("block", w * 0.27, tip + h / 2, w * 0.46, h, lit)
-		piece("rise", -w / 4, tip / 2, w / 2, tip, mix(body, lit, 0.3))
-		piece("slope", w / 4, tip / 2, w / 2, tip, mix(lit, p.light, 0.18))
-		if edge > 0 then
-			local ex, ey = x + w / 2 * cos + tip * sin, top + w / 2 * sin - tip * cos
-			glow(stroke(d, x, top, ex, ey, z, 0.38, p.light), edge)
-			glow(add(d, "block", ex + 13 * sin, ey - 13 * cos, z, 0.3, 26, a, p.detail), edge * 0.6)
-		end
-	end
-	along(d, 5, function(x: number)
-		crystal(x, d.ground(x) + r(6, 48), FAR, r(15, 28), 150, r(-0.2, 0.2), mix(p.far, p.skyLow, 0.12), mix(p.far, p.skyLow, 0.55), 0)
-	end)
-	along(d, 2, function(x: number)
-		local top = d.ground(x) + r(8, 28)
-		for _, c in { { -11, -15, 0.22 }, { 12, -11, -0.2 }, { 0, 0, 0 } } do
-			crystal(x + c[1], top + c[2] + r(-4, 4), MID, r(11, 16), 130, c[3] + r(-0.05, 0.05), mix(p.near, p.far, 0.35), mix(p.far, p.skyLow, 0.25), 0.5)
-		end
-	end)
-	along(d, 2, function(x: number)
-		local top = d.ground(x) + r(-20, -5)
-		for _, c in { { 9, -9, -0.24 }, { 0, 0, 0.06 } } do
-			crystal(x + c[1], top + c[2], NEAR, r(9, 14), 110, c[3] + r(-0.06, 0.06), mix(p.near, p.skyTop, 0.5), mix(p.near, p.far, 0.4), 0.8)
-		end
-	end)
-	along(d, 2, function(x: number)
-		-- Splinters hanging in the air.
-		local y, w = d.ground(x) + r(26, 48), r(2.2, 4)
-		local bob: Move = { kind = "sway", size = 0.9, every = r(8, 13), phase = r(0, TAU) }
-		add(d, "peak", x, y + w * 0.9, MID, w, w * 1.8, 0, mix(p.far, p.light, 0.3), bob)
-		add(d, "peak", x, y - w * 0.6, MID, w, w * 1.2, math.pi, mix(p.far, p.light, 0.12), bob)
-	end)
+	local p = d.pal
+	hills(d, FAR - 6, 7, function(x)
+		return 9 + 11 * rolling(x, 2.4)
+	end, mix(p.far, p.skyLow, 0.35))
+	hills(d, FAR + 6, 7, function(x)
+		return -12 + 9 * rolling(x, 5.1)
+	end, mix(p.far, p.near, 0.4))
 end
 
 -- Wooded hills in the mist, then trees with vines, moonlight on their crowns and a few
@@ -1078,7 +1046,7 @@ SKIES[""] = function(d: Draw)
 	-- An eclipse: a black disc with the light spilling round its lower left edge.
 	local p = d.pal
 	stars(d, 18, p.light)
-	halo(d, 40, 19, SKY, 27, 88, p.light, 0.026, 13)
+	halo(d, 40, 19, SKY, 27, 84, p.light, 0.02, 13)
 	add(d, "disc", 40, 19, SKY, 27, 27, 0, p.skyTop)
 	for k = 0, 13 do
 		-- Thickest in the middle of the arc, down to nothing at its ends.
