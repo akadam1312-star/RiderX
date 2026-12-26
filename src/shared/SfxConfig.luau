@@ -23,7 +23,7 @@ SfxConfig.effects = {
 	{ name = "chime", length = 1.0 }, -- shard pickup, phase ready
 }
 
-SfxConfig.volume = 0.26 -- adam: halved, then 25% quieter again so the music stays in focus
+SfxConfig.volume = 0.182 -- adam: well under the music, then everything 30% quieter (was 0.26)
 -- Each flip in the air plays the pluck a step higher (semitones, A minor pentatonic).
 SfxConfig.flipSteps = { 0, 3, 5, 7, 10, 12, 15, 17 }
 -- Past four flips the big landing gets a little higher and louder per extra flip.
@@ -53,7 +53,7 @@ SfxConfig.win = {
 			},
 		},
 	},
-	volume = 0.5, -- louder than the riding effects: this is the moment
+	volume = 0.35, -- louder than the riding effects: this is the moment (30% quieter, was 0.5)
 	musicShare = 0.25, -- how much of the music is left while one plays
 	fade = 0.25, -- seconds to fade out when you ride on before it's over
 }
