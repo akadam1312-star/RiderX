@@ -6,6 +6,7 @@
 -- The TextButton stays still, so the place you press never moves away from the thumb. Only
 -- the picture inside it moves.
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -82,6 +83,7 @@ local function listen(pad: Pad)
 		end
 	end)
 	UserInputService.WindowFocusReleased:Connect(lift)
+	GuiService.MenuOpened:Connect(lift) -- a finger lifted under Roblox's menu isn't reported
 	button:GetPropertyChangedSignal("Visible"):Connect(lift)
 end
 
