@@ -117,6 +117,7 @@ src/server
   LegendaryMarket  legendaries sold this hour, shared by all servers (MemoryStore)
   Purchases      shard packs bought with Robux: ProcessReceipt and the purchase DataStore
   Receipts       the rules for handing out a purchase exactly once (pure, tested)
+  Telemetry      player statistics for the Creator Dashboard (names in shared/PlayerStats)
   ShopService    profile on join, shop and debug requests (all validated here)
   BestTimes      personal best + ghost in a DataStore (UpdateAsync keeps the faster)
   Leaderboards   infinite and daily level boards: rank, riders beaten, top list
@@ -147,6 +148,26 @@ Shard packs are listed in `src/shared/ShardPacks.luau`: 50 shards for 49 Robux, 
 3. Copy each product's id into `productId` in `ShardPacks.luau`. Packs with id 0 show as COMING SOON. All four packs have theirs since v1.24.
 
 Purchases are saved in their own DataStore (`Purchases_v1`), one entry per purchase id, and Roblox is only told a purchase went through after that save worked. A repeated receipt never pays twice. To test in Studio, turn on **Game Settings > Security > Enable Studio Access to API Services**; purchases made in Studio are free.
+
+## Player statistics
+
+The live game reports how far players get, where runs end and what is bought to Roblox's own analytics (`server/Telemetry`; names and groups are in `shared/PlayerStats`). To read them, open the game on the [Creator Hub](https://create.roblox.com/dashboard/creations) and look under **Analytics**. Charts take up to 24 hours to fill in. **View Events** on those pages lists single events within minutes.
+
+| Question | Where |
+|---|---|
+| Which level do people reach, and where do they stop? | **Funnel**, the onboarding one: joined, then "Rode" and "Beat" for every level |
+| Does anyone play infinite, and how far do they get? | **Funnel**, "Infinite mode" |
+| How many people buy something, and how many things? | **Funnel**, "Buying" |
+| Which levels and which spots are too hard? | **Explore**, event "Level failed", count, broken down by custom field 1 (level), 2 (level and how far along it) or 3 (what killed them) |
+| How many tries does a level take? | **Explore**, "Level beaten", average value, by field 1 |
+| Where do people give up on a level? | **Explore**, "Level given up", same fields as "Level failed" (field 3: restarted, went to the menu, left the game...) |
+| What ends infinite runs? | **Explore**, "Infinite run" (value: points), by field 1 (points), 2 (section) or 3 (cause) |
+| What do people buy, and how often? | **Explore**, "Bought with shards" (value: price) and "Bought with Robux", by field 1 (item), 2 (kind) or 3 (levels the buyer had beaten) |
+| What were they doing when they quit the game? | **Explore**, "Left the game" (value: minutes played), by field 1 (last level), 2 (how that ride ended) or 3 (levels beaten) |
+| How far are players overall? | **Explore**, "Total levels beaten" and "Total things bought", sent when someone leaves |
+| Where do shards come from and go? | **Economy** |
+
+The game's owner, debug users and Studio aren't counted, and neither are the levels ridden in races. The level funnel only counts levels beaten in a row from the tutorial, since any level can be picked. Roblox takes 100 event names, 10 funnels and 8000 combinations of field values; new events should group their values like the ones in `PlayerStats` do.
 
 ## Tests and checks
 

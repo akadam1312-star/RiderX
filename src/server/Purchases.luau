@@ -123,7 +123,7 @@ local function update(userId: number, transform: (unknown) -> Receipts.Stored): 
 end
 
 -- Start taking purchases. `onGranted` runs when a player in this server gets new shards.
-function Purchases.start(onGranted: (player: Player, shards: number) -> ())
+function Purchases.start(onGranted: (player: Player, shards: number, productId: number) -> ())
 	MarketplaceService.ProcessReceipt = function(receipt: { [string]: any })
 		pending += 1
 		local ok, result = pcall(Receipts.process, receipt, shardsFor, update)
@@ -141,7 +141,7 @@ function Purchases.start(onGranted: (player: Player, shards: number) -> ())
 		local player = Players:GetPlayerByUserId(out.userId)
 		if player and out.isNew then
 			-- In its own thread, so nothing in there can stop the purchase being confirmed.
-			task.spawn(onGranted, player, out.shards)
+			task.spawn(onGranted, player, out.shards, receipt.ProductId)
 		end
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end

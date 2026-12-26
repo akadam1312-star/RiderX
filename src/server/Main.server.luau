@@ -9,6 +9,7 @@ local Leaderboards = require("./Leaderboards")
 local RaceService = require("./RaceService")
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
+local Telemetry = require("./Telemetry")
 
 -- Players ride a client-drawn bike; no characters needed.
 Players.CharacterAutoLoads = false
@@ -43,6 +44,7 @@ grade.Contrast = 0.06
 grade.Saturation = 0.08
 grade.Parent = Lighting
 
+Telemetry.start()
 ShopService.start()
 FriendService.start()
 RunManager.start()

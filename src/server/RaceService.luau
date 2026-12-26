@@ -30,6 +30,7 @@ local Rivals = require(ReplicatedStorage.Shared.Rivals)
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Telemetry = require("./Telemetry")
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local R = Config.Race
@@ -343,6 +344,7 @@ local function raceBonus(race: Race, winner: Player, s: Types.BikeState): string
 		return `You won! With {Stars.text(Stars.MAX)} it pays {R.rewardShards} shards`
 	end
 	race.bonus = Profiles.payRace(winner)
+	Telemetry.earned(winner, "Server races")
 	return `You won with {Stars.text(Stars.MAX)}  +{race.bonus} shards!`
 end
 
