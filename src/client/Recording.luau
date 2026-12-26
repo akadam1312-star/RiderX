@@ -46,7 +46,8 @@ for i = #Vehicles.RARITY_ORDER, 1, -1 do
 	end
 end
 
-local function isAllowed(): boolean
+-- Debug users and whoever owns the game.
+function Recording.isAllowed(): boolean
 	local me = Players.LocalPlayer
 	local owner = game.CreatorType == Enum.CreatorType.User and me ~= nil and me.UserId == game.CreatorId
 	return DebugUi.isAllowed() or owner
@@ -94,7 +95,7 @@ function Recording.start(hud: Hud.Hud, cb: Callbacks)
 	end
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-		if processed or MenuUi.isOpen() or not isAllowed() then
+		if processed or MenuUi.isOpen() or not Recording.isAllowed() then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.R then
