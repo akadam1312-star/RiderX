@@ -9,6 +9,7 @@ local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require("./Theme")
+local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Curve = require(ReplicatedStorage.Shared.Curve)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fx = require("./Fx")
@@ -16,6 +17,7 @@ local Graphics = require("./Graphics")
 local LessonView = require("./LessonView")
 local LevelArt = require(ReplicatedStorage.Shared.LevelArt)
 local Look = require("./Look")
+local Reactions = require(ReplicatedStorage.Shared.Reactions)
 local Scenery = require(ReplicatedStorage.Shared.Scenery)
 local Skin = require("./Skin")
 local Track = require(ReplicatedStorage.Shared.Track)
@@ -39,6 +41,12 @@ export type LevelView = {
 	sky: Model, -- the big thing in the sky, pivoted on the middle of the view
 	skyMoving: { MovingPiece },
 	scenery: { [number]: { MovingPiece } }, -- moving background pieces, by tile
+	mood: Reactions.Mood, -- how the background takes what you do
+	moodAt: number, -- when it was last brought up to date
+	blocks: { Part }, -- spare parts for the background's extra effects
+	discs: { Part },
+	blocksUsed: number,
+	discsUsed: number,
 	level: Track.CompiledLevel,
 	builders: { [number]: { Builder } }, -- tile index -> what to build there
 	tiles: { [number]: Tile }, -- tiles currently built
@@ -59,7 +67,14 @@ export type LevelView = {
 }
 
 -- A background piece that moves: its parts, and where they rest.
-type MovingPiece = { piece: Scenery.Piece, parts: { BasePart }, rest: { CFrame } }
+-- `size` is what the parts measure; `odd` is set while a reaction has them looking different.
+type MovingPiece = {
+	piece: Scenery.Piece,
+	parts: { BasePart },
+	rest: { CFrame },
+	size: { Vector3 },
+	odd: boolean,
+}
 
 -- A phase block or a shard: its parts, where they sit about its middle, and how see-through
 -- each normally is. The first few are the facets of the stone.
@@ -526,7 +541,14 @@ local function buildPiece(p: Scenery.Piece, parent: Instance): MovingPiece?
 	else
 		piece(Vector3.new(p.w, p.h, 0.05), CFrame.identity, false)
 	end
-	return if p.move then { piece = p, parts = parts, rest = rest } else nil
+	if not p.move and not p.role then
+		return nil
+	end
+	local size: { Vector3 } = {}
+	for i, part in parts do
+		size[i] = part.Size
+	end
+	return { piece = p, parts = parts, rest = rest, size = size, odd = false }
 end
 
 local function buildPieces(pieces: { Scenery.Piece }, parent: Instance): { MovingPiece }
@@ -540,25 +562,140 @@ local function buildPieces(pieces: { Scenery.Piece }, parent: Instance): { Movin
 	return moving
 end
 
+-- Which way a part's own size runs along the piece's width and height.
+local function scaled(size: Vector3, shape: Scenery.Shape, sx: number, sy: number): Vector3
+	if shape == "disc" then
+		return Vector3.new(size.X, size.Y * sx, size.Z * sx)
+	elseif shape == "block" then
+		return Vector3.new(size.X * sx, size.Y * sy, size.Z)
+	end
+	return Vector3.new(size.X, size.Y * sy, size.Z * sx) -- wedges stand sideways
+end
+
+local change: Reactions.Change = { dx = 0, dy = 0, dz = 0, turn = 0, opacity = 1, sx = 1, sy = 1, heat = 0, hot = { 255, 255, 255 } }
+
 -- Put moving pieces where they are at time `t`; `origin` is what they were placed about.
--- With `eye`, the camera's position, the ones out of view are left alone.
-local function poseScenery(moving: { MovingPiece }, t: number, origin: CFrame, eye: Vector3?)
+-- With `eye`, the camera's position, the ones out of view are left alone. With `mood`, they
+-- answer what you do.
+local function poseScenery(moving: { MovingPiece }, t: number, origin: CFrame, eye: Vector3?, mood: Reactions.Mood?)
 	for _, m in moving do
 		local p = m.piece
+		local role = p.role
+		local awake = mood ~= nil and role ~= nil and mood.on[role.kind] == true
+		if not awake and not m.odd and not p.move then
+			continue
+		end
 		-- Half the view is no wider than it is far away, even on the widest phone.
 		if eye and math.abs(p.x - eye.X) > eye.Z - p.z + math.max(p.w, p.h) then
 			continue
 		end
-		local dx, dy, turn, opacity = Scenery.pose(p, t)
-		local at = origin * CFrame.new(p.x + dx, p.y + dy, p.z) * CFrame.Angles(0, 0, p.rot + turn)
+		local c = change
+		c.dx, c.dy, c.turn, c.opacity = Scenery.pose(p, t)
+		c.dz, c.sx, c.sy, c.heat = 0, 1, 1, 0
+		if awake and mood then
+			Reactions.pose(p, mood, c)
+		end
+		local at = origin * CFrame.new(p.x + c.dx, p.y + c.dy, p.z + c.dz) * CFrame.Angles(0, 0, p.rot + c.turn)
+		local see = 1 - c.opacity
+		local color = if awake or m.odd then World.rgb(p.color):Lerp(World.rgb(c.hot), c.heat) else nil
 		for i, part in m.parts do
-			part.CFrame = at * m.rest[i]
-			local see = 1 - opacity
-			if math.abs(part.Transparency - see) > 0.01 then
+			local rest = m.rest[i]
+			if awake or m.odd then
+				if #m.parts > 1 then
+					-- The halves of a peak stay back to back.
+					rest = CFrame.new(rest.Position * Vector3.new(c.sx, c.sy, 1)) * rest.Rotation
+				end
+				part.Size = scaled(m.size[i], p.shape, c.sx, c.sy)
+				part.Color = color :: Color3
+			end
+			part.CFrame = at * rest
+			-- Nothing at all is not drawn, so that has to be exact.
+			if math.abs(part.Transparency - see) > 0.01 or (see == 1 and part.Transparency ~= 1) then
 				part.Transparency = see
 			end
 		end
+		m.odd = awake
 	end
+end
+
+-- The extra pieces a reaction draws, from spare parts that are only made when needed.
+local function spare(pool: { Part }, i: number, disc: boolean, parent: Instance): Part
+	local part = pool[i]
+	if not part then
+		part = basePart({ name = "Show", size = Vector3.one, cframe = CFrame.identity, color = Theme.background, parent = parent }) :: Part
+		part.Material = Enum.Material.Neon
+		if disc then
+			part.Shape = Enum.PartType.Cylinder
+		end
+		pool[i] = part
+	end
+	return part
+end
+
+local function drawShow(view: LevelView, on: boolean)
+	local mood = view.mood
+	if on then
+		Reactions.draw(mood)
+	else
+		mood.shown = 0
+	end
+	local blocks, discs = 0, 0
+	for k = 1, mood.shown do
+		local q = mood.show[k]
+		local part: Part
+		local at = CFrame.new(q.x, q.y, q.z) * CFrame.Angles(0, 0, q.rot)
+		if q.disc then
+			discs += 1
+			part = spare(view.discs, discs, true, view.folder)
+			part.Size = Vector3.new(0.05, q.w, q.w)
+			part.CFrame = at * FACE_CAMERA
+		else
+			blocks += 1
+			part = spare(view.blocks, blocks, false, view.folder)
+			part.Size = Vector3.new(q.w, q.h, 0.05)
+			part.CFrame = at
+		end
+		part.Color = World.rgb(q.color)
+		part.Transparency = 1 - q.opacity
+	end
+	for k = blocks + 1, view.blocksUsed do
+		view.blocks[k].Transparency = 1
+	end
+	for k = discs + 1, view.discsUsed do
+		view.discs[k].Transparency = 1
+	end
+	view.blocksUsed, view.discsUsed = blocks, discs
+end
+
+-- The mountain to strike: a high one, a little ahead so you see it happen.
+local function pickSpot(view: LevelView): Reactions.Spot?
+	local mood = view.mood
+	local best: Reactions.Spot?, least = nil, math.huge
+	for _, moving in view.scenery do
+		for _, m in moving do
+			local role = m.piece.role
+			if role and role.kind == "vent" then
+				local z = m.piece.z
+				-- How far off the middle it looks, whatever layer it's on.
+				local near = (mood.eyeZ + 42) / (mood.eyeZ - z)
+				local x, y = (role.cx - mood.eyeX) * near, (role.cy - mood.eyeY) * near
+				local far = math.abs(x - 45) + 1.5 * math.abs(y - 12)
+				if far < least then
+					best, least = { x = role.cx, y = role.cy, z = z }, far
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- You landed this many flips perfectly, or took the lead in a race: the background answers.
+function LevelView.celebrate(view: LevelView, flips: number)
+	Reactions.land(view.mood, flips, pickSpot(view))
+end
+
+function LevelView.crashed(view: LevelView)
+	Reactions.crashed(view.mood)
 end
 
 local function buildSky(view: LevelView)
@@ -1095,6 +1232,12 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		mists = buildMists(folder),
 		sky = Instance.new("Model"),
 		skyMoving = {},
+		mood = Reactions.new(Skin.id()),
+		moodAt = os.clock(),
+		blocks = {},
+		discs = {},
+		blocksUsed = 0,
+		discsUsed = 0,
 		scenery = {},
 		level = level,
 		builders = {},
@@ -1187,6 +1330,7 @@ function LevelView.repaint(view: LevelView)
 	paintBackdrop(view.backdrop, view.mists)
 	view.sky:Destroy()
 	buildSky(view)
+	view.mood = Reactions.new(Skin.id())
 	buildBoards(view)
 end
 
@@ -1307,10 +1451,27 @@ function LevelView.update(
 	view.sky:PivotTo(middle)
 	-- With Reduced Motion or low graphics on the background stands still.
 	local still = GuiService.ReducedMotionEnabled or Graphics.isLow()
-	poseScenery(view.skyMoving, if still then 0 else t, middle)
-	for _, moving in view.scenery do
-		poseScenery(moving, if still then 0 else t, CFrame.identity, eye)
+	-- Nor does it answer what you do.
+	local mood = if still then nil else view.mood
+	if mood then
+		Reactions.step(mood, t - view.moodAt, {
+			chain = if state and state.status == "running" then BikeSim.displayChain(state) else 0,
+			phasing = state ~= nil and state.status == "running" and state.phaseTime > 0,
+			finished = state ~= nil and state.status == "finished",
+			eyeX = cameraX,
+			eyeY = cameraY,
+			eyeZ = eye.Z,
+			bikeX = if state then state.x else cameraX,
+			bikeY = if state then state.y else cameraY,
+			bikeVy = if state then state.vy else 0,
+		})
 	end
+	view.moodAt = t
+	poseScenery(view.skyMoving, if still then 0 else t, middle, nil, mood)
+	for _, moving in view.scenery do
+		poseScenery(moving, if still then 0 else t, CFrame.identity, eye, mood)
+	end
+	drawShow(view, mood ~= nil)
 end
 
 return LevelView

@@ -260,6 +260,11 @@ local function updatePlaylist()
 	end
 end
 
+-- Whether you're in front of the others in a race.
+function Music.isLeading(): boolean
+	return mode == "race" and leading and #othersX > 0
+end
+
 -- Called every frame with the mode and the local bike state (nil before the first run).
 -- `share` turns it down while something else should be heard (1 = as usual).
 function Music.update(dt: number, newMode: MusicConfig.Mode, s: Types.BikeState?, share: number?)
