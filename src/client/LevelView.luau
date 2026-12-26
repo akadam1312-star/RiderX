@@ -529,6 +529,8 @@ local function buildPiece(p: Scenery.Piece, parent: Instance): MovingPiece?
 		disc.Shape = Enum.PartType.Cylinder
 	elseif p.shape == "slope" then
 		piece(Vector3.new(0.05, p.h, p.w), CFrame.Angles(0, -HALF_PI, 0), true)
+	elseif p.shape == "rise" then
+		piece(Vector3.new(0.05, p.h, p.w), CFrame.Angles(0, HALF_PI, 0), true)
 	elseif p.shape == "peak" then
 		-- Two wedges back to back make a triangle in the side view.
 		for side = -1, 1, 2 do

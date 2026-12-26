@@ -150,9 +150,10 @@ for _, skin in HudSkins.LIST do
 		Reactions.step(m, 0.1, STILL)
 	end
 	Reactions.draw(m)
-	assert(m.shown == 0, `{skin.name}: extra pieces left over`)
+	-- Only the stardust behind the sleigh stays.
+	assert(m.shown <= (if skin.id == "christmas" then 16 else 0), `{skin.name}: {m.shown} extra pieces left over`)
 	for kind, on in m.on do
-		assert(not on or kind == "pupil", `{skin.name}: "{kind}" never rests`)
+		assert(not on or kind == "pupil" or kind == "sleigh", `{skin.name}: "{kind}" never rests`)
 	end
 end
 ok("it all ends by itself", true)
@@ -166,7 +167,7 @@ for _, skin in HudSkins.LIST do
 	Reactions.step(m, 0.01, STILL)
 	for _, p in pieces[skin.id] do
 		local r = p.role
-		if r and m.on[r.kind] and r.kind ~= "pupil" then
+		if r and m.on[r.kind] and r.kind ~= "pupil" and r.kind ~= "sleigh" then
 			local _, _, _, usual = Scenery.pose(p, m.t)
 			local c = pose(p, m)
 			assert(math.abs(c.sx - 1) < 0.05 and math.abs(c.sy - 1) < 0.05 and math.abs(c.opacity - usual) < 0.05, `{skin.name}: {r.kind} jumps at the end`)
@@ -198,3 +199,44 @@ for _, case in { { chain = 12, phasing = false }, { chain = 0, phasing = true },
 	end
 end
 ok("lightning never strobes", true)
+
+-- The sleigh goes round the moon: across the front one way, behind it, and out again, in
+-- small steps, also while it loops.
+do
+	local moon, nose, seat = nil, nil, nil
+	for _, p in pieces.christmas do
+		if p.role and p.role.kind == "sleigh" then
+			seat = seat or p
+			nose = p
+		elseif not p.role and p.shape == "disc" and p.z < -110 and p.w > 30 and p.opacity > 0.5 then
+			moon = p
+		end
+	end
+	assert(moon and nose and seat, "no moon or no sleigh")
+	local m = Reactions.new("christmas")
+	local front, behind, left, right = false, false, false, false
+	local lastX, lastY = nil, nil
+	for tick = 1, 60 * 30 do
+		if tick == 300 or tick == 900 or tick == 1200 then
+			Reactions.land(m, 4, nil)
+		end
+		Reactions.step(m, 1 / 60, STILL)
+		local c = pose(seat, m)
+		local x, y = seat.x + c.dx, seat.y + c.dy
+		if lastX and lastY then
+			-- A loop is quicker than the flight.
+			local limit = if m.perfect < Reactions.perfectTime(m) then 7 else 3
+			assert(math.abs(x - lastX) + math.abs(y - lastY) < limit, `the sleigh jumps {x - lastX}, {y - lastY} at {tick / 60} s`)
+		end
+		lastX, lastY = x, y
+		local over = math.abs(x - moon.x) < moon.w * 0.3
+		front = front or (over and seat.z + c.dz > moon.z + 0.5)
+		behind = behind or (over and seat.z + c.dz < moon.z - 0.5)
+		left = left or x < moon.x - moon.w * 0.7
+		right = right or x > moon.x + moon.w * 0.7
+		assert(math.abs(x) < 105 * Reactions.SKY_SCALE, "the sleigh leaves the sky")
+		assert(nose.z + c.dz <= Scenery.FRONT and seat.z + c.dz > Scenery.BACKDROP + 0.6, "the sleigh leaves its layer")
+	end
+	assert(front and behind and left and right, `the sleigh doesn't go round the moon: front {front}, behind {behind}, left {left}, right {right}`)
+end
+ok("the sleigh orbits the moon, behind it and back", true)
