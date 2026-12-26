@@ -124,6 +124,13 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		end
 		return
 	end
+	if action == "offer" then
+		-- The TRY INFINITE card came up. Only counts once, so no throttle.
+		if Profiles.offerInfinite(player) then
+			ShopService.sendProfile(player)
+		end
+		return
+	end
 	if throttled(player) then
 		return
 	end
