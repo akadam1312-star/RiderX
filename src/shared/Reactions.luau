@@ -19,7 +19,18 @@ type Rgb = HudSkins.Rgb
 export type Role = { kind: string, k: number, cx: number, cy: number, hot: Rgb? }
 
 -- The part of a Scenery.Piece this needs.
-type Base = { x: number, y: number, z: number, w: number, h: number, rot: number, color: Rgb, opacity: number, role: Role? }
+type Base = {
+	shape: "block" | "disc" | "peak" | "slope" | "rise",
+	x: number,
+	y: number,
+	z: number,
+	w: number,
+	h: number,
+	rot: number,
+	color: Rgb,
+	opacity: number,
+	role: Role?,
+}
 
 -- How a piece differs from where it stands. `heat` is how far its colour goes to `hot`.
 export type Change = {
