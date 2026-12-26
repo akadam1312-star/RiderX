@@ -564,11 +564,16 @@ function ROLES.cloud(p, _, m, c)
 end
 
 -- k = how far down the mountain it has come. The light runs down.
-function ROLES.lava(_, r, m, c)
+function ROLES.lava(p, r, m, c)
 	local wave = 0.5 + 0.5 * math.cos((r.k / 5 - m.flow) * TAU)
 	local k = math.min(1, m.chain * 2.5)
 	c.heat = k * (0.3 + 0.7 * wave)
-	c.sy *= 1 + (0.25 + 0.75 * wave) * k
+	-- The round joints swell with the rest, a little, so it stays one stream.
+	local swollen = 1 + (0.15 + 0.3 * wave) * k
+	c.sy *= swollen
+	if p.shape == "disc" then
+		c.sx *= swollen
+	end
 	c.opacity = math.min(1, c.opacity * (1 + 2.5 * wave * k))
 end
 
