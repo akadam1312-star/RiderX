@@ -49,7 +49,7 @@ MusicConfig.race = {
 	leadMargin = 2, -- studs you must be clear by to take (or lose) first place, so it doesn't flicker
 }
 
-MusicConfig.volume = 0.5 -- master music volume when riding, 0..1
+MusicConfig.volume = 0.35 -- master music volume when riding, 0..1 (adam: everything 30% quieter, was 0.5)
 MusicConfig.crossfade = 1.5 -- seconds to fade between tracks (and between modes)
 MusicConfig.smoothing = 4 -- how quickly the mix follows the ride, per second
 
