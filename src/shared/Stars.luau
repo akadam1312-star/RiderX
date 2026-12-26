@@ -33,10 +33,10 @@ Stars.LEVELS = {
 	level01 = { par = 28, two = 11, three = 16 }, -- bot: 10 pts in 17.7s
 	level02 = { par = 30, two = 11, three = 13 }, -- bot: 7 pts in 19.2s
 	level03 = { par = 30, two = 11, three = 15 }, -- bot: 9 pts in 19.6s
-	level04 = { par = 33, two = 11, three = 16 }, -- bot: 11 pts in 22.1s
+	level04 = { par = 33, two = 11, three = 12 }, -- bot: 6 pts in 22.8s
 	level05 = { par = 34, two = 11, three = 14 }, -- bot: 8 pts in 23.1s
 	level06 = { par = 35, two = 11, three = 17 }, -- bot: 12 pts in 24.1s
-	level07 = { par = 27, two = 11, three = 12 }, -- bot: 4 pts in 16.2s
+	level07 = { par = 31, two = 11, three = 12 }, -- bot: 6 pts in 20.2s
 	level08 = { par = 37, two = 11, three = 13 }, -- bot: 7 pts in 26.5s
 	level09 = { par = 41, two = 11, three = 16 }, -- bot: 11 pts in 30.2s
 	level10 = { par = 43, two = 11, three = 19 }, -- bot: 14 pts in 32.3s

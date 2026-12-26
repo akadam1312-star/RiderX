@@ -1,31 +1,28 @@
 --!strict
--- Level 4 "Lifts": gaps bridged by platforms that rise and fall. Land on the lift,
--- ride off its end onto the next ground.
+-- Level 4 "Lifts": gaps bridged by platforms that rise and fall. This is the first moving
+-- ground in the game, so every lift is reached off a long flat and moves below it: drive off
+-- the edge and land on it. The first can't be mistimed; the two after it only want a look.
 
 local LevelKit = require("../LevelKit")
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 100)
 LevelKit.shard(k, -50)
-LevelKit.lesson(k, -160, 280, "lift", "MOVING PLATFORMS", "Slow down, then go when it's level.")
+LevelKit.lesson(k, -20, 395, "lift", "MOVING PLATFORMS", "Drive off the edge and land on it.")
 LevelKit.waves(k, 280, 2, 8)
-LevelKit.flat(k, 30)
-LevelKit.shard(k, -10)
-LevelKit.kicker(k, 40, 10)
--- Lift 1
-LevelKit.platform(k, 40, -4, 70, 0, 6, 3)
-LevelKit.gap(k, 125, -8)
-LevelKit.landing(k, 40, 14)
-LevelKit.flat(k, 80)
-LevelKit.shard(k, -15)
+LevelKit.flat(k, 150)
+LevelKit.shard(k, -60)
+-- Lift 1: always lower than the road before it and higher than the road after it
+LevelKit.platform(k, 8, -8, 110, 0, 5, 3)
+LevelKit.gap(k, 126, -16)
+LevelKit.flat(k, 100)
+LevelKit.shard(k, -50)
 LevelKit.waves(k, 280, 2, 8)
-LevelKit.flat(k, 30)
-LevelKit.kicker(k, 40, 12)
--- Lift 2, then lift 3 a little lower
-LevelKit.platform(k, 40, -2, 60, 0, 8, 2.6)
-LevelKit.platform(k, 115, -10, 60, 0, 8, 2.6, 0.5)
-LevelKit.gap(k, 190, -18)
-LevelKit.landing(k, 45, 14)
+LevelKit.flat(k, 150)
+-- Lift 2, then lift 3 a little lower, going the other way
+LevelKit.platform(k, 8, -8, 90, 0, 6, 3)
+LevelKit.platform(k, 106, -17, 90, 0, 6, 3, 0.5)
+LevelKit.gap(k, 204, -26)
 LevelKit.flat(k, 60)
 LevelKit.shard(k, -10)
 LevelKit.flat(k, 30)
