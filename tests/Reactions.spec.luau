@@ -126,6 +126,7 @@ end
 ok(`extra pieces stay behind the track, {most} at most`, most < Reactions.MAX_SHOW)
 
 for _, want in {
+	" land", " chain", " phase", " crash",
 	"cosmos land", "cosmos chain", "cosmos phase", "cosmos crash",
 	"christmas land", "christmas chain", "christmas phase", "christmas crash",
 	"arcade land", "arcade chain", "arcade phase", "arcade crash",
@@ -137,7 +138,6 @@ for _, want in {
 } do
 	assert(answered[want], `nothing happens: {want}`)
 end
-assert(not answered[" land"] and not answered[" chain"], "the classic world has no answers")
 ok("each background answers what it should", true)
 
 -- When it's over everything is back where it was.
