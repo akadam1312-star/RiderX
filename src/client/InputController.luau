@@ -2,13 +2,18 @@
 -- PC: hold left mouse (or W / Up) to accelerate, Space to phase.
 -- Mobile: hold anywhere to accelerate, tap the phase button to phase.
 
+local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+
+local Holds = require(ReplicatedStorage.Shared.Holds)
 
 local InputController = {}
 
-local mouseDown = false
-local keysDown: { [Enum.KeyCode]: boolean } = {}
-local touches: { [InputObject]: boolean } = {}
+local MOUSE = Enum.UserInputType.MouseButton1
+
+-- Holds MOUSE, a KeyCode for each key, and the InputObject of each finger.
+local holds = Holds.new()
 local phaseLatched = false
 local pressCount = 0
 
@@ -17,44 +22,62 @@ local HOLD_KEYS: { [Enum.KeyCode]: boolean } = {
 	[Enum.KeyCode.Up] = true,
 }
 
+-- What the device says about something in `holds`, whatever events we got.
+local function isDown(key: any): boolean
+	if key == MOUSE then
+		return UserInputService:IsMouseButtonPressed(MOUSE)
+	elseif typeof(key) == "EnumItem" then
+		return UserInputService:IsKeyDown(key)
+	end
+	local state = (key :: InputObject).UserInputState
+	return state ~= Enum.UserInputState.End and state ~= Enum.UserInputState.Cancel
+end
+
 function InputController.start()
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if processed then
 			return
 		end
 		local t = input.UserInputType
-		if t == Enum.UserInputType.MouseButton1 then
-			mouseDown = true
+		if t == MOUSE then
+			Holds.press(holds, MOUSE)
 			pressCount += 1
 		elseif t == Enum.UserInputType.Touch then
-			touches[input] = true
+			Holds.touch(holds, input)
 			pressCount += 1
 		elseif t == Enum.UserInputType.Keyboard then
 			if input.KeyCode == Enum.KeyCode.Space then
 				phaseLatched = true
 				pressCount += 1
 			elseif HOLD_KEYS[input.KeyCode] then
-				keysDown[input.KeyCode] = true
+				Holds.press(holds, input.KeyCode)
 				pressCount += 1
 			end
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input: InputObject)
 		local t = input.UserInputType
-		if t == Enum.UserInputType.MouseButton1 then
-			mouseDown = false
+		if t == MOUSE then
+			Holds.release(holds, MOUSE)
 		elseif t == Enum.UserInputType.Touch then
-			touches[input] = nil
+			Holds.release(holds, input)
 		elseif t == Enum.UserInputType.Keyboard then
-			keysDown[input.KeyCode] = nil
+			Holds.release(holds, input.KeyCode)
 		end
 	end)
-	-- Releasing focus (alt-tab) shouldn't leave the throttle stuck on.
-	UserInputService.WindowFocusReleased:Connect(function()
-		mouseDown = false
-		table.clear(keysDown)
-		table.clear(touches)
+	UserInputService.InputChanged:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			Holds.moved(holds, input)
+		end
 	end)
+	-- What is let go in another window, under Roblox's own menu or while typing in the chat
+	-- may never reach InputEnded, which would leave the throttle stuck on.
+	local function letGo()
+		Holds.clear(holds)
+	end
+	UserInputService.WindowFocusReleased:Connect(letGo)
+	UserInputService.TextBoxFocused:Connect(letGo)
+	GuiService.MenuOpened:Connect(letGo)
 end
 
 -- Hook up the on-screen phase button (mobile).
@@ -72,7 +95,7 @@ function InputController.bindPhaseButton(button: GuiButton)
 end
 
 function InputController.isHolding(): boolean
-	return mouseDown or next(touches) ~= nil or next(keysDown) ~= nil
+	return Holds.any(holds, isDown)
 end
 
 -- Returns true once per phase press.
