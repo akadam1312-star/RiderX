@@ -26,6 +26,8 @@ local Hud = require("./Hud")
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InfiniteEndUi = require("./InfiniteEndUi")
+local InfiniteOffer = require(ReplicatedStorage.Shared.InfiniteOffer)
+local InfiniteOfferUi = require("./InfiniteOfferUi")
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local InputController = require("./InputController")
 local LeaderboardUi = require("./LeaderboardUi")
@@ -58,6 +60,7 @@ local ShopUi = require("./ShopUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local TapGuide = require(ReplicatedStorage.Shared.TapGuide)
 local TapView = require("./TapView")
+local Theme = require("./Theme")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
@@ -84,6 +87,7 @@ local opening = Infinite.opening() -- behind the main menu, and until an infinit
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
 local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
+local goalShown = false -- said that the offer's goal is reached, this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
 local lastLevelId = levelId -- the last level you were on (never infinite or a daily level)
@@ -122,6 +126,7 @@ type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	infiniteOffer: InfiniteOffer.State,
 	xp: number,
 	boxes: number,
 	ownedFx: { string },
@@ -188,6 +193,7 @@ local function isInfinite(): boolean
 end
 
 local function clearEndScreens()
+	InfiniteOfferUi.close()
 	FinishUi.clear()
 	InfiniteEndUi.clear()
 end
@@ -255,6 +261,10 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	end
 	startState = BikeSim.newState(level)
 	local tip: string? = if level.def.cues then nil else "Hold to ride" -- the tutorial shows it
+	local prof = profile
+	if isInfinite() and prof and prof.infiniteOffer == "open" then
+		tip = `Reach {InfiniteOffer.TARGET} points for {InfiniteOffer.SHARDS} shards`
+	end
 	if dailyTier then
 		for _, d in DailyLevels.on(DailyLevels.dayOf(serverTime())) do
 			if d.id == id then
@@ -364,6 +374,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		infiniteGen = gen
 		clearedShown = 0
 		distShown = 0
+		goalShown = false
 		showLevel(lv)
 	end
 	runId = id
@@ -571,10 +582,12 @@ local function onRunResult(id: unknown, r: unknown)
 		local breakdown = res.infinite
 		if breakdown then
 			local how = res.reason or "Run over"
+			local paid = if typeof(res.offerShards) == "number" then res.offerShards else 0
+			local goal = InfiniteOffer.line(if profile then profile.infiniteOffer else "none", res.score, paid)
 			InfiniteEndUi.play(
 				{ breakdown = breakdown, xp = xpGained, shards = shardsGained },
 				how,
-				`{tap} to ride again`,
+				if goal then `{goal}  ·  {tap} to ride again` else `{tap} to ride again`,
 				res.standing
 			)
 		end
@@ -723,6 +736,7 @@ local function onProfile(data: unknown)
 		equipped = d.equipped,
 		collected = if typeof(d.collected) == "table" then d.collected else {},
 		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
+		infiniteOffer = if typeof(d.infiniteOffer) == "string" then (d.infiniteOffer :: InfiniteOffer.State) else "none",
 		xp = if typeof(d.xp) == "number" then d.xp else 0,
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
 		ownedFx = if typeof(d.ownedFx) == "table" then d.ownedFx else {},
@@ -827,6 +841,35 @@ local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
 	end
 end
 
+-- After a level: go on to the next one (or the other daily level), or ride the last again.
+local function goOn()
+	local nextId = otherDaily() or LevelRegistry.nextId(levelId)
+	if nextId then
+		loadLevel(nextId)
+	else
+		requestStart()
+	end
+end
+
+local function showInfiniteOffer()
+	clearEndScreens()
+	Hud.hideMessage(hud)
+	local name = if isInfinite() then "" else level.def.name
+	InfiniteOfferUi.open(string.upper(string.match(name, "^Level %d+") or "Level"))
+end
+
+-- Show the TRY INFINITE card if the player is due it, in place of going on. Once only.
+local function offerInfinite(): boolean
+	local prof = profile
+	if not prof or prof.infiniteOffer ~= "ready" or dailyTier or Recording.isOn() or levelId == LevelRegistry.DEFAULT_ID then
+		return false
+	end
+	prof.infiniteOffer = "open"
+	Remotes.Shop:FireServer("offer")
+	showInfiniteOffer()
+	return true
+end
+
 local function maybeRetry()
 	local now = os.clock()
 	if (awaitingStart or endedAt) and dailyIsOver() and not MenuUi.isOpen() then
@@ -846,7 +889,7 @@ local function maybeRetry()
 		return
 	end
 	local ended = endedAt
-	if ended == nil then
+	if ended == nil or InfiniteOfferUi.isOpen() then
 		return
 	end
 	local res = result
@@ -860,11 +903,8 @@ local function maybeRetry()
 			-- The first press shows the full score; the next one rides again.
 			pressesAtEnd = InputController.pressCount()
 		elseif pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel then
-			local nextId = otherDaily() or LevelRegistry.nextId(levelId)
-			if nextId then
-				loadLevel(nextId)
-			else
-				requestStart()
+			if not offerInfinite() then
+				goOn()
 			end
 		elseif autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
 			requestStart()
@@ -975,7 +1015,19 @@ local function onRender(dt: number)
 			Hud.popPoints(hud, `+{dist - distShown}  {dist * Config.Score.distanceMeters} m`)
 			distShown = dist
 		end
-		infScore = s.score + cleared + dist
+		local score = s.score + cleared + dist
+		infScore = score
+		if not goalShown and score >= InfiniteOffer.TARGET and prof and prof.infiniteOffer == "open" then
+			goalShown = true
+			Sfx.play("chime", 1.1, 0.6)
+			AchievementsUi.banner({
+				kind = "GOAL REACHED",
+				name = `{InfiniteOffer.TARGET} points`,
+				desc = `+{InfiniteOffer.SHARDS} shards when this run ends`,
+				color = Theme.shard,
+				back = Skin.colors().panel,
+			})
+		end
 	end
 	-- Race clock: from GO, through crashes, frozen when you finish.
 	local raceTicks: number? = nil
@@ -999,6 +1051,18 @@ function RunController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
 	FinishUi.build(hud)
 	InfiniteEndUi.build(hud, CameraController.shake)
+	InfiniteOfferUi.build(hud, {
+		play = function()
+			playFromMenu(Infinite.ID)
+		end,
+		later = function()
+			-- From the debug menu there may be no finished level to go on from.
+			local res = result
+			if endedAt and res and res.kind == "finish" and not isInfinite() and not MenuUi.isOpen() then
+				goOn()
+			end
+		end,
+	})
 	setVehicle(Vehicles.STARTER_ID)
 	ShardsUi.build(hud)
 	ShopUi.build(hud)
@@ -1029,6 +1093,7 @@ function RunController.start()
 		end,
 		testMapSelect = RaceUi.testSelect,
 		testRaceCall = RaceUi.testCall,
+		testInfiniteOffer = showInfiniteOffer,
 	})
 	Remotes.BoxOpened.OnClientEvent:Connect(function(reward: unknown)
 		local r = BoxOpening.parse(reward)

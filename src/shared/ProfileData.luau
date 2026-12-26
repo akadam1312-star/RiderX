@@ -20,6 +20,7 @@ local Config = require("./Config")
 local DailyLevels = require("./DailyLevels")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
+local InfiniteOffer = require("./InfiniteOffer")
 local LevelRegistry = require("./LevelRegistry")
 local Progression = require("./Progression")
 local Rivals = require("./Rivals")
@@ -38,6 +39,8 @@ export type Profile = {
 	bonus: number, -- shards granted from the debug menu
 	bestInfinite: number, -- infinite mode high score
 	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
+	infiniteOffered: boolean, -- the TRY INFINITE card was shown (shared/InfiniteOffer)
+	offerShards: number, -- shards its goal has paid
 	xp: number, -- total XP (sets the player level)
 	opened: number, -- loot boxes opened
 	boxShards: number, -- shards won from loot boxes (only ever grows)
@@ -82,6 +85,8 @@ function ProfileData.new(): Profile
 		bonus = 0,
 		bestInfinite = 0,
 		infiniteShards = 0,
+		infiniteOffered = false,
+		offerShards = 0,
 		xp = 0,
 		opened = 0,
 		boxShards = 0,
@@ -164,6 +169,8 @@ function ProfileData.sanitize(value: unknown): Profile
 	end
 	p.bestInfinite = count(t.bestInfinite, MAX_SCORE) or 0
 	p.infiniteShards = count(t.infiniteShards, MAX_SCORE) or 0
+	p.infiniteOffered = t.infiniteOffered == true
+	p.offerShards = count(t.offerShards, MAX_SCORE) or 0
 	if typeof(t.collected) == "table" then
 		for levelId, list in t.collected do
 			local level = typeof(levelId) == "string" and LevelRegistry.get(levelId)
@@ -276,7 +283,7 @@ end
 
 -- Shards to spend, given the shards bought with Robux.
 function ProfileData.balance(p: Profile, purchased: number): number
-	local total = p.bonus + p.boxShards + p.infiniteShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + purchased
+	local total = p.bonus + p.boxShards + p.infiniteShards + p.offerShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + purchased
 	for _, list in p.collected do
 		total += #list
 	end
@@ -332,6 +339,35 @@ function ProfileData.progress(p: Profile): Unlocks.Progress
 		levels = #p.cleared - (if tutorialDone then 1 else 0),
 		playerLevel = (Progression.levelOf(p.xp)),
 	}
+end
+
+-- Where the player is with the offer to try infinite mode.
+function ProfileData.offerState(p: Profile): InfiniteOffer.State
+	return InfiniteOffer.state({
+		levels = ProfileData.progress(p).levels,
+		best = p.bestInfinite,
+		offered = p.infiniteOffered,
+		paid = p.offerShards,
+	})
+end
+
+-- The card is on screen: it won't be shown again, and its goal can be won from now on.
+-- Returns false if this player isn't due it.
+function ProfileData.offerInfinite(p: Profile): boolean
+	if ProfileData.offerState(p) ~= "ready" then
+		return false
+	end
+	p.infiniteOffered = true
+	return true
+end
+
+-- Pay the offer's goal if this infinite run reached it. Returns the shards paid.
+function ProfileData.payInfiniteOffer(p: Profile, score: number): number
+	if ProfileData.offerState(p) ~= "open" or score < InfiniteOffer.TARGET then
+		return 0
+	end
+	p.offerShards = InfiniteOffer.SHARDS
+	return p.offerShards
 end
 
 -- Open every menu feature the player has earned by now. Returns the new ones.
@@ -472,6 +508,8 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.bestInfinite = math.max(stored.bestInfinite, mine.bestInfinite)
 	out.xp = math.max(stored.xp, mine.xp)
 	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
+	out.infiniteOffered = stored.infiniteOffered or mine.infiniteOffered
+	out.offerShards = math.max(stored.offerShards, mine.offerShards)
 	out.opened = math.max(stored.opened, mine.opened)
 	out.boxShards = math.max(stored.boxShards, mine.boxShards)
 	for _, name in Achievements.STORED_STATS do
