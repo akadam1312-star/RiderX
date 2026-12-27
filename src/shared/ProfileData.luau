@@ -21,6 +21,7 @@ local DailyLevels = require("./DailyLevels")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
 local InfiniteOffer = require("./InfiniteOffer")
+local LevelNudge = require("./LevelNudge")
 local LevelRegistry = require("./LevelRegistry")
 local Progression = require("./Progression")
 local Rivals = require("./Rivals")
@@ -41,6 +42,7 @@ export type Profile = {
 	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
 	infiniteOffered: boolean, -- the TRY INFINITE card was shown (shared/InfiniteOffer)
 	offerShards: number, -- shards its goal has paid
+	nudged: number, -- times the "play your next level" card was shown (shared/LevelNudge)
 	xp: number, -- total XP (sets the player level)
 	opened: number, -- loot boxes opened
 	boxShards: number, -- shards won from loot boxes (only ever grows)
@@ -87,6 +89,7 @@ function ProfileData.new(): Profile
 		infiniteShards = 0,
 		infiniteOffered = false,
 		offerShards = 0,
+		nudged = 0,
 		xp = 0,
 		opened = 0,
 		boxShards = 0,
@@ -171,6 +174,7 @@ function ProfileData.sanitize(value: unknown): Profile
 	p.infiniteShards = count(t.infiniteShards, MAX_SCORE) or 0
 	p.infiniteOffered = t.infiniteOffered == true
 	p.offerShards = count(t.offerShards, MAX_SCORE) or 0
+	p.nudged = count(t.nudged, LevelNudge.TIMES) or 0
 	if typeof(t.collected) == "table" then
 		for levelId, list in t.collected do
 			local level = typeof(levelId) == "string" and LevelRegistry.get(levelId)
@@ -370,6 +374,29 @@ function ProfileData.payInfiniteOffer(p: Profile, score: number): number
 	return p.offerShards
 end
 
+-- The level to point the player at after an infinite run of `score`: the first one they
+-- haven't beaten. nil if they don't need telling.
+function ProfileData.nudgeLevel(p: Profile, score: number): string?
+	if not LevelNudge.isDue({ levels = ProfileData.progress(p).levels, shown = p.nudged }, score) then
+		return nil
+	end
+	for _, id in LevelRegistry.ORDER do
+		if not table.find(p.cleared, id) then
+			return id
+		end
+	end
+	return nil
+end
+
+-- That card is on screen. Returns false if it has been shown often enough.
+function ProfileData.countNudge(p: Profile): boolean
+	if p.nudged >= LevelNudge.TIMES then
+		return false
+	end
+	p.nudged += 1
+	return true
+end
+
 -- Open every menu feature the player has earned by now. Returns the new ones.
 function ProfileData.unlockMenu(p: Profile): { string }
 	local new = Unlocks.newlyMet(ProfileData.progress(p), p.unlocked)
@@ -510,6 +537,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
 	out.infiniteOffered = stored.infiniteOffered or mine.infiniteOffered
 	out.offerShards = math.max(stored.offerShards, mine.offerShards)
+	out.nudged = math.max(stored.nudged, mine.nudged)
 	out.opened = math.max(stored.opened, mine.opened)
 	out.boxShards = math.max(stored.boxShards, mine.boxShards)
 	for _, name in Achievements.STORED_STATS do

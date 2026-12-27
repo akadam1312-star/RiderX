@@ -366,7 +366,15 @@ function Profiles.offerInfinite(player: Player): boolean
 	return true
 end
 
--- Pay the goal of that card if an infinite run reached it. Returns the shards paid.
+-- The card that points at the next level is on the player's screen.
+function Profiles.countNudge(player: Player)
+	local p = profiles[player]
+	if p and ProfileData.countNudge(p) then
+		Profiles.save(player)
+	end
+end
+
+-- Pay the goal of the TRY INFINITE card if an infinite run reached it. Returns the shards paid.
 function Profiles.payInfiniteOffer(player: Player, score: number): number
 	local p = profiles[player]
 	local paid = if p then ProfileData.payInfiniteOffer(p, score) else 0
