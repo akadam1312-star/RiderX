@@ -529,6 +529,12 @@ local function handleEvent(e: Types.SimEvent)
 			LevelView.crashed(levelView)
 		end
 		onCrash(e.reason)
+	elseif e.kind == "Back" then
+		-- At a checkpoint again (the tutorial): the run goes on.
+		BikeView.reset(bike)
+		CameraController.snap()
+		Fx.clear()
+		Hud.hideMessage(hud)
 	elseif e.kind == "PhaseStart" then
 		local x, y, _, vx = bikePose()
 		local hit = Impact.phase()
@@ -571,7 +577,8 @@ local function onSnapshot(id: unknown, server: unknown)
 		return
 	end
 	local fixed = p.state
-	if fixed.status == "running" and not wasRunning then
+	local lying = bike.debris ~= nil and fixed.down == 0
+	if fixed.status == "running" and (lying or not wasRunning) then
 		-- We predicted a crash the server didn't agree with; carry on.
 		endedAt = nil
 		BikeView.reset(bike)
@@ -1003,7 +1010,7 @@ local function stepWatched(w: Watching, dt: number)
 				Sfx.play("crash")
 				onCrash(p.state.crashReason)
 			end
-		elseif not wasRunning and p.state.status == "running" then
+		elseif p.state.status == "running" and (not wasRunning or (bike.debris and p.state.down == 0)) then
 			endedAt = nil -- it looked like a crash here, but they rode on
 			BikeView.reset(bike)
 			Hud.hideMessage(hud)
@@ -1124,6 +1131,9 @@ local function onRender(dt: number)
 	if p and s then
 		-- Interpolate between the last two ticks for smooth motion at any frame rate.
 		local prev = p.history[s.tick - 1] or s
+		if prev.down > 0 then
+			prev = s -- just put back at a checkpoint: be there, don't slide there
+		end
 		local alpha = if s.status == "running" then accumulator / Config.DT else 1
 		local x = prev.x + (s.x - prev.x) * alpha
 		local y = prev.y + (s.y - prev.y) * alpha
@@ -1139,7 +1149,7 @@ local function onRender(dt: number)
 			angle = angle,
 			vx = s.vx,
 			vy = s.vy,
-			riding = s.status == "running",
+			riding = s.status == "running" and s.down == 0,
 			grounded = s.grounded,
 			phasing = s.phaseTime > 0,
 		}, CameraController.focusX(), y)

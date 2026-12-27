@@ -206,8 +206,7 @@ function LessonView.cue(level: Track.CompiledLevel, c: Types.CueDef, parent: Ins
 		end
 	end
 	if not UserInputService.TouchEnabled then -- on a phone a hand taps the button instead
-		local middle = (c.x0 + c.x1) / 2
-		sign(c.text, middle, height(middle) + 8, 4, color, parent)
+		sign(c.text, c.x1, height(c.x1) + 8, 4, color, parent) -- where the ride stops and waits for it
 	end
 end
 

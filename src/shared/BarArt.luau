@@ -136,7 +136,7 @@ local function line(c: Canvas, x0: number, y0: number, x1: number, y1: number, t
 end
 
 -- The same pens for other drawings (shared/LessonArt).
-BarArt.pen = { put = put, box = box, dot = dot, ring = ring, line = line }
+BarArt.pen = { put = put, box = box, dot = dot, ring = ring, line = line, shade = shade }
 
 local function mix(a: Rgb, b: Rgb, t: number): Rgb
 	return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }

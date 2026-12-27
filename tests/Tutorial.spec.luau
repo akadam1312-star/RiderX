@@ -1,6 +1,7 @@
 --!strict
 -- The teaching aids: boards, cues and drawings have to be true and readable.
 
+local Beginners = require("./helpers/Beginners")
 local BikeSim = require("../src/shared/BikeSim")
 local Config = require("../src/shared/Config")
 local HudSkins = require("../src/shared/HudSkins")
@@ -51,40 +52,87 @@ for i in def.poses or {} do
 end
 print("  ok  the first jump goes the way it's drawn")
 
--- Pressing anywhere on a lit stretch gets you through the spikes after it, also for
--- someone who used up the meter on the way there.
+-- The ride stops at the end of the lit stretch until you phase, and whenever you press,
+-- before or there, at whatever speed, you get past the spikes after it.
 local cues = assert(def.cues)
-assert(#cues == 3, "a cue for each spike floor")
+local checkpoints = assert(def.checkpoints)
+assert(#cues == 1, "one cue")
 for i, c in cues do
 	local ends = c.x1
 	for _, sp in def.spikes do
-		if sp.x > c.x1 and sp.x < c.x1 + 120 then
-			ends = math.max(ends, sp.x + sp.w)
-		end
+		assert(sp.x < c.x1 + 40, "every spike comes right after the cue")
+		ends = math.max(ends, sp.x + sp.w)
 	end
 	assert(ends > c.x1, "spikes right after the cue")
-	local filled = false
-	for _, g in def.givers do
-		filled = filled or (g.x <= c.x0 and g.x > c.x0 - 30)
-	end
-	assert(filled, `cue {i} has a phase block just before it`)
-	-- On its own, from the block to past the spikes.
 	local copy = table.clone(def)
 	copy.startX = c.x0 - 25
 	local part = Track.compile(copy)
-	for at = c.x0, c.x1, 5 do
-		local s = BikeSim.newState(part)
-		s.speed = 75 -- a bit under full speed
-		local pressed = false
-		while s.status == "running" and s.x < ends + 4 do
-			local press = not pressed and s.x >= at
-			pressed = pressed or press
-			BikeSim.step(s, HOLD + (if press then PHASE else 0), part)
+	for speed = 5, 90, 17 do
+		for at = c.x0 - 20, c.x1 + 10, 5 do
+			local s = BikeSim.newState(part)
+			s.speed = speed
+			s.meter = 1
+			local pressed, waited = false, 0
+			while s.status == "running" and s.falls == 0 and s.x < ends + 4 do
+				if BikeSim.isWaiting(s, def) then
+					waited += 1
+				end
+				assert(waited < 200, "stuck at the cue")
+				-- `at` past the end of the cue: never pressed until long after it stopped.
+				local press = (not pressed and s.x >= at) or waited > 120
+				pressed = pressed or press
+				BikeSim.step(s, HOLD + (if press then PHASE else 0), part)
+			end
+			assert(s.falls == 0 and s.status == "running", `pressing at x={at} at {speed} on cue {i}: {s.crashReason} at {math.floor(s.x)}`)
 		end
-		assert(s.status ~= "crashed", `pressing at x={at} on cue {i}: {s.crashReason} at {math.floor(s.x)}`)
 	end
+	local s = BikeSim.newState(part)
+	for _ = 1, 60 * 30 do
+		BikeSim.step(s, HOLD, part)
+	end
+	assert(BikeSim.isWaiting(s, def) and s.meter == 1, "it waits for as long as it takes, with phase ready")
 end
-print("  ok  phasing anywhere on the lit track clears the spikes")
+print("  ok  the ride waits for you to phase, and phasing always clears the spikes")
+
+-- A crash sets you back to the last checkpoint, and the third bad landing there is let go.
+do
+	local s = BikeSim.newState(level)
+	local events: { Types.SimEvent } = {}
+	local crashes, backs = 0, 0
+	while s.x < 520 and s.tick < 60 * 90 do
+		-- Spins until it lies on its back all the way down.
+		local flat = s.grounded or s.airRotation + s.angVel / 7 < 2.6
+		BikeSim.step(s, if flat then HOLD else 0, level, events)
+		for _, e in events do
+			if e.kind == "Crash" then
+				crashes += 1
+				assert(s.down == Config.Checkpoint.downTicks and s.status == "running", "lies there for a moment")
+			elseif e.kind == "Back" then
+				backs += 1
+				assert(s.x == def.startX and s.speed == 0 and s.grounded and s.crashReason == nil, "back at the start")
+			end
+		end
+		table.clear(events)
+	end
+	assert(crashes == Config.Checkpoint.helpAfter and backs == crashes, `crashed {crashes} times, back {backs} times`)
+	s.speed, s.y = 0, s.y + 30 -- and now a crash further on
+	s.grounded, s.angle, s.maxX = false, math.pi, checkpoints[1] + 5
+	while s.down == 0 do
+		BikeSim.step(s, 0, level)
+	end
+	assert(s.falls == 1, "counted from one again at the next checkpoint")
+	while s.down > 0 do
+		BikeSim.step(s, 0, level)
+	end
+	assert(s.x == checkpoints[1], "back at the checkpoint")
+end
+print("  ok  a crash sets you back to the last checkpoint")
+
+-- People who don't know the game yet all get to the end, and soon.
+local crowd = Beginners.send(level, 200, 77, 120)
+assert(crowd.finished == 200, `only {crowd.finished} of 200 beginners finish`)
+assert(crowd.mostTries <= 6, `a beginner crashed {crowd.mostTries} times`)
+print(`  ok  200 of 200 beginners finish, the slowest in {math.floor(crowd.slowest)} s`)
 
 -- Boards on every level.
 local count = 0
@@ -142,7 +190,7 @@ for picture in pictures do
 		end
 	end
 end
-assert(most <= 75, `{most} shapes in one picture`)
+assert(most <= 110, `{most} shapes in one picture`)
 print(`  ok  pictures stay on their sheet ({most} shapes at most)`)
 
 -- Sitting still from here on brings the bike down safely.
@@ -193,33 +241,37 @@ local function follow(phases: boolean, late: number, each: ((TapGuide.Guide, Tap
 	return s, g
 end
 for _, late in { 0, 0.1, 0.2, 0.25 } do
-	local slowest = 1
 	local flips = 0
-	local s = follow(true, late, function(g, _, now)
-		if now.x < 640 then
+	local s = follow(true, late, function(_, _, now)
+		if now.x < 500 then
 			flips = now.totalFlips
-		else
-			slowest = math.min(slowest, g.rate)
 		end
 	end)
-	assert(s.status == "finished", `following the hand {late} s late: {s.crashReason} at {math.floor(s.x)}`)
+	assert(s.status == "finished" and s.falls == 0, `following the hand {late} s late: {s.crashReason} at {math.floor(s.x)}`)
 	assert(flips == 1, "the hand gets you a flip on the first jump")
-	assert(late < 0.2 or slowest < 0.4, "the first spikes come in slow motion")
 end
 print("  ok  doing what the hand shows gets you to the finish")
 
 local seen = 0
-local _, g = follow(false, 0, function(_, show, s)
+local easing, stoppedFor = 1, 0
+local _, g = follow(false, 0, function(g, show, s)
+	if BikeSim.isWaiting(s, def) then
+		stoppedFor += 1
+		assert(stoppedFor < 600 or g.lost < 0.1, "standing there makes up for the time lost")
+	elseif s.x > 600 then
+		easing = math.min(easing, g.rate)
+	end
 	if show and show.spot == "phase" and not show.ready then
 		assert(s.meter >= 1 and s.phaseTime <= 0, "only taps when phase works")
 		seen += 1
 	end
 end)
 assert(seen > 60, "the hand is up long enough to see")
+assert(easing < 0.45, `it comes to the stop gently ({easing})`)
 assert(g.lost <= TapGuide.MAX_LOST + 0.2 and g.lost < Config.Net.maxLagSeconds - 1.5, `slow motion costs {g.lost} s`)
 print("  ok  slow motion stays within what the server allows")
 
 for _, id in LevelRegistry.ORDER do
 	local d = (LevelRegistry.get(id) :: Track.CompiledLevel).def
-	assert(id == "tutorial" or not d.cues, `{id}: cues bring the tutorial's hand and slow motion`)
+	assert(id == "tutorial" or not (d.cues or d.checkpoints), `{id}: cues and checkpoints are the tutorial's`)
 end

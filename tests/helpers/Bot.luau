@@ -49,6 +49,9 @@ end
 
 local function hazardAhead(level: Track.CompiledLevel, s: Types.BikeState): boolean
 	local def = level.def
+	if BikeSim.isWaiting(s, def) then
+		return true
+	end
 	for i, sp in def.spikes do
 		local d = sp.x - s.x
 		if d > -2 and d < Bot.lead and not table.find(s.passedSpikes, i) then

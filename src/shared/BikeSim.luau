@@ -24,6 +24,7 @@ local Ph = Config.Phase
 local Ci = Config.Circle
 local Cu = Config.Curve
 local Z = Config.Zone
+local Ch = Config.Checkpoint
 
 local MIN_AIR_TICKS = 4
 local LIP_GRAZE = 0.3
@@ -100,6 +101,9 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		passedSpikes = {},
 		zoneFlips = {},
 		crumbled = {},
+		down = 0,
+		falls = 0,
+		fallAt = 0,
 		finishTick = nil,
 	}
 end
@@ -868,14 +872,126 @@ local function stepCrumbles(s: BikeState, level: CompiledLevel)
 	end
 end
 
+-- Checkpoints (LevelDef.checkpoints, only the tutorial): a crash doesn't end the run there.
+-- The bike lies still for a moment, then stands at the last checkpoint it got to.
+
+-- The last checkpoint reached, 0 for the start.
+local function checkpointOf(s: BikeState, checkpoints: { number }): number
+	local at = 0
+	for i, x in checkpoints do
+		if s.maxX >= x then
+			at = i
+		end
+	end
+	return at
+end
+
+-- The run just ended in a crash: lie down instead. Someone who keeps crashing at the same
+-- place has their next bad landing set right for them, so nobody is stuck for good.
+local function fall(s: BikeState, level: CompiledLevel, checkpoints: { number }, events: { SimEvent }?)
+	s.status = "running"
+	local at = checkpointOf(s, checkpoints)
+	if at ~= s.fallAt then
+		s.fallAt, s.falls = at, 0
+	end
+	local restY, restAngle = Track.restPose(level, s.x, 0, timeOf(s), s.crumbled)
+	if s.crashReason == "Bad landing" and s.falls >= Ch.helpAfter and restY then
+		if events then
+			table.remove(events) -- the crash
+		end
+		s.crashReason = nil
+		s.grounded = true
+		s.speed = math.max(s.vx, 0)
+		s.vx, s.vy, s.angVel = 0, 0, 0
+		s.y, s.angle = restY, restAngle
+		s.jumpFlips, s.airRotation = 0, 0
+		emit(events, { kind = "Land", flips = 0, points = 0, perfect = false })
+		return
+	end
+	s.falls += 1
+	s.down = Ch.downTicks
+end
+
+local function backToCheckpoint(s: BikeState, level: CompiledLevel, checkpoints: { number }, events: { SimEvent }?)
+	local x = checkpoints[s.fallAt] or level.def.startX
+	local y, angle = Track.restPose(level, x, 0, timeOf(s), s.crumbled)
+	assert(y ~= nil, "a checkpoint must be on the ground")
+	s.x, s.y, s.angle = x, y, angle
+	s.vx, s.vy, s.speed, s.angVel = 0, 0, 0, 0
+	s.grounded = true
+	s.airRotation, s.airTicks, s.jumpFlips = 0, 0, 0
+	s.chain, s.chainTimer = 0, 0
+	s.phaseTime = 0
+	s.crashReason = nil
+	s.lastGroundY = y
+	s.loop, s.circle, s.curve = nil, nil, nil
+	-- What lies ahead is as it was.
+	for i = #s.usedGivers, 1, -1 do
+		if level.def.givers[s.usedGivers[i]].x > x then
+			table.remove(s.usedGivers, i)
+		end
+	end
+	emit(events, { kind = "Back" })
+end
+
+-- Riding on would cross the end of a cue (LevelDef.cues) without phasing: the bike hangs
+-- there until you press phase.
+function BikeSim.isWaiting(s: BikeState, def: Types.LevelDef): boolean
+	if not def.cues or s.status ~= "running" or s.down > 0 or not s.grounded or s.phaseTime > 0 then
+		return false
+	end
+	for _, c in def.cues do
+		if s.x < c.x1 and s.x + s.speed * math.cos(s.angle) * Config.DT >= c.x1 then
+			return true
+		end
+	end
+	return false
+end
+
+-- Crossing the end of a cue: enough phase and speed to get past what comes after it,
+-- however early it was pressed and however slowly you came.
+local function leaveCue(s: BikeState, prevX: number, def: Types.LevelDef)
+	for _, c in def.cues or {} do
+		if prevX < c.x1 and s.x >= c.x1 and s.phaseTime > 0 then
+			s.phaseTime = math.max(s.phaseTime, Ch.cuePhase)
+			s.speed = math.max(s.speed, Ch.cueSpeed)
+		end
+	end
+end
+
+local advance: (BikeState, number, CompiledLevel, { SimEvent }?) -> ()
+
 -- Advance one fixed tick. Mutates `s`. Appends to `events` when given.
 function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events: { SimEvent }?)
 	if s.status ~= "running" then
 		return
 	end
 	s.tick += 1
+	local checkpoints = level.def.checkpoints
+	if s.down > 0 and checkpoints then
+		s.down -= 1
+		if s.down == 0 then
+			backToCheckpoint(s, level, checkpoints, events)
+		end
+		return
+	end
+	advance(s, input, level, events)
+	if checkpoints and s.status == "crashed" then
+		fall(s, level, checkpoints, events)
+	end
+end
+
+function advance(s: BikeState, input: number, level: CompiledLevel, events: { SimEvent }?)
 	local hold = bit32.btest(input, BikeSim.INPUT_HOLD)
 	local phasePressed = bit32.btest(input, BikeSim.INPUT_PHASE)
+
+	local waiting = BikeSim.isWaiting(s, level.def)
+	if waiting then
+		s.meter = 1
+		if not phasePressed then
+			return
+		end
+	end
 
 	if phasePressed and s.phaseTime <= 0 and s.meter >= 1 then
 		s.meter = 0
@@ -896,6 +1012,7 @@ function BikeSim.step(s: BikeState, input: number, level: CompiledLevel, events:
 	elseif s.grounded then
 		stepGround(s, hold, cap, level, events)
 		if s.status == "running" then
+			leaveCue(s, prevX, level.def)
 			enterLoop(s, prevX, level)
 			enterCurve(s, prevX, level)
 		end
@@ -1018,6 +1135,8 @@ end
 -- True when two states differ enough that the client should rewind to the server's.
 function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 	return a.status ~= b.status
+		or a.down ~= b.down
+		or a.falls ~= b.falls
 		or a.grounded ~= b.grounded
 		or a.score ~= b.score
 		or a.chain ~= b.chain

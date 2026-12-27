@@ -29,7 +29,7 @@ Stars.SHARDS = { 2, 5, 10 }
 Stars.DEFAULT = { par = 60, two = 12, three = 20 }
 
 Stars.LEVELS = {
-	tutorial = { par = 36, two = 11, three = 18 }, -- bot: 13 pts in 25.3s
+	tutorial = { par = 26, two = 11, three = 12 }, -- bot: 4 pts in 15.6s
 	level01 = { par = 28, two = 11, three = 16 }, -- bot: 10 pts in 17.7s
 	level02 = { par = 30, two = 11, three = 13 }, -- bot: 7 pts in 19.2s
 	level03 = { par = 30, two = 11, three = 15 }, -- bot: 9 pts in 19.6s
