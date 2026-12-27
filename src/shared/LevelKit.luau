@@ -123,6 +123,42 @@ function LevelKit.landing(k: Kit, len: number, drop: number)
 	LevelKit.curve(k, len * 0.4, -drop, len, -drop)
 end
 
+-- The jumps below are for the first levels. They have solid road underneath, so a slow rider
+-- rolls on instead of falling in, and the time in the air is chosen so that both simple
+-- things work: hold all the way for whole flips, or let go and land straight. Falling
+-- off something takes nearly as long at any speed, which a steep ramp doesn't.
+-- tests/EarlyLevels.spec rides them both ways.
+
+-- A drop off a ledge: one flip.
+LevelKit.LEDGE = 22
+function LevelKit.ledge(k: Kit)
+	LevelKit.landing(k, 26, LevelKit.LEDGE)
+end
+
+-- A sheer ledge with floor spikes at its foot. Anyone riding at a fair pace sails over them.
+function LevelKit.spikeLedge(k: Kit, count: number)
+	LevelKit.flat(k, 2, -LevelKit.LEDGE)
+	LevelKit.spikes(k, 3, count)
+end
+
+-- A low ramp with a back you can roll down: one flip at full speed.
+function LevelKit.hop(k: Kit)
+	LevelKit.kicker(k, 45, 5.4)
+	LevelKit.landing(k, 50, 5.4)
+end
+
+-- A ramp off a bigger drop: one flip, thrown a little further.
+function LevelKit.leap(k: Kit)
+	LevelKit.kicker(k, 45, 2)
+	LevelKit.landing(k, 55, 20)
+end
+
+-- A ramp off a cliff: two flips.
+function LevelKit.bigLeap(k: Kit)
+	LevelKit.kicker(k, 45, 4)
+	LevelKit.landing(k, 85, 52)
+end
+
 -- A row of floor spikes starting `offset` ahead of the cursor, on the ground at that x.
 -- Only use on flat ground (the row sits at the cursor's height).
 function LevelKit.spikes(k: Kit, offset: number, count: number)
@@ -209,6 +245,19 @@ function LevelKit.popper(k: Kit, offset: number, count: number, period: number, 
 		y = k.y - 1,
 		hx = hx,
 		hy = hy,
+		motion = { dx = 0, dy = 3.5, period = period, phase = phase },
+	})
+end
+
+-- Timed spikes for the first levels: they only peep out, and are down most of the time.
+function LevelKit.lowPopper(k: Kit, offset: number, count: number, period: number, phase: number?)
+	local hx = count * 3
+	table.insert(k.obstacles, {
+		kind = "box" :: "box",
+		x = k.x + offset + hx,
+		y = k.y - 4.2,
+		hx = hx,
+		hy = 2.5,
 		motion = { dx = 0, dy = 3.5, period = period, phase = phase },
 	})
 end
