@@ -11,8 +11,11 @@ local InfiniteOffer = {}
 -- Our test riders reach 15 in about one run in three, so it takes a new player a few goes.
 InfiniteOffer.TARGET = 15
 InfiniteOffer.SHARDS = 20
+-- Levels finished (not counting the tutorial) before the card comes. It used to come after the
+-- first one, and most new players never got to level 2: let them get into the levels first.
+InfiniteOffer.AFTER = 3
 
--- "none": not for this player (no level finished yet, or they know infinite already).
+-- "none": not for this player (not enough levels finished yet, or they know infinite already).
 -- "ready": show the card at the end of the next level. "open": shown, goal not reached yet.
 export type State = "none" | "ready" | "open" | "done"
 
@@ -29,7 +32,7 @@ function InfiniteOffer.state(f: Facts): State
 	elseif f.offered then
 		return "open"
 	end
-	return if f.levels >= 1 and f.best == 0 then "ready" else "none"
+	return if f.levels >= InfiniteOffer.AFTER and f.best == 0 then "ready" else "none"
 end
 
 -- What the end of an infinite run says about the goal, or nil if it says nothing.

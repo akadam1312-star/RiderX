@@ -26,6 +26,7 @@ export type Callbacks = {
 	testMapSelect: () -> (),
 	testRaceCall: () -> (),
 	testInfiniteOffer: () -> (),
+	testLevelNudge: () -> (),
 }
 
 local DebugUi = {}
@@ -171,6 +172,10 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 
 	add("SHOW TRY INFINITE CARD", function()
 		cb.testInfiniteOffer()
+	end)
+
+	add("SHOW NEXT LEVEL CARD", function()
+		cb.testLevelNudge()
 	end)
 
 	-- Every version of every daily level in turn. Stars and shards only count on today's two.
