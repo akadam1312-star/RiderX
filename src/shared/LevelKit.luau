@@ -127,7 +127,7 @@ end
 -- rolls on instead of falling in, and the time in the air is chosen so that both simple
 -- things work: hold all the way for whole flips, or let go and land straight. Falling
 -- off something takes nearly as long at any speed, which a steep ramp doesn't.
--- tests/EarlyLevels.spec rides them both ways.
+-- tests/EarlyLevels.spec sends crowds of made-up players over them.
 
 -- A drop off a ledge: one flip.
 LevelKit.LEDGE = 22

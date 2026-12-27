@@ -30,11 +30,11 @@ Stars.DEFAULT = { par = 60, two = 12, three = 20 }
 
 Stars.LEVELS = {
 	tutorial = { par = 26, two = 11, three = 12 }, -- bot: 4 pts in 15.6s
-	level01 = { par = 28, two = 11, three = 12 }, -- bot: 5 pts in 17.6s
-	level02 = { par = 29, two = 11, three = 12 }, -- bot: 5 pts in 18.9s
-	level03 = { par = 32, two = 11, three = 15 }, -- bot: 10 pts in 22.3s
-	level04 = { par = 35, two = 11, three = 14 }, -- bot: 8 pts in 24.7s
-	level05 = { par = 36, two = 11, three = 12 }, -- bot: 6 pts in 25.8s
+	level01 = { par = 24, two = 11, three = 12 }, -- bot: 6 pts in 14.1s
+	level02 = { par = 24, two = 11, three = 13 }, -- bot: 8 pts in 14.2s
+	level03 = { par = 25, two = 11, three = 16 }, -- bot: 11 pts in 14.5s
+	level04 = { par = 24, two = 11, three = 13 }, -- bot: 7 pts in 13.9s
+	level05 = { par = 24, two = 11, three = 14 }, -- bot: 9 pts in 14.2s
 	level06 = { par = 35, two = 11, three = 17 }, -- bot: 12 pts in 24.1s
 	level07 = { par = 31, two = 11, three = 12 }, -- bot: 6 pts in 20.2s
 	level08 = { par = 37, two = 11, three = 13 }, -- bot: 7 pts in 26.5s
