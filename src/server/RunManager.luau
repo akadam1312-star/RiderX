@@ -45,6 +45,8 @@ type Run = {
 	forgiven: number, -- seconds of lag forgiven so far (see shared/RunClock)
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
 	daily: ("open" | "debug")?, -- a daily level: one of today's, or another tried from the debug menu
+	seed: number?, -- infinite mode: what the course is built from...
+	pages: { number }, -- ...and the score each page after the first two was added at
 	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
 	isRace: boolean, -- left out of the level statistics
 	moved: boolean, -- got going, so it counts for the statistics
@@ -67,10 +69,15 @@ local players: { [Player]: PlayerData } = {}
 
 -- Set by the race service: which level a player's race is on (nil levelId while the
 -- race hasn't started), and a callback when any run ends.
+-- And by the spectate service, which follows every run as it is ridden.
 type Hooks = {
 	raceFor: ((Player) -> (string?, number?))?,
 	-- (player, levelId, final state, os.clock() when the run started)
 	onRunEnd: ((Player, string, Types.BikeState, number) -> ())?,
+	onRunStart: ((Player) -> ())?,
+	onTicks: ((Player, string, Types.BikeState) -> ())?, -- the inputs just ridden, and the state after them
+	onPage: ((Player, number) -> ())?, -- infinite got a page, built at this score
+	onRunOver: ((Player, Types.BikeState, string?) -> ())?, -- however it ended; why, if the server cut it off
 }
 RunManager.hooks = {} :: Hooks
 local rng = Random.new()
@@ -156,6 +163,13 @@ local function report(player: Player, run: Run, gaveUp: string?)
 	end
 end
 
+local function runOver(player: Player, run: Run, reason: string?)
+	local onOver = RunManager.hooks.onRunOver
+	if onOver then
+		onOver(player, run.state, reason)
+	end
+end
+
 -- End the player's run without a result screen (left for another level, a race or the
 -- game). What they did up to here counts as if they had crashed. `how` says what they left
 -- for, for the statistics.
@@ -165,6 +179,7 @@ local function abandon(player: Player, d: PlayerData, how: string)
 	if not run then
 		return
 	end
+	runOver(player, run, nil)
 	report(player, run, how)
 	grantXp(player, run)
 	if run.levelId == Infinite.ID then
@@ -188,6 +203,7 @@ end
 -- gives XP and challenge progress (too much lag); without it, it doesn't (bad input).
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?, counts: boolean?)
 	d.run = nil
+	runOver(player, run, invalidReason)
 	local s = run.state
 	local earned = invalidReason == nil or counts == true
 	if earned then
@@ -375,6 +391,8 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		startClock = now,
 		forgiven = 0,
 		ghost = if isInfinite then nil else Ghost.newRecording(),
+		seed = seed,
+		pages = {},
 		gen = gen,
 		daily = daily,
 		isRace = raceId ~= nil,
@@ -385,6 +403,10 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		sendGhostIfChanged(player, d, levelId)
 	end
 	Remotes.RunStarted:FireClient(player, runId, levelId, seed, raceId)
+	local onStart = RunManager.hooks.onRunStart
+	if onStart then
+		onStart(player)
+	end
 end
 
 local function onRequestStart(player: Player, levelId: unknown)
@@ -437,6 +459,14 @@ function RunManager.stateOf(player: Player): Types.BikeState?
 	return if run then run.state else nil
 end
 
+-- What it takes to follow the player's run from here on, if they have one going.
+export type Watchable = { levelId: string, seed: number?, pages: { number }, state: Types.BikeState }
+function RunManager.watchable(player: Player): Watchable?
+	local d = players[player]
+	local run = d and d.run
+	return if run then { levelId = run.levelId, seed = run.seed, pages = run.pages, state = run.state } else nil
+end
+
 -- Stop the player's run without a result (leaving a race).
 function RunManager.cancel(player: Player)
 	local d = players[player]
@@ -477,6 +507,7 @@ local tickEvents: { Types.SimEvent } = {}
 local function advance(player: Player, d: PlayerData, run: Run, now: number)
 	local s = run.state
 	local before = s.tick
+	local firstInput = run.queueHead
 	local elapsed = now - run.startClock
 	local allowed = math.floor(elapsed * Config.TICK_RATE) + NetCfg.tickSlack
 	local q = run.queue
@@ -502,11 +533,20 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		if gen and Infinite.needsPage(gen, s.x) then
 			local score = infiniteScore(run)
 			Infinite.extend(run.level, gen, score)
+			table.insert(run.pages, score)
 			Remotes.InfinitePage:FireClient(player, run.id, #gen.pages, score)
+			local onPage = RunManager.hooks.onPage
+			if onPage then
+				onPage(player, score)
+			end
 		end
 		if s.tick % NetCfg.snapshotEvery == 0 then
 			Remotes.Snapshot:FireClient(player, run.id, s)
 		end
+	end
+	local onTicks = RunManager.hooks.onTicks
+	if onTicks and run.queueHead > firstInput then
+		onTicks(player, table.concat(q, "", firstInput, run.queueHead - 1), s) -- one digit each
 	end
 	-- Drop consumed inputs now and then so the queue doesn't grow for the whole run.
 	if run.queueHead > 512 then

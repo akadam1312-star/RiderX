@@ -27,6 +27,7 @@ local Music = require("./Music")
 local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
+local SpectateUi = require("./SpectateUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -70,6 +71,11 @@ local RIDE_HUD = {
 local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
 	{ name = "LevelsButton", feature = "levels" },
 	{ name = "DebugButton" },
+	{ name = SpectateUi.BUTTON },
+}
+local TOP_ALLOWED: { [string]: () -> boolean } = {
+	DebugButton = DebugUi.isAllowed,
+	[SpectateUi.BUTTON] = SpectateUi.isAllowed,
 }
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Entries of the column that just open an existing panel, by the panel's name. Keep it
@@ -83,6 +89,8 @@ local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlo
 }
 -- The cards on the right, away from the column: invite, shop, daily levels, settings.
 local RIGHT_X, RIGHT_WIDTH = 0.7, 0.265
+
+local SPECTATE_CARD = "Spectate"
 
 local SUB_TEXT = Look.SUB
 local STREAKS_IN, STREAKS_OUT = UDim2.fromScale(0.74, 0.5), UDim2.fromScale(0.78, 0.5)
@@ -524,7 +532,8 @@ local function layoutTop(visible: boolean)
 	for _, entry in TOP_BUTTONS do
 		local b = hudRef.gui:FindFirstChild(entry.name) :: GuiObject?
 		if b then
-			local show = has(entry.feature) and (entry.name ~= "DebugButton" or DebugUi.isAllowed())
+			local isAllowed = TOP_ALLOWED[entry.name]
+			local show = has(entry.feature) and (isAllowed == nil or isAllowed())
 			b.Visible = visible and show and not Hud.isRecording(hudRef)
 			if show then
 				Motion.moveHome(b, top + UDim2.new(0, 0, row * Hud.TOP_PITCH.Y.Scale, row * Hud.TOP_PITCH.Y.Offset))
@@ -1125,7 +1134,7 @@ local function layoutCards()
 		if b.Name == "Back" then
 			continue
 		end
-		b.Visible = has(c.feature)
+		b.Visible = has(c.feature) and (b.Name ~= SPECTATE_CARD or SpectateUi.isAllowed())
 		if b.Visible and c.place == "column" then
 			row += 1
 			Motion.moveHome(b, rowHome(row))
@@ -1144,6 +1153,14 @@ local function layoutCards()
 	if nextFrame then
 		nextFrame.Visible = unlocked ~= nil and Unlocks.nextStep(unlocked) ~= nil
 		nextFrame.Position = rowHome(row + 1)
+	end
+end
+
+-- The server said this is the owner of the game: show their SPECTATE card and button.
+function MenuUi.showSpectate()
+	layoutCards()
+	if not opened then
+		layoutTop(true)
 	end
 end
 
@@ -1346,6 +1363,16 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	invite.Activated:Connect(function()
 		if opened then
 			Invite.friends(hud, false)
+		end
+	end)
+
+	-- Only the owner of the game ever sees this one.
+	local spectatePos = UDim2.fromScale(RIGHT_X, 0.08)
+	local spectate = card(col, SPECTATE_CARD, "SPECTATE", nil, nil, UDim2.fromScale(RIGHT_WIDTH, 0.075), spectatePos, false)
+	cards[#cards].place = "right"
+	spectate.Activated:Connect(function()
+		if opened then
+			SpectateUi.begin()
 		end
 	end)
 

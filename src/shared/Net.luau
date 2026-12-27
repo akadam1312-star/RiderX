@@ -25,6 +25,7 @@ Net.Names = {
 	Achievement = "Achievement", -- server -> client: (achievementId) just unlocked; the client shows a popup
 	Challenge = "Challenge", -- server -> client: (kind, desc, shards) a daily or weekly challenge was just completed
 	Leaderboard = "Leaderboard", -- client -> server: (board) show me this one; server -> client: (Leaderboard.View)
+	Spectate = "Spectate", -- client -> server: ("watch", userId) or ("stop"), only for the game's owner; server -> client: ("allowed") / ("run", run so far) / ("ticks", inputs, BikeState) / ("page", score) / ("over", reason?) / ("gone", userId)
 	InfinitePage = "InfinitePage", -- server -> client: (runId, pageCount, score) build the next infinite page
 }
 

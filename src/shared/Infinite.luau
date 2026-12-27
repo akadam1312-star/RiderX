@@ -1008,12 +1008,21 @@ function Infinite.addPage(gen: Generator, score: number)
 	end
 end
 
--- Start a live infinite course: the opening plus two pages at score 0.
-function Infinite.newCourse(seed: number): (Track.CompiledLevel, Generator)
+-- The course of a run that is already under way: its seed, and the score each page after
+-- the first two was added at.
+function Infinite.rebuild(seed: number, scores: { number }): (Track.CompiledLevel, Generator)
 	local gen = Infinite.newGenerator(seed)
 	Infinite.addPage(gen, 0)
 	Infinite.addPage(gen, 0)
+	for _, score in scores do
+		Infinite.addPage(gen, score)
+	end
 	return Track.compile(gen.def), gen
+end
+
+-- Start a live infinite course: the opening plus two pages at score 0.
+function Infinite.newCourse(seed: number): (Track.CompiledLevel, Generator)
+	return Infinite.rebuild(seed, {})
 end
 
 -- The stretch every infinite run opens with, on its own: what's behind the main menu, and
