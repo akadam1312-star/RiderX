@@ -29,7 +29,7 @@ export type LessonDef = {
 }
 
 -- A stretch of track lit up with a word over it: phase here. On a phone there's no word:
--- a hand taps the PHASE button (shared/TapGuide).
+-- a hand taps the PHASE button (shared/TapGuide). At x1 the ride stops until you do.
 export type CueDef = { x0: number, x1: number, text: string }
 
 -- A life-size drawing of the bike behind the track, showing how it should look there.
@@ -165,6 +165,9 @@ export type LevelDef = {
 	lessons: { LessonDef }?,
 	cues: { CueDef }?,
 	poses: { PoseDef }?,
+	-- With these a crash doesn't end the run: you go on from the last of these x positions
+	-- you got to (or the start). They have to be on plain ground, in order.
+	checkpoints: { number }?,
 	-- What to do better, by crash reason. Shown instead of the reason.
 	crashTips: { [string]: { text: string, touchText: string? } }?,
 	-- Phase-jump marks: x positions where phasing on the run-up is how you clear the
@@ -235,6 +238,11 @@ export type BikeState = {
 	-- Crumbling planks touched and not grown back yet, as flat pairs: plank index, tick
 	-- it was first touched. A flat array so it survives being sent in a snapshot.
 	crumbled: { number },
+	-- Levels with checkpoints: ticks left lying there after a crash (0 = riding), and how
+	-- often in a row you crashed after checkpoint `fallAt` (0 = the start).
+	down: number,
+	falls: number,
+	fallAt: number,
 	finishTick: number?,
 }
 
@@ -242,6 +250,7 @@ export type SimEvent =
 	{ kind: "Flip", count: number }
 	| { kind: "Land", flips: number, points: number, perfect: boolean }
 	| { kind: "Crash", reason: string }
+	| { kind: "Back" } -- standing at a checkpoint again after a crash
 	| { kind: "PhaseStart" }
 	| { kind: "PhaseEnd" }
 	| { kind: "PhaseRefill", index: number }

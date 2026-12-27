@@ -521,6 +521,10 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 			if paid or unlocked then
 				ShopService.sendProfile(player)
 			end
+			-- In the tutorial a crash doesn't end the run, but it's still a failed try.
+			if s.down > 0 and not run.isRace then
+				report(player, run, nil)
+			end
 			table.clear(tickEvents)
 		end
 		local ghost = run.ghost

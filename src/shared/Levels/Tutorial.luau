@@ -1,8 +1,8 @@
 --!strict
--- Level 1 is the tutorial: boards along the track teach riding, flipping,
--- landing and phase with moving pictures (shared/LessonArt). Original layout: curved kickers, a big drop, a long launch, and
--- three spike floors that need phase. Units are studs; x runs to the
--- right, y is up. Curves are quadratic Beziers flattened into short segments.
+-- Level 1 is the tutorial: boards along the track teach riding, flipping and phase with
+-- moving pictures (shared/LessonArt). Short, and nobody can lose it: a crash only sets you
+-- back to a checkpoint, and at the spikes the ride waits until you phase. Units are studs;
+-- x runs to the right, y is up. Curves are quadratic Beziers flattened into short segments.
 
 local Types = require("../Types")
 
@@ -64,44 +64,32 @@ end
 local SWELL_HEIGHT = 8
 local SWELL_LENGTH = 140
 
--- Rolling runway into the first kicker (time to read the first tips).
-local p1 = newPiece(-40, 0)
-Builder.line(p1, 0, 0)
-Builder.waves(p1, 2 * SWELL_LENGTH, 2, SWELL_HEIGHT)
-Builder.line(p1, 300, 0)
-Builder.curve(p1, 328, 0, 345, 12)
+-- The slope behind the start keeps a bike that rolls backwards on the track. Then a rolling
+-- runway into the first kicker (time to read the first tips). There are no gaps anywhere:
+-- someone too slow to jump rolls down the back of the kicker.
+local road = newPiece(-90, 24)
+Builder.curve(road, -60, 0, -30, 0)
+Builder.line(road, 0, 0)
+Builder.waves(road, 2 * SWELL_LENGTH, 2, SWELL_HEIGHT)
+Builder.line(road, 300, 0)
+Builder.curve(road, 328, 0, 345, 12)
+Builder.line(road, 400, 0)
 
--- Landing, rolling stretch, first spike floor, then the long hill.
-local p2 = newPiece(390, 20)
-Builder.curve(p2, 418, 2, 460, 0)
-Builder.waves(p2, 460 + 2 * SWELL_LENGTH, 2, SWELL_HEIGHT)
-Builder.line(p2, 890, 0)
-Builder.curve(p2, 940, 0, 980, 28)
+-- Flat to the spikes, so there's nothing to do but phase. A low swell after them, that you
+-- stay down on at phase speed.
+Builder.line(road, 750, 0)
+Builder.waves(road, 750 + SWELL_LENGTH, 1, SWELL_HEIGHT / 2)
 
--- Big drop, rolling stretch, second spike floor, small kicker.
-local p3 = newPiece(1090, 20)
-Builder.curve(p3, 1130, -20, 1180, -20)
-Builder.waves(p3, 1180 + 2 * SWELL_LENGTH, 2, SWELL_HEIGHT)
-Builder.line(p3, 1710, -20)
-Builder.curve(p3, 1740, -20, 1755, -8)
-
--- Long landing and valley into the big launch.
-local p4 = newPiece(1810, -10)
-Builder.curve(p4, 1850, -50, 1920, -52)
-Builder.line(p4, 2000, -52)
-Builder.curve(p4, 2040, -52, 2060, -32)
-
--- Final landing, last spikes, finish.
-local p5 = newPiece(2110, -24)
-Builder.curve(p5, 2155, -72, 2210, -72)
-Builder.line(p5, 2380, -72)
+-- The big jump, with a long way to come down on, and the finish.
+Builder.line(road, 930, 0)
+Builder.curve(road, 980, 0, 1020, 26)
+Builder.line(road, 1110, 0)
+Builder.line(road, 1480, 0)
 
 local spikes: { Types.SpikeDef } = {}
-spikeRow(820, 3, 0, spikes)
-spikeRow(1540, 6, -20, spikes)
-spikeRow(2310, 3, -72, spikes)
+spikeRow(705, 3, 0, spikes)
 
-local pieces: { Piece } = { p1, p2, p3, p4, p5 }
+local pieces: { Piece } = { road }
 
 -- Ground height at x from the polylines (for placing shards on the riding line).
 local function groundY(x: number): number
@@ -117,7 +105,7 @@ local function groundY(x: number): number
 end
 
 local shards: { Types.Vec2 } = {}
-for _, x in { 100, 600, 1300, 1700, 2200 } do
+for _, x in { 100, 540, 790, 910, 1290 } do
 	table.insert(shards, { x = x, y = groundY(x) + 1.5 })
 end
 
@@ -129,30 +117,22 @@ local level: Types.LevelDef = {
 	spikes = spikes,
 	shards = shards,
 	givers = {
-		{ x = 690, y = groundY(690) + 1.5 },
-		{ x = 1440, y = groundY(1440) + 1.5 },
-		{ x = 2235, y = -70.5 },
+		{ x = 580, y = groundY(580) + 1.5 },
+		{ x = 860, y = groundY(860) + 1.5 },
 	},
-	finishX = 2350,
+	finishX = 1340,
 	killY = -140,
 	-- One thing at a time, shown before it's needed and for as long as it matters. The picture
-	-- does the talking: just a title, no sentences (adam's wish). The second and third spikes
-	-- have no board: by then it's the player's turn.
+	-- does the talking: just a title, no sentences (adam's wish).
 	lessons = {
 		{ picture = "go", x0 = -100, x1 = 119, title = "HOLD TO RIDE" },
 		{ picture = "flip", x0 = 175, x1 = 439, title = "HOLD IN THE AIR TO FLIP" },
-		{ picture = "land", x0 = 495, x1 = 584, title = "LAND ON BOTH WHEELS" },
-		{ picture = "phase", x0 = 640, x1 = 844, title = "PHASE THROUGH SPIKES" },
-		{ picture = "fast", x0 = 900, x1 = 1184, title = "PHASE MAKES YOU FAST" },
-		{ picture = "block", x0 = 1240, x1 = 1384, title = "FILL THE PHASE BAR" },
-		{ picture = "points", x0 = 1640, x1 = 2004, title = "FLIPS SCORE POINTS" },
+		{ picture = "phase", x0 = 495, x1 = 729, title = "PHASE THROUGH SPIKES" },
+		{ picture = "fast", x0 = 785, x1 = 905, title = "PHASE MAKES YOU FAST" },
+		{ picture = "points", x0 = 961, x1 = 1220, title = "FLIPS SCORE POINTS" },
 	},
-	-- Phasing anywhere on these gets you through the spikes after them (tests/Tutorial.spec).
-	cues = {
-		{ x0 = 700, x1 = 795, text = "PRESS SPACE" },
-		{ x0 = 1450, x1 = 1520, text = "PRESS SPACE" },
-		{ x0 = 2240, x1 = 2290, text = "PRESS SPACE" },
-	},
+	cues = { { x0 = 600, x1 = 690, text = "PRESS SPACE" } },
+	checkpoints = { 490, 760 },
 	-- The first jump, flat out with one flip, as tests/Tutorial.spec rides it.
 	poses = {
 		{ x = 347.5, y = 14.3, angle = 0.66, hold = true, text = "HOLD" },
@@ -165,8 +145,6 @@ local level: Types.LevelDef = {
 	crashTips = {
 		["Bad landing"] = { text = "Let go before you land" },
 		Spiked = { text = "Press SPACE on the glowing track", touchText = "Tap PHASE on the glowing track" },
-		["Hit the edge"] = { text = "Hold all the way up the ramp" },
-		Fell = { text = "Hold all the way up the ramp" },
 	},
 }
 

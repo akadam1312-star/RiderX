@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v1.54"
+Config.BUILD = "v1.55"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -72,6 +72,15 @@ Config.Zone = {
 Config.Crumble = {
 	delay = 0.35, -- seconds from first touch to falling
 	down = 3.0, -- seconds it stays gone
+}
+
+-- Levels where a crash puts you back a little instead of ending the run (LevelDef.checkpoints)
+-- and cues that wait for you to phase (LevelDef.cues). Only the tutorial has them.
+Config.Checkpoint = {
+	downTicks = 75, -- how long you lie there: time to read what went wrong
+	helpAfter = 2, -- crashes at one place before a bad landing there is set right for you
+	cuePhase = 0.7, -- seconds of phase you have at least when leaving a cue...
+	cueSpeed = 60, -- ...and how fast you go at least
 }
 
 Config.Score = {

@@ -50,7 +50,10 @@ local function count(events: { Types.SimEvent }): string
 	return `{n.Flip or 0} flips, {n.Land or 0} landings, {n.Crash or 0} crashes`
 end
 
-local tutorial = LevelRegistry.get("tutorial") :: Track.CompiledLevel
+-- As an ordinary level, where a crash ends the run.
+local plain = table.clone((LevelRegistry.get("tutorial") :: Track.CompiledLevel).def)
+plain.checkpoints, plain.cues = nil, nil
+local tutorial = Track.compile(plain)
 
 -- Play the batches from number `from` on, each `delay(i)` seconds late.
 local function watch(level: Track.CompiledLevel, batches: { Batch }, from: number, delay: (number) -> number)

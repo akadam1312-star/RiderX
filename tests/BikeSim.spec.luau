@@ -9,7 +9,11 @@ local LevelRegistry = require("../src/shared/LevelRegistry")
 local Track = require("../src/shared/Track")
 local Types = require("../src/shared/Types")
 
-local level = LevelRegistry.get("tutorial") :: Track.CompiledLevel
+-- The tutorial's track as an ordinary level, where a crash ends the run (tests/Tutorial.spec
+-- has its checkpoints).
+local plain = table.clone((LevelRegistry.get("tutorial") :: Track.CompiledLevel).def)
+plain.checkpoints, plain.cues = nil, nil
+local level = Track.compile(plain)
 local HOLD, PHASE = BikeSim.INPUT_HOLD, BikeSim.INPUT_PHASE
 local TAU = 2 * math.pi
 

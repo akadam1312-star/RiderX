@@ -23,15 +23,23 @@ LessonArt.W = 960
 LessonArt.H = 250
 
 local put, dot, ring, line = BarArt.pen.put, BarArt.pen.dot, BarArt.pen.ring, BarArt.pen.line
+local shade = BarArt.pen.shade
 local sin, cos, pi = math.sin, math.cos, math.pi
 local TAU = 2 * pi
 
 local WHITE: Rgb = { 240, 248, 250 }
 local GREY: Rgb = { 120, 138, 148 }
 local GOLD: Rgb = { 255, 214, 110 }
+local INK: Rgb = { 14, 24, 30 }
+local TYRE: Rgb = { 38, 48, 56 }
+local METAL: Rgb = { 168, 184, 194 }
+local DARK: Rgb = { 62, 76, 86 }
+local SUIT: Rgb = { 104, 124, 138 }
+local GLASS: Rgb = { 24, 40, 50 }
+local LAMP: Rgb = { 255, 240, 190 }
 
 local GROUND = 214 -- height of the ground line
-local AXLE = 19 -- wheel radius
+local AXLE = 22 -- wheel radius
 local LEFT, RIGHT = 262, 936 -- where the scene is; the button to press is left of it
 local KEY_X = 128
 
@@ -54,31 +62,125 @@ local function dab(u: number, a: number, b: number): number
 	return ease(math.min(ramp(u, a, a + 0.05), 1 - ramp(u, b - 0.05, b)))
 end
 
+-- Darker (k under 1) or lighter (over 1), without making a new colour every frame.
+local function tone(p: BarArt.Shape?, k: number)
+	if p then
+		if k <= 1 then
+			p.r, p.g, p.b = p.r * k, p.g * k, p.b * k
+		else
+			p.r, p.g, p.b = p.r + (255 - p.r) * (k - 1), p.g + (255 - p.g) * (k - 1), p.b + (255 - p.b) * (k - 1)
+		end
+	end
+end
+
 -- The bike, with (x, y) the point between its wheels' hubs. `turn` is radians, nose up.
+-- With `ghost` it's only its outline in one colour, for the afterimages of phase.
 local SCALE = AXLE / 15
-local function bike(s: Sheet, x: number, y: number, turn: number, color: Rgb, alpha: number)
+local function bike(s: Sheet, x: number, y: number, turn: number, color: Rgb, alpha: number, ghost: boolean?)
+	if alpha <= 0.01 then
+		return
+	end
 	local c = s.canvas
 	local cs, sn = cos(turn) * SCALE, sin(turn) * SCALE
 	-- `along` forwards, `up` above the hubs.
 	local function at(along: number, up: number): (number, number)
 		return x + along * cs - up * sn, y - along * sn - up * cs
 	end
-	local function limb(a0: number, u0: number, a1: number, u1: number, thick: number, col: Rgb)
+	local function limb(a0: number, u0: number, a1: number, u1: number, thick: number, col: Rgb): BarArt.Shape?
 		local x0, y0 = at(a0, u0)
 		local x1, y1 = at(a1, u1)
-		line(c, x0, y0, x1, y1, thick * SCALE, col, alpha)
+		return line(c, x0, y0, x1, y1, thick * SCALE, col, alpha)
 	end
+	if ghost then
+		for side = -1, 1, 2 do
+			local wx, wy = at(side * 26, 0)
+			ring(c, wx, wy, 2 * AXLE - 6, 2 * AXLE - 6, color, alpha, 6, AXLE)
+		end
+		limb(-24, 25, 16, 24, 11, color)
+		limb(-9, 32, 7, 46, 12, color)
+		local hx, hy = at(14, 54)
+		dot(c, hx, hy, 18 * SCALE, color, alpha)
+		return
+	end
+	-- Wheels: tyre, rim and a pair of spokes that roll with the ground.
 	for side = -1, 1, 2 do
 		local wx, wy = at(side * 26, 0)
-		ring(c, wx, wy, 2 * AXLE - 9, 2 * AXLE - 9, WHITE, alpha, 6, AXLE)
+		dot(c, wx, wy, 2 * AXLE, TYRE, alpha)
+		ring(c, wx, wy, 2 * AXLE - 12, 2 * AXLE - 12, WHITE, alpha, 4, AXLE)
+		for i = 0, 1 do
+			local a = x / AXLE - turn + i * pi / 2
+			local ox, oy = cos(a) * (AXLE - 8), sin(a) * (AXLE - 8)
+			line(c, wx - ox, wy - oy, wx + ox, wy + oy, 2, METAL, alpha)
+		end
 	end
-	limb(-26, 0, -4, 17, 7, color) -- frame
-	limb(-4, 17, 18, 19, 9, color)
-	limb(18, 19, 26, 0, 6, color)
-	limb(-12, 20, -2, 42, 9, WHITE) -- rider
-	limb(-2, 38, 17, 27, 6, WHITE)
-	local hx, hy = at(4, 53)
-	dot(c, hx, hy, 17 * SCALE, WHITE, alpha)
+	limb(-26, 0, -2, 7, 5, METAL) -- swing arm
+	limb(26, 0, 15, 30, 5, METAL) -- fork
+	limb(-3, 9, 7, 10, 15, DARK) -- engine
+	limb(-27, 17, -4, 9, 5, METAL) -- exhaust
+	limb(-14, 20, 6, 17, 10, color) -- side panel
+	tone(limb(-34, 31, -20, 26, 5, color), 1.25) -- rear mudguard
+	limb(-20, 27, 0, 25, 6, DARK) -- seat
+	tone(limb(1, 23, 13, 27, 12, color), 1.25) -- tank
+	tone(limb(2, 27, 11, 30, 3, color), 1.7) -- light on it
+	tone(limb(17, 19, 36, 17, 5, color), 1.25) -- front mudguard
+	limb(15, 30, 13, 37, 4, METAL) -- bars
+	limb(20, 29, 22, 28, 7, LAMP)
+	-- The rider, up on the pegs and leaning in.
+	limb(-10, 32, 5, 27, 9, SUIT)
+	limb(5, 27, -2, 9, 8, SUIT)
+	limb(-3, 6, 5, 6, 7, WHITE) -- boot
+	limb(-9, 33, 6, 47, 13, WHITE)
+	limb(-7, 34, 4, 44, 4, color) -- stripe down the back
+	tone(limb(6, 45, 6, 37, 6, WHITE), 0.82) -- arm
+	tone(limb(6, 37, 13, 37, 6, WHITE), 0.82)
+	local hx, hy = at(14, 54)
+	dot(c, hx, hy, 19 * SCALE, WHITE, alpha)
+	limb(17, 48, 21, 50, 5, WHITE) -- chin guard
+	limb(17, 55, 21, 54, 7, GLASS)
+	tone(limb(12, 63, 25, 61, 4, color), 1.25) -- peak
+end
+
+-- The bike phasing: lit up, with afterimages behind it.
+local function phantom(s: Sheet, x: number, y: number, turn: number, dx: number, dy: number, alpha: number)
+	bike(s, x - 2 * dx, y - 2 * dy, turn, s.pal.giver, 0.16 * alpha, true)
+	bike(s, x - dx, y - dy, turn, s.pal.giver, 0.34 * alpha, true)
+	local cx, cy = x - sin(turn) * 32, y - cos(turn) * 32
+	for i = 1, 5 do
+		dot(s.canvas, cx, cy, 230 - 36 * i, s.pal.giver, 0.054 * alpha)
+	end
+	bike(s, x, y, turn, s.pal.giver, alpha)
+end
+
+-- An arrow bending round the way the bike turns, `far` of the way round (0..1).
+local function turnArrow(s: Sheet, x: number, y: number, far: number, alpha: number)
+	local r = 78
+	local cx, cy = x, y
+	local a1 = -0.5 - 4.4 * math.max(far, 0.12)
+	local n = 7
+	local x0, y0 = cx + cos(-0.5) * r, cy + sin(-0.5) * r
+	for i = 1, n do
+		local a = -0.5 + (a1 + 0.5) * i / n
+		local x1, y1 = cx + cos(a) * r, cy + sin(a) * r
+		line(s.canvas, x0, y0, x1, y1, 7, s.pal.giver, alpha * (0.25 + 0.75 * i / n))
+		x0, y0 = x1, y1
+	end
+	-- Its head, along the circle at the end.
+	for side = -1, 1, 2 do
+		local a = a1 - pi / 2 + pi + side * 0.62
+		line(s.canvas, x0, y0, x0 + cos(a) * 24, y0 + sin(a) * 24, 7, s.pal.giver, alpha)
+	end
+end
+
+-- Dust thrown up by a landing, `k` 0..1 after it.
+local function dust(s: Sheet, x: number, k: number)
+	if k <= 0 or k >= 1 then
+		return
+	end
+	for i = -2, 2 do
+		if i ~= 0 then
+			dot(s.canvas, x + i * (20 + 24 * k), GROUND - 6 - 16 * k * (3 - math.abs(i)), 12 + 12 * k, WHITE, 0.45 * (1 - k))
+		end
+	end
 end
 
 -- Speed lines trailing the bike.
@@ -91,15 +193,33 @@ local function streaks(s: Sheet, x: number, y: number, t: number, color: Rgb, al
 	end
 end
 
+-- Track: a bright top edge on solid ground that fades out downwards.
+local DEEP = 34
 local function ground(s: Sheet, x0: number, y0: number, x1: number, y1: number)
+	-- A slope is made of upright slices, down to where the flat ground beside it fades out.
+	local n = if y0 == y1 then 1 else math.ceil(math.abs(x1 - x0) / 13)
+	local wide = (x1 - x0) / n
+	local floor = math.max(y0, y1) + DEEP
+	for i = 0, n - 1 do
+		local top = y0 + (y1 - y0) * (i + 0.5) / n + 4
+		local slice = put(s.canvas, x0 + wide * (i + 0.5), (top + floor) / 2, wide, floor - top, s.pal.crest, 1)
+		shade(slice, s.pal.crest, 0.42, s.pal.crest, 0, true)
+	end
 	line(s.canvas, x0, y0 + 4, x1, y1 + 4, 8, s.pal.crest, 1)
+end
+
+-- One solid spike standing at (x, y), with light on its left side.
+local function spike(s: Sheet, x: number, y: number, color: Rgb, alpha: number)
+	local c = s.canvas
+	tone(line(c, x, y - 8, x, y - 26, 13, color, alpha), 1.1)
+	tone(line(c, x - 8, y - 5, x + 8, y - 5, 12, color, alpha), 1.1)
+	tone(line(c, x + 11, y - 4, x, y - 42, 8, color, alpha), 1.1)
+	tone(line(c, x - 11, y - 4, x, y - 42, 8, color, alpha), 1.45)
 end
 
 local function spikes(s: Sheet, x: number, n: number)
 	for i = 0, n - 1 do
-		local cx = x + i * 34
-		line(s.canvas, cx - 13, GROUND - 3, cx, GROUND - 38, 9, s.pal.spike, 1)
-		line(s.canvas, cx + 13, GROUND - 3, cx, GROUND - 38, 9, s.pal.spike, 1)
+		spike(s, x + i * 34, GROUND, s.pal.spike, 1)
 	end
 end
 
@@ -117,14 +237,23 @@ local function holdButton(s: Sheet, down: boolean, t: number)
 		end
 		TapArt.hand(c, KEY_X + 14, 62, 90, if down then 1 else 0, 1)
 	else
-		ring(c, KEY_X, y, 78, 120, WHITE, 0.9, 6, 38)
-		put(c, KEY_X - 18, y - 32, 30, 46, ink, if down then 1 else 0.35, 13)
-		line(c, KEY_X, y - 56, KEY_X, y - 10, 5, WHITE, 0.9)
+		if down then
+			for i = 1, 5 do
+				dot(c, KEY_X - 18, y - 28, 46 + 20 * i, ink, 0.06)
+			end
+		end
+		put(c, KEY_X, y + 5, 88, 130, { 0, 0, 0 }, 0.35, 44) -- shadow
+		shade(put(c, KEY_X, y, 86, 128, WHITE, 1, 43), WHITE, 1, METAL, 1, true)
+		put(c, KEY_X - 19, y - 32, 32, 52, ink, if down then 1 else 0.45, 15)
+		put(c, KEY_X + 19, y - 32, 32, 52, WHITE, 1, 15)
+		put(c, KEY_X, y - 34, 11, 28, INK, 1, 6) -- wheel
+		put(c, KEY_X, y - 37, 5, 9, METAL, 1, 3)
+		line(c, KEY_X - 32, y + 2, KEY_X + 32, y + 2, 2, GREY, 0.6)
 		if down then
 			for i = -1, 1 do
 				local a = pi * 0.75 + i * 0.45
-				local x0, y0 = KEY_X - 30 + cos(a) * 26, y - 40 - sin(a) * 26
-				line(c, x0, y0, x0 + cos(a) * 14, y0 - sin(a) * 14, 5, ink, 1)
+				local x0, y0 = KEY_X - 28 + cos(a) * 32, y - 38 - sin(a) * 32
+				line(c, x0, y0, x0 + cos(a) * 15, y0 - sin(a) * 15, 6, ink, 1)
 			end
 		end
 	end
@@ -147,22 +276,18 @@ local function phaseButton(s: Sheet, press: number)
 		TapArt.hand(c, KEY_X + 6, y + 28, 94, press, 1)
 		return
 	end
-	local y = 116 + 9 * press
-	put(c, KEY_X, 130, 206, 72, GREY, 0.45, 14)
-	put(c, KEY_X, y, 206, 72, { 14, 24, 30 }, 1, 14)
-	put(c, KEY_X, y, 206, 72, ink, 0.12 + 0.88 * press, 14)
-	ring(c, KEY_X, y, 200, 66, if lit then WHITE else ink, 1, 5, 12)
+	-- A key cap: its sides, and the top that goes down into them.
+	local y = 112 + 11 * press
+	if lit then
+		for i = 1, 4 do
+			put(c, KEY_X, 122, 212 + 11 * i, 84 + 11 * i, ink, 0.09, 16 + 6 * i)
+		end
+	end
+	put(c, KEY_X, 128, 214, 84, DARK, 1, 16)
+	put(c, KEY_X, y, 206, 72, INK, 1, 14)
+	shade(put(c, KEY_X, y, 206, 72, ink, 1, 14), ink, 0.42 + 0.58 * press, ink, 0.1 + 0.8 * press, true)
+	ring(c, KEY_X, y, 200, 66, if lit then WHITE else ink, 1, 4, 12)
 	word(s, KEY_X, y, 46, "SPACE", text)
-end
-
-local function tick(s: Sheet, x: number, y: number, alpha: number)
-	line(s.canvas, x - 24, y, x - 6, y + 19, 12, s.pal.giver, alpha)
-	line(s.canvas, x - 6, y + 19, x + 28, y - 24, 12, s.pal.giver, alpha)
-end
-
-local function cross(s: Sheet, x: number, y: number, alpha: number)
-	line(s.canvas, x - 21, y - 21, x + 21, y + 21, 12, s.pal.hazardMoving, alpha)
-	line(s.canvas, x - 21, y + 21, x + 21, y - 21, 12, s.pal.hazardMoving, alpha)
 end
 
 -- Fades a rider in at the start of a loop and out at the end, so the jump back is hidden.
@@ -232,29 +357,12 @@ PICTURES.flip = function(s: Sheet, u: number, t: number)
 	kicker(s, x0)
 	ground(s, x1 - 60, GROUND, RIGHT, GROUND)
 	arc(s, x0, x1, 46, WHITE, 0.3)
-	bike(s, x, y, turn, s.pal.track, ends(u))
-end
-
--- Two landings side by side: on both wheels, and on the nose.
-PICTURES.land = function(s: Sheet, u: number, t: number)
-	local fall = ramp(u, 0, 0.3)
-	local hit = ramp(u, 0.3, 0.38)
-	local show = 1 - ramp(u, 0.94, 1)
-	local y = GROUND - AXLE - 120 * (1 - fall * fall)
-	ground(s, 60, GROUND, 440, GROUND)
-	ground(s, 520, GROUND, 900, GROUND)
-	bike(s, 190, y, 0.35 * (1 - ease(fall)), s.pal.track, show)
-	tick(s, 350, 110, hit * show)
-	-- Nose first, further off the ground because it stands on its front wheel.
-	bike(s, 650, y - 34, -1.25 - 0.25 * hit, s.pal.track, show * (1 - 0.45 * hit))
-	if hit > 0 then
-		for i = 0, 4 do
-			local a = pi * (0.1 + 0.2 * i)
-			local r = 26 + 30 * hit
-			line(s.canvas, 668 + cos(a) * r, GROUND - 8 - sin(a) * r, 668 + cos(a) * (r + 18), GROUND - 8 - sin(a) * (r + 18), 6, s.pal.hazardMoving, show)
-		end
+	if air then
+		local cx, cy = x - sin(turn) * 32, y - cos(turn) * 32
+		turnArrow(s, cx, cy, math.min(1, air / 0.85), math.min(1, air / 0.12, (0.92 - air) / 0.12))
 	end
-	cross(s, 810, 110, hit * show)
+	dust(s, x1 + 10, ramp(u, 0.8, 0.95))
+	bike(s, x, y, turn, s.pal.track, ends(u))
 end
 
 -- Along the flat and through whatever stands in the way, phasing as it goes.
@@ -266,10 +374,11 @@ local function through(s: Sheet, u: number, t: number)
 	local k = if u < 0.24 then u * 0.9 else 0.216 + (u - 0.24) * 1.0316
 	local x = LEFT + 40 + (RIGHT - LEFT - 80) * k
 	if phasing then
-		streaks(s, x, GROUND - AXLE, t, s.pal.giver, 1)
-		ring(s.canvas, x, GROUND - AXLE - 20, 128, 128, s.pal.giver, 0.75, 5, 64)
+		streaks(s, x - 60, GROUND - AXLE, t, s.pal.giver, 1)
+		phantom(s, x, GROUND - AXLE, 0, 30, 0, 1)
+	else
+		bike(s, x, GROUND - AXLE, 0, s.pal.track, ends(u))
 	end
-	bike(s, x, GROUND - AXLE, 0, if phasing then s.pal.giver else s.pal.track, ends(u) * (if phasing then 0.8 else 1))
 end
 
 PICTURES.phase = function(s: Sheet, u: number, t: number)
@@ -280,39 +389,21 @@ end
 -- The same ramp: a short hop without phase, a long flight with it.
 PICTURES.fast = function(s: Sheet, u: number, t: number)
 	local x0, x1 = 410, 840
-	local x, y, turn, air = jump(u, x0, x1, 22, 2)
+	local x, y, turn, air = jump(u, x0, x1, 54, 2)
 	phaseButton(s, dab(u, 0, 0.24))
 	kicker(s, x0)
 	ground(s, x1 - 50, GROUND, RIGHT, GROUND)
-	arc(s, x0, 590, 128, GREY, 0.8)
-	arc(s, x0, x1, 22, s.pal.giver, 0.7)
+	arc(s, x0, 590, 138, GREY, 0.8)
+	arc(s, x0, x1, 54, s.pal.giver, 0.7)
 	if u > 0.04 and (air == nil or air < 0.5) and u < 0.8 then
-		streaks(s, x, y, t, s.pal.giver, if air then 1 - air * 2 else 1)
+		streaks(s, x - 30, y, t, s.pal.giver, if air then 1 - air * 2 else 1)
 	end
-	bike(s, x, y, turn, if u > 0.04 and u < 0.8 then s.pal.giver else s.pal.track, ends(u))
-end
-
--- Riding fills the bar a little, the block fills it at once.
-PICTURES.block = function(s: Sheet, u: number, t: number)
-	local got = u > 0.5
-	local x = 60 + 840 * u
-	local fill = if got then 1 else 0.12 + 0.3 * u / 0.5
-	local c = s.canvas
-	local flash = if got then 1 - ramp(u, 0.5, 0.7) else 0
-	put(c, 480, 38, 520, 40, { 14, 24, 30 }, 1, 8)
-	put(c, 226 + 254 * fill, 38, 508 * fill, 28, s.pal.giver, if got then 1 else 0.7, 5)
-	ring(c, 480, 38, 520, 40, if got then s.pal.giver else GREY, 1, 4 + 5 * flash, 10)
-	if got then
-		word(s, 480, 38, 36, "FULL", { 5, 9, 13 })
-	end
-	ground(s, 60, GROUND, 900, GROUND)
-	local bx = 60 + 840 * 0.5 + 34
-	if not got then
-		put(c, bx, GROUND - 38 + 4 * sin(t * 3), 40, 40, s.pal.giver, 1, 3, (t * 90) % 360)
+	dust(s, x1 + 10, ramp(u, 0.8, 0.95))
+	if u > 0.04 and u < 0.8 then
+		phantom(s, x, y, turn, 20, if air then -10 * (1 - 2 * air) else -7, ends(u))
 	else
-		ring(c, bx, GROUND - 38, 40 + 90 * (1 - flash), 40 + 90 * (1 - flash), s.pal.giver, flash, 6, 90)
+		bike(s, x, y, turn, s.pal.track, ends(u))
 	end
-	bike(s, x, GROUND - AXLE, 0, s.pal.track, ends(u))
 end
 
 -- A point a flip, doubled by a flat landing.
@@ -320,10 +411,11 @@ PICTURES.points = function(s: Sheet, u: number, t: number)
 	local x0, x1 = 250, 640
 	-- `jump` starts its run-up at LEFT; shift it over, as this picture has no button.
 	local shift = 150
-	local x, y, turn, air = jump(u, x0 + shift, x1 + shift, 40, 2)
+	local x, y, turn, air = jump(u, x0 + shift, x1 + shift, 58, 2)
 	kicker(s, x0 + shift)
 	ground(s, x1 + shift - 60, GROUND, RIGHT, GROUND)
-	arc(s, x0 + shift, x1 + shift, 40, WHITE, 0.3)
+	arc(s, x0 + shift, x1 + shift, 58, WHITE, 0.3)
+	dust(s, x1 + shift + 10, ramp(u, 0.8, 0.95))
 	bike(s, x, y, turn, s.pal.track, ends(u))
 	local flips = if air == nil and u > 0.5 then 2 elseif air and turn > TAU * 1.93 then 2 elseif air and turn > TAU * 0.93 then 1 else 0
 	local landed = air == nil and u > 0.5
@@ -350,6 +442,7 @@ local function track(s: Sheet, cx: number, cy: number, r: number, a0: number, a1
 end
 
 local function square(s: Sheet, x: number, y: number, size: number, turn: number, color: Rgb)
+	put(s.canvas, x, y, size, size, color, 0.22, 4, math.deg(turn))
 	ring(s.canvas, x, y, size, size, color, 1, 8, 4);
 	s.canvas.shapes[s.canvas.count].rot = math.deg(turn)
 end
@@ -360,8 +453,7 @@ PICTURES.wait = function(s: Sheet, u: number, t: number)
 	holdButton(s, u < 0.12 or u > 0.54, t)
 	for i = 0, 2 do
 		local x, y = 640 + i * 34, GROUND - 3 + 42 * (1 - up)
-		line(s.canvas, x - 13, y, x, y - 36, 9, s.pal.hazardMoving, up)
-		line(s.canvas, x + 13, y, x, y - 36, 9, s.pal.hazardMoving, up)
+		spike(s, x, y + 3, s.pal.hazardMoving, up)
 	end
 	ground(s, LEFT, GROUND, RIGHT, GROUND)
 	local x = LEFT + 40 + 220 * (1 - (1 - ramp(u, 0, 0.5)) ^ 2) + 376 * ramp(u, 0.54, 1) ^ 1.4
@@ -429,14 +521,14 @@ PICTURES.cubes = function(s: Sheet, u: number, t: number)
 	local n = math.floor(step)
 	local a = step - n
 	for _, p in spots do
-		square(s, p[1], p[2] + 40, size, (step - 0.12) * pi / 2, s.pal.mover)
+		square(s, p[1], p[2] + 47, size, (step - 0.12) * pi / 2, s.pal.mover)
 	end
 	local from = if n == 0 then { 190, 110 } else spots[n]
 	local to = spots[n + 1]
 	local k = ramp(a, 0.24, 1)
 	local x = from[1] + (to[1] - from[1]) * k
 	local y = from[2] + (to[2] - from[2]) * k - 30 * 4 * k * (1 - k)
-	bike(s, x, y + 40 - size / 2 - 4 - AXLE, 0, s.pal.track, ends(u))
+	bike(s, x, y + 47 - size / 2 - 4 - AXLE, 0, s.pal.track, ends(u))
 end
 
 PICTURES.loop = function(s: Sheet, u: number, t: number)
@@ -521,7 +613,7 @@ end
 -- A turning bar: wait while it's down, go under while it's up.
 PICTURES.bar = function(s: Sheet, u: number, t: number)
 	local c = s.canvas
-	local cx, cy, long = 640, 92, 96
+	local cx, cy, long = 640, 70, 84
 	-- Upright at 0.25 and flat from the middle of the go.
 	local turn = pi / 2 + pi * math.min(1, u / 0.5) * 0.5 + pi * ramp(u, 0.85, 1) * 0.5
 	holdButton(s, u < 0.12 or u > 0.46, t)
@@ -529,7 +621,7 @@ PICTURES.bar = function(s: Sheet, u: number, t: number)
 	line(c, cx - cos(turn) * long, cy - sin(turn) * long, cx + cos(turn) * long, cy + sin(turn) * long, 12, s.pal.spinBar, 1)
 	for i = -4, 4 do
 		if i ~= 0 then
-			put(c, cx + cos(turn) * i * 22, cy + sin(turn) * i * 22, 19, 19, s.pal.spinBar, 1, 2, math.deg(turn) + 45)
+			put(c, cx + cos(turn) * i * 19, cy + sin(turn) * i * 19, 19, 19, s.pal.spinBar, 1, 2, math.deg(turn) + 45)
 		end
 	end
 	dot(c, cx, cy, 30, s.pal.spinBar, 1)
@@ -652,10 +744,8 @@ end
 local LENGTH: { [string]: number } = {
 	go = 2.6,
 	flip = 2.4,
-	land = 2.2,
 	phase = 2.1,
 	fast = 2.6,
-	block = 2.0,
 	points = 2.8,
 	wait = 2.8,
 	lift = 2.8,
@@ -675,10 +765,8 @@ local LENGTH: { [string]: number } = {
 local STILL: { [string]: number } = {
 	go = 0.5,
 	flip = 0.45,
-	land = 0.7,
 	phase = 0.42,
 	fast = 0.45,
-	block = 0.55,
 	points = 0.86,
 	wait = 0.4,
 	lift = 0.55,
