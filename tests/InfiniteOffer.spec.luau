@@ -21,8 +21,11 @@ table.insert(p.cleared, LevelRegistry.DEFAULT_ID)
 assert(ProfileData.offerState(p) == "none", "the tutorial doesn't count")
 assert(not ProfileData.offerInfinite(p) and not p.infiniteOffered, "can't be asked for early")
 assert(ProfileData.payInfiniteOffer(p, 500) == 0, "nothing to win before the card")
-table.insert(p.cleared, LevelRegistry.ORDER[2])
-assert(ProfileData.offerState(p) == "ready", "after the first level")
+for n = 1, InfiniteOffer.AFTER do
+	assert(ProfileData.offerState(p) == "none", `too early after {n - 1} levels`)
+	table.insert(p.cleared, LevelRegistry.ORDER[n + 1])
+end
+assert(InfiniteOffer.AFTER >= 2 and ProfileData.offerState(p) == "ready", "once they're into the levels")
 local veteran = reload(p)
 veteran.bestInfinite = 3
 assert(ProfileData.offerState(veteran) == "none" and ProfileData.payInfiniteOffer(veteran, 99) == 0, "not if you know infinite")

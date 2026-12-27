@@ -16,6 +16,7 @@ local Motion = require("./Motion")
 local Payout = require("./Payout")
 local RankUi = require("./RankUi")
 local Sfx = require("./Sfx")
+local Skin = require("./Skin")
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local FinishUi = {}
@@ -25,6 +26,7 @@ type Parts = {
 	points: TextLabel,
 	time: TextLabel,
 	hint: TextLabel,
+	next: TextButton,
 	payout: Payout.Payout,
 	rank: RankUi.Plate, -- daily levels: your place on the leaderboard, above the stars
 }
@@ -32,9 +34,11 @@ type Parts = {
 local parts: Parts? = nil
 local connection: RBXScriptConnection? = nil
 local standing: Types.Standing? = nil
+local hasNext = false -- the button to the next level belongs to this finish
 local layout = FinishShow.MIDDLE
 
-function FinishUi.build(hud: Hud.Hud)
+-- Returns the NEXT button, which should do what a press anywhere does.
+function FinishUi.build(hud: Hud.Hud): TextButton
 	local holder = Instance.new("Frame")
 	holder.Name = "Finish"
 	holder.Size = UDim2.fromScale(1, 1)
@@ -43,14 +47,23 @@ function FinishUi.build(hud: Hud.Hud)
 	holder.Parent = hud.gui
 	local hint = Payout.text(holder, "Hint", 0.6, 0.036, 1)
 	hint.FontFace = Look.BODY
+	local size = UDim2.fromScale(0.3, 0.1)
+	local nextButton, nextEdge = Look.newButton(holder, "Next", "", size, UDim2.fromScale(0.35, 0.7), Skin.colors().outline, true)
+	nextButton.Visible = false
+	Skin.bind(function(colors)
+		Look.paint(nextButton, colors.outline, true)
+		nextEdge.Color = colors.bright
+	end)
 	parts = {
 		hud = hud,
 		time = Payout.text(holder, "Time", 0.3, 0.07, 1),
 		points = Payout.text(holder, "Points", 0.42, 0.095, 2),
 		hint = hint,
+		next = nextButton,
 		payout = Payout.build(hud, holder),
 		rank = RankUi.build(holder, UDim2.fromScale(0.52, 0.135), UDim2.fromScale(0.5, FinishShow.MIDDLE.rank), 4),
 	}
+	return nextButton
 end
 
 local function pointsText(n: number): string
@@ -72,6 +85,10 @@ end
 local function showHint(p: Parts)
 	Motion.tween(p.hint, Motion.QUICK, { TextTransparency = 0 })
 	Motion.slideIn(p.hint, UDim2.fromScale(0, 0.03))
+	if hasNext then
+		p.next.Visible = true
+		Motion.pop(p.next, 0.6)
+	end
 end
 
 local function onBeat(p: Parts, beat: FinishShow.Beat)
@@ -112,6 +129,7 @@ function FinishUi.clear()
 	stop()
 	hideFlying(p)
 	RankUi.hide(p.rank)
+	p.next.Visible = false -- at once, or it would take presses meant for the next run
 	Motion.tween(p.points, Motion.QUICK, { TextTransparency = 1 })
 	Motion.tween(p.hint, Motion.QUICK, { TextTransparency = 1 })
 	Hud.release(p.hud, "xp")
@@ -119,8 +137,9 @@ function FinishUi.clear()
 end
 
 -- Play it for a finished run, under the finish time. `hint` is the line that says what to
--- do next, `place` where the run puts you on the leaderboard of a daily level.
-function FinishUi.play(input: FinishShow.Input, hint: string, place: Types.Standing?)
+-- do next, `place` where the run puts you on the leaderboard of a daily level, `nextName`
+-- the level that the NEXT button names (no button without it).
+function FinishUi.play(input: FinishShow.Input, hint: string, place: Types.Standing?, nextName: string?)
 	local p = parts
 	if not p then
 		return
@@ -132,6 +151,10 @@ function FinishUi.play(input: FinishShow.Input, hint: string, place: Types.Stand
 	layout = FinishShow.layout(input.raised)
 	Hud.placeFinish(p.hud, layout.title, layout.stars)
 	Motion.setHome(p.hint, UDim2.fromScale(0.5, layout.hint))
+	hasNext = nextName ~= nil
+	p.next.Visible = false
+	p.next.Text = `PLAY {nextName or ""}`
+	p.next.Position = UDim2.fromScale(0.5, layout.next)
 	Motion.setHome(p.rank.frame, UDim2.fromScale(0.5, layout.rank))
 	local plan = FinishShow.plan(input)
 	p.hint.Text = hint

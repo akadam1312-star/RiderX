@@ -136,6 +136,11 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		end
 		return
 	end
+	if action == "nudge" then
+		-- The card that points at the next level came up. Only counts a few times.
+		Profiles.countNudge(player)
+		return
+	end
 	if throttled(player) then
 		return
 	end

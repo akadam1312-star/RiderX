@@ -142,6 +142,18 @@ function InputController.bindPhaseButton(button: GuiButton)
 	end)
 end
 
+-- A button that does what a press anywhere else does, like NEXT after a level. Presses on
+-- buttons aren't counted by themselves.
+function InputController.bindPressButton(button: GuiButton)
+	button.InputBegan:Connect(function(input: InputObject)
+		local t = input.UserInputType
+		local press = t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1
+		if press and input.UserInputState == Enum.UserInputState.Begin then
+			pressCount += 1
+		end
+	end)
+end
+
 function InputController.isHolding(): boolean
 	return Holds.any(holds, isDown)
 end

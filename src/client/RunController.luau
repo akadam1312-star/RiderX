@@ -32,6 +32,8 @@ local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local HoldReadout = require("./HoldReadout")
 local InputController = require("./InputController")
 local LeaderboardUi = require("./LeaderboardUi")
+local LevelNudge = require(ReplicatedStorage.Shared.LevelNudge)
+local LevelNudgeUi = require("./LevelNudgeUi")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
@@ -209,6 +211,7 @@ end
 
 local function clearEndScreens()
 	InfiniteOfferUi.close()
+	LevelNudgeUi.close()
 	FinishUi.clear()
 	InfiniteEndUi.clear()
 end
@@ -649,30 +652,42 @@ local function onRunResult(id: unknown, r: unknown)
 			local how = res.reason or "Run over"
 			local paid = if typeof(res.offerShards) == "number" then res.offerShards else 0
 			local goal = InfiniteOffer.line(if profile then profile.infiniteOffer else "none", res.score, paid)
+			local press = if res.tryLevel then `{tap} to go on` else `{tap} to ride again`
 			InfiniteEndUi.play(
 				{ breakdown = breakdown, xp = xpGained, shards = shardsGained },
 				how,
-				if goal then `{goal}  ·  {tap} to ride again` else `{tap} to ride again`,
+				if goal then `{goal}  ·  {press}` else press,
 				res.standing
 			)
 		end
 		pressesAtEnd = InputController.pressCount()
 		return
 	end
+	-- The end sequence has a button for the next level; anywhere else a line says it.
+	local nextId = LevelRegistry.nextId(levelId)
+	local nextLevel = if nextId then LevelRegistry.get(nextId) else nil
+	local nextName = if nextLevel then LevelNudge.shortName(nextLevel.def.name) else nil
 	local retryHint = if otherDaily()
 		then `{tap} for today's other daily level`
-		elseif LevelRegistry.nextId(levelId) then `{tap} for next level`
+		elseif nextName then (if fullShow then nil else `{tap} for next level`)
 		else `{tap} to ride again`
 	if res.kind == "finish" and res.ticks then
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
-		local hint = if res.isBest then `Ghost saved  ·  {retryHint}` else retryHint
+		local hints: { string } = {}
 		local stars = if typeof(res.stars) == "number" then res.stars else 1
 		local timeBonus = if typeof(res.timeBonus) == "number" then res.timeBonus else 0
 		local th = Stars.thresholds(levelId)
 		if stars < Stars.MAX then
 			-- What the next star needs, so it's clear what to chase.
-			hint = `{if stars >= 2 then th.three else th.two} for {Stars.text(stars + 1)}  ·  {hint}`
+			table.insert(hints, `{if stars >= 2 then th.three else th.two} for {Stars.text(stars + 1)}`)
 		end
+		if res.isBest then
+			table.insert(hints, "Ghost saved")
+		end
+		if retryHint then
+			table.insert(hints, retryHint)
+		end
+		local hint = table.concat(hints, "  ·  ")
 		local mood: Hud.MessageMood? = if res.isBest then "win" else nil
 		if fullShow then
 			-- Your win animation plays below the numbers, which move up for it. With none
@@ -689,7 +704,7 @@ local function onRunResult(id: unknown, r: unknown)
 				xp = xpGained,
 				shards = shardsGained,
 				raised = showWin,
-			}, hint, res.standing)
+			}, hint, res.standing, nextName)
 			if showWin then
 				playWin(win, true)
 			end
@@ -1052,6 +1067,24 @@ local function offerInfinite(): boolean
 	return true
 end
 
+-- Point a new player who crashed early in infinite at `id`, in place of riding again.
+local function showLevelNudge(id: string)
+	clearEndScreens()
+	Hud.hideMessage(hud)
+	LevelNudgeUi.open(id)
+end
+
+local function nudge(res: Types.RunResult): boolean
+	local id = res.tryLevel
+	if typeof(id) ~= "string" or not LevelRegistry.get(id) or not isInfinite() or Recording.isOn() then
+		return false
+	end
+	res.tryLevel = nil -- once per run
+	Remotes.Shop:FireServer("nudge")
+	showLevelNudge(id)
+	return true
+end
+
 local function maybeRetry()
 	if watching then
 		return
@@ -1074,7 +1107,7 @@ local function maybeRetry()
 		return
 	end
 	local ended = endedAt
-	if ended == nil or InfiniteOfferUi.isOpen() then
+	if ended == nil or InfiniteOfferUi.isOpen() or LevelNudgeUi.isOpen() then
 		return
 	end
 	local res = result
@@ -1092,7 +1125,9 @@ local function maybeRetry()
 				goOn()
 			end
 		elseif autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
-			requestStart()
+			if not nudge(res) then
+				requestStart()
+			end
 		end
 	elseif now - ended > RESULT_TIMEOUT then
 		requestStart() -- server result never arrived; start fresh anyway
@@ -1243,7 +1278,7 @@ function RunController.start()
 	hud = Hud.new(UserInputService.TouchEnabled)
 	InputController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
-	FinishUi.build(hud)
+	InputController.bindPressButton(FinishUi.build(hud))
 	InfiniteEndUi.build(hud, CameraController.shake)
 	InfiniteOfferUi.build(hud, {
 		play = function()
@@ -1254,6 +1289,15 @@ function RunController.start()
 			local res = result
 			if endedAt and res and res.kind == "finish" and not isInfinite() and not MenuUi.isOpen() then
 				goOn()
+			end
+		end,
+	})
+	LevelNudgeUi.build(hud, {
+		play = playFromMenu,
+		again = function()
+			-- From the debug menu there may be no infinite run to follow.
+			if endedAt and result and isInfinite() and not MenuUi.isOpen() then
+				requestStart()
 			end
 		end,
 	})
@@ -1288,6 +1332,9 @@ function RunController.start()
 		testMapSelect = RaceUi.testSelect,
 		testRaceCall = RaceUi.testCall,
 		testInfiniteOffer = showInfiniteOffer,
+		testLevelNudge = function()
+			showLevelNudge(LevelRegistry.ORDER[3])
+		end,
 	})
 	Remotes.BoxOpened.OnClientEvent:Connect(function(reward: unknown)
 		local r = BoxOpening.parse(reward)

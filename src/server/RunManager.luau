@@ -22,6 +22,7 @@ local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
 local Leaderboards = require("./Leaderboards")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Profiles = require("./Profiles")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local PlayerStats = require(ReplicatedStorage.Shared.PlayerStats)
@@ -239,6 +240,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			friendXp = friendXp,
 			infinite = Infinite.breakdown(s, layout, previousBest),
 			offerShards = offerShards,
+			tryLevel = if p and earned then ProfileData.nudgeLevel(p, score) else nil,
 			standing = standing,
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)
