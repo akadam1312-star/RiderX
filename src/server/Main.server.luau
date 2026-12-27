@@ -9,6 +9,7 @@ local Leaderboards = require("./Leaderboards")
 local RaceService = require("./RaceService")
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
+local SpectateService = require("./SpectateService")
 local Telemetry = require("./Telemetry")
 
 -- Players ride a client-drawn bike; no characters needed.
@@ -49,4 +50,5 @@ ShopService.start()
 FriendService.start()
 RunManager.start()
 RaceService.start()
+SpectateService.start()
 Leaderboards.start()

@@ -906,6 +906,7 @@ Hud.OFF_CAMERA = {
 	MenuButton = true,
 	LevelsButton = true,
 	DebugButton = true,
+	SpectateButton = true,
 } :: { [string]: boolean }
 
 -- MenuUi.refreshRideHud shows and hides the pieces afterwards. The phase bar moves in from
