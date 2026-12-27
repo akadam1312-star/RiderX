@@ -125,9 +125,25 @@ local function clears(def: Types.LevelDef, bx: number, marks: { number }?): bool
 	end
 	return false
 end
+-- The first one ever, in level 2, has a valley instead of a pit: without the phase you ride
+-- through it. There the phase has to carry you right over.
+local function fliesOver(def: Types.LevelDef, bx: number, farSide: number): boolean
+	local level = Track.compile(def)
+	local s = BikeSim.newState(level)
+	while s.status == "running" and s.x < farSide and not (s.x > bx + 100 and s.grounded) do
+		local phase = s.x > bx and s.x < bx + 5
+		BikeSim.step(s, BikeSim.INPUT_PHASE * (if phase then 1 else 0) + (if s.grounded then BikeSim.INPUT_HOLD else 0), level)
+	end
+	return s.x >= farSide
+end
 for _, id in LevelRegistry.ORDER do
 	local def = (LevelRegistry.get(id) :: Track.CompiledLevel).def
 	for _, bx in def.boosts or {} do
+		if id == "level02" then
+			assert(clears(def, bx, nil), "level02: missing the phase jump must not end the run")
+			assert(fliesOver(def, bx, bx + 28 + 45 + 140), "level02: the phase doesn't carry you over the valley")
+			continue
+		end
 		if clears(def, bx, nil) then
 			error(`{id}: the phase jump at x={math.floor(bx)} can be cleared without phasing`, 0)
 		end
