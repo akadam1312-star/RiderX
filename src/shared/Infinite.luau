@@ -770,7 +770,7 @@ Infinite.CHUNKS = {
 			LevelKit.flat(k, 60)
 		end,
 	},
-	-- Pieces from the rebuilt levels (v1.64).
+	-- Pieces from the rebuilt levels (v1.67).
 	{
 		name = "saw below",
 		tier = 1,

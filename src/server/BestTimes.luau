@@ -48,7 +48,7 @@ local accessDenied = false -- Studio without API access: don't wait on retries
 -- Stars and shards aren't touched by this.
 local LAYOUT: { [string]: number } = {}
 for n = 6, 30 do
-	if n ~= 14 and n ~= 26 then -- rebuilt in v1.64
+	if n ~= 14 and n ~= 26 then -- rebuilt in v1.67
 		LAYOUT[string.format("level%02d", n)] = 2
 	end
 end
