@@ -15,6 +15,7 @@ local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
 local Theme = require("./Theme")
+local TopBar = require("./TopBar")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 
 type Card = {
@@ -226,7 +227,11 @@ local function showNext()
 	local f = Instance.new("Frame")
 	f.Name = "ChallengeDone"
 	f.Size = UDim2.fromScale(0.27, 0.1)
-	f.Position = TOAST_HOME
+	-- On a small phone the MENU button reaches further down: it hangs from Roblox's bar.
+	local bar, screen = TopBar.get()
+	f.Position = if bar + 0.06 * screen + 32 > TOAST_HOME.Y.Scale * screen
+		then UDim2.new(TOAST_HOME.X.Scale, 0, 0.06, bar + 32)
+		else TOAST_HOME
 	f.BackgroundColor3 = Look.CARD
 	f.ZIndex = 20
 	Look.card(f, color, 0.25)

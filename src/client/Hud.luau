@@ -13,6 +13,7 @@ local Friends = require(ReplicatedStorage.Shared.Friends)
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
+local SafeTop = require(ReplicatedStorage.Shared.SafeTop)
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local GlassFx = require("./GlassFx")
 local Look = require("./Look")
@@ -21,6 +22,7 @@ local PhaseBar = require("./PhaseBar")
 local PhasePadView = require("./PhasePadView")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
+local TopBar = require("./TopBar")
 local Types = require(ReplicatedStorage.Shared.Types)
 local WorldSkins = require(ReplicatedStorage.Shared.WorldSkins)
 
@@ -106,6 +108,7 @@ local METER_SIZE = UDim2.fromScale(0.3, 0.034)
 local METER_HOME = UDim2.fromScale(0.5, 0.935)
 local NOTICE_HOME = UDim2.fromScale(0.5, 0.28)
 local PANEL_HOME = UDim2.fromScale(0.5, 0.5)
+local PANEL_BOTTOM = 0.88 -- the menu's BACK button is under this
 
 -- Buttons that wear the GUI skin's colours.
 function Hud.skinButton(b: TextButton)
@@ -197,7 +200,7 @@ function Hud.new(isTouch: boolean): Hud
 	label(gui, {
 		name = "Title",
 		size = UDim2.new(0.3, 0, 0.035, 0),
-		position = UDim2.fromScale(0.02, 0.02),
+		position = UDim2.fromScale(0.02, 0.805), -- the top left corner is under Roblox's buttons
 		text = `{string.upper(Config.GAME_NAME)}  {Config.BUILD}`,
 		align = Enum.TextXAlignment.Left,
 	})
@@ -402,6 +405,7 @@ function Hud.new(isTouch: boolean): Hud
 
 	local player = Players.LocalPlayer
 	gui.Parent = player:WaitForChild("PlayerGui")
+	TopBar.start(gui)
 
 	return {
 		gui = gui,
@@ -756,6 +760,20 @@ function Hud.panels(hud: Hud): { Frame }
 	return list
 end
 
+-- Give a panel the height that fits under Roblox's buttons; returns its resting place.
+local function fitPanel(panel: Frame): UDim2
+	local full = panel:GetAttribute("FullSize")
+	if typeof(full) ~= "UDim2" then
+		full = panel.Size
+		panel:SetAttribute("FullSize", full)
+	end
+	local size = full :: UDim2
+	local bar, screen = TopBar.get()
+	local height, centre = SafeTop.panel(bar, screen, size.Y.Scale, PANEL_BOTTOM)
+	panel.Size = UDim2.new(size.X.Scale, size.X.Offset, height, size.Y.Offset)
+	return UDim2.fromScale(PANEL_HOME.X.Scale, centre)
+end
+
 local function setDim(hud: Hud, on: boolean)
 	Motion.tween(hud.dim, Motion.SLIDE, { BackgroundTransparency = if on then 0.45 else 1 })
 end
@@ -831,13 +849,14 @@ function Hud.openPanel(hud: Hud, panel: Frame)
 		end
 	end
 	setDim(hud, true)
+	local home = fitPanel(panel)
 	panel.Visible = true
 	if Motion.reduced() then
-		panel.Position = PANEL_HOME
+		panel.Position = home
 		return
 	end
 	panel.Position = if swap then UDim2.fromScale(1.6, 0.5) else UDim2.fromScale(0.5, 1.5)
-	Motion.tween(panel, Motion.SLIDE, { Position = PANEL_HOME })
+	Motion.tween(panel, Motion.SLIDE, { Position = home })
 	runEdge(hud, panel)
 end
 

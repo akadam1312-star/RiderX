@@ -25,11 +25,13 @@ local Look = require("./Look")
 local Motion = require("./Motion")
 local Music = require("./Music")
 local Remotes = require("./Remotes")
+local SafeTop = require(ReplicatedStorage.Shared.SafeTop)
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local SpectateUi = require("./SpectateUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Theme = require("./Theme")
+local TopBar = require("./TopBar")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local World = require("./World")
@@ -109,6 +111,7 @@ local SPOT = 0.3 -- brightness of the light under the cursor on a card
 local BLAST = 0.35 -- how far a launch throws the other cards, in screen sizes
 local FLICKER_EVERY = 9 -- seconds between flickers of the title's neon
 local MOTES = 22 -- drifting diamonds behind the cards
+local TITLE_TOP = 0.075 -- the first thing on the menu, as a share of it
 local LEAN = 0.012 -- how far the menu leans away from the cursor, in screen widths
 
 type Card = {
@@ -145,6 +148,7 @@ type Letter = {
 
 local hudRef: Hud.Hud
 local root: Frame? = nil -- shade and buttons
+local columnPush = 0 -- pixels the column is pushed down, clear of Roblox's buttons
 local column: CanvasGroup? = nil -- title and buttons, hidden while a panel is open
 local back: TextButton? = nil
 local playSub: TextLabel? = nil
@@ -427,7 +431,7 @@ local function buildTitle(parent: Instance)
 	local area = Instance.new("Frame")
 	area.Name = "GameName"
 	area.Size = UDim2.fromScale(0.42, 0.12)
-	area.Position = UDim2.fromScale(0.045, 0.075)
+	area.Position = UDim2.fromScale(0.045, TITLE_TOP)
 	area.BackgroundTransparency = 1
 	area.ZIndex = 4
 	area.Parent = parent
@@ -862,7 +866,7 @@ local function animate(t: number, dt: number)
 	end
 	lean = lean:Lerp(target, 1 - math.exp(-5 * dt))
 	if column then
-		column.Position = UDim2.fromScale(lean.X * LEAN, lean.Y * LEAN)
+		column.Position = UDim2.new(lean.X * LEAN, 0, lean.Y * LEAN, columnPush)
 	end
 	if titleHolder then
 		titleHolder.Position = UDim2.fromScale(lean.X * LEAN * 0.8, lean.Y * LEAN * 0.8)
@@ -1290,6 +1294,11 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	col.ZIndex = 2
 	col.Parent = frame
 	column = col
+	TopBar.bind(function(bar, screen)
+		columnPush = SafeTop.push(bar, screen, TITLE_TOP)
+		col.Size = UDim2.new(1, 0, 1, -columnPush)
+		col.Position = UDim2.fromOffset(0, columnPush)
+	end)
 
 	local holder = Instance.new("Frame")
 	holder.Name = "TitleHolder"
@@ -1462,9 +1471,14 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	menuButton.Name = "MenuButton"
 	menuButton.Text = "MENU"
 	menuButton.AnchorPoint = Vector2.zero
-	-- Clear of Roblox's own buttons in the top corner, which are a fixed size in pixels.
-	menuButton.Position = UDim2.new(0.02, 0, 0.03, GuiService:GetGuiInset().Y)
+	menuButton.Position = UDim2.fromScale(0.02, 0.03)
 	Motion.centre(menuButton)
+	local corner = menuButton.Position
+	-- Under Roblox's own buttons in that corner.
+	TopBar.bind(function(bar)
+		-- Glides, so it also takes over from a slide that is still going to the old place.
+		Motion.moveHome(menuButton, corner + UDim2.fromOffset(0, bar))
+	end)
 	menuButton.Parent = hud.gui
 	Motion.button(menuButton)
 	Hud.skinButton(menuButton)
