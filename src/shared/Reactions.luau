@@ -75,12 +75,13 @@ export type Mood = {
 	wasPhasing: boolean,
 	spot: Spot?, -- the mountain it struck
 	seed: number, -- another one every time
-	orbit: number, -- how far the sleigh is round the moon, in radians
+	orbit: number, -- how far the sleigh (or the dragon) is round the moon, in radians
 	orbitFrom: number, -- where it was at the last perfect landing...
 	orbitTo: number, -- ...where that flight ends, back in front of the moon...
 	orbitPace: number, -- ...how fast it was already going, in radians a second...
 	orbitTime: number, -- ...and how long the flight takes
 	fly: number, -- 0 while it waits, 1 in flight, gliding
+	wound: number, -- how far the clockwork has been driven on or back, in radians
 	-- The camera and the ride, in the world.
 	eyeX: number,
 	eyeY: number,
@@ -126,6 +127,19 @@ Reactions.SUN = { 40, 14 }
 Reactions.EYE = { 42, 18 }
 Reactions.SIGHT = { 42, 20 }
 Reactions.MOON = { 36, 22 }
+Reactions.DIAL = { 40, 18 }
+Reactions.REAPER = { 38, 14 }
+Reactions.SERAPH = { 38, 19 }
+Reactions.WYRM = { 40, 20 }
+
+Reactions.CLOCK = 36 -- seconds the clockwork world's biggest wheels take for a turn
+Reactions.GRIP = { 11, -1 } -- the hand that holds the scythe, from the reaper's middle
+Reactions.WYRM_PIECES = 16 -- of the dragon's body
+
+-- How thick the dragon is at a piece of its body, in the sky's measure.
+function Reactions.wyrmFat(k: number): number
+	return 3.5 * (1 - (k / Reactions.WYRM_PIECES) ^ 2.4) + 0.5
+end
 
 local LONG_CHAIN = 2 -- a chain this long is still ordinary...
 local FULL_CHAIN = 9 -- ...and this long is as wild as it gets
@@ -155,6 +169,7 @@ function Reactions.new(id: string): Mood
 		orbitPace = 0,
 		orbitTime = 4.2,
 		fly = 0,
+		wound = 0,
 		eyeX = 0,
 		eyeY = 0,
 		eyeZ = 80,
@@ -234,7 +249,7 @@ local function perfectTime(m: Mood): number
 	local id = m.id
 	if id == "cosmos" then
 		return 1.7 + 0.35 * m.power
-	elseif id == "christmas" then
+	elseif id == "christmas" or id == "dragon" then
 		return m.orbitTime
 	elseif id == "arcade" then
 		return math.max(0.5 * m.power + 0.2, 1.4)
@@ -318,12 +333,49 @@ local AWAKE: { [string]: (m: Mood, landed: boolean, crashed: boolean) -> boolean
 	edge = stirred,
 	glass = stirred,
 	corona = stirred,
+	gear = function(m)
+		return m.wound ~= 0
+	end,
+	hand = function(m)
+		return m.wound ~= 0
+	end,
+	dial = stirred,
+	candle = stirred,
+	reaper = function(m, landed, crashed)
+		return landed or crashed or m.phase > 0
+	end,
+	glory = stirred,
+	wing = stirred,
+	lamp = stirred,
+	wyrm = function()
+		return true
+	end,
 	-- Only marks where a mountain's top is.
 	vent = function()
 		return false
 	end,
 }
 Reactions.AWAKE = AWAKE
+
+-- The clockwork runs on faster in a long chain and after a perfect landing, back while you
+-- phase, and stops dead when you crash. When it's over it turns on to the next whole turn, so
+-- every wheel stands where it would have stood.
+local function drive(m: Mood, dt: number)
+	local speed = 1.6 * m.chain - 5 * m.phase
+	if m.perfect < 1.6 then
+		speed += (3 + m.power) * swell(m.perfect, 0.15, 1.6, 0.9)
+	end
+	if m.crash < 1.8 then
+		speed = -TAU / Reactions.CLOCK
+	end
+	if math.abs(speed) > 0.02 then
+		m.wound += speed * dt
+		return
+	end
+	local left = math.round(m.wound / TAU) * TAU - m.wound
+	local step = math.clamp(2 * math.abs(left), 0.6, 2.5) * dt
+	m.wound = if math.abs(left) <= step then 0 else m.wound + math.sign(left) * step
+end
 
 function Reactions.step(m: Mood, dt: number, i: Input)
 	dt = math.clamp(dt, 0, 0.1)
@@ -337,6 +389,7 @@ function Reactions.step(m: Mood, dt: number, i: Input)
 	m.orbit = flight(m, m.perfect)
 	m.fly = glide(m.fly, if m.perfect < m.orbitTime - 0.6 then 1 else 0, 1.6, 1.3, dt)
 	m.crash = math.min(m.crash + dt, NEVER)
+	drive(m, dt)
 	m.phased = math.min(m.phased + dt, NEVER)
 	if i.phasing and not m.wasPhasing then
 		m.phased = 0
@@ -699,6 +752,199 @@ function ROLES.corona(_, r, m, c)
 	c.opacity = math.max(c.opacity, lit, wild) * (1 - dark(m, r.k / TAU % 1))
 	c.heat = 0.6 * lit
 	c.sy *= 1 + 0.9 * lit + 0.7 * wild
+end
+
+-- What a light that has gone out looks like.
+local NIGHT: Rgb = { 26, 20, 34 }
+local CANDLELIGHT: Rgb = { 255, 222, 140 }
+
+-- The clockwork world --------------------------------------------------------------------
+
+-- k = how many times as fast as the biggest wheel. It has turned with the works already.
+function ROLES.gear(p, r, m, c)
+	local a = c.turn + r.k * m.wound
+	local ox, oy = p.x - r.cx, p.y - r.cy
+	local cos, sin = math.cos(a), math.sin(a)
+	c.dx, c.dy, c.turn = ox * cos - oy * sin - ox, ox * sin + oy * cos - oy, a
+end
+
+-- k = 1 for the short hand, 12 for the long one (which goes round four times as fast:
+-- twelve times is a blur).
+function ROLES.hand(p, r, m, c)
+	group(p, r, c, -m.wound * (if r.k > 1 then 4 else 1), 0, 0, 1)
+end
+
+-- The light in a clock face. k = 0 for the glow about it, 1 for the face.
+function ROLES.dial(_, r, m, c)
+	local lit = 0
+	if m.perfect < 0.45 * m.power then
+		-- It strikes, once for every flip.
+		lit = (1 - m.perfect / 0.45 % 1) ^ 2 * smooth(0, 0.06, m.perfect)
+	end
+	lit = math.max(lit, m.chain * (0.6 + 0.4 * math.sin(m.t * 5)), 0.5 * m.phase)
+	c.heat = 0.32 * lit
+	local out = dark(m, 0.3)
+	if r.k == 0 then
+		c.opacity *= (1 + 1.6 * lit) * (1 - out)
+	elseif out > 0 then
+		c.hot, c.heat = NIGHT, 0.7 * out
+	end
+end
+
+-- The graveyard --------------------------------------------------------------------------
+
+-- k = 0 to 1, how late it lights again after a crash.
+function ROLES.candle(_, r, m, c)
+	local lit = 0
+	if m.perfect < perfectTime(m) then
+		lit = swell(m.perfect - 0.3, 0.15, 1.6, 1)
+	end
+	lit = math.max(lit, m.phase, m.chain * (0.5 + 0.5 * math.sin(m.t * 6 + r.k * 20)))
+	c.opacity = math.min(1, c.opacity * (1 + 0.5 * lit)) * (1 - dark(m, r.k))
+	c.heat = 0.35 * lit
+	c.sy *= 1 + 0.12 * lit
+end
+
+-- How far the scythe is turned: back a little, through, and slowly up again.
+local function slash(m: Mood): number
+	if m.perfect >= perfectTime(m) then
+		return 0
+	end
+	local since = m.perfect
+	return 0.38 * smooth(0, 0.28, since) - 1.75 * smooth(0.28, 0.46, since) + 1.37 * smooth(1, 2, since)
+end
+
+-- k = 0 the body, 1 the scythe, 2 the eyes, 3 the light round them.
+function ROLES.reaper(p, r, m, c)
+	local s = Reactions.SKY_SCALE
+	if r.k == 1 then
+		-- About the hand that holds it.
+		local a = slash(m)
+		local ox, oy = p.x - r.cx - Reactions.GRIP[1] * s, p.y - r.cy - Reactions.GRIP[2] * s
+		local cos, sin = math.cos(a), math.sin(a)
+		c.dx += ox * cos - oy * sin - ox
+		c.dy += ox * sin + oy * cos - oy
+		c.turn += a
+	end
+	-- After a crash he comes closer, and laughs.
+	local laugh = swell(m.crash, 0.35, 3.2, 0.6)
+	if laugh > 0 then
+		local size = 1 + 0.34 * laugh
+		c.dx += (p.x + c.dx - r.cx) * (size - 1)
+		c.dy += (p.y + c.dy - r.cy) * (size - 1) + laugh * (1.1 * math.abs(math.sin(m.crash * 10)) - 7)
+		c.sx *= size
+		c.sy *= size
+	end
+	if r.k >= 2 then
+		-- His eyes flare up, and look about for you while you phase.
+		local flare = math.max(laugh, m.phase, swell(m.perfect, 0.1, 1.4, 0.8))
+		local size = 1 + (if r.k == 3 then 1.1 else 0.7) * flare
+		c.sx *= size
+		c.sy *= size
+		c.dx += 0.7 * m.phase * math.sin(m.t * 3)
+	end
+end
+
+-- Above the clouds -----------------------------------------------------------------------
+
+-- k = 0 to 1, where on a ring or an arch it is.
+function ROLES.glory(_, r, m, c)
+	local lit = 0
+	if m.perfect < perfectTime(m) then
+		lit = swell(m.perfect, 0.12, 1.8 + 0.25 * m.power, 1.3)
+	end
+	local run = (0.5 + 0.5 * math.cos((r.k - m.flow * 0.6) * TAU)) ^ 3 * math.min(1, 3 * m.chain)
+	lit = math.max(lit, run, 0.6 * m.phase)
+	c.heat = 0.6 * lit
+	c.sx *= 1 + 0.12 * lit
+	c.sy *= 1 + 0.6 * lit
+	c.opacity = math.min(1, c.opacity * (1 + 0.6 * lit)) * (1 - 0.8 * dark(m, r.k))
+end
+
+-- k = how far this feather swings out when the wings open, and which way.
+function ROLES.wing(p, r, m, c)
+	local open = 0
+	if m.perfect < perfectTime(m) then
+		open = swell(m.perfect, 0.3, 2.2 + 0.2 * m.power, 1.2)
+	end
+	open = math.max(open, m.phase * (0.45 + 0.35 * math.sin(m.t * 9)), 0.4 * m.chain * (0.6 + 0.4 * math.sin(m.t * 3)))
+	-- They fold round the light when you crash.
+	local fold = swell(m.crash, 0.3, 3, 1.2)
+	group(p, r, c, r.k * (0.34 * open - 0.3 * fold), 0, 0, 1 + 0.3 * open - 0.12 * fold)
+	c.heat = 0.12 * open
+	if fold > 0 then
+		c.hot, c.heat = NIGHT, 0.6 * fold
+	end
+end
+
+-- The lantern festival -------------------------------------------------------------------
+
+-- k = 0 to 1, how late it lights again after a crash.
+function ROLES.lamp(_, r, m, c)
+	local lit = 0
+	if m.perfect < perfectTime(m) then
+		lit = swell(m.perfect - 0.5 * r.k, 0.2, 1.8, 1)
+	end
+	lit = math.max(lit, m.chain * (0.5 + 0.5 * math.sin((m.flow + r.k) * TAU)), 0.7 * m.phase)
+	c.hot, c.heat = CANDLELIGHT, 0.5 * lit
+	c.sx *= 1 + 0.25 * lit
+	c.sy *= 1 + 0.25 * lit
+	c.opacity = math.min(1, c.opacity * (1 + 0.8 * lit)) * (1 - dark(m, r.k))
+end
+
+-- The dragon's way round the moon, in the sky's measure: in front at -pi/2, close while it
+-- rests and wide when it flies. Also how much nearer than the moon it is (-1 to 1).
+local function wyrmAt(m: Mood, a: number): (number, number, number)
+	local out = smooth(0, 1, m.fly)
+	local wave = (0.9 + 1.4 * out) * math.sin(a * 3 - m.t * 1.1 - 3 * m.orbit * out)
+	local x = math.cos(a) * (20 + 12 * out + wave * 0.6)
+	local y = math.sin(a) * (8 + 3.5 * out) + wave
+	return Reactions.WYRM[1] + x, Reactions.WYRM[2] + y + 0.3 * x, -math.sin(a)
+end
+
+local WYRM_STEP = 0.36 -- radians from one piece of its body to the next
+
+-- k = which piece of the body, 1 behind the head and 0 the head itself. On the body, cy = 0
+-- for the body, 1 for the fins and 2 for the belly.
+function ROLES.wyrm(p, r, m, c)
+	local s = Reactions.SKY_SCALE
+	-- It stretches out in flight.
+	local step = WYRM_STEP * (1 - 0.34 * smooth(0, 1, m.fly))
+	local a = m.orbit + 0.5 + 0.22 * math.sin(m.t * 0.5) - step * math.max(0, r.k - 1)
+	local hx, hy, near = wyrmAt(m, a)
+	local bx, by = wyrmAt(m, a - step)
+	local dx, dy = hx - bx, hy - by
+	local len = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+	dx, dy = dx / len, dy / len
+	-- Its back stays up: behind the moon it flies the other way.
+	local face = math.clamp(dx * 2.2, -1, 1)
+	local size = 0.92 + 0.16 * near
+	local rot = math.atan2(dy, dx)
+	local x, y
+	if r.k == 0 then
+		size *= 1.55
+		local ox, oy = (p.x - r.cx) * size, (p.y - r.cy) * size * face
+		x, y = hx * s + ox * dx - oy * dy, hy * s + ox * dy + oy * dx
+		c.turn = rot + (if face < 0 then -2 * p.rot else 0)
+		c.sx, c.sy = size, size
+	else
+		local layer = math.round(r.cy / s)
+		local fat = Reactions.wyrmFat(r.k)
+		local up = (if layer == 1 then 0.5 * fat + 0.8 elseif layer == 2 then -0.3 * fat else 0) * face * size
+		x, y = ((hx + bx) / 2 - dy * up) * s, ((hy + by) / 2 + dx * up) * s
+		c.turn = rot + (if layer == 1 and face < 0 then math.pi else 0) - p.rot
+		if layer == 1 then
+			c.sx, c.sy = size, size * math.max(0.1, math.abs(face))
+		else
+			c.sx, c.sy = (len + 0.4 + 0.3 * fat) * s / p.w, size
+		end
+	end
+	c.dx, c.dy, c.dz = x - p.x, y - p.y, depthAt(near)
+	if near < 0 then
+		-- The moon lets a little light through, so what's behind it has to go.
+		local away = math.sqrt((x / s - Reactions.WYRM[1]) ^ 2 + (y / s - Reactions.WYRM[2]) ^ 2)
+		c.opacity *= smooth(MOON_EDGE - 0.6, MOON_EDGE + 0.6, away)
+	end
 end
 
 Reactions.ROLES = ROLES
@@ -1184,6 +1430,292 @@ function SHOWS.water(m, p, landed)
 			local see = swell(age, 0.3, 2.4, 0.7)
 			put(m, true, x, y, -41, s, s, 0, p.light, 0.28 * see)
 			put(m, true, x + s * 0.2, y + s * 0.2, -41, s * 0.3, s * 0.3, 0, p.light, 0.8 * see)
+		end
+	end
+end
+
+-- An arc of light about x, y in the sky, bright in front and thinning out behind.
+local function comet(m: Mood, x: number, y: number, far: number, from: number, n: number, step: number, width: number, color: Rgb, opacity: number)
+	for k = 0, n - 1 do
+		local a, b = from + k * step, from + (k + 1) * step
+		local tail = (k + 1) / n
+		skyLine(m, x + math.cos(a) * far, y + math.sin(a) * far, x + math.cos(b) * far, y + math.sin(b) * far, width * (0.3 + 0.7 * tail), color, opacity * tail ^ 1.5)
+	end
+end
+
+function SHOWS.clockwork(m, p, landed)
+	local cx, cy = Reactions.DIAL[1], Reactions.DIAL[2]
+	local pale = mix(p.detail, WHITE, 0.55)
+	if landed then
+		-- A crash after it puts an end to it.
+		local hush = if m.crash <= m.perfect then 1 - smooth(0, 0.25, m.crash) else 1
+		-- It strikes, and rings of sound run out over the sky.
+		for i = 1, math.min(m.power, 2) do
+			local out = (m.perfect - 0.45 * (i - 1)) / 1.5
+			if out > 0 and out < 1 then
+				local far, width = 21 + 74 * (1 - (1 - out) ^ 2), 1 - 0.6 * out
+				for k = 0, 27 do
+					local a, b = k / 28 * TAU, (k + 1) / 28 * TAU - 0.5 * width / far
+					skyLine(m, cx + math.cos(a) * far, cy + math.sin(a) * far, cx + math.cos(b) * far, cy + math.sin(b) * far, width, pale, 0.5 * hush * (1 - out) ^ 1.3)
+				end
+			end
+		end
+		-- Gold dust thrown up out of the works.
+		for i = 1, 6 + 3 * m.power do
+			local seed = m.seed * 13 + i * 3
+			local age = m.perfect - 0.5 * chance(seed)
+			if age > 0 then
+				local x = m.eyeX - 62 + 124 * chance(seed + 1)
+				local y = m.eyeY - 30 + 40 * chance(seed + 2) * (1 - math.exp(-2 * age)) - 3 * age * age
+				local see = swell(age, 0.12, 2.3, 1.5) * (0.75 + 0.25 * math.sin(age * 9 + i)) * hush
+				local size = 1.6 + 1.6 * chance(seed + 3)
+				put(m, false, x, y, -58, size, 0.3, 0, pale, 0.9 * see)
+				put(m, false, x, y, -58, size, 0.3, math.pi / 2, pale, 0.9 * see)
+			end
+		end
+	end
+	-- Light runs round the dial with the works.
+	if m.chain > 0 then
+		for i = 1, 3 do
+			local way = if i == 2 then 1 else -1
+			comet(m, cx, cy, 20.8 + 3 * (i - 1), way * m.t * (2.2 - 0.4 * i) + i * 2.1, 10, way * 0.17, 1, pale, 0.85 * smooth(0.3 * (i - 1), 0.3 * i, m.chain))
+		end
+	end
+	-- Time runs back: everything is drawn into the dial.
+	if m.phase > 0 then
+		for i = 1, 26 do
+			local u = (m.t * (0.5 + 0.3 * chance(i)) + chance(i + 30)) % 1
+			local a = chance(i * 3) * TAU + 2.4 * u
+			local far = 22 + 92 * (1 - u) ^ 1.5
+			local b = a + 0.05 + 2.2 / far
+			skyLine(m, cx + math.cos(a) * far, cy + math.sin(a) * far, cx + math.cos(b) * (far - 1.5), cy + math.sin(b) * (far - 1.5), 0.3 + 0.012 * far, pale, 0.6 * m.phase * math.sin(u * math.pi))
+		end
+	end
+	-- A spring jumps out, and a few cogs go with it.
+	if m.crash < 2.2 then
+		local since = m.crash
+		local see = 1 - smooth(1.7, 2.2, since)
+		local out = 16 * smooth(0, 0.12, since) * (1 + 0.5 * math.exp(-2.2 * since) * math.sin(since * 17))
+		local lean = 0.75 + 0.2 * math.sin(since * 9) * math.exp(-1.5 * since)
+		local ax, ay = cx - 12, cy + 12
+		for k = 1, 16 do
+			local side = if k == 16 then 0 elseif k % 2 == 0 then 2.6 else -2.6
+			local u = k / 16 * out
+			local bx = cx - 12 - math.sin(lean) * u + math.cos(lean) * side
+			local by = cy + 12 + math.cos(lean) * u + math.sin(lean) * side
+			skyLine(m, ax, ay, bx, by, 0.6, if k % 2 == 0 then p.light else pale, 0.95 * see)
+			ax, ay = bx, by
+		end
+		for i = 1, 4 do
+			local vx, vy = -26 + 15 * i - 10 * chance(m.seed + i), 24 + 14 * chance(m.seed * 3 + i)
+			local x, y = cx - 6 + vx * since, cy + 6 + vy * since - 34 * since * since
+			local turn, size = since * (5 + 3 * i), 3 + 1.6 * chance(i)
+			for k = 0, 3 do
+				skyPut(m, false, x, y, size * 1.3, size * 0.28, turn + k * math.pi / 4, p.light, see)
+			end
+			skyPut(m, true, x, y, size, size, 0, mix(p.light, p.detail, 0.35), see)
+			skyPut(m, true, x, y, size * 0.45, size * 0.45, 0, p.skyTop, see)
+		end
+	end
+end
+
+-- A ghost at x, y that flies toward `way`: a head, and a tail that waves behind it.
+local function ghost(m: Mood, x: number, y: number, z: number, size: number, way: number, color: Rgb, opacity: number, seed: number)
+	local hollow: Rgb = { 4, 16, 14 }
+	for k = 4, 1, -1 do
+		local s = size * (1 - 0.18 * k)
+		local wave = 0.13 * k * math.sin(m.t * 6 + seed - k * 0.9)
+		put(m, true, x - way * size * 0.42 * k, y + size * (wave - 0.12 * k), z, s, s, 0, color, opacity * (0.62 - 0.13 * k))
+	end
+	put(m, true, x, y, z, size, size, 0, color, opacity)
+	local front = x + way * size * 0.12
+	for s = -1, 1, 2 do
+		put(m, true, front + s * size * 0.19, y + size * 0.08, z, size * 0.22, size * 0.22, 0, hollow, opacity)
+	end
+	put(m, true, front, y - size * 0.24, z, size * 0.26, size * 0.26, 0, hollow, opacity)
+end
+
+function SHOWS.reaper(m, p, landed)
+	local pale = mix(p.detail, WHITE, 0.6)
+	if landed then
+		-- The cut: a crescent of light across the sky for each flip, up to three.
+		for i = 1, math.min(m.power, 3) do
+			local since = m.perfect - 0.3 - 0.16 * (i - 1)
+			if since > 0 and since < 1.3 then
+				local x, y = -6 + 13 * i, -4 - 9 * i
+				local tilt, n = 0.5 * i - 1, 11
+				local shown = smooth(0, 0.14, since)
+				local see = 1 - smooth(0.3, 1.3, since)
+				local ax, ay = 0, 0
+				for k = 0, n do
+					local a = math.pi * (0.98 - 0.8 * k / n * shown) + tilt
+					local bx, by = x + math.cos(a) * 62, y + math.sin(a) * 50
+					if k > 0 then
+						local fat = math.sin((k - 0.5) / n * math.pi) ^ 1.3
+						skyLine(m, ax, ay, bx, by, 0.4 + 4.4 * fat, p.detail, 0.22 * see)
+						skyLine(m, ax, ay, bx, by, 0.2 + 1.5 * fat, pale, 0.9 * see)
+					end
+					ax, ay = bx, by
+				end
+			end
+		end
+	end
+	-- They climb out of their graves, more of them the longer the chain.
+	if m.chain > 0 then
+		for i = 1, math.ceil(m.chain * 5) do
+			local at = m.t / (3.2 + chance(i)) + chance(i + 20)
+			local u, round = at % 1, math.floor(at)
+			local seed = i * 17 + round * 5
+			local x = m.eyeX - 60 + 122 * chance(seed) + 5 * math.sin(m.t * 1.4 + i)
+			local see = 0.62 * math.min(1, m.chain * 5) * math.sin(u * math.pi)
+			ghost(m, x, m.eyeY - 30 + 62 * u, -48, 4 + 2.4 * chance(seed + 2), if math.cos(m.t * 1.4 + i) > 0 then 1 else -1, pale, see, i)
+		end
+	end
+	-- While you phase the souls go with you.
+	if m.phase > 0 then
+		for i = 1, 4 do
+			local u = (m.t * (0.5 + 0.2 * chance(i)) + chance(i + 9)) % 1
+			local y = m.eyeY - 14 + 44 * chance(i * 7) + 4 * math.sin(u * 9 + i)
+			ghost(m, m.eyeX - 85 + 170 * u, y, -50, 4.5 + 2 * chance(i + 3), 1, p.detail, 0.6 * m.phase * math.sin(u * math.pi), i)
+		end
+		for i = 1, 10 do
+			local u = (m.t * (0.9 + 0.5 * chance(i + 50)) + chance(i + 60)) % 1
+			local x, y = m.eyeX - 95 + 190 * u, m.eyeY - 22 + 58 * chance(i * 5)
+			put(m, false, x, y, -49, 12 + 10 * chance(i), 0.35, 0, p.detail, 0.4 * m.phase * math.sin(u * math.pi))
+		end
+	end
+end
+
+-- A feather lying at `a`: its vane, narrower toward the tip, and the quill through it.
+local function feather(m: Mood, x: number, y: number, z: number, size: number, a: number, color: Rgb, quill: Rgb, opacity: number)
+	local cos, sin = math.cos(a), math.sin(a)
+	put(m, false, x, y, z, size, size * 0.26, a, color, opacity)
+	put(m, false, x + cos * size * 0.45, y + sin * size * 0.45, z, size * 0.5, size * 0.15, a, color, opacity)
+	put(m, false, x - cos * size * 0.2, y - sin * size * 0.2, z, size * 1.5, size * 0.06, a, quill, opacity)
+end
+
+function SHOWS.seraph(m, p, landed)
+	local cx, cy = Reactions.SERAPH[1], Reactions.SERAPH[2]
+	local pale = mix(p.detail, WHITE, 0.6)
+	if landed then
+		-- Rays burst out of it...
+		local see = swell(m.perfect, 0.15, 1.7 + 0.2 * m.power, 1.3)
+		for i = 1, 13 do
+			local a = (i + 0.4 * chance(i)) / 13 * TAU + 0.12 * m.perfect
+			local far = 24 + (30 + 12 * m.power) * smooth(0, 0.6, m.perfect) * (0.6 + 0.4 * chance(i + 5))
+			local cos, sin = math.cos(a), math.sin(a)
+			skyLine(m, cx + cos * 23, cy + sin * 23, cx + cos * far, cy + sin * far, 0.9, pale, 0.24 * see)
+			skyLine(m, cx + cos * 23, cy + sin * 23, cx + cos * (12 + far * 0.55), cy + sin * (12 + far * 0.55), 0.45, WHITE, 0.6 * see)
+		end
+		-- ...and feathers rain down.
+		for i = 1, 4 + 2 * m.power do
+			local seed = m.seed * 19 + i * 3
+			local age = m.perfect - 0.8 * chance(seed)
+			if age > 0 then
+				local swing = age * 2.6 + i
+				local x = m.eyeX - 60 + 120 * chance(seed + 1) + 5 * math.sin(swing)
+				local y = m.eyeY + 40 - 14 * chance(seed + 2) - 17 * age
+				feather(m, x, y, -44, 2.6 + 1.6 * chance(seed + 3), 0.7 * math.sin(swing + 1.2), pale, p.detail, 0.85 * swell(age, 0.3, 2.2, 0.9))
+			end
+		end
+	end
+	-- Rings of light open about it, one inside the other.
+	if m.chain > 0 then
+		for i = 1, 3 do
+			local way = if i == 2 then -1 else 1
+			comet(m, cx, cy, 21 + 5 * i, m.t * (1.7 - 0.35 * i) * way + 2 * i, 15, way * 0.2, 0.9, pale, 0.9 * smooth(0.33 * (i - 1), 0.33 * i, m.chain))
+		end
+	end
+	-- Pillars of light stand up out of the clouds.
+	if m.phase > 0 then
+		for i = 1, 14 do
+			local u = (m.t * (0.7 + 0.4 * chance(i)) + chance(i + 30)) % 1
+			local x = m.eyeX - 70 + 140 * chance(i * 3)
+			local y, long = m.eyeY - 44 + 84 * u, 14 + 18 * chance(i + 7)
+			local see = m.phase * math.sin(u * math.pi)
+			put(m, false, x, y, -46, 1.5, long, 0, p.detail, 0.13 * see)
+			put(m, false, x, y, -46, 0.35, long * 0.8, 0, pale, 0.7 * see)
+		end
+	end
+	-- It loses a few feathers in a crash.
+	if m.crash < 3 then
+		local s = Reactions.SKY_SCALE
+		for i = 1, 4 do
+			local age = m.crash - 0.16 * i
+			if age > 0 then
+				local x = cx - 18 + 8 * i + 3 * math.sin(age * 3 + i)
+				local y = cy + 4 - 5 * chance(i) - 13 * age
+				feather(m, m.eyeX + x * s, m.eyeY + y * s, SHOW_SKY, 3.4 * s, 0.8 * math.sin(age * 3 + i + 1), p.light, p.far, 0.9 * swell(age, 0.15, 1.8, 0.8))
+			end
+		end
+	end
+end
+
+local FIREWORKS: { Rgb } = { { 255, 196, 88 }, { 255, 96, 84 }, { 96, 236, 178 }, { 255, 150, 196 } }
+
+-- Sparks fly out fast, then hang and fall while they go dark.
+local function firework(m: Mood, x: number, y: number, since: number, size: number, rays: number, color: Rgb, seed: number)
+	if since <= 0 or since > 1.9 then
+		return
+	end
+	local out = size * (1 - math.exp(-3.4 * since))
+	local before = size * (1 - math.exp(-3.4 * math.max(0, since - 0.22)))
+	local see = 1 - smooth(0.9, 1.9, since)
+	local fall = 4.5 * since * since
+	local turn = chance(seed) * TAU
+	for i = 1, rays do
+		local a = turn + i / rays * TAU
+		local far = if i % 2 == 0 then 1 else 0.68
+		local cos, sin = math.cos(a) * far, math.sin(a) * far
+		local tx, ty = x + cos * out, y + sin * out - fall
+		skyLine(m, x + cos * before, y + sin * before - fall * 0.7, tx, ty, 0.5, color, 0.75 * see)
+		skyPut(m, true, tx, ty, 1.1, 1.1, 0, mix(color, WHITE, 0.6), see)
+	end
+	local flash = 1 - since / 0.35
+	if flash > 0 then
+		skyPut(m, true, x, y, size * 0.5, size * 0.5, 0, color, 0.3 * flash)
+		skyPut(m, true, x, y, size * 0.2, size * 0.2, 0, WHITE, 0.7 * flash)
+	end
+end
+
+function SHOWS.dragon(m, p, landed)
+	if landed then
+		-- Fireworks, one for each flip.
+		for i = 1, m.power do
+			local seed = m.seed * 7 + i * 3
+			local x, y = -44 + 27 * (i - 1) + 10 * chance(seed), 24 + 14 * chance(seed + 1)
+			local since = m.perfect - 0.32 * (i - 1)
+			if since > 0 and since < 0.4 then
+				-- The rocket on its way up.
+				local at = y - 46 * (1 - since / 0.4) ^ 1.6
+				skyLine(m, x, at - 7, x, at, 0.5, p.detail, 0.8)
+			end
+			firework(m, x, y, since - 0.4, 13 + 2 * m.power, 12, FIREWORKS[(m.seed + i) % #FIREWORKS + 1], seed)
+		end
+	elseif m.chain > 0 then
+		-- Small ones far off for as long as the chain goes on.
+		for i = 1, 3 do
+			local at = m.t / 2.1 + i / 3
+			local round = math.floor(at)
+			local seed = round * 11 + i * 29
+			if chance(seed + 4) < 0.3 + 0.7 * m.chain then
+				firework(m, -62 + 78 * chance(seed), 18 + 20 * chance(seed + 1), at % 1 * 2.1, 6 + 4 * chance(seed + 2), 10, FIREWORKS[(round + i) % #FIREWORKS + 1], seed)
+			end
+		end
+	end
+	-- A storm of petals.
+	if m.phase > 0 then
+		for i = 1, 28 do
+			local u = (m.t * (0.7 + 0.5 * chance(i)) + chance(i + 30)) % 1
+			local x = m.eyeX + 80 - 160 * u
+			local y = m.eyeY - 26 + 62 * chance(i * 3) + 5 * math.sin(u * 8 + i) - 8 * u
+			local size = 1 + 1.1 * chance(i + 7)
+			local tint: Rgb = if i % 4 == 0 then { 255, 214, 222 } else { 255, 140, 172 }
+			put(m, i % 2 == 0, x, y, if i % 3 == 0 then -39 else -56, size, size * 0.55, m.t * (3 + 3 * chance(i)) + i, tint, 0.85 * m.phase * math.sin(u * math.pi))
+		end
+		for i = 1, 8 do
+			local u = (m.t * (1 + 0.5 * chance(i + 80)) + chance(i + 90)) % 1
+			put(m, false, m.eyeX + 90 - 180 * u, m.eyeY - 20 + 52 * chance(i * 7), -57, 16 + 10 * chance(i), 0.3, 0.05, { 255, 170, 190 }, 0.35 * m.phase * math.sin(u * math.pi))
 		end
 	end
 end

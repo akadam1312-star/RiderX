@@ -135,10 +135,17 @@ for _, want in {
 	"molten land", "molten chain",
 	"laser land", "laser chain", "laser phase", "laser crash",
 	"nature land", "water land",
+	"clockwork land", "clockwork chain", "clockwork phase", "clockwork crash",
+	"reaper land", "reaper chain", "reaper phase", "reaper crash",
+	"seraph land", "seraph chain", "seraph phase", "seraph crash",
+	"dragon land", "dragon chain", "dragon phase", "dragon crash",
 } do
 	assert(answered[want], `nothing happens: {want}`)
 end
 ok("each background answers what it should", true)
+
+-- These never rest: an eye that follows you, and what goes round the moon.
+local ALWAYS: { [string]: boolean } = { pupil = true, sleigh = true, wyrm = true }
 
 -- When it's over everything is back where it was.
 for _, skin in HudSkins.LIST do
@@ -152,7 +159,7 @@ for _, skin in HudSkins.LIST do
 	Reactions.draw(m)
 	assert(m.shown == 0, `{skin.name}: extra pieces left over`)
 	for kind, on in m.on do
-		assert(not on or kind == "pupil" or kind == "sleigh", `{skin.name}: "{kind}" never rests`)
+		assert(not on or ALWAYS[kind], `{skin.name}: "{kind}" never rests`)
 	end
 end
 ok("it all ends by itself", true)
@@ -166,7 +173,7 @@ for _, skin in HudSkins.LIST do
 	Reactions.step(m, 0.01, STILL)
 	for _, p in pieces[skin.id] do
 		local r = p.role
-		if r and m.on[r.kind] and r.kind ~= "pupil" and r.kind ~= "sleigh" then
+		if r and m.on[r.kind] and not ALWAYS[r.kind] then
 			local _, _, _, usual = Scenery.pose(p, m.t)
 			local c = pose(p, m)
 			assert(math.abs(c.sx - 1) < 0.05 and math.abs(c.sy - 1) < 0.05 and math.abs(c.opacity - usual) < 0.05, `{skin.name}: {r.kind} jumps at the end`)
