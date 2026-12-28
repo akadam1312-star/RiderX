@@ -28,8 +28,9 @@ local BEHIND = 0.9 -- behind everything on the ride
 local LAYER = 0.02 -- the first threads are in front of the later ones
 local GLOW_UNTIL = 0.3 -- how far along a trail it is white-hot
 
--- `reach` = how far in front of the ride's middle its near side is.
-function Wake.new(parent: Instance, axles: { Vector3 }, radii: { number }, rideId: string, reach: number): Wake
+-- `reach` = how far in front of the ride's middle its near side is; `own` = a weave to use
+-- instead of the ride's.
+function Wake.new(parent: Instance, axles: { Vector3 }, radii: { number }, rideId: string, reach: number, own: RideTrail.Style?): Wake
 	local holder = Instance.new("Part")
 	holder.Name = "Wake"
 	holder.Anchored = true
@@ -47,7 +48,7 @@ function Wake.new(parent: Instance, axles: { Vector3 }, radii: { number }, rideI
 		end
 	end
 	local axle = axles[back]
-	local style = RideTrail.styleOf(rideId)
+	local style = own or RideTrail.styleOf(rideId)
 	local wake: Wake = {
 		holder = holder,
 		weave = RideTrail.new(style, -0.35 * reach),

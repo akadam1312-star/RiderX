@@ -51,7 +51,7 @@ local function toColor(c: MeshKit.Rgb): Color3
 end
 
 -- One mesh as a MeshPart. Errors if Roblox won't make it.
-local function makePart(mesh: MeshKit.Mesh, rest: () -> ()): MeshPart
+function RideModels.makePart(mesh: MeshKit.Mesh, rest: () -> ()): MeshPart
 	local editable = AssetService:CreateEditableMesh()
 	if not editable then
 		error("no memory left for meshes")
@@ -101,6 +101,17 @@ local function makePart(mesh: MeshKit.Mesh, rest: () -> ()): MeshPart
 	return AssetService:CreateMeshPartAsync(Content.fromObject(editable), options)
 end
 
+-- Only there to be seen, and glowing by itself.
+function RideModels.dress(part: MeshPart)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon -- the light on it is in its colours
+	part.Color = Color3.new(1, 1, 1)
+end
+
 local function makeKit(spec: Vehicles.Vehicle): Kit
 	local started = os.clock()
 	local function rest()
@@ -123,14 +134,8 @@ local function makeKit(spec: Vehicles.Vehicle): Kit
 		local size = Vector3.new(p.size[1], p.size[2], p.size[3])
 		local template = made[p.mesh]
 		if not template then
-			template = makePart(p.mesh, rest)
-			template.Anchored = true
-			template.CanCollide = false
-			template.CanQuery = false
-			template.CanTouch = false
-			template.CastShadow = false
-			template.Material = Enum.Material.Neon -- the light on it is in its colours
-			template.Color = Color3.new(1, 1, 1)
+			template = RideModels.makePart(p.mesh, rest)
+			RideModels.dress(template)
 			template.Transparency = if p.glass then GLASS else 0
 			template.Size = size
 			made[p.mesh] = template

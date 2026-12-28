@@ -981,6 +981,7 @@ function WinFx.stop()
 	fx.gui:Destroy()
 	BikeView.setScale(fx.bike, 1)
 	BikeView.setVisible(fx.bike, true)
+	BikeView.putOn(fx.bike)
 end
 
 function WinFx.isKind(id: string): boolean
@@ -989,6 +990,9 @@ end
 
 function WinFx.play(kind: Kind, ctx: Context)
 	WinFx.stop()
+	if kind ~= "basic" then
+		BikeView.takeOff(ctx.bike)
+	end
 	local folder = Instance.new("Folder")
 	folder.Name = "WinFx"
 	folder.Parent = workspace

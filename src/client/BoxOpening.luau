@@ -871,7 +871,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 		)
 	end
 
-	local function drawPrize(out: number)
+	local function drawPrize(out: number, dt: number)
 		local view = ride
 		if view then
 			local p = BoxShow.ride(tier, burstT)
@@ -924,6 +924,9 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			BikeView.placeStatic(view, at)
 			if before then
 				BikeView.placeStatic(before, at)
+			end
+			if not calm and not newColors and burstT > 0.6 then
+				BikeView.showWorn(view, at, dt)
 			end
 		end
 		for i, s in shards do
@@ -1036,7 +1039,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			drawCrate(c, dt)
 		end
 		if burstT >= 0 then
-			drawPrize(out)
+			drawPrize(out, dt)
 		end
 	end)
 end

@@ -486,7 +486,11 @@ function LegendaryUi.step(dt: number)
 		if view and (c.big or c.hovered) then
 			local t = clock + c.order * 1.7
 			local turn = CFrame.Angles(0, math.sin(t * 0.9) * 0.75, 0)
-			BikeView.placeStatic(view, CFrame.new(0, math.sin(t * 2.4) * 0.06, 0) * turn, 1, t)
+			local at = CFrame.new(0, math.sin(t * 2.4) * 0.06, 0) * turn
+			BikeView.placeStatic(view, at, 1, t)
+			BikeView.showWorn(view, at, dt)
+		elseif view then
+			BikeView.hideWorn(view)
 		end
 	end
 end

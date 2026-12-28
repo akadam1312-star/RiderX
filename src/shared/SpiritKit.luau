@@ -13,7 +13,7 @@ export type Kind = "shark" | "dragon" | "krampus" | "reindeer" | "phoenix" | "kr
 export type Tint =
 	"line" | "bone" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote" | "ember"
 	| "cloth" | "clothDark" | "clothLight" | "fur" | "furDark" | "skin" | "skinDark"
-	| "deep" | "hide" | "sheen" | "belly" | "fire" | "fireDark" | "hot" | "claw"
+	| "deep" | "night" | "hot" | "hide" | "sheen" | "belly" | "fire" | "fireDark" | "claw"
 	| "shade" | "rim" -- what keeps the ride itself easy to see (shared/Spotlight)
 	| "hair" | "hairDark" | "hairLight" | "horn" | "hornDark" | "iron" | "wood" | "coal"
 
@@ -31,6 +31,13 @@ export type Stroke = {
 	-- A right-angled triangle `len` long and `width` high, with the right angle at the bottom:
 	-- at the front end (1) or the back end (-1).
 	tri: number?,
+	-- One of shared/AuraShapes, `len` studs from its middle to its edge: rolled in its own plane,
+	-- then tipped about its x and y axes, then turned by `angle`.
+	shape: string?,
+	roll: number?,
+	turnX: number?,
+	turnY: number?,
+	heat: number?, -- 0..1: how far its colour has gone to the "hot" one
 }
 
 export type State = {
