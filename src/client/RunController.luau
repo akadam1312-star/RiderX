@@ -47,6 +47,8 @@ local WinFx = require("./WinFx")
 local BoxOpening = require("./BoxOpening")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local RaceView = require("./RaceView")
+local RivalUi = require("./RivalUi")
+local RunLink = require(ReplicatedStorage.Shared.RunLink)
 local Recording = require("./Recording")
 local Playback = require(ReplicatedStorage.Shared.Playback)
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
@@ -60,6 +62,7 @@ local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local ShardsUi = require("./ShardsUi")
 local SettingsUi = require("./SettingsUi")
+local ShareUi = require("./ShareUi")
 local ShopUi = require("./ShopUi")
 local SpectateUi = require("./SpectateUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
@@ -124,6 +127,10 @@ local bestTicks: number? = nil
 type Best = { ghost: Types.GhostData?, ticks: number? }
 local bests: { [string]: Best } = {}
 
+-- The run from a friend's link that you're racing now. On a level your own runs are ordinary
+-- ones; infinite is ridden on the road of theirs.
+local rival: RunLink.Offer? = nil
+
 -- Profile from the server: shards, rides, and which shards are banked per level.
 type ProfileView = {
 	shards: number,
@@ -175,7 +182,7 @@ local function requestStart()
 	end
 	requestedAt = now
 	awaitingStart = true
-	Remotes.RequestStart:FireServer(levelId)
+	Remotes.RequestStart:FireServer(levelId, rival ~= nil)
 end
 
 local function serverTime(): number
@@ -212,8 +219,22 @@ end
 local function clearEndScreens()
 	InfiniteOfferUi.close()
 	LevelNudgeUi.close()
+	ShareUi.clear()
 	FinishUi.clear()
 	InfiniteEndUi.clear()
+end
+
+-- Shards already yours, drawn faint. On a friend's infinite road none of them count.
+local function bankedShards(): { number }
+	local prof, def = profile, level.def
+	if rival and isInfinite() then
+		local all: { number } = {}
+		for i in def.shards or {} do
+			table.insert(all, i)
+		end
+		return all
+	end
+	return if prof then prof.collected[levelId] or {} else {}
 end
 
 local function showLevel(lv: Track.CompiledLevel)
@@ -223,8 +244,7 @@ local function showLevel(lv: Track.CompiledLevel)
 	end
 	local view = LevelView.build(lv)
 	levelView = view
-	local prof = profile
-	view.banked = if prof then prof.collected[levelId] or {} else {}
+	view.banked = bankedShards()
 end
 
 -- Swap the player's ride (and the ghost's) for `vehicleId`.
@@ -268,9 +288,16 @@ end
 
 local stayOnLevel = false -- after a race, a click rides the same level again
 
--- `waitForServer`: a race level; the server starts the run itself at GO.
-local function loadLevel(id: string, waitForServer: boolean?)
+-- `waitForServer`: a race level; the server starts the run itself at GO. `against`: the
+-- shared run to race there.
+local function loadLevel(id: string, waitForServer: boolean?, against: RunLink.Offer?)
 	stopWatching()
+	rival = against
+	if against then
+		RivalUi.setGhost(against)
+	else
+		RivalUi.clearGhost()
+	end
 	stayOnLevel = false
 	flyover = nil
 	startState = nil
@@ -320,7 +347,9 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	startState = BikeSim.newState(level)
 	local tip: string? = if level.def.cues then nil else "Hold to ride" -- the tutorial shows it
 	local prof = profile
-	if isInfinite() and prof and prof.infiniteOffer == "open" then
+	if against then
+		tip = `Beat {against.name}: {RunLink.goal(id, against.score, against.ticks)}`
+	elseif isInfinite() and prof and prof.infiniteOffer == "open" then
 		tip = `Reach {InfiniteOffer.TARGET} points for {InfiniteOffer.SHARDS} shards`
 	end
 	if dailyTier then
@@ -363,14 +392,19 @@ local function openMenu()
 	MenuUi.open(playName)
 end
 
--- Leave the menu and ride `id`: the camera pulls back from the ride into the run.
-local function playFromMenu(id: string)
+-- Leave the menu and ride `id`, against a shared run if there is one: the camera pulls back
+-- from the ride into the run.
+local function leaveMenu(id: string, against: RunLink.Offer?)
 	MenuUi.close()
 	RaceUi.leave()
-	loadLevel(id)
+	loadLevel(id, false, against)
 	if not GuiService.ReducedMotionEnabled then
 		CameraController.launch()
 	end
+end
+
+local function playFromMenu(id: string)
+	leaveMenu(id, nil)
 end
 
 -- Fly past `id` behind the map select, from just before the part that its tile shows.
@@ -652,13 +686,21 @@ local function onRunResult(id: unknown, r: unknown)
 			local how = res.reason or "Run over"
 			local paid = if typeof(res.offerShards) == "number" then res.offerShards else 0
 			local goal = InfiniteOffer.line(if profile then profile.infiniteOffer else "none", res.score, paid)
-			local press = if res.tryLevel then `{tap} to go on` else `{tap} to ride again`
+			local against = rival
+			if against then
+				breakdown.previousBest = against.score -- the mark on the dial is theirs
+			end
+			local press = if res.tryLevel and not against then `{tap} to go on` else `{tap} to ride again`
 			InfiniteEndUi.play(
 				{ breakdown = breakdown, xp = xpGained, shards = shardsGained },
 				how,
 				if goal then `{goal}  ·  {press}` else press,
-				res.standing
+				res.standing,
+				if against then against.name else nil
 			)
+			if not Recording.isOn() then
+				ShareUi.show(levelId)
+			end
 		end
 		pressesAtEnd = InputController.pressCount()
 		return
@@ -666,7 +708,13 @@ local function onRunResult(id: unknown, r: unknown)
 	-- The end sequence has a button for the next level; anywhere else a line says it.
 	local nextId = LevelRegistry.nextId(levelId)
 	local nextLevel = if nextId then LevelRegistry.get(nextId) else nil
-	local nextName = if nextLevel then LevelNudge.shortName(nextLevel.def.name) else nil
+	local against = rival
+	local verdict, won = nil, true
+	if against and res.kind == "finish" and res.ticks then
+		verdict, won = RunLink.verdict(against, res.score, res.ticks)
+		stayOnLevel = not won -- a press tries again until you've beaten them
+	end
+	local nextName = if nextLevel and won then LevelNudge.shortName(nextLevel.def.name) else nil
 	local retryHint = if otherDaily()
 		then `{tap} for today's other daily level`
 		elseif nextName then (if fullShow then nil else `{tap} for next level`)
@@ -677,7 +725,9 @@ local function onRunResult(id: unknown, r: unknown)
 		local stars = if typeof(res.stars) == "number" then res.stars else 1
 		local timeBonus = if typeof(res.timeBonus) == "number" then res.timeBonus else 0
 		local th = Stars.thresholds(levelId)
-		if stars < Stars.MAX then
+		if verdict then
+			table.insert(hints, verdict)
+		elseif stars < Stars.MAX then
 			-- What the next star needs, so it's clear what to chase.
 			table.insert(hints, `{if stars >= 2 then th.three else th.two} for {Stars.text(stars + 1)}`)
 		end
@@ -708,6 +758,9 @@ local function onRunResult(id: unknown, r: unknown)
 			if showWin then
 				playWin(win, true)
 			end
+			if MapVote.isMap(levelId) and not Recording.isOn() then
+				ShareUi.show(levelId)
+			end
 		else
 			local points = if timeBonus > 0 then `{res.score} pts + {timeBonus} time` else `{res.score} pts`
 			Hud.showMessage(hud, title, `{points}  ·  {hint}`, mood)
@@ -733,6 +786,9 @@ local function onInfinitePage(id: unknown, pageCount: unknown, score: unknown)
 	Infinite.extend(level, gen, score)
 	local view = levelView
 	if view then
+		if rival then
+			view.banked = bankedShards()
+		end
 		LevelView.refresh(view, level)
 	end
 end
@@ -841,7 +897,7 @@ local function onProfile(data: unknown)
 	MenuUi.setPlayName(playName)
 	local lv = levelView
 	if lv and not watching then
-		lv.banked = view.collected[levelId] or {}
+		lv.banked = bankedShards()
 	end
 	showVehicle()
 end
@@ -1076,6 +1132,9 @@ end
 
 local function nudge(res: Types.RunResult): boolean
 	local id = res.tryLevel
+	if rival then
+		return false
+	end
 	if typeof(id) ~= "string" or not LevelRegistry.get(id) or not isInfinite() or Recording.isOn() then
 		return false
 	end
@@ -1121,7 +1180,10 @@ local function maybeRetry()
 			-- The first press shows the full score; the next one rides again.
 			pressesAtEnd = InputController.pressCount()
 		elseif pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel then
-			if not offerInfinite() then
+			local prof = profile
+			if RivalUi.isWaiting() and levelId == LevelRegistry.DEFAULT_ID and prof and prof.tutorialDone then
+				openMenu() -- the card with a friend's run is there
+			elseif not offerInfinite() then
 				goOn()
 			end
 		elseif autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
@@ -1196,7 +1258,9 @@ local function onRender(dt: number)
 		if g then
 			gx, gy, ga = Ghost.poseAt(g, s.tick + alpha)
 		end
-		if gx and not WinFx.isPlaying() and not Recording.isOn() then
+		RivalUi.render(s.tick + alpha, not WinFx.isPlaying() and not watched, dt)
+		-- One kind of ghost at a time: yours stays home when you race someone else's.
+		if gx and not rival and not RaceView.hasGhosts() and not WinFx.isPlaying() and not Recording.isOn() then
 			BikeView.setVisible(ghostBike, true)
 			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
 		else
@@ -1212,6 +1276,8 @@ local function onRender(dt: number)
 			LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), simTime)
 		end
 	end
+	local ready = profile ~= nil and (profile :: ProfileView).tutorialDone
+	RivalUi.show(ready and MenuUi.isOpen() and not RaceUi.isCalling() and not Hud.isAnyPanelOpen(hud))
 	local levelIndex = table.find(LevelRegistry.ORDER, levelId)
 	local levelNumber = MusicMix.levelNumber(levelId, if levelIndex then levelIndex - 1 else nil) -- ORDER[1] is the tutorial
 	local musicMode: MusicConfig.Mode = if RaceUi.isRacing()
@@ -1351,6 +1417,7 @@ function RunController.start()
 	SpectateUi.build(hud, { watch = watchPlayer, stop = openMenu })
 	Music.start()
 	SettingsUi.build(hud)
+	ShareUi.build(hud)
 	Graphics.bind(function()
 		if levelView then
 			LevelView.repaint(levelView)
@@ -1373,6 +1440,25 @@ function RunController.start()
 	Remotes.Notice.OnClientEvent:Connect(onNotice)
 	Remotes.InfinitePage.OnClientEvent:Connect(onInfinitePage)
 	Remotes.Spectate.OnClientEvent:Connect(onSpectate)
+	RivalUi.build(hud, function(o: RunLink.Offer)
+		leaveMenu(o.levelId, o)
+	end)
+	Remotes.RunLink.OnClientEvent:Connect(function(data: unknown)
+		if typeof(data) == "string" then
+			ShareUi.answer(data)
+			return
+		end
+		local o = RivalUi.parse(data)
+		if not o then
+			return
+		end
+		RivalUi.set(o)
+		local prof = profile
+		if prof and not prof.tutorialDone then
+			Hud.showNotice(hud, `{o.name}'s run waits for you after the tutorial`)
+		end
+	end)
+	Remotes.RunLink:FireServer("ready")
 	Remotes.RacePos.OnClientEvent:Connect(function(list: unknown)
 		if typeof(list) == "table" then
 			RaceView.set(list :: { Types.RiderPos })

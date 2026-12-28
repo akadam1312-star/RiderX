@@ -515,7 +515,9 @@ function MapSelectUi.open(hud: Hud.Hud, o: Options)
 	buildRiders(o.riders)
 	placeMarks()
 	title.Text = "PICK A MAP"
-	sub.Text = if #o.riders > 2
+	sub.Text = if #o.riders == 1
+		then "You race the ghosts of other players here"
+		elseif #o.riders > 2
 		then "Most votes wins. A tie is drawn."
 		else "Different picks? One of the two is drawn."
 	leave.Visible = true
@@ -567,7 +569,7 @@ end
 
 local function reason(levelId: string, why: MapVote.Why): string
 	if why == "agreed" then
-		return if #riders == 2 then "You both picked it" else "Everyone picked it"
+		return if #riders == 1 then "Your pick" elseif #riders == 2 then "You both picked it" else "Everyone picked it"
 	elseif why == "voted" then
 		return "It got the most votes"
 	elseif why == "only" then

@@ -63,6 +63,7 @@ local clock = 0
 local nextBeat = 1
 local notesPlayed = 0
 local gold = false
+local against: string? = nil -- the rider whose shared run this was
 
 local function frame(parent: Instance, name: string, color: Color3, z: number): Frame
 	local f = Instance.new("Frame")
@@ -289,7 +290,7 @@ local function turnGold(p: Parts)
 	p.numberFace.Color = Look.face(GOLD, true)
 	p.echo.TextColor3 = GOLD
 	p.status.TextColor3 = GOLD
-	p.status.Text = "NEW HIGH SCORE"
+	p.status.Text = if against then `YOU BEAT {string.upper(against)}` else "NEW HIGH SCORE"
 	p.status.TextTransparency = 0
 end
 
@@ -387,8 +388,9 @@ function InfiniteEndUi.clear()
 end
 
 -- Show the end of an infinite run. `reason` is how it ended, `hint` what a click does,
--- `place` where it puts you on the leaderboard (nil if that isn't known).
-function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: string, place: Types.Standing?)
+-- `place` where it puts you on the leaderboard (nil if that isn't known). `rival`: whose score
+-- it was up against, if not your own best.
+function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: string, place: Types.Standing?, rival: string?)
 	local p = parts
 	if not p then
 		return
@@ -399,6 +401,7 @@ function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: str
 	local show = InfiniteShow.plan(input)
 	plan = show
 	standing = place
+	against = rival
 	p.reason.Position = UDim2.fromScale(0.5, if place then REASON_UNDER else REASON_Y)
 	clock = 0
 	nextBeat = 1
@@ -418,7 +421,7 @@ function InfiniteEndUi.play(input: InfiniteShow.Input, reason: string, hint: str
 	p.echo.TextColor3 = World.colors.outline
 	p.status.TextColor3 = Theme.text
 	p.status.TextTransparency = 1
-	p.status.Text = if show.previousBest > 0 then `{show.previousBest + 1 - show.total} MORE TO BEAT {show.previousBest}` else ""
+	p.status.Text = if show.previousBest > 0 then `{show.previousBest + 1 - show.total} MORE TO BEAT {if rival then string.upper(rival) else show.previousBest}` else ""
 	p.reason.Text = string.upper(reason)
 	p.hint.Text = hint
 	p.hint.TextTransparency = 1

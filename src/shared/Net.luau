@@ -6,7 +6,7 @@ local Net = {}
 Net.FOLDER = "Remotes"
 
 Net.Names = {
-	RequestStart = "RequestStart", -- client -> server: (levelId)
+	RequestStart = "RequestStart", -- client -> server: (levelId, again?) again = infinite on the road of the shared run you're racing
 	Inputs = "Inputs", -- client -> server: (runId, firstTick, inputString)
 	RunStarted = "RunStarted", -- server -> client: (runId, levelId, seed?) seed only for infinite
 	Snapshot = "Snapshot", -- server -> client: (runId, BikeState), 10 Hz
@@ -25,6 +25,7 @@ Net.Names = {
 	Achievement = "Achievement", -- server -> client: (achievementId) just unlocked; the client shows a popup
 	Challenge = "Challenge", -- server -> client: (kind, desc, shards) a daily or weekly challenge was just completed
 	Leaderboard = "Leaderboard", -- client -> server: (board) show me this one; server -> client: (Leaderboard.View)
+	RunLink = "RunLink", -- client -> server: ("ready") once, or ("share", levelId) make a link to my best run; server -> client: (RunLink.Offer) the run your link points at, or (text) what came of sharing
 	Spectate = "Spectate", -- client -> server: ("watch", userId) or ("stop"), only for the game's owner; server -> client: ("allowed") / ("run", run so far) / ("ticks", inputs, BikeState) / ("page", score) / ("over", reason?) / ("gone", userId)
 	InfinitePage = "InfinitePage", -- server -> client: (runId, pageCount, score) build the next infinite page
 }

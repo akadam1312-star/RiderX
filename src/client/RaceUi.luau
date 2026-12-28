@@ -200,7 +200,7 @@ local function onState(kind: unknown, data: unknown)
 		local count = tonumber(d.count) or 1
 		local startsIn = tonumber(d.startsIn)
 		setStatus(if count < 2
-			then "Waiting for another racer..."
+			then `Starting in {startsIn or 0}  ·  nobody else yet, so you race ghosts`
 			else `{count} racers  ·  starting in {startsIn or 0}`)
 		hideCall()
 		refreshJoin()
@@ -210,9 +210,9 @@ local function onState(kind: unknown, data: unknown)
 				hudRef,
 				if startsIn then `You're in! The race starts in {startsIn} s` else "You're in! Waiting for another rider"
 			)
-		elseif count >= 2 and startsIn and startsIn <= 5 then
+		elseif startsIn and startsIn <= 5 then
 			-- You may be in the middle of a run, so say it's about to be cut short.
-			if not warned then
+			if not warned and not Hud.isAnyPanelOpen(hudRef) then
 				warned = true
 				Hud.showNotice(hudRef, `The race starts in {startsIn} s`)
 			end
@@ -384,7 +384,7 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	Look.quiet(
 		panel,
 		"Pitch",
-		"The whole server is called to join, and you all vote on the map. First to the finish wins.",
+		"The whole server is called to join and votes on the map. Ghosts fill the empty places.",
 		UDim2.fromScale(0.9, 0.04),
 		UDim2.fromScale(0.05, 0.115),
 		Look.SUB
@@ -528,6 +528,12 @@ end
 -- True while in a race (from the countdown until the result).
 function RaceUi.isRacing(): boolean
 	return racing
+end
+
+-- Is the card that calls you to a race up?
+function RaceUi.isCalling(): boolean
+	local frame = callFrame
+	return frame ~= nil and frame.Visible
 end
 
 -- When this race's GO was (nil outside a race), for the race clock.

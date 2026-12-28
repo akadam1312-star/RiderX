@@ -36,6 +36,7 @@ local Remotes = {
 	Achievement = event(Net.Names.Achievement),
 	Leaderboard = event(Net.Names.Leaderboard),
 	Challenge = event(Net.Names.Challenge),
+	RunLink = event(Net.Names.RunLink),
 	Spectate = event(Net.Names.Spectate),
 }
 
