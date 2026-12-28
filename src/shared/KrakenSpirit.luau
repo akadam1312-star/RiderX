@@ -1,12 +1,12 @@
 --!strict
 -- What Kraken turns into while it phases: the beast itself, heaving up out of the deep behind
--- the car. A huge spotted mantle, two burning eyes under heavy brows, and eight arms: some
+-- the car. A long spiked head with fins like an arrowhead, light pulsing up it, two
+-- burning eyes under heavy brows, and eight arms, two of them with hooked clubs: some
 -- reach out ahead and curl round the car, some stream along behind. When the phase ends the
 -- arms lash out ahead and it sinks out of sight.
 -- Pure maths, run by shared/PhaseSpirit.
 
 local Kit = require("./SpiritKit")
-local Paint = require("./Paint")
 
 type State = Kit.State
 type Tint = Kit.Tint
@@ -26,23 +26,23 @@ local MIDDLE = -2.6 -- it sits this far behind the ride
 -- ahead), how far it turns on the way out and how tightly its tip curls, and its depth. The
 -- ones behind stream along the way it came.
 local ARMS = {
-	{ long = 19, thick = 1.7, from = -2.9, turn = -0.5, curl = -3.2, z = -0.52, beat = 0.4, far = true },
-	{ long = 15, thick = 1.7, from = 0.25, turn = 0.9, curl = 3.4, z = -0.5, beat = 2.3, far = true },
-	{ long = 16, thick = 1.6, from = 2.75, turn = 0.3, curl = 3.6, z = -0.48, beat = 4.0, far = true },
-	{ long = 15, thick = 1.6, from = -0.75, turn = -0.2, curl = 4.2, z = -0.46, beat = 5.2, far = true },
-	{ long = 21, thick = 2.0, from = -2.45, turn = -0.75, curl = 3.0, z = 0.0, beat = 1.2, far = false },
-	{ long = 17, thick = 2.0, from = -0.35, turn = 0.9, curl = 3.7, z = 0.06, beat = 3.1, far = false },
-	{ long = 14, thick = 1.8, from = -2.05, turn = -0.6, curl = -4.4, z = 0.12, beat = 0.1, far = false },
-	{ long = 14, thick = 1.8, from = -1.05, turn = 0.75, curl = 4.6, z = 0.18, beat = 4.7, far = false },
+	{ long = 23, thick = 1.7, from = -2.9, turn = -0.5, curl = -3.2, z = -0.52, beat = 0.4, far = true, club = true },
+	{ long = 15, thick = 1.7, from = 0.25, turn = 0.9, curl = 3.4, z = -0.5, beat = 2.3, far = true, club = false },
+	{ long = 16, thick = 1.6, from = 2.75, turn = 0.3, curl = 3.6, z = -0.48, beat = 4.0, far = true, club = false },
+	{ long = 15, thick = 1.6, from = -0.75, turn = -0.2, curl = 4.2, z = -0.46, beat = 5.2, far = true, club = false },
+	{ long = 24, thick = 2.1, from = -2.45, turn = -0.75, curl = 3.0, z = 0.0, beat = 1.2, far = false, club = true },
+	{ long = 17, thick = 2.2, from = -0.35, turn = 0.9, curl = 3.7, z = 0.06, beat = 3.1, far = false, club = false },
+	{ long = 14, thick = 1.8, from = -2.05, turn = -0.6, curl = -4.4, z = 0.12, beat = 0.1, far = false, club = false },
+	{ long = 14, thick = 1.8, from = -1.05, turn = 0.75, curl = 4.6, z = 0.18, beat = 4.7, far = false, club = false },
 }
 
--- The mantle's outline from below over the back and the top to its brow, x and y from its
--- middle. It leans back, like it is being dragged along.
-local MANTLE = Paint.rounded({ 0, -3.0, -3.6, -2.2, -4.7, 0.2, -5.7, 2.8, -6.8, 6.0, -7.3, 9.2, -6.7, 11.4, -3.7, 10.7, -0.3, 8.9, 2.7, 6.4, 4.5, 3.6, 4.8, 1.0, 3.9, -1.4 }, 2)
-local MANTLE_CUTS = Paint.triangles(MANTLE)
-local LIT = Paint.rounded({ 0.6, 2.4, -1.6, 5.2, -4.2, 7.6, -5.9, 10.5, -4.0, 10.1, -0.8, 8.4, 2.1, 6.1, 3.8, 3.5, 4.1, 1.0 }, 2)
-local LIT_CUTS = Paint.triangles(LIT)
-local SPOTS = { -3.4, 6.0, 1.3, -5.4, 8.1, 1.0, -1.5, 3.6, 0.95, -3.9, 3.1, 0.7, -5.9, 10.0, 0.65, -1.7, 6.9, 0.8, -3.4, 0.9, 0.65, 1.0, 5.6, 0.6 }
+-- The head, from between the arms to its tip: how wide it is either side of its middle.
+local LONG = 18.5
+local WIDE = { 2.6, 4.0, 4.55, 4.35, 3.95, 3.8, 3.65, 3.2, 2.45, 1.4, 0.05 }
+local RINGS = #WIDE - 1
+-- Rings of light on it: how far up (0..1), how far to the front (of its width), how big.
+local SPOTS = { 0.36, -0.42, 1.25, 0.47, -0.5, 1.0, 0.57, -0.45, 0.8, 0.66, -0.35, 0.62, 0.74, -0.2, 0.45, 0.4, 0.02, 0.6, 0.52, 0.05, 0.5, 0.3, -0.72, 0.6 }
+local SPIKES = 6
 
 function KrakenSpirit.colors(body: { number }, accent: { number }): { [Tint]: { number } }
 	local function mix(a: { number }, b: { number }, t: number): { number }
@@ -56,7 +56,7 @@ function KrakenSpirit.colors(body: { number }, accent: { number }): { [Tint]: { 
 		deep = mix(hide, black, 0.52),
 		hide = mix(hide, white, 0.04),
 		sheen = if dark then mix(accent, black, 0.12) else mix(mix(hide, white, 0.2), accent, 0.35),
-		belly = if dark then mix(body, accent, 0.42) else mix(mix(hide, white, 0.18), accent, 0.1),
+		belly = if dark then { accent[1] * 0.55, accent[2] * 0.28, accent[3] * 0.3 } else mix(mix(hide, white, 0.18), accent, 0.1),
 		fire = accent,
 		fireDark = mix(accent, black, 0.45),
 		hot = mix(accent, white, 0.65),
@@ -78,83 +78,140 @@ function KrakenSpirit.step(s: State)
 	local surge = 5 * slam
 	local stand = Kit.stand(s, 0, 9)
 
-	-- The mantle, heaving with its breath.
+	-- The head: a long blade of a thing that leans back, bends in the wind and heaves with
+	-- its breath. `on(u, o)` = `u` (0..1) of the way up it, `o` studs in front of its middle.
 	local breath = 0.5 + 0.5 * math.sin(time * 2.6)
-	local swell = 1 + 0.045 * breath
-	local tilt = 0.05 * math.sin(time * 1.7) - 0.3 * slam
-	local tc, ts = math.cos(tilt), math.sin(tilt)
-	local rise = 4.6 - 13 * (1 - out) - 9 * s.leave * s.leave + 0.35 * math.sin(time * 2.1)
-	local function mantle(x: number, y: number): (number, number)
-		x, y = x * swell * 1.05, y * swell * 1.05
-		return stand(MIDDLE + surge * 0.6 + x * tc - y * ts, rise + x * ts + y * tc)
-	end
-	local gx, gy = mantle(-1.5, 2.5)
-	for i = 1, 6 do
-		dot("halo", true, gx, gy, Z - 0.66 - 0.02 * i, 9 + 2.6 * i + breath, 0.036 * s.density * shown)
-	end
-	local function fill(pts: { number }, cuts: { { number } }, z: number, tint: Tint, detail: boolean)
-		for _, c in cuts do
-			local ax, ay = mantle(pts[c[1] * 2 - 1], pts[c[1] * 2])
-			local bx, by = mantle(pts[c[2] * 2 - 1], pts[c[2] * 2])
-			local cx, cy = mantle(pts[c[3] * 2 - 1], pts[c[3] * 2])
-			tri(tint, detail, ax, ay, bx, by, cx, cy, z, shown)
+	local rise = 4.9 - 15 * (1 - out) - 10 * s.leave * s.leave + 0.35 * math.sin(time * 2.1)
+	local tall = LONG * (0.8 + 0.2 * out)
+	local hx, hy, ha = table.create(RINGS + 1, 0), table.create(RINGS + 1, 0), table.create(RINGS + 1, 0)
+	hx[1], hy[1] = MIDDLE + 0.9 + surge * 0.6, rise - 2.4
+	for i = 1, RINGS + 1 do
+		local u = (i - 1) / RINGS
+		ha[i] = 1.7 + 0.5 * u + 0.05 * math.sin(time * 1.7) + 0.3 * u * math.sin(time * 2.3 - 2.4 * u) - 0.35 * slam
+		if i > 1 then
+			hx[i] = hx[i - 1] + math.cos(ha[i]) * tall / RINGS
+			hy[i] = hy[i - 1] + math.sin(ha[i]) * tall / RINGS
 		end
 	end
-	fill(MANTLE, MANTLE_CUTS, Z - 0.34, "deep", false)
-	fill(LIT, LIT_CUTS, Z - 0.3, "hide", false)
-	-- Two broad fins at its crown, rippling.
-	for i = 0, 1 do
-		local flap = 0.7 * math.sin(time * 4.5 - i * 1.6)
-		local ax, ay = mantle(if i == 0 then -6.9 else -2.2, if i == 0 then 6.6 else 9.8)
-		local bx, by = mantle(-6.4, 11.2)
-		local cx, cy = mantle(if i == 0 then -11.8 else -2.9 - flap, if i == 0 then 9.8 + flap else 15.4)
-		local tx, ty = mantle(if i == 0 then -8.4 else -6.3, if i == 0 then 11.5 else 13.1)
-		tri(if i == 0 then "deep" else "hide", false, ax, ay, bx, by, cx, cy, Z - 0.38, shown)
-		tri(if i == 0 then "deep" else "hide", false, bx, by, cx, cy, tx, ty, Z - 0.38, shown)
-		line(if i == 0 then "fireDark" else "sheen", true, ax, ay, cx, cy, Z - 0.36, 0.22, shown)
-		line(if i == 0 then "fireDark" else "sheen", true, cx, cy, tx, ty, Z - 0.36, 0.22, shown)
+	local function wide(u: number): number
+		local f = math.clamp(u, 0, 1) * RINGS
+		local i = math.min(math.floor(f), RINGS - 1)
+		return (WIDE[i + 1] + (WIDE[i + 2] - WIDE[i + 1]) * (f - i)) * (1 + 0.06 * breath * (1 - u))
 	end
-	-- The edge that catches the light, and a duller line of it on the dark side.
-	local n = #MANTLE // 2
-	for i = 5, n - 1 do
-		local ax, ay = mantle(MANTLE[i * 2 - 1], MANTLE[i * 2])
-		local bx, by = mantle(MANTLE[i * 2 + 1], MANTLE[i * 2 + 2])
-		local front = i > n / 2
-		line(if front then "sheen" else "fireDark", not front, ax, ay, bx, by, Z - 0.26, if front then 0.28 else 0.2, shown)
+	local function on(u: number, o: number): (number, number)
+		local f = u * RINGS
+		local i = math.clamp(math.floor(f), 0, RINGS - 1)
+		local t = f - i
+		local x, y = hx[i + 1] + (hx[i + 2] - hx[i + 1]) * t, hy[i + 1] + (hy[i + 2] - hy[i + 1]) * t
+		local a = ha[i + 1] + (ha[i + 2] - ha[i + 1]) * math.clamp(t, 0, 1)
+		return stand(x + math.sin(a) * o, y - math.cos(a) * o)
+	end
+	local function face(tint: Tint, detail: boolean, z: number, u1: number, o1: number, u2: number, o2: number, u3: number, o3: number)
+		local ax, ay = on(u1, o1)
+		local bx, by = on(u2, o2)
+		local cx, cy = on(u3, o3)
+		tri(tint, detail, ax, ay, bx, by, cx, cy, z, shown)
+	end
+	local function seam(tint: Tint, detail: boolean, z: number, u1: number, o1: number, u2: number, o2: number, width: number, alpha: number?)
+		local ax, ay = on(u1, o1)
+		local bx, by = on(u2, o2)
+		line(tint, detail, ax, ay, bx, by, z, width, (alpha or 1) * shown)
+	end
+
+	local gx, gy = on(0.3, 0)
+	for i = 1, 6 do
+		dot("halo", true, gx, gy, Z - 0.66 - 0.02 * i, 10 + 2.8 * i + breath, 0.036 * s.density * shown)
+	end
+
+	-- Fins at the tip, swept like an arrowhead, beating slowly. The far one first.
+	for side = -1, 1, 2 do
+		local tint: Tint = if side == 1 then "hide" else "deep"
+		local edge: Tint = if side == 1 then "sheen" else "fireDark"
+		local flap = 0.7 * math.sin(time * 4.2 + side)
+		local tip, notch = side * (7.0 + flap), side * (4.7 + 0.5 * flap)
+		face(tint, false, Z - 0.4, 1.0, 0, 0.7, tip, 0.8, side * wide(0.8) * 0.8)
+		face(tint, false, Z - 0.4, 0.7, tip, 0.8, side * wide(0.8) * 0.8, 0.66, notch)
+		face(tint, false, Z - 0.4, 0.66, notch, 0.8, side * wide(0.8) * 0.8, 0.56, side * wide(0.56) * 0.9)
+		seam(edge, false, Z - 0.37, 1.0, 0, 0.7, tip, 0.26)
+		seam(edge, true, Z - 0.37, 0.7, tip, 0.66, notch, 0.18)
+		seam(edge, true, Z - 0.37, 0.66, notch, 0.56, side * wide(0.56) * 0.9, 0.18)
+		for k = 1, 2 do -- the rays that hold it
+			seam(edge, true, Z - 0.38, 0.86 - 0.06 * k, side * wide(0.82), 0.78 - 0.05 * k, tip * (0.86 - 0.12 * k), 0.12, 0.7)
+		end
+	end
+	-- Spikes down the back of it.
+	for i = 1, SPIKES do
+		local u = 0.19 + 0.066 * i
+		local long = 2.3 - 0.2 * i + 0.15 * math.sin(time * 5 - i)
+		face("hide", false, Z - 0.36, u - 0.03, -wide(u - 0.03) * 0.94, u + 0.03, -wide(u + 0.03) * 0.94, u + 0.075, -wide(u) - long)
+		seam("fire", true, Z - 0.35, u + 0.03, -wide(u + 0.03) * 0.96, u + 0.075, -wide(u) - long, 0.12, 0.9)
+	end
+	-- Its body: dark, with a broad lit front and a rim that catches the light.
+	for i = 1, RINGS do
+		local u0, u1 = (i - 1) / RINGS, i / RINGS
+		local w0, w1 = wide(u0), wide(u1)
+		face("deep", false, Z - 0.34, u0, -w0, u0, w0, u1, -w1)
+		if i < RINGS then
+			face("deep", false, Z - 0.34, u0, w0, u1, w1, u1, -w1)
+		end
+		-- The lit part narrows towards the tip and is never a straight line.
+		local l0, l1 = w0 * (0.1 - 0.15 * math.sin(3 * u0 + 0.4)), w1 * (0.1 - 0.15 * math.sin(3 * u1 + 0.4))
+		face("hide", false, Z - 0.3, u0, l0, u0, w0 * 0.96, u1, l1)
+		if i < RINGS then
+			face("hide", false, Z - 0.3, u0, w0 * 0.96, u1, w1 * 0.96, u1, l1)
+		end
+		seam("sheen", false, Z - 0.26, u0, w0 * 0.95, u1, w1 * 0.95, 0.3 - 0.14 * u0)
+		seam("fireDark", true, Z - 0.26, u0, -w0 * 0.97, u1, -w1 * 0.97, 0.2)
+		-- A soft highlight beside the rim, and two veins of light that pulse to the tip.
+		if i > 1 and i < RINGS then
+			face("belly", true, Z - 0.28, u0, w0 * 0.58, u0, w0 * 0.8, u1, w1 * 0.58)
+			face("belly", true, Z - 0.28, u0, w0 * 0.8, u1, w1 * 0.8, u1, w1 * 0.58)
+		end
+		if i > 2 then
+			local pulse = math.max(0, math.sin(time * 5 - 9 * u0)) ^ 2
+			seam("fire", false, Z - 0.23, u0, l0, u1, l1, (0.16 + 0.12 * pulse) * (1.15 - 0.6 * u0), 0.5 + 0.5 * pulse)
+			seam(if pulse > 0.5 then "hot" else "fire", true, Z - 0.23, u0, w0 * 0.42, u1, w1 * 0.42, 0.1 + 0.05 * pulse, 0.3 + 0.6 * pulse)
+		end
 	end
 	-- Rings of light on its skin, going on and off in waves.
 	for i = 1, #SPOTS // 3 do
-		local x, y = mantle(SPOTS[i * 3 - 2], SPOTS[i * 3 - 1])
+		local u = SPOTS[i * 3 - 2]
+		local x, y = on(u, SPOTS[i * 3 - 1] * wide(u))
 		local r = SPOTS[i * 3]
-		local lit = 0.55 + 0.45 * math.sin(time * 4 - SPOTS[i * 3 - 1] * 0.6)
+		local lit = 0.55 + 0.45 * math.sin(time * 4 - 10 * u)
 		dot("fire", false, x, y, Z - 0.24, 1.25 * r, (0.35 + 0.65 * lit) * shown)
 		dot("deep", true, x, y, Z - 0.22, 0.72 * r, shown)
 	end
-	-- Two eyes, the far one half hidden behind its brow.
+	-- Two narrow eyes, the far one half hidden behind its brow.
 	for e = 1, 0, -1 do
-		local ox, oy = 0.7 + 2.75 * e, 0.75 + 0.1 * e
-		local k = if e == 1 then 0.72 else 1
+		local k = if e == 1 then 0.74 else 1
+		local ou, oo = 0.175 + 0.008 * e, 0.55 + 2.75 * e
 		local function eye(x: number, y: number): (number, number)
-			return mantle(ox + x * k, oy + y * k)
+			return on(ou + (y - 0.12 * x) * k / LONG, oo + x * k)
+		end
+		local function lid(tint: Tint, detail: boolean, z: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number)
+			local ax, ay = eye(x1, y1)
+			local bx, by = eye(x2, y2)
+			local cx, cy = eye(x3, y3)
+			tri(tint, detail, ax, ay, bx, by, cx, cy, z, shown)
 		end
 		local cx, cy = eye(0, 0)
 		local blaze = 0.9 + 0.1 * math.sin(time * 12)
-		dot("fire", true, cx, cy, Z - 0.2, 4.2 * k * blaze, 0.16 * shown)
-		dot("deep", false, cx, cy, Z - 0.18, 2.7 * k, shown)
-		dot("fire", false, cx, cy, Z - 0.16, 2.05 * k, shown)
-		dot("hot", true, cx + 0.1, cy, Z - 0.14, 1.25 * k, 0.85 * shown)
-		-- A slit that looks at the car.
-		local ax, ay = eye(-0.75, -0.3)
-		local bx, by = eye(0.75, -0.12)
-		line("deep", false, ax, ay, bx, by, Z - 0.12, 0.42 * k, shown)
-		-- The lid comes down over it like a frown.
-		local lx, ly = eye(-1.65, 1.25)
-		local mx, my = eye(0.3, 0.72)
-		local nx, ny = eye(1.7, -0.15)
-		line("hide", false, lx, ly, mx, my, Z - 0.1, 0.95 * k, shown)
-		line("hide", false, mx, my, nx, ny, Z - 0.1, 0.8 * k, shown)
-		line("sheen", true, lx, ly, mx, my, Z - 0.07, 0.22 * k, shown)
-		line("sheen", true, mx, my, nx, ny, Z - 0.07, 0.2 * k, shown)
+		dot("fire", true, cx, cy, Z - 0.2, 4.6 * k * blaze, 0.15 * shown)
+		dot("deep", false, cx, cy, Z - 0.18, 2.9 * k, shown)
+		dot("fire", false, cx, cy, Z - 0.16, 2.2 * k, shown)
+		dot("hot", true, cx, cy, Z - 0.14, 1.4 * k, 0.9 * shown)
+		-- A slit of a pupil that looks ahead.
+		local ax, ay = eye(0.3, -0.95)
+		local bx, by = eye(0.3, 0.75)
+		line("deep", false, ax, ay, bx, by, Z - 0.12, 0.34 * k, shown)
+		-- Heavy lids, slanting down to the front: it is furious.
+		lid("hide", false, Z - 0.1, -2.0, 2.0, 2.1, 0.1, 0.9, 1.75)
+		lid("hide", false, Z - 0.1, -2.0, 2.0, 2.1, 0.1, -1.9, 1.05)
+		lid("deep", true, Z - 0.1, -1.6, -0.7, 1.7, -0.95, 0.1, -1.7)
+		local lx, ly = eye(-1.95, 1.08)
+		local nx, ny = eye(2.15, 0.06)
+		line("sheen", true, lx, ly, nx, ny, Z - 0.07, 0.24 * k, shown)
 		if e == 0 then
 			s.eyeX, s.eyeY, s.eyeAlpha = cx, cy, shown
 		end
@@ -167,11 +224,11 @@ function KrakenSpirit.step(s: State)
 		local long = a.long * (0.25 + 0.75 * up)
 		local x, y = MIDDLE + surge * 0.6 + 1.9 * math.cos(a.from), rise - 1.7 + 0.7 * math.sin(a.from)
 		local angle = a.from + 0.1 * math.sin(time * 2.2 + a.beat)
-		local step = long / JOINTS
 		local z = Z + a.z
 		local xs: { number }, ys: { number }, as: { number } = { x }, { y }, { angle }
 		for j = 1, JOINTS do
 			local u = j / JOINTS
+			local step = long / JOINTS * (1.4 - 0.8 * u) -- shorter ones where it curls
 			-- It curls tighter and tighter to the tip, and a wave runs up it.
 			local bend = a.turn * (1 - u) * 2 + a.curl * 3.2 * u * u * u * (1 - 0.8 * slam) + 1.8 * math.sin(time * 3.4 + a.beat - u * 4.5) * (0.3 + 0.7 * u)
 			angle += bend / JOINTS
@@ -180,7 +237,11 @@ function KrakenSpirit.step(s: State)
 			xs[j + 1], ys[j + 1], as[j + 1] = x, y, angle
 		end
 		local function thick(u: number): number
-			return a.thick * (1 - 0.9 * u ^ 0.85) + 0.05
+			local w = a.thick * (1 - 0.9 * u ^ 0.85) + 0.05
+			if a.club then -- a whip with a leaf of a club at its end
+				w = 0.62 * w + 1.15 * math.max(0, math.sin(math.pi * math.clamp((u - 0.7) / 0.28, 0, 1)))
+			end
+			return w
 		end
 		-- The side the suckers are on is the inside of the curl.
 		local inner = if a.curl > 0 then 1 else -1
@@ -199,6 +260,14 @@ function KrakenSpirit.step(s: State)
 			bx, by = stand(xs[j + 1] - nx * 0.42, ys[j + 1] - ny * 0.42)
 			line(if a.far then "fireDark" else "sheen", a.far, ax, ay, bx, by, z + 0.03, 0.2 * (1.1 - 0.7 * u), shown)
 			px, py = qx, qy
+		end
+		-- And it ends in a point.
+		do
+			local w, ang = math.max(thick(1 - 0.5 / JOINTS) * 0.5, 0.06), as[JOINTS + 1]
+			local ax, ay = stand(x - math.sin(ang) * w, y + math.cos(ang) * w)
+			local bx, by = stand(x + math.sin(ang) * w, y - math.cos(ang) * w)
+			local cx, cy = stand(x + math.cos(ang) * (0.5 + 2.2 * w), y + math.sin(ang) * (0.5 + 2.2 * w))
+			tri(if a.far then "deep" else "hide", false, ax, ay, bx, by, cx, cy, z, shown)
 		end
 		for j = 1, SUCKERS do
 			local f = 2.2 + (JOINTS - 2.5) * (j - 1) / (SUCKERS - 1)

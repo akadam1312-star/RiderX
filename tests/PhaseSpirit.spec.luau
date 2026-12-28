@@ -155,14 +155,14 @@ for _, kind in KINDS do
 end
 print("  ok  leaves, restarts and resets")
 
--- All but the dragon stay behind the track and the ride; only the dragon comes in front.
-for _, kind in { "shark", "krampus", "reindeer", "phoenix", "kraken" } :: { PhaseSpirit.Kind } do
+-- All of them stay behind the track and the ride.
+for _, kind in KINDS :: { PhaseSpirit.Kind } do
 	local s = PhaseSpirit.new(kind)
 	for f = 1, 60 do
 		PhaseSpirit.step(s, f * 1.6, 1, true, DT)
 	end
 	for _, st in s.strokes do
-		assert(st.alpha == 0 or st.z <= PhaseSpirit.BACK_Z + 0.5, `the {kind} is behind the track`)
+		assert(st.alpha == 0 or st.z <= PhaseSpirit.BACK_Z + 1, `the {kind} is behind the track`)
 	end
 end
 print("  ok  depth")

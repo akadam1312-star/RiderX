@@ -17,6 +17,7 @@ local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Look = require("./Look")
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local SkinCards = require("./SkinCards")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -117,9 +118,19 @@ local function fillPreviews()
 				return
 			end
 		end
+		-- Swap in the real models as they are made (see ShopUi).
+		local ids: { string } = {}
+		for _, c in rideCards do
+			if c.view and BikeView.refreshStatic(c.view) then
+				return
+			elseif c.slot.Visible then
+				table.insert(ids, c.vehicle.id)
+			end
+		end
+		RideModels.show(ids)
 	elseif currentTab == "win" then
 		for _, c in winCards do
-			if c.slot.Visible and WinPreviewView.fill(c.rig, c.t) then
+			if c.slot.Visible and (WinPreviewView.fill(c.rig, c.t) or WinPreviewView.refresh(c.rig, c.t)) then
 				if not c.playing then
 					still(c)
 				end

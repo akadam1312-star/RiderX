@@ -14,6 +14,7 @@ export type Tint =
 	"line" | "bone" | "fine" | "fill" | "accent" | "halo" | "mist" | "mote" | "ember"
 	| "cloth" | "clothDark" | "clothLight" | "fur" | "furDark" | "skin" | "skinDark"
 	| "deep" | "hide" | "sheen" | "belly" | "fire" | "fireDark" | "hot" | "claw"
+	| "shade" | "rim" -- what keeps the ride itself easy to see (shared/Spotlight)
 	| "hair" | "hairDark" | "hairLight" | "horn" | "hornDark" | "iron" | "wood" | "coal"
 
 export type Stroke = {

@@ -25,6 +25,7 @@ local Look = require("./Look")
 local Motion = require("./Motion")
 local Music = require("./Music")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local SafeTop = require(ReplicatedStorage.Shared.SafeTop)
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
@@ -1504,6 +1505,7 @@ end
 -- `playName` is what PLAY will ride.
 function MenuUi.open(playName: string)
 	setOpen(true)
+	RideModels.setIdle(true)
 	impact = nil
 	Hud.closePanels(hudRef)
 	setRideHud(false)
@@ -1552,6 +1554,7 @@ function MenuUi.close()
 		return
 	end
 	setOpen(false)
+	RideModels.setIdle(false)
 	Hud.closePanels(hudRef)
 	moveCounters(false)
 	if back then

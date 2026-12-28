@@ -22,6 +22,7 @@ local Outline = require(ReplicatedStorage.Shared.Outline)
 local PhaseSpirit = require(ReplicatedStorage.Shared.PhaseSpirit)
 local RideModels = require("./RideModels")
 local SpiritAura = require(ReplicatedStorage.Shared.SpiritAura)
+local Spotlight = require(ReplicatedStorage.Shared.Spotlight)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Wake = require("./Wake")
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
@@ -31,7 +32,7 @@ local World = require("./World")
 type HeadPart = { neck: Vector2, room: Vehicles.Room? }
 
 -- One straight stroke of the ride's outline, in body space.
-type Edge = { cf: CFrame, len: number }
+type Edge = { cf: CFrame, len: number, turn: number }
 
 type Shell = {
 	parts: { BasePart },
@@ -117,6 +118,9 @@ export type BikeView = {
 	own: Color3?, -- legendaries and mythics: the two colours of their fire, for their effects
 	ownTip: Color3?,
 	ownSecond: Color3?, -- mythics: their other fire
+	spotlight: Spotlight.State?, -- mythics: what makes them easy to see in front of their spirit
+	spotlightParts: { BasePart },
+	spotlightShown: boolean,
 	specks: { BasePart }, -- what comes off its light trail
 	specksShown: boolean,
 	trailLeft: number, -- seconds more it leaves a light trail after a perfect landing
@@ -150,7 +154,7 @@ local TRAIL_PER_FLIP = 0.2 -- ...and more for each flip
 local TRAIL_FLIPS = 4
 -- A mythic's body fades into the dark while its eyes, gills or horns stay lit, with a soft
 -- band of light running back along it: smooth, where other rides flicker.
-local VEIL = 0.72 -- how see-through the body gets
+local VEIL = 0.12 -- how see-through the body gets: it has to stand out from its spirit
 local VEIL_IN = 7 -- per second
 local VEIL_OUT = 14 -- back to solid quickly: you can crash again
 local VEIL_BAND = 1.5 -- studs, half the width of the band of light
@@ -536,6 +540,15 @@ function BikeView.refresh(view: BikeView): boolean
 	return true
 end
 
+-- The same for a ride standing still in a window, which nothing else would redraw.
+function BikeView.refreshStatic(view: BikeView): boolean
+	if not view.waiting or not RideModels.get(view.vehicleId) then
+		return false
+	end
+	BikeView.placeStatic(view, CFrame.new())
+	return true
+end
+
 -- Builds the ride `vehicleId` (see shared/Vehicles). `parent` defaults to the workspace;
 -- the shop passes a ViewportFrame's WorldModel for previews.
 -- It starts smooth if that model has been made, or turns smooth when it is.
@@ -573,6 +586,9 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		own = nil,
 		ownTip = nil,
 		ownSecond = nil,
+		spotlight = nil,
+		spotlightParts = {},
+		spotlightShown = false,
 		specks = {},
 		specksShown = false,
 		trailLeft = 0,
@@ -632,6 +648,8 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		for tint, c in look.colors do
 			view.spiritColors[tint] = Color3.new(c[1], c[2], c[3])
 		end
+		view.spiritColors.shade = BLACK
+		view.spiritColors.rim = colors.accent:Lerp(WHITE, 0.7)
 		view.spirit = PhaseSpirit.new(spec.spirit, look.solid, look.density)
 		view.aura = SpiritAura.new(PhaseSpirit.painted(spec.spirit))
 	end
@@ -783,7 +801,56 @@ local function hideStrokes(parts: { BasePart })
 end
 
 -- The mythic version of setPhasing, plus the spirit itself.
-local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number, y: number, phasing: boolean, dt: number)
+-- The ride's silhouette as strokes, worked out once per ride and shared.
+local edgeCache: { [string]: { Edge } } = {}
+local function outlineEdges(view: BikeView): { Edge }
+	local have = view.outlineEdges
+	if have then
+		return have
+	end
+	local edges = edgeCache[view.vehicleId]
+	if not edges then
+		local spec = Vehicles.get(view.vehicleId) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
+		local list: { Edge } = {}
+		for _, sg in Outline.of(spec, R) do
+			local dx, dy = sg.bx - sg.ax, sg.by - sg.ay
+			table.insert(list, {
+				cf = CFrame.new((sg.ax + sg.bx) / 2, (sg.ay + sg.by) / 2, view.outlineZ) * CFrame.Angles(0, 0, math.atan2(dy, dx)),
+				len = math.sqrt(dx * dx + dy * dy),
+				turn = math.atan2(dy, dx),
+			})
+		end
+		edgeCache[view.vehicleId] = list
+		edges = list
+	end
+	view.outlineEdges = edges
+	return edges
+end
+
+local function updateSpotlight(view: BikeView, x: number, y: number, angle: number)
+	if view.veil == 0 and not view.spotlightShown then
+		return
+	end
+	local light = view.spotlight
+	if not light then
+		local edges: { Spotlight.Edge } = {}
+		for _, e in outlineEdges(view) do
+			table.insert(edges, { x = e.cf.X, y = e.cf.Y, angle = e.turn, len = e.len })
+		end
+		light = Spotlight.new(edges, view.outlineZ)
+		view.spotlight = light
+	end
+	local s = light :: Spotlight.State
+	Spotlight.step(s, x, y, angle, view.veil)
+	if s.shown then
+		drawStrokes(view, s.strokes, view.spotlightParts)
+	elseif view.spotlightShown then
+		hideStrokes(view.spotlightParts)
+	end
+	view.spotlightShown = s.shown
+end
+
+local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number, y: number, angle: number, phasing: boolean, dt: number)
 	PhaseSpirit.step(spirit, x, y, phasing, dt)
 	if spirit.shown then
 		drawStrokes(view, spirit.strokes, view.spiritParts)
@@ -807,6 +874,7 @@ local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number
 	if not phasing and view.veil < 0.02 then
 		view.veil = 0
 	end
+	updateSpotlight(view, x, y, angle)
 	if view.veil == 0 and before == 0 then
 		return
 	end
@@ -835,6 +903,8 @@ local function hideSpirit(view: BikeView)
 	view.auraShown = false
 	hideStrokes(view.spiritParts)
 	hideStrokes(view.auraParts)
+	view.spotlightShown = false
+	hideStrokes(view.spotlightParts)
 end
 
 local function updateLegend(view: BikeView, legend: LegendPhase.State, x: number, y: number, angle: number, phasing: boolean, dt: number)
@@ -891,31 +961,6 @@ local function setPhasing(view: BikeView, phasing: boolean)
 	for i, p in view.parts do
 		p.Transparency = math.max(shimmer, view.baseTransparency[i])
 	end
-end
-
--- The ride's silhouette as strokes, worked out once per ride and shared.
-local edgeCache: { [string]: { Edge } } = {}
-local function outlineEdges(view: BikeView): { Edge }
-	local have = view.outlineEdges
-	if have then
-		return have
-	end
-	local edges = edgeCache[view.vehicleId]
-	if not edges then
-		local spec = Vehicles.get(view.vehicleId) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
-		local list: { Edge } = {}
-		for _, sg in Outline.of(spec, R) do
-			local dx, dy = sg.bx - sg.ax, sg.by - sg.ay
-			table.insert(list, {
-				cf = CFrame.new((sg.ax + sg.bx) / 2, (sg.ay + sg.by) / 2, view.outlineZ) * CFrame.Angles(0, 0, math.atan2(dy, dx)),
-				len = math.sqrt(dx * dx + dy * dy),
-			})
-		end
-		edgeCache[view.vehicleId] = list
-		edges = list
-	end
-	view.outlineEdges = edges
-	return edges
 end
 
 local function addShell(
@@ -1287,7 +1332,7 @@ function BikeView.update(
 	local jumped = math.abs(dx) > 50
 	local spirit = view.spirit
 	if spirit then
-		updateSpirit(view, spirit, x, y, phasing, dt)
+		updateSpirit(view, spirit, x, y, angle, phasing, dt)
 		updateWake(view, pivot, angle, false, jumped, dt)
 	else
 		setPhasing(view, phasing)

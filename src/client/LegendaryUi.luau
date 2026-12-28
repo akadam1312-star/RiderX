@@ -16,6 +16,7 @@ local Look = require("./Look")
 local Market = require(ReplicatedStorage.Shared.Market)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local Season = require(ReplicatedStorage.Shared.Season)
 local ShardsUi = require("./ShardsUi")
 local Theme = require("./Theme")
@@ -442,6 +443,18 @@ local function fillPreviews()
 			end
 		end
 	end
+	-- Swap in the real models as they are made (see ShopUi).
+	local ids: { string } = {}
+	for _, big in { true, false } do
+		for _, c in cards do
+			if c.view and BikeView.refreshStatic(c.view) then
+				return
+			elseif c.big == big and c.slot.Visible then
+				table.insert(ids, c.vehicle.id)
+			end
+		end
+	end
+	RideModels.show(ids)
 end
 
 -- Every frame while the tab is showing.

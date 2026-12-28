@@ -26,6 +26,7 @@ local Look = require("./Look")
 local Market = require(ReplicatedStorage.Shared.Market)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local Season = require(ReplicatedStorage.Shared.Season)
 local ShardsUi = require("./ShardsUi")
 local Skin = require("./Skin")
@@ -154,9 +155,19 @@ local function fillPreviews()
 				return
 			end
 		end
+		-- Swap in the real models as they are made; most cards never move by themselves.
+		local ids: { string } = {}
+		for _, c in cards do
+			if c.view and BikeView.refreshStatic(c.view) then
+				return
+			elseif c.preview.Visible then
+				table.insert(ids, c.vehicle.id)
+			end
+		end
+		RideModels.show(ids)
 	elseif currentTab == "win" then
 		for _, c in fxCards do
-			if WinPreviewView.fill(c.rig, c.t) then
+			if WinPreviewView.fill(c.rig, c.t) or WinPreviewView.refresh(c.rig, c.t) then
 				return
 			end
 		end
