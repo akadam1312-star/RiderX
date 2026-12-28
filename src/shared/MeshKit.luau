@@ -37,6 +37,10 @@ type Look = {
 	soft: boolean?, -- tints run into each other instead of meeting in a clean edge
 	even: boolean?, -- lit the same all the way round: for things that spin
 	inside: boolean?, -- seen from within (a car's cabin)
+	-- Runs the paint from one colour into another, by where it is on the ride.
+	wash: ((x: number, y: number, z: number, c: Rgb) -> Rgb)?,
+	shadow: ((x: number, y: number, z: number) -> number)?, -- 0..1, what is left of the light there
+	bounce: Rgb?, -- light thrown up from below the ride, onto whatever faces down
 }
 export type LookOf = Look
 
@@ -44,6 +48,8 @@ local MeshKit = {}
 
 local TAU = 2 * math.pi
 local STEP = 0.17 -- longest edge along a bent loft, studs
+local ROW = 0.1 -- and up its sides, where the creases are
+local UNDER = 7 -- rows of a car's side under its windows
 local CLOSE = 0.028 -- slices nearer than this are one
 
 function MeshKit.new(): Mesh
@@ -127,11 +133,14 @@ local function shade(c: Rgb, finish: Finish, nx: number, ny: number, nz: number,
 	local rim = (1 - nz) ^ 3
 	local k, shine = 0, 0
 	if finish == "paint" then
-		k = 0.24 + 0.86 * lit * lit + 0.18 * sky
-		-- A long strip light above and the bright line of the horizon.
-		shine = 0.42 * smooth(0.5, 0.72, up) * (1 - smooth(0.86, 0.99, up))
-			+ 0.1 * smooth(0.0, 0.1, up) * (1 - smooth(0.12, 0.4, up))
-			+ 0.12 * rim * sky
+		-- Clear coat: the lower half of a panel mirrors the dark road, the upper half the glow
+		-- over the horizon, with a crisp line between them, and a strip light runs along
+		-- whatever leans back.
+		local horizon = smooth(-0.1, 0.09, up)
+		k = 0.3 + 0.62 * lit * lit + 0.13 * sky + 0.27 * horizon
+		shine = 0.5 * smooth(0.5, 0.64, up) * (1 - smooth(0.8, 0.97, up))
+			+ 0.13 * horizon * (1 - smooth(0.09, 0.42, up))
+			+ 0.11 * rim * sky
 	elseif finish == "metal" then
 		k = 0.34 + 0.55 * lit + 0.32 * smooth(-0.15, 0.2, up)
 		shine = 0.5 * smooth(0.45, 0.7, up) * (1 - smooth(0.85, 1, up)) + 0.1 * rim
@@ -150,6 +159,8 @@ local function shade(c: Rgb, finish: Finish, nx: number, ny: number, nz: number,
 	return math.min(TOP, c[1] * k + shine), math.min(TOP, c[2] * k + shine), math.min(TOP, c[3] * k + shine)
 end
 MeshKit.shade = shade
+
+local NONE: Rgb = { 0, 0, 0 }
 
 -- Turns rings of points into a closed skin, one ring joined to the next. `skip` leaves out
 -- faces (ring i to i + 1, point k to k + 1).
@@ -267,10 +278,43 @@ local function skin(mesh: Mesh, rings: { Ring }, look: Look, open: boolean?, ski
 		end
 		nrm[i], nrm[i + 1], nrm[i + 2] = x / m, y / m, z / m
 	end
+	if bend then
+		-- Bodywork: slopes along and across the skin instead of its triangles, whose uneven
+		-- sizes would show as ripples in the reflections.
+		for i = 2, #rings - 1 do
+			for k = 1, count do
+				local here = (i - 1) * count
+				local a, b = (here - count + k) * 3 - 2, (here + count + k) * 3 - 2
+				local c, d = (here + (k - 2) % count + 1) * 3 - 2, (here + k % count + 1) * 3 - 2
+				local ux, uy, uz = pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]
+				local vx, vy, vz = pos[d] - pos[c], pos[d + 1] - pos[c + 1], pos[d + 2] - pos[c + 2]
+				local x, y, z = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+				local m = math.sqrt(x * x + y * y + z * z)
+				local v = (here + k) * 3 - 2
+				local with = (x * nrm[v] + y * nrm[v + 1] + z * nrm[v + 2]) / math.max(1e-9, m)
+				if m > 1e-6 and math.abs(with) > 0.75 then
+					m *= math.sign(with)
+					nrm[v], nrm[v + 1], nrm[v + 2] = x / m, y / m, z / m
+				end
+			end
+		end
+	end
 	local made = 0
 	local function vertex(v: number, c: Rgb, finish: Finish): number
 		local i = v * 3 - 2
+		local wash = look.wash
+		if wash then
+			c = wash(pos[i], pos[i + 1], pos[i + 2], c)
+		end
 		local r, g, b = shade(c, finish, nrm[i], nrm[i + 1], nrm[i + 2], pos[i + 1], look.even)
+		if finish ~= "lamp" then
+			local dim = if look.shadow then look.shadow(pos[i], pos[i + 1], pos[i + 2]) else 1
+			local glow = look.bounce or NONE
+			local k = 0.34 * smooth(0.12, -0.75, nrm[i + 1])
+			r = math.min(TOP, r * dim + glow[1] * k)
+			g = math.min(TOP, g * dim + glow[2] * k)
+			b = math.min(TOP, b * dim + glow[3] * k)
+		end
 		table.insert(mesh.pos, pos[i])
 		table.insert(mesh.pos, pos[i + 1])
 		table.insert(mesh.pos, pos[i + 2])
@@ -350,15 +394,17 @@ function MeshKit.loft(mesh: Mesh, slices: { Slice }, frame: Frame, radius: numbe
 		end
 		table.insert(list, sl)
 	end
-	local tall = 0
+	local tall, wide = 0, 0
 	for _, sl in list do
 		tall = math.max(tall, sl.high - sl.low)
+		wide = math.max(wide, sl.w)
 	end
-	local rows = if look.bend then math.clamp(math.ceil(tall / STEP), 1, 14) else 1
+	local rows = if look.bend then math.clamp(math.ceil(tall / ROW), 1, 16) else 1
 	local cut = opening
+	local crown = if look.bend and wide > 0.5 then 5 else 0 -- points across the top, so a bonnet can bulge
 	local x0, x1 = math.huge, -math.huge
 	if cut then
-		rows = 10 -- four under the opening, three across it, three over it
+		rows = UNDER + 6 -- some under the opening, three across it, three over it
 		x0, x1 = cut.bottom[1], cut.bottom[#cut.bottom - 1]
 	end
 
@@ -389,12 +435,12 @@ function MeshKit.loft(mesh: Mesh, slices: { Slice }, frame: Frame, radius: numbe
 			for k = 0, rows do
 				if not cut then
 					table.insert(ys, from + (to - from) * k / rows)
-				elseif k <= 4 then
-					table.insert(ys, from + (sill - from) * k / 4)
-				elseif k <= 7 then
-					table.insert(ys, sill + (head - sill) * (k - 4) / 3)
+				elseif k <= UNDER then
+					table.insert(ys, from + (sill - from) * k / UNDER)
+				elseif k <= UNDER + 3 then
+					table.insert(ys, sill + (head - sill) * (k - UNDER) / 3)
 				else
-					table.insert(ys, head + (to - head) * (k - 7) / 3)
+					table.insert(ys, head + (to - head) * (k - UNDER - 3) / 3)
 				end
 			end
 			local pts: { { number } } = {}
@@ -415,6 +461,9 @@ function MeshKit.loft(mesh: Mesh, slices: { Slice }, frame: Frame, radius: numbe
 			end
 		end
 		side(1)
+		for k = 1, crown do
+			put(high, (w - r) * (1 - 2 * k / (crown + 1)))
+		end
 		side(-1)
 		table.insert(rings, out)
 	end
@@ -442,13 +491,14 @@ function MeshKit.loft(mesh: Mesh, slices: { Slice }, frame: Frame, radius: numbe
 			if not p or not q or p.s < x0 - 1e-4 or q.s > x1 + 1e-4 then
 				return false
 			end
-			-- Rows five to seven are the opening, counted from below on the near side and from
-			-- above on the far side.
+			-- The three rows of the opening, counted from below on the near side and from above on
+			-- the far side.
+			local first = ARC + UNDER + 1
 			if k <= half then
-				return k >= ARC + 5 and k <= ARC + 7
+				return k >= first and k <= first + 2
 			end
-			local up = 2 * half - k
-			return up >= ARC + 5 and up <= ARC + 7
+			local up = 2 * half + crown - k
+			return k > half + crown and up >= first and up <= first + 2
 		end
 	end
 	skin(mesh, rings, look, false, skip)
@@ -587,7 +637,7 @@ function MeshKit.ribbon(mesh: Mesh, line: { number }, from: number, to: number, 
 		end
 		put(-0.5, -0.06)
 		put(-0.5, high * 0.5)
-		local cuts = across or 1
+		local cuts = across or if look.bend and d > 0.35 then 6 else 1
 		for j = 0, cuts do
 			put((j / cuts - 0.5) * (1 - 2 * soft / d), high)
 		end

@@ -80,6 +80,7 @@ export type Ribbon = { c: ColorKey, on: { number }, from: number, to: number, li
 -- How a car's body narrows: at the cabin, the nose and the tail.
 export type Form = {
 	belt: number, -- height of the window line
+	sill: number, -- height of the body's lower edge between the wheels
 	cabinBack: number,
 	cabinFront: number,
 	cabinWidth: number,
@@ -109,6 +110,16 @@ export type Wheel = { x: number, r: number, w: number?, z: number? }
 -- What a ride turns into while it phases (shared/PhaseSpirit); mythics only.
 export type Spirit = "shark" | "dragon" | "krampus" | "reindeer"
 
+-- What its wheels are like, seen from the side (the smooth version only).
+export type RimStyle =
+	"split" -- five split spokes
+	| "mesh" -- ten thin ones, forking
+	| "turbine" -- a fan
+	| "star" -- five broad blades
+	| "claw" -- hooked claws; mythics
+	| "disc" -- nearly closed, with slots
+	| "steel" -- a work truck's
+
 export type Vehicle = {
 	id: string,
 	name: string,
@@ -120,6 +131,9 @@ export type Vehicle = {
 	shapes: { Shape },
 	solidWheels: boolean?, -- cars: a dark tyre behind the rim (bikes are see-through)
 	hub: ColorKey?, -- colour of the wheel spokes (default body)
+	rim: RimStyle?, -- default split
+	-- The smooth version's paint runs into this colour towards the tail and the sills.
+	fade: RGB?,
 	-- Cars: drawn this many times wider than a bike (looks only). A real car is a bit under
 	-- half as wide as it is long; much narrower and it looks stretched when it turns.
 	wide: number?,
@@ -688,8 +702,18 @@ local function car(wheelList: { Wheel }, def: CarDef): { Shape }
 			end
 		end
 	end
+	local sill = math.huge
+	for _, list in def.hull do
+		for _, sh in list do
+			local loft = sh.loft
+			if loft and not sh.z and loft.top[1] < 0 and loft.top[#loft.top - 1] > 0 then
+				sill = math.min(sill, lineAt(loft.bottom, 0))
+			end
+		end
+	end
 	local form: Form = {
 		belt = if belt == -math.huge then math.huge else belt,
+		sill = if sill == math.huge then -0.4 else sill,
 		cabinBack = cabinBack,
 		cabinFront = cabinFront,
 		cabinWidth = cabinWidth,
@@ -1048,6 +1072,7 @@ local LIST: { Vehicle } = {
 		body = { 40, 150, 40 },
 		accent = { 210, 170, 0 },
 		wheels = TRACTOR_WHEELS,
+		rim = "steel",
 		solidWheels = true,
 		wide = 2.0,
 		hub = "accent",
@@ -1095,6 +1120,8 @@ local LIST: { Vehicle } = {
 		body = { 40, 90, 200 },
 		accent = { 170, 180, 190 },
 		wheels = HATCH_WHEELS,
+		rim = "split",
+		fade = { 20, 34, 120 },
 		solidWheels = true,
 		wide = 2.2,
 		hub = "accent",
@@ -1152,6 +1179,8 @@ local LIST: { Vehicle } = {
 		body = { 150, 20, 60 },
 		accent = { 255, 210, 90 },
 		wheels = COUPE_WHEELS,
+		rim = "mesh",
+		fade = { 70, 8, 60 },
 		solidWheels = true,
 		wide = 2.2,
 		hub = "accent",
@@ -1256,6 +1285,7 @@ local LIST: { Vehicle } = {
 		body = { 46, 43, 66 },
 		accent = { 200, 200, 210 },
 		wheels = LIMO_WHEELS,
+		rim = "turbine",
 		solidWheels = true,
 		wide = 2.2,
 		hub = "accent",
@@ -1316,6 +1346,7 @@ local LIST: { Vehicle } = {
 		body = { 160, 90, 20 },
 		accent = { 170, 175, 180 },
 		wheels = PICKUP_WHEELS,
+		rim = "steel",
 		solidWheels = true,
 		wide = 2.3,
 		hub = "accent",
@@ -1376,6 +1407,8 @@ local LIST: { Vehicle } = {
 		body = { 200, 40, 160 },
 		accent = { 230, 230, 60 },
 		wheels = MONSTER_WHEELS,
+		rim = "steel",
+		fade = { 90, 20, 150 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -1440,6 +1473,8 @@ local LIST: { Vehicle } = {
 		body = { 200, 60, 30 },
 		accent = { 60, 120, 200 },
 		wheels = CARGO_WHEELS,
+		rim = "steel",
+		fade = { 120, 20, 40 },
 		solidWheels = true,
 		wide = 2.4,
 		-- A long-haul truck: ribbed container, sleeper cab with a wind deflector.
@@ -1565,6 +1600,8 @@ local LIST: { Vehicle } = {
 		body = { 220, 30, 30 },
 		accent = { 255, 200, 60 },
 		wheels = SUPER_WHEELS,
+		rim = "turbine",
+		fade = { 110, 6, 50 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -1619,6 +1656,8 @@ local LIST: { Vehicle } = {
 		body = { 230, 230, 235 },
 		accent = { 0, 190, 255 },
 		wheels = GT_WHEELS,
+		rim = "mesh",
+		fade = { 70, 130, 235 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -1670,6 +1709,8 @@ local LIST: { Vehicle } = {
 		body = { 42, 40, 58 },
 		accent = { 255, 90, 20 },
 		wheels = SHADOW_WHEELS,
+		rim = "claw",
+		fade = { 120, 34, 10 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -1723,6 +1764,8 @@ local LIST: { Vehicle } = {
 		body = { 255, 180, 0 },
 		accent = { 255, 70, 60 },
 		wheels = SUPER_WHEELS,
+		rim = "star",
+		fade = { 245, 80, 20 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -1777,6 +1820,8 @@ local LIST: { Vehicle } = {
 		body = { 20, 90, 255 },
 		accent = { 90, 255, 230 },
 		wheels = GT_WHEELS,
+		rim = "turbine",
+		fade = { 60, 20, 190 },
 		solidWheels = true,
 		wide = 2.3,
 		hub = "accent",
@@ -1834,6 +1879,8 @@ local LIST: { Vehicle } = {
 		body = { 255, 95, 15 },
 		accent = { 235, 235, 235 },
 		wheels = SHADOW_WHEELS,
+		rim = "split",
+		fade = { 190, 15, 45 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -1900,6 +1947,8 @@ local LIST: { Vehicle } = {
 		body = { 215, 165, 95 },
 		accent = { 40, 200, 170 },
 		wheels = DUNE_WHEELS,
+		rim = "steel",
+		fade = { 160, 70, 60 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -1961,6 +2010,8 @@ local LIST: { Vehicle } = {
 		body = { 125, 40, 215 },
 		accent = { 255, 205, 95 },
 		wheels = REGENT_WHEELS,
+		rim = "mesh",
+		fade = { 50, 20, 130 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -2016,6 +2067,8 @@ local LIST: { Vehicle } = {
 		body = { 165, 180, 200 },
 		accent = { 130, 110, 255 },
 		wheels = GT_WHEELS,
+		rim = "disc",
+		fade = { 80, 60, 190 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -2078,6 +2131,8 @@ local LIST: { Vehicle } = {
 		accent = { 255, 25, 60 },
 		spirit = "shark",
 		wheels = DREAD_WHEELS,
+		rim = "claw",
+		fade = { 110, 6, 30 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -2158,6 +2213,8 @@ local LIST: { Vehicle } = {
 		accent = { 255, 196, 60 },
 		spirit = "dragon",
 		wheels = WYRM_WHEELS,
+		rim = "claw",
+		fade = { 4, 50, 70 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -2316,6 +2373,8 @@ local LIST: { Vehicle } = {
 		accent = { 170, 255, 50 },
 		spirit = "reindeer",
 		wheels = ROT_WHEELS,
+		rim = "claw",
+		fade = { 40, 34, 60 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -2435,6 +2494,8 @@ local LIST: { Vehicle } = {
 		body = { 142, 78, 34 },
 		accent = { 240, 228, 222 },
 		wheels = GINGER_WHEELS,
+		rim = "star",
+		fade = { 80, 24, 40 },
 		solidWheels = true,
 		wide = 2.3,
 		hub = "accent",
@@ -2521,6 +2582,8 @@ local LIST: { Vehicle } = {
 		accent = { 255, 105, 15 },
 		spirit = "krampus",
 		wheels = KRAMPUS_WHEELS,
+		rim = "claw",
+		fade = { 90, 24, 10 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -2654,6 +2717,8 @@ local LIST: { Vehicle } = {
 		accent = { 255, 225, 120 },
 		-- A rocket dragster: giant back wheel, tiny front wheel, glowing exhaust.
 		wheels = NOVA_WHEELS,
+		rim = "star",
+		fade = { 200, 20, 60 },
 		solidWheels = true,
 		wide = 1.9,
 		hub = "accent",
@@ -2713,6 +2778,7 @@ local LIST: { Vehicle } = {
 		seeThrough = 0.45,
 		-- A ghost bike: see-through, hollow-eyed, its tail torn into trailing wisps.
 		wheels = BIKE_WHEELS,
+		rim = "turbine",
 		hub = "accent",
 		shapes = add(bike(BIKE_WHEELS, 0.46, car(BIKE_WHEELS, {
 			noArches = true,
@@ -2752,6 +2818,7 @@ local LIST: { Vehicle } = {
 		accent = { 255, 215, 120 },
 		-- An all-white sport bike with feathered golden wings and a ring over the rider.
 		wheels = BIKE_WHEELS,
+		rim = "turbine",
 		hub = "accent",
 		shapes = add(bike(BIKE_WHEELS, 0.5, car(BIKE_WHEELS, {
 			noArches = true,
@@ -2805,6 +2872,7 @@ local LIST: { Vehicle } = {
 		-- A royal chariot (no horses): big spoked wheels, a swept gold-trimmed body and a
 		-- crowned rider at the rail.
 		wheels = CHARIOT_WHEELS,
+		rim = "mesh",
 		hub = "accent",
 		shapes = add(bike(CHARIOT_WHEELS, 1.3, car(CHARIOT_WHEELS, {
 			noArches = true,
@@ -2859,6 +2927,8 @@ local LIST: { Vehicle } = {
 		accent = { 255, 40, 200 },
 		-- An angular car that looks split, its magenta copy sliding out from the cyan.
 		wheels = RIFT_WHEELS,
+		rim = "claw",
+		fade = { 90, 40, 220 },
 		solidWheels = true,
 		wide = 2.4,
 		hub = "accent",
@@ -2915,6 +2985,8 @@ local LIST: { Vehicle } = {
 		accent = { 230, 60, 60 },
 		-- A go-kart built round a giant trophy cup.
 		wheels = KART_WHEELS,
+		rim = "mesh",
+		fade = { 225, 110, 20 },
 		solidWheels = true,
 		wide = 1.8,
 		shapes = add(car(KART_WHEELS, {
@@ -3092,6 +3164,7 @@ for _, v in LIST do
 		r.id = `{v.id}-{paint.key}`
 		r.name = paint.name
 		r.body, r.accent, r.rims = paint.body, paint.accent, paint.rims
+		r.fade = paint.fade
 		r.recolorOf = v.id
 		assert(byId[r.id] == nil, `duplicate vehicle id {r.id}`)
 		byId[r.id] = r
