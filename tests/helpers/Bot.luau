@@ -42,6 +42,9 @@ Bot.late = nil :: (() -> number)?
 -- something, like a player waiting for spikes to go down.
 Bot.reads = false
 
+-- When set, called before every tick of a run: lets a live infinite course grow as it's ridden.
+Bot.onTick = nil :: ((Types.BikeState) -> ())?
+
 local function airInput(s: Types.BikeState, target: number): number
 	local coast = s.angVel / Config.Physics.spinDamping
 	return if s.airRotation + coast < target then HOLD else 0
@@ -278,6 +281,10 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 	local waitAt: number?, waitFor = nil, 0
 	local leaping = false -- jumping clear of a curve as planned: no phasing on the way
 	while s.status == "running" and s.tick < 60 * 180 do
+		local onTick = Bot.onTick
+		if onTick then
+			onTick(s)
+		end
 		if wasGrounded and not s.grounded then
 			jumpTarget = 0
 			local found = false

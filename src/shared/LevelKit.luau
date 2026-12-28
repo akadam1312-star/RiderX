@@ -159,6 +159,21 @@ function LevelKit.bigLeap(k: Kit)
 	LevelKit.landing(k, 85, 52)
 end
 
+-- A drop off a cliff: a lip `lip` high, `gap` studs of nothing and the ground `fall` lower,
+-- then a long landing slope down another `slope` over `len`. The low lip is what makes it
+-- kind: a steep ramp throws slow and fast riders to very different places, a fall doesn't.
+-- From 100 studs of fall the camera pulls back so the landing is on screen in time.
+function LevelKit.cliff(k: Kit, lip: number, gap: number, fall: number, len: number, slope: number)
+	local x0 = k.x
+	LevelKit.kicker(k, 45, lip)
+	LevelKit.gap(k, gap, -fall)
+	LevelKit.landing(k, len, slope)
+	if fall + slope >= 100 then
+		local far = math.min(170, 70 + (fall + slope) * 0.35)
+		table.insert(k.cameraZones, { x0 = x0, x1 = k.x - len * 0.4, distance = far, lower = far * 0.2 })
+	end
+end
+
 -- A row of floor spikes starting `offset` ahead of the cursor, on the ground at that x.
 -- Only use on flat ground (the row sits at the cursor's height).
 function LevelKit.spikes(k: Kit, offset: number, count: number)
@@ -375,6 +390,28 @@ function LevelKit.discRun(k: Kit, count: number, opts: DiscOpts?)
 	local last = 27 + (count - 1) * step
 	LevelKit.pit(k, last + 25, 40, -10 - math.max(0, (count - 3) * drop))
 	LevelKit.landing(k, 60, 20)
+end
+
+-- Spinning discs below the edge of a cliff, each a step lower than the last: ride straight
+-- off onto the first one, over the top and off the far side to the next. Unlike a discRun
+-- there is no wall to climb, so it works at any speed. `top` is the height of the first
+-- disc's top above the edge: keep it near 0, or fast bikes sail right over the discs.
+-- { step = 33, drop = 18, top = 0 } is a steep staircase, the most forgiving one.
+type DiscStepOpts = { step: number?, drop: number?, top: number?, r: number?, spin: number?, bob: number?, sway: number?, period: number? }
+function LevelKit.discSteps(k: Kit, count: number, opts: DiscStepOpts?)
+	local o: DiscStepOpts = opts or {}
+	local step, drop, top = o.step or 36, o.drop or 8, o.top or -1.5
+	local r, spin = o.r or 9, o.spin or -1.5
+	for i = 0, count - 1 do
+		local motion: Types.Motion? = nil
+		if o.bob or o.sway then
+			local m: Types.Motion = { dx = o.sway or 0, dy = o.bob or 0, period = o.period or 3, phase = i * 0.5 }
+			motion = m
+		end
+		LevelKit.circle(k, r + 6 + i * step, top - r - i * drop, r, spin, motion)
+	end
+	LevelKit.pit(k, 2 * r + 28 + (count - 1) * step, 60 + count * drop, -24 - count * drop)
+	LevelKit.landing(k, 70, 30)
 end
 
 -- One bit of a curve: a bend of radius `r` turning `degrees` (positive = up and back

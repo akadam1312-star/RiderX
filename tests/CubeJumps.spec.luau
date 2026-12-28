@@ -94,7 +94,8 @@ local function checkLevel(id: string)
 				error(`{id}: cubes at x={g[i - 1].x} and x={g[i].x} are too close ({gap} studs apart)`, 0)
 			end
 		end
-		local edge = g[1].x - g[1].radius - 8
+		local motion = g[1].motion
+		local edge = g[1].x - g[1].radius - 8 - (if motion then math.abs(motion.dx) else 0)
 		local y0 = Track.heightAt(level, edge, 0)
 		for x = edge - RUN_OUT, edge, 2 do
 			local y = Track.heightAt(level, x, 0)

@@ -12,8 +12,8 @@ LevelKit.shard(k, -40)
 local climbX = k.x
 -- A lift that tops out level with the next ledge.
 LevelKit.kicker(k, 40, 10)
-LevelKit.platform(k, 40, 0, 75, 0, 7, 3)
-LevelKit.pit(k, 122, 40, 0)
+LevelKit.platform(k, 38, -4, 80, 0, 7, 3)
+LevelKit.pit(k, 122, 40, -9)
 LevelKit.flat(k, 90)
 LevelKit.shard(k, -40)
 LevelKit.updraft(k, 110, 18)
@@ -21,9 +21,9 @@ LevelKit.flat(k, 50)
 LevelKit.shard(k, -20)
 -- Two diagonal platforms, one after the other.
 LevelKit.kicker(k, 40, 12)
-LevelKit.platform(k, 45, 0, 60, 12, 8, 3, 0)
-LevelKit.platform(k, 130, 0, 60, 12, 8, 3, 0.5)
-LevelKit.pit(k, 215, 40, -2)
+LevelKit.platform(k, 42, -4, 72, 10, 8, 3, 0)
+LevelKit.platform(k, 132, -14, 78, 10, 8, 3, 0.15)
+LevelKit.pit(k, 222, 50, -30)
 LevelKit.flat(k, 90)
 LevelKit.shard(k, -40)
 -- Double updraft: the second one starts as soon as you're down.

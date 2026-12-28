@@ -92,6 +92,9 @@ local opening = Infinite.opening() -- behind the main menu, and until an infinit
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
 local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
+local milestoneShown = 0 -- the last round score (MILESTONE, twice that...) cheered this run
+local recordShown = false -- said that the high score is beaten, this run
+local MILESTONE = 25
 local goalShown = false -- said that the offer's goal is reached, this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
@@ -433,6 +436,8 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		clearedShown = 0
 		distShown = 0
 		goalShown = false
+		milestoneShown = 0
+		recordShown = false
 		showLevel(lv)
 	end
 	runId = id
@@ -907,6 +912,7 @@ local function onWatchedRun(w: Watching, data: unknown)
 	-- Joining halfway: don't pop the points they already had.
 	clearedShown = if gen then (Infinite.clearedPoints(gen.layout, d.state.maxX)) else 0
 	distShown = Infinite.distancePoints(d.state.maxX)
+	milestoneShown = math.huge -- someone else's run
 	ghostData = nil
 	bestTicks = nil
 	endedAt = nil
@@ -1244,6 +1250,28 @@ local function onRender(dt: number)
 		end
 		local score = s.score + cleared + dist
 		infScore = score
+		-- A cheer at every 25 points, and once when you pass your own high score.
+		local best = if prof and not watched then prof.bestInfinite else 0
+		if score >= milestoneShown + MILESTONE then
+			milestoneShown = score // MILESTONE * MILESTONE
+			if s.status == "running" then
+				Hud.popPoints(hud, `{milestoneShown} POINTS!`)
+				if levelView then
+					LevelView.celebrate(levelView, 3)
+				end
+			end
+		end
+		if not recordShown and best > 0 and score > best and s.status == "running" then
+			recordShown = true
+			Sfx.play("chime", 1.2, 0.6)
+			AchievementsUi.banner({
+				kind = "NEW HIGH SCORE",
+				name = `You passed {best}`,
+				desc = "Keep going!",
+				color = Theme.shard,
+				back = Skin.colors().panel,
+			})
+		end
 		if not goalShown and score >= InfiniteOffer.TARGET and not watched and prof and prof.infiniteOffer == "open" then
 			goalShown = true
 			Sfx.play("chime", 1.1, 0.6)
