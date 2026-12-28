@@ -26,6 +26,7 @@ export type Callbacks = {
 	testMapSelect: () -> (),
 	testRaceCall: () -> (),
 	testInfiniteOffer: () -> (),
+	testClip: () -> (),
 	testLevelNudge: () -> (),
 }
 
@@ -88,8 +89,8 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	cells.ZIndex = 6
 	cells.Parent = panel
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromScale(0.46, 0.066)
-	grid.CellPadding = UDim2.fromScale(0.03, 0.014)
+	grid.CellSize = UDim2.fromScale(0.46, 0.061)
+	grid.CellPadding = UDim2.fromScale(0.03, 0.0125)
 	grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	grid.VerticalAlignment = Enum.VerticalAlignment.Center
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
@@ -172,6 +173,12 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 
 	add("SHOW TRY INFINITE CARD", function()
 		cb.testInfiniteOffer()
+	end)
+
+	-- The button that otherwise comes after a great run, for the run that just ended.
+	add("SHOW SHARE CLIP BUTTON", function()
+		Hud.closePanels(hud)
+		cb.testClip()
 	end)
 
 	add("SHOW NEXT LEVEL CARD", function()
