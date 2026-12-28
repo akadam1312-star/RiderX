@@ -54,11 +54,14 @@ Recolors.BY_RIDE = {
 	dunebaron = { key = "moonlit", name = "Moonlit Baron", body = { 38, 50, 112 }, accent = { 255, 185, 90 }, rims = { 115, 145, 240 }, fade = { 90, 40, 120 } },
 	regent = { key = "rose", name = "Rose Regent", body = { 225, 95, 130 }, accent = { 255, 220, 165 }, rims = { 235, 175, 125 }, fade = { 130, 30, 90 } },
 	moonliner = { key = "sunliner", name = "Sunliner", body = { 235, 110, 25 }, accent = { 255, 220, 110 }, rims = { 235, 180, 70 }, fade = { 150, 25, 35 } },
+	sakura = { key = "maple", name = "Maple Drift", body = { 178, 34, 18 }, accent = { 255, 196, 84 }, rims = { 235, 150, 45 }, fade = { 245, 122, 16 } },
 	grimsleigh = { key = "midnight", name = "Midnight Sleigh", body = { 34, 32, 62 }, accent = { 255, 70, 60 }, rims = { 235, 70, 60 }, fade = { 110, 20, 40 } },
 	gingerdread = { key = "burnt", name = "Burnt Gingerdread", body = { 44, 30, 30 }, accent = { 255, 95, 130 }, rims = { 235, 85, 120 }, fade = { 120, 24, 50 } },
 	-- Mythic
 	dreadwake = { key = "albino", name = "Albino Dreadwake", body = { 212, 216, 226 }, accent = { 255, 25, 60 }, rims = { 235, 45, 70 }, fade = { 150, 160, 190 } },
 	jadewyrm = { key = "obsidian", name = "Obsidian Wyrm", body = { 34, 29, 46 }, accent = { 190, 80, 255 }, rims = { 165, 75, 240 }, fade = { 105, 25, 150 } },
+	ashborn = { key = "frost", name = "Frostborn", body = { 26, 84, 190 }, accent = { 170, 240, 255 }, rims = { 95, 200, 245 }, fade = { 90, 215, 255 } },
+	kraken = { key = "magma", name = "Magma Kraken", body = { 40, 24, 26 }, accent = { 255, 112, 20 }, rims = { 235, 90, 20 }, fade = { 150, 16, 12 } },
 	rothoof = { key = "frozen", name = "Frozen Rothoof", body = { 118, 150, 178 }, accent = { 90, 225, 255 }, rims = { 85, 200, 235 }, fade = { 30, 70, 130 } },
 	krampus = { key = "frostbite", name = "Frostbite Krampus", body = { 186, 206, 226 }, accent = { 40, 170, 255 }, rims = { 50, 160, 240 }, fade = { 40, 95, 170 } },
 } :: { [string]: Recolor }

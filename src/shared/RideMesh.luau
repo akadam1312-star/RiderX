@@ -746,6 +746,16 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 				round = 0.02 -- a panel lying on the body
 			end
 			MeshKit.loft(mesh, MeshKit.profile(top, bottom, depth / 2, extra), { x = 0, y = 0, a = 0, z = z }, round, look, opening)
+		elseif sh.tube then
+			if first(sh.tube, z, sh.layer or 1) then
+				local joints: { MeshKit.Joint } = {}
+				local points = sh.tube.points
+				for k = 1, #points, 3 do
+					local thick = points[k + 2]
+					table.insert(joints, { x = points[k], y = points[k + 1], z = z, r = thick / 2, side = math.min(depth, math.max(thick, 0.1)) / 2 })
+				end
+				MeshKit.limb(mesh, joints, look, 12)
+			end
 		elseif strip then
 			if first(strip, z, sh.layer or 1) then
 				plate(mesh, MeshKit.rounded(strip.on), strip.from, strip.to, z, depth, strip.lift + PLATE_LIFT, sh.c, colors, look)
@@ -770,7 +780,7 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			}, { x = sh.x, y = sh.y, a = 0, z = z }, 0.02, look)
 		elseif sh.kind == "ball" then
 			local r = (sh.w or 1) / 2
-			MeshKit.ball(mesh, sh.x, sh.y, z, r, r, r, look, 24)
+			MeshKit.ball(mesh, sh.x, sh.y, z, r, r, r, look, if r < 0.12 then 12 else 24)
 		else
 			MeshKit.disc(mesh, sh.x, sh.y, sh.w or 1, z, depth, look)
 		end

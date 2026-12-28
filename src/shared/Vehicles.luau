@@ -36,6 +36,10 @@ export type RGB = { number }
 -- Which corner of a "tri" holds the right angle (body space: r = forward, t = up).
 export type Corner = "bl" | "br" | "tl" | "tr"
 
+-- A curved arm or horn: x, y and how thick it is at each of its joints. Blocks show it as
+-- short bars, the smooth version as one round tube.
+export type Tube = { points: { number } }
+
 export type Shape = {
 	kind: "bar" | "box" | "disc" | "tri" | "ball",
 	-- bar: from (x, y) to (x2, y2), thickness t, drawn with round ends. box: centre
@@ -66,6 +70,7 @@ export type Shape = {
 	studs: boolean?, -- z and d are final, not to be widened with the ride (riders)
 	narrow: number?, -- drawn this share of the ride's width (a car's cabin over its body)
 	-- What the shape was cut from, for the smooth version of the ride (shared/RideMesh):
+	tube: Tube?, -- one round curl that this piece was cut from
 	loft: Loft?,
 	plate: Ribbon?,
 	form: Form?,
@@ -108,7 +113,7 @@ export type Room = { back: number, front: number, up: number, down: number }
 export type Wheel = { x: number, r: number, w: number?, z: number? }
 
 -- What a ride turns into while it phases (shared/PhaseSpirit); mythics only.
-export type Spirit = "shark" | "dragon" | "krampus" | "reindeer"
+export type Spirit = "shark" | "dragon" | "krampus" | "reindeer" | "phoenix" | "kraken"
 
 -- What its wheels are like, seen from the side (the smooth version only).
 export type RimStyle =
@@ -403,11 +408,58 @@ local function horn(c: ColorKey, x: number, y: number, r0: number, r1: number, a
 		local a, r = math.rad(a0 + (a1 - a0) * u), r0 + (r1 - r0) * u
 		return x + r * math.cos(a), y + r * math.sin(a)
 	end
+	local points: { number } = {}
+	for i = 0, pieces do
+		local px, py = at(i)
+		table.insert(points, px)
+		table.insert(points, py)
+		table.insert(points, t0 + (t1 - t0) * i / pieces)
+	end
 	for i = 1, pieces do
 		local ax, ay = at(i - 1)
 		local bx, by = at(i)
 		table.insert(list, bar(ax, ay, bx, by, t0 + (t1 - t0) * (i - 0.5) / pieces, c))
 	end
+	local tube: Tube = { points = points }
+	for _, sh in list do
+		sh.tube = tube
+	end
+	return list
+end
+
+-- An arm through {x, y, how thick, x, y, how thick, ...}.
+local function arm(c: ColorKey, points: { number }): { Shape }
+	local list: { Shape } = {}
+	local tube: Tube = { points = points }
+	for i = 4, #points, 3 do
+		local sh = bar(points[i - 3], points[i - 2], points[i], points[i + 1], (points[i - 1] + points[i + 2]) / 2, c)
+		sh.tube = tube
+		table.insert(list, sh)
+	end
+	return list
+end
+
+-- Suckers along the inside of a curl drawn by `horn`, shrinking with it.
+local function suckers(c: ColorKey, x: number, y: number, r0: number, r1: number, a0: number, a1: number, size: number, count: number): { Shape }
+	local list: { Shape } = {}
+	for i = 1, count do
+		local u = (i - 0.5) / count
+		local a, r = math.rad(a0 + (a1 - a0) * u), r0 + (r1 - r0) * u
+		local sh = disc(x + r * math.cos(a), y + r * math.sin(a), size * (1 - 0.65 * u), c)
+		sh.kind = "ball"
+		table.insert(list, sh)
+	end
+	return list
+end
+
+-- A cherry blossom: five petals round a middle.
+local function blossom(c: ColorKey, middle: ColorKey, x: number, y: number, r: number, turn: number): { Shape }
+	local list: { Shape } = {}
+	for i = 0, 4 do
+		local a = math.rad(turn + 90 + i * 72)
+		table.insert(list, bar(x + math.cos(a) * r * 0.42, y + math.sin(a) * r * 0.42, x + math.cos(a) * r * 0.62, y + math.sin(a) * r * 0.62, r * 0.62, c))
+	end
+	table.insert(list, disc(x, y, r * 0.42, middle))
 	return list
 end
 
@@ -837,6 +889,9 @@ local DUNE_WHEELS = wheels({ x = -2.1, r = 1.2 }, { x = 2.1, r = 1.2 })
 local REGENT_WHEELS = wheels({ x = -2.1, r = 0.82 }, { x = 2.1, r = 0.82 })
 local DREAD_WHEELS = wheels({ x = -1.9, r = 0.95 }, { x = 1.9, r = 0.8 })
 local WYRM_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
+local ASH_WHEELS = wheels({ x = -1.9, r = 0.88 }, { x = 1.9, r = 0.8 })
+local KRAKEN_WHEELS = wheels({ x = -1.9, r = 0.92 }, { x = 1.9, r = 0.82 })
+local SAKURA_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
 local SLEIGH_WHEELS = wheels({ x = -1.9, r = 0.82 }, { x = 1.9, r = 0.82 })
 local ROT_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
 local GINGER_WHEELS = wheels({ x = -1.9, r = 0.76 }, { x = 1.9, r = 0.76 })
@@ -2121,6 +2176,79 @@ local LIST: { Vehicle } = {
 			},
 		}),
 	},
+	{
+		id = "sakura",
+		name = "Sakura Drift",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		body = { 240, 92, 148 },
+		accent = { 255, 214, 226 },
+		wheels = SAKURA_WHEELS,
+		rim = "star",
+		fade = { 92, 26, 124 },
+		solidWheels = true,
+		wide = 2.45,
+		hub = "accent",
+		-- A street drifter with bolted-on hips, a black bonnet and a wing as wide as the car,
+		-- with blossoms blowing down its doors.
+		shapes = car(SAKURA_WHEELS, {
+			under = {
+				hull("dark", { -3.1, 0.02, -2.6, 0.02 }, { -3.1, -0.1, -2.6, -0.42 }), -- diffuser
+				hull("dark", { 2.5, -0.24, 3.22, -0.3 }, { 2.5, -0.44, 3.22, -0.38 }), -- splitter
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.05, 0.6, -2.9, 0.86, -2.3, 0.92, -1.55, 0.98, -1.0, 1.28, -0.4, 1.36, 0.15, 1.3, 0.95, 0.88, 1.7, 0.84, 2.4, 0.74, 2.9, 0.5, 3.08, 0.14 },
+					{ -3.05, 0.2, -2.75, -0.34, -1, -0.42, 2.85, -0.42, 3.08, -0.18 }
+				),
+				hull("body", { -3.4, 1.72, -3.2, 1.78, -2.35, 1.66 }, { -3.4, 1.66, -3.2, 1.68, -2.35, 1.6 }), -- wing
+				pair(hull("accent", { -3.5, 1.96, -2.9, 1.9, -2.25, 1.74 }, { -3.5, 1.52, -2.9, 1.46, -2.25, 1.5 }), 0.03, 1.02), -- its end plates
+				pair({ bar(-2.95, 1.66, -2.55, 0.9, 0.09, "dark"), bar(-2.55, 1.64, -2.3, 0.9, 0.07, "dark") }, 0.06, 0.5), -- struts
+			},
+			panels = {
+				hull("dark", { -1.1, -0.2, 1.12, -0.2 }, { -1.1, -0.42, 1.12, -0.42 }), -- side skirt
+				hull("shade", { -1.25, 0.62, -0.75, 0.52, -0.45, 0.4 }, { -1.25, 0.12, -0.75, 0.2, -0.45, 0.36 }), -- side intake
+			},
+			cabin = {
+				top = { -1.5, 0.96, -0.98, 1.16, -0.4, 1.24, 0.1, 1.18, 0.7, 0.86 },
+				bottom = { -1.5, 0.84, -0.5, 0.8, 0.7, 0.8 },
+			},
+			driver = -0.12,
+			trim = add({
+				bar(-0.72, 0.82, -0.85, 1.2, 0.08, "body"), -- pillar
+				bar(-1, -0.3, 1.02, -0.3, 0.05, "accent"), -- glow strip
+				bar(-3.02, -0.18, -2.75, -0.16, 0.16, "accent"), -- one fat exhaust
+				bar(0.98, 0.52, 0.72, 0.46, 0.05, "dark"), -- vents behind the front wheel
+				bar(0.96, 0.4, 0.72, 0.34, 0.05, "dark"),
+				bar(0.94, 0.28, 0.74, 0.22, 0.05, "dark"),
+			}, pair({
+				bar(2.5, 0.62, 2.86, 0.44, 0.09, "light"),
+				bar(-3.02, 0.62, -2.96, 0.42, 0.12, "tail"),
+			}, 0.26)),
+			badge = {
+				add(blossom("accent", "tail", 0.12, 0.3, 0.3, 0), blossom("accent", "tail", -0.42, 0.06, 0.18, 30)),
+				{ -- loose petals
+					bar(-0.3, 0.56, -0.22, 0.58, 0.07, "accent"),
+					bar(-0.82, 0.02, -0.74, -0.02, 0.07, "accent"),
+					bar(-0.98, 0.3, -0.92, 0.35, 0.06, "accent"),
+					bar(0.42, 0.02, 0.48, -0.03, 0.07, "accent"),
+				},
+			},
+			plates = {
+				{ c = "top", on = { -1.0, 1.28, -0.4, 1.36, 0.15, 1.3 }, d = 0.7 }, -- roof
+				{ c = "screen", on = { 0.15, 1.3, 0.95, 0.88 }, from = 0.04, to = 0.96, d = 0.76 }, -- windscreen
+				{ c = "screen", on = { -1.55, 0.98, -1.0, 1.28 }, from = 0.08, to = 0.95, d = 0.66 }, -- back window
+				{ c = "dark", on = { 0.95, 0.88, 1.7, 0.84, 2.4, 0.74 }, from = 0.12, to = 0.94, d = 0.5, lift = 0.05 }, -- black bonnet with ribs
+				{ c = "accent", on = { 2.4, 0.74, 2.9, 0.5, 3.08, 0.14 }, from = 0.42, to = 0.5, d = 0.3, lift = 0.05 },
+				{ c = "front", on = { 2.4, 0.74, 2.9, 0.5, 3.08, 0.14, 3.08, -0.18, 2.85, -0.42 } }, -- nose
+				{ c = "light", on = { 2.4, 0.74, 2.9, 0.5, 3.08, 0.14 }, from = 0.12, to = 0.56, z = 0.36, d = 0.24, lift = 0.05 }, -- headlights
+				{ c = "dark", on = { 3.08, 0.14, 3.08, -0.18, 2.85, -0.42 }, from = 0.06, to = 0.86, d = 0.62, lift = 0.04 }, -- mouth
+				{ c = "accent", on = { 3.08, 0.14, 3.08, -0.18, 2.85, -0.42 }, from = 0.2, to = 0.6, z = 0.41, d = 0.09, lift = 0.05 }, -- fangs of light
+				{ c = "tail", on = { -3.05, 0.6, -2.9, 0.86 }, from = 0.2, to = 0.7, d = 0.84, lift = 0.05 }, -- light across the tail
+			},
+		}),
+	},
 	-- Mythic (a rare guest in the legendary market, and a very rare loot box prize) -----
 	{
 		id = "dreadwake",
@@ -2291,6 +2419,163 @@ local LIST: { Vehicle } = {
 				{ c = "light", on = { 3.5, 0.12, 3.44, -0.08 }, z = 0.34, d = 0.06, lift = 0.04 }, -- fangs
 				{ c = "light", on = { 3.4, 0.1, 3.36, -0.04 }, z = 0.16, d = 0.05, lift = 0.04 },
 				{ c = "accent", on = { 3.34, -0.12, 3.34, -0.24, 2.9, -0.42 }, d = 0.6, lift = 0.03 }, -- chin
+			},
+		}),
+	},
+	{
+		id = "ashborn",
+		name = "Ashborn",
+		rarity = "Mythic",
+		price = PRICE.Mythic,
+		body = { 190, 18, 30 },
+		accent = { 255, 176, 32 },
+		spirit = "phoenix",
+		wheels = ASH_WHEELS,
+		rim = "turbine",
+		fade = { 255, 112, 8 },
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- A phoenix that landed as a car: a hooked golden beak, wings folded back over the rear
+		-- wheels feather by feather, a crest on the roof and long burning tail plumes.
+		shapes = car(ASH_WHEELS, {
+			under = {
+				slim(hull("accent", { -4.45, 1.92, -3.9, 1.72, -3.2, 1.3, -2.5, 0.92 }, { -4.45, 1.88, -3.85, 1.4, -3.2, 0.88, -2.5, 0.5 }), 0.07), -- tail plumes
+				pair(hull("body", { -4.15, 1.3, -3.5, 1.14, -2.6, 0.82 }, { -4.15, 1.26, -3.45, 0.82, -2.6, 0.42 }), 0.06, 0.3),
+				pair(hull("accent", { -3.95, 0.72, -3.4, 0.7, -2.7, 0.56 }, { -3.95, 0.68, -3.35, 0.42, -2.7, 0.16 }), 0.06, 0.62),
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.0, 0.62, -2.6, 0.92, -2.0, 1.06, -1.4, 1.16, -0.9, 1.34, -0.3, 1.35, 0.5, 0.98, 1.2, 0.84, 1.9, 0.9, 2.5, 0.76, 3.1, 0.44, 3.5, 0.06 },
+					{ -3.0, 0.3, -2.7, -0.38, 2.75, -0.42, 3.3, -0.28, 3.5, -0.06 }
+				),
+				slim(hull("accent", { 2.5, 0.82, 3.1, 0.56, 3.6, 0.16, 3.78, -0.3 }, { 2.5, 0.7, 3.1, 0.3, 3.5, -0.08, 3.78, -0.34 }), 0.17), -- beak
+				pair(hull("body", { -2.95, 2.3, -2.3, 1.92, -1.6, 1.36, -0.95, 0.8 }, { -2.95, 2.26, -2.32, 1.56, -1.65, 1.0, -0.95, 0.66 }), 0.05, 0.94), -- wing feathers
+				pair(hull("accent", { -3.3, 1.82, -2.6, 1.52, -1.75, 1.08, -0.95, 0.74 }, { -3.3, 1.78, -2.6, 1.2, -1.75, 0.8, -0.95, 0.6 }), 0.05, 0.98),
+				pair(hull("body", { -3.45, 1.34, -2.7, 1.16, -1.8, 0.9, -0.95, 0.68 }, { -3.45, 1.3, -2.7, 0.9, -1.8, 0.66, -0.95, 0.52 }), 0.05, 1.02),
+				slim(add(hull("accent", { -2.15, 2.0, -1.5, 1.72, -0.65, 1.32 }, { -2.15, 1.96, -1.5, 1.46, -0.65, 1.2 }), hull("accent", { -2.0, 1.56, -1.4, 1.4, -0.75, 1.24 }, { -2.0, 1.53, -1.4, 1.24, -0.75, 1.14 })), 0.05), -- crest
+			},
+			panels = {
+				hull("shade", { -2.7, -0.1, 0, -0.2, 3.2, -0.14 }, { -2.7, -0.18, -2.6, -0.4, 2.75, -0.42, 3.2, -0.24 }),
+				-- Fire licking back along the doors from the front wheels.
+				add(
+					hull("accent", { -1.0, 0.56, -0.35, 0.5, 0.35, 0.42, 0.98, 0.06 }, { -1.0, 0.54, -0.35, 0.38, 0.3, 0.2, 0.98, -0.02 }),
+					add(
+						hull("accent", { -0.8, 0.24, -0.1, 0.24, 0.5, 0.14, 0.96, -0.08 }, { -0.8, 0.22, -0.1, 0.1, 0.5, -0.04, 0.96, -0.16 }),
+						hull("accent", { -0.95, -0.02, -0.2, 0.02, 0.45, -0.04, 0.96, -0.18 }, { -0.95, -0.04, -0.2, -0.1, 0.45, -0.16, 0.96, -0.24 })
+					)
+				),
+			},
+			cabin = { top = { -1.1, 1.04, -0.8, 1.2, -0.28, 1.23, 0.38, 0.94 }, bottom = { -1.1, 0.84, 0.38, 0.8 } },
+			driver = -0.36,
+			trim = add({
+				bar(-0.95, -0.3, 1.02, -0.3, 0.07, "accent"), -- glow strip
+			}, pair({
+				bar(-2.95, 2.28, -2.3, 1.9, 0.05, "accent"), -- edges of the top feather
+				bar(-2.3, 1.9, -1.6, 1.34, 0.05, "accent"),
+				bar(-1.6, 1.34, -0.95, 0.78, 0.05, "accent"),
+				bar(-3.45, 1.32, -2.7, 1.14, 0.045, "accent"),
+				bar(-2.7, 1.14, -1.8, 0.88, 0.045, "accent"),
+			}, 0.05, 0.95)),
+			badge = {
+				pair({
+					bar(2.42, 0.68, 2.86, 0.42, 0.1, "light"), -- eyes
+					bar(-2.96, 0.58, -2.84, 0.3, 0.12, "tail"),
+				}, 0.26),
+			},
+			plates = {
+				{ c = "top", on = { -0.9, 1.34, -0.3, 1.35 } }, -- roof
+				{ c = "screen", on = { -0.3, 1.35, 0.5, 0.98 }, from = 0.05, to = 0.97, d = 0.74 }, -- windscreen
+				{ c = "accent", on = { 0.5, 0.98, 1.2, 0.84, 1.9, 0.9, 2.5, 0.76 }, from = 0.06, d = 0.1, lift = 0.04 }, -- ridge down to the beak
+				{ c = "accent", on = { 0.5, 0.98, 1.2, 0.84, 1.9, 0.9 }, from = 0.45, to = 1, z = 0.24, d = 0.06, lift = 0.035 },
+				{ c = "dark", on = { 0.5, 0.98, 1.2, 0.84, 1.9, 0.9 }, from = 0.12, to = 0.4, z = 0.22, d = 0.14, lift = 0.03 }, -- vents
+				{ c = "front", on = { 2.5, 0.76, 3.1, 0.44, 3.5, 0.06, 3.5, -0.06, 3.3, -0.28 } }, -- nose
+				{ c = "light", on = { 1.9, 0.9, 2.5, 0.76, 3.1, 0.44 }, from = 0.5, to = 0.86, z = 0.33, d = 0.2, lift = 0.05 }, -- eyes
+				{ c = "accent", on = { 1.9, 0.9, 2.5, 0.76, 3.1, 0.44 }, from = 0.4, to = 0.54, z = 0.33, d = 0.28, lift = 0.07 }, -- brows
+				{ c = "dark", on = { 3.1, 0.44, 3.5, 0.06, 3.5, -0.06, 3.3, -0.28 }, from = 0.3, to = 0.96, z = 0.3, d = 0.24, lift = 0.035 }, -- intakes beside the beak
+			},
+		}),
+	},
+	{
+		id = "kraken",
+		name = "Kraken",
+		rarity = "Mythic",
+		price = PRICE.Mythic,
+		body = { 50, 30, 122 },
+		accent = { 38, 236, 214 },
+		spirit = "kraken",
+		wheels = KRAKEN_WHEELS,
+		rim = "claw",
+		fade = { 116, 12, 112 },
+		solidWheels = true,
+		wide = 2.45,
+		hub = "accent",
+		-- Something from the bottom of the sea wearing a car: a great swept-back mantle over the
+		-- engine, burning eyes, arms curling off the nose and out of the back, and rows of
+		-- glowing suckers.
+		shapes = car(KRAKEN_WHEELS, {
+			under = {
+				pair(horn("shade", -3.5, 1.3, 0.98, 0.14, -62, -400, 0.4, 0.07, 16), 0.16, 0.62), -- arms out of the back
+				pair(suckers("accent", -3.5, 1.3, 0.9, 0.12, -110, -390, 0.17, 10), 0.07, 0.72),
+				slim(horn("body", -3.5, 0.72, 0.72, 0.1, 60, -330, 0.32, 0.06, 14), 0.13),
+				pair(horn("body", 3.36, 0.16, 0.56, 0.09, -160, 200, 0.3, 0.06, 14), 0.13, 0.74), -- and off the nose
+				pair(suckers("accent", 3.36, 0.16, 0.5, 0.08, -110, 180, 0.13, 8), 0.05, 0.82),
+				pair(horn("shade", 3.3, -0.06, 0.36, 0.07, -150, 190, 0.2, 0.05, 12), 0.09, 0.26),
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.35, 1.3, -3.1, 1.62, -2.6, 1.78, -2.0, 1.76, -1.4, 1.6, -0.85, 1.46, -0.25, 1.4, 0.5, 1.0, 1.2, 0.84, 1.9, 0.9, 2.5, 0.76, 3.0, 0.42, 3.22, 0.04 },
+					{ -3.35, 1.16, -3.0, 0.42, -2.75, -0.38, 2.75, -0.42, 3.22, -0.16 }
+				),
+				pair(hull("shade", { -3.75, 2.22, -3.2, 2.2, -2.5, 1.94, -1.7, 1.56 }, { -3.75, 2.18, -3.25, 1.78, -2.5, 1.5, -1.7, 1.42 }), 0.05, 0.5), -- fins on the mantle
+				pair({
+					bar(-3.75, 2.2, -3.2, 2.2, 0.06, "accent"),
+					bar(-3.2, 2.2, -2.5, 1.94, 0.06, "accent"),
+					bar(-2.5, 1.94, -1.7, 1.54, 0.06, "accent"),
+				}, 0.06, 0.5),
+			},
+			panels = {
+				hull("shade", { -2.75, -0.06, 0, -0.2, 3.05, -0.14 }, { -2.75, -0.16, -2.65, -0.4, 2.75, -0.42, 3.05, -0.24 }),
+				-- An arm lying along the doors.
+				pair(arm("shade", { -1.25, 0.4, 0.3, -0.98, 0.24, 0.29, -0.7, 0.13, 0.27, -0.3, 0.13, 0.23, 0.1, 0.3, 0.19, 0.42, 0.4, 0.15, 0.72, 0.38, 0.12, 0.88, 0.22, 0.09, 0.78, 0.07, 0.07, 0.64, 0.13, 0.05 }), 0.1, 1.09),
+			},
+			cabin = { top = { -1.05, 1.1, -0.75, 1.26, -0.25, 1.27, 0.42, 0.96 }, bottom = { -1.05, 0.84, 0.42, 0.8 } },
+			driver = -0.35,
+			trim = add({
+				disc(-1.0, 0.25, 0.15, "accent"), -- its suckers
+				disc(-0.8, 0.17, 0.14, "accent"),
+				disc(-0.58, 0.13, 0.13, "accent"),
+				disc(-0.36, 0.13, 0.12, "accent"),
+				disc(-0.14, 0.18, 0.11, "accent"),
+				disc(0.06, 0.28, 0.1, "accent"),
+				disc(0.27, 0.37, 0.09, "accent"),
+				disc(0.46, 0.4, 0.075, "accent"),
+				disc(0.64, 0.4, 0.06, "accent"),
+				bar(-0.92, -0.3, 1.02, -0.3, 0.07, "accent"), -- glow strip
+				-- Spots of light on the mantle.
+				disc(-2.62, 1.42, 0.2, "accent"),
+				disc(-2.2, 1.46, 0.15, "accent"),
+				disc(-1.86, 1.38, 0.11, "accent"),
+				disc(-2.92, 1.24, 0.13, "accent"),
+			}, pair({
+				bar(-3.1, 0.86, -2.96, 0.5, 0.12, "tail"),
+			}, 0.26)),
+			badge = {
+				pair({ bar(2.4, 0.66, 2.82, 0.42, 0.14, "light") }, 0.26), -- eyes
+			},
+			plates = {
+				{ c = "screen", on = { -0.25, 1.4, 0.5, 1.0 }, from = 0.05, to = 0.97, d = 0.74 }, -- windscreen
+				{ c = "accent", on = { -3.1, 1.62, -2.6, 1.78, -2.0, 1.76, -1.4, 1.6, -0.85, 1.46 }, from = 0.05, d = 0.06, lift = 0.04 }, -- veins
+				{ c = "accent", on = { 0.5, 1.0, 1.2, 0.84, 1.9, 0.9, 2.5, 0.76, 3.0, 0.42 }, from = 0.05, to = 0.8, z = 0.14, d = 0.045, lift = 0.04 },
+				{ c = "dark", on = { 0.5, 1.0, 1.2, 0.84, 1.9, 0.9 }, from = 0.16, to = 0.6, z = 0.3, d = 0.13, lift = 0.03 }, -- gills
+				{ c = "front", on = { 2.5, 0.76, 3.0, 0.42, 3.22, 0.04, 3.22, -0.16, 2.75, -0.42 } }, -- nose
+				{ c = "accent", on = { 1.9, 0.9, 2.5, 0.76, 3.0, 0.42 }, from = 0.46, to = 0.92, z = 0.33, d = 0.26, lift = 0.06 }, -- burning eyes
+				{ c = "dark", on = { 1.9, 0.9, 2.5, 0.76, 3.0, 0.42 }, from = 0.64, to = 0.74, z = 0.33, d = 0.2, lift = 0.09 }, -- slit pupils
+				{ c = "dark", on = { 3.0, 0.42, 3.22, 0.04, 3.22, -0.16, 2.75, -0.42 }, from = 0.2, to = 0.86, d = 0.56, lift = 0.035 }, -- beak
+				{ c = "light", on = { 3.0, 0.42, 3.22, 0.04, 3.22, -0.16 }, from = 0.36, to = 0.7, z = 0.18, d = 0.05, lift = 0.05 },
+				{ c = "light", on = { 3.0, 0.42, 3.22, 0.04, 3.22, -0.16 }, from = 0.36, to = 0.8, z = 0.06, d = 0.05, lift = 0.05 },
 			},
 		}),
 	},
