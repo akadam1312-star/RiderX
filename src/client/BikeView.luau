@@ -289,6 +289,10 @@ local function paints(spec: Vehicles.Vehicle): ({ [Vehicles.ColorKey]: Color3 },
 		tail = TAIL,
 		glow = accent(BLACK, 0.35),
 	}
+	local leathers = spec.leathers
+	if leathers then
+		colors.rider, colors.suit, colors.visor = rgb(leathers.rider), rgb(leathers.suit), rgb(leathers.visor)
+	end
 	return colors, bodyGlow
 end
 
@@ -301,6 +305,9 @@ local function buildBlocks(view: BikeView, spec: Vehicles.Vehicle, colors: { [Ve
 	for i, shape in spec.shapes do
 		local firstPart = #view.parts + 1
 		local color = if isGhost then Theme.ghost else colors[shape.c]
+		if spec.leathers and shape.role == "figure" and shape.c == "accent" and not isGhost then
+			color = rgb(spec.leathers.pads)
+		end
 		local outline = if shape.outline ~= nil then shape.outline else (shape.c == "body" or shape.c == "accent")
 		local layer = shape.layer
 		if isGhost and layer and not outline and not shape.onGhost then

@@ -139,10 +139,10 @@ for _, v in Vehicles.LIST do
 		assert(v.wide or (w.w and w.w <= 0.6), `{v.id}: wheels as wide as barrels`)
 	end
 end
-assert(open == 12, `{open} open rides`)
+assert(open == 13, `{open} open rides`)
 print("  ok  open rides and riders")
 
-assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 12 and counts.Mythic == 6 and counts.Secret == 9, "rarity counts")
+assert(counts.Common == 7 and counts.Rare == 4 and counts.Epic == 3 and counts.Legendary == 13 and counts.Mythic == 6 and counts.Secret == 9, "rarity counts")
 print(`  ok  {#Vehicles.LIST} rides, all well formed`)
 
 -- Recolors: one for every ride you can win or buy, told apart from it and from each other.

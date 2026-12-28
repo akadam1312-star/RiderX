@@ -67,6 +67,7 @@ export type Shape = {
 	z: number?,
 	d: number?,
 	flat: boolean?, -- a bar with square ends
+	lit: boolean?, -- glows evenly, like a lamp, whatever its colour
 	studs: boolean?, -- z and d are final, not to be widened with the ride (riders)
 	narrow: number?, -- drawn this share of the ride's width (a car's cabin over its body)
 	-- What the shape was cut from, for the smooth version of the ride (shared/RideMesh):
@@ -79,7 +80,8 @@ export type Shape = {
 }
 
 -- A side profile between two lines, before `hull` cuts it into boxes and triangles.
-export type Loft = { c: ColorKey, top: { number }, bottom: { number } }
+-- `sharp` keeps its corners and edges hard.
+export type Loft = { c: ColorKey, top: { number }, bottom: { number }, sharp: boolean? }
 -- A plate laid along a line, before it is cut into bars.
 export type Ribbon = { c: ColorKey, on: { number }, from: number, to: number, lift: number }
 -- How a car's body narrows: at the cabin, the nose and the tail.
@@ -124,6 +126,9 @@ export type RimStyle =
 	| "claw" -- hooked claws; mythics
 	| "disc" -- nearly closed, with slots
 	| "steel" -- a work truck's
+	| "bolt" -- jagged spokes, like lightning
+
+export type Leathers = Recolors.Leathers
 
 export type Vehicle = {
 	id: string,
@@ -148,6 +153,7 @@ export type Vehicle = {
 	seeThrough: number?, -- 0..1: the body (not the wheels) is this transparent (ghost rides)
 	recolorOf: string?, -- a recolor (shared/Recolors): the id of the ride it is a repaint of
 	rims: RGB?, -- recolors: their wheels aren't the usual white
+	leathers: Leathers?, -- what the rider wears, if not the usual grey
 }
 
 local Vehicles = {}
@@ -475,6 +481,94 @@ local function star(c: ColorKey, x: number, y: number, r: number): { Shape }
 			tri(x, y - b, x + a, y, "tl", c),
 			tri(x - a, y - b, x, y, "tr", c),
 		})
+	end
+	return list
+end
+
+local UPRIGHT = 0.12 -- studs
+
+-- A plate cut to a convex outline {x, y, x, y, ...}, with hard corners.
+local function shard(c: ColorKey, points: { number }): { Shape }
+	local order: { { number } } = {}
+	for i = 1, #points, 2 do
+		table.insert(order, { points[i], points[i + 1] })
+	end
+	local function sort()
+		table.sort(order, function(a: { number }, b: { number }): boolean
+			return a[1] < b[1] or (a[1] == b[1] and a[2] < b[2])
+		end)
+	end
+	sort()
+	-- An end that is all but upright is made upright, or it would be too thin to be kept.
+	local n = #order
+	if n > 3 then
+		for _, ends in { { order[1], order[2] }, { order[n - 1], order[n] } } do
+			local across = ends[2][1] - ends[1][1]
+			if across < UPRIGHT and across < math.abs(ends[2][2] - ends[1][2]) then
+				local x = (ends[1][1] + ends[2][1]) / 2
+				ends[1][1], ends[2][1] = x, x
+			end
+		end
+		sort()
+	end
+	-- Its upper edge and its lower one, each from back to front.
+	local function edge(side: number): { number }
+		local line: { { number } } = {}
+		for _, p in order do
+			while #line > 1 do
+				local a, b = line[#line - 1], line[#line]
+				if side * ((b[1] - a[1]) * (p[2] - a[2]) - (b[2] - a[2]) * (p[1] - a[1])) < 0 then
+					break
+				end
+				table.remove(line)
+			end
+			table.insert(line, p)
+		end
+		if #line > 2 and side > 0 and line[1][1] == line[2][1] then
+			table.remove(line, 1)
+		elseif #line > 2 and side < 0 and line[#line][1] == line[#line - 1][1] then
+			table.remove(line)
+		end
+		local out: { number } = {}
+		for _, p in line do
+			table.insert(out, p[1])
+			table.insert(out, p[2])
+		end
+		return out
+	end
+	local list = hull(c, edge(1), edge(-1))
+	for _, sh in list do
+		(sh.loft :: Loft).sharp = true
+	end
+	return list
+end
+
+-- A lightning bolt through {x, y, how wide, x, y, how wide, ...}: a tapering blade from each
+-- corner to the next, each running on a little past its corner so that it ends in a barb.
+-- Blocks show every blade as one bar.
+local function bolt(c: ColorKey, points: { number }, barb: number?): { Shape }
+	local list: { Shape } = {}
+	for i = 4, #points, 3 do
+		local ax, ay, at = points[i - 3], points[i - 2], points[i - 1]
+		local bx, by, bt = points[i], points[i + 1], points[i + 2]
+		local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+		local ux, uy = (bx - ax) / len, (by - ay) / len
+		local past = barb or 0.45
+		local before, after = if i > 4 then past * at else 0, if i < #points - 2 then past * bt else 0
+		ax, ay, bx, by = ax - ux * before, ay - uy * before, bx + ux * after, by + uy * after
+		local nx, ny = -uy / 2, ux / 2
+		local blade = shard(c, { ax + nx * at, ay + ny * at, ax - nx * at, ay - ny * at, bx + nx * bt, by + ny * bt, bx - nx * bt, by - ny * bt })
+		local sh = bar(ax, ay, bx, by, math.max(0.04, (at + bt) / 2), c)
+		sh.flat = true
+		sh.loft = blade[1].loft
+		table.insert(list, sh)
+	end
+	return list
+end
+
+local function lit(list: { Shape }): { Shape }
+	for _, sh in list do
+		sh.lit = true
 	end
 	return list
 end
@@ -894,6 +988,7 @@ local KRAKEN_WHEELS = wheels({ x = -1.9, r = 0.92 }, { x = 1.9, r = 0.82 })
 local SAKURA_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
 local SLEIGH_WHEELS = wheels({ x = -1.9, r = 0.82 }, { x = 1.9, r = 0.82 })
 local ROT_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
+local STORM_WHEELS = wheels({ x = -2.1, r = 1.05, w = 0.56 }, { x = 2.15, r = 0.95, w = 0.4 })
 local GINGER_WHEELS = wheels({ x = -1.9, r = 0.76 }, { x = 1.9, r = 0.76 })
 local KRAMPUS_WHEELS = wheels({ x = -1.9, r = 1 }, { x = 1.9, r = 0.85 })
 local NOVA_WHEELS = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 })
@@ -2249,6 +2344,57 @@ local LIST: { Vehicle } = {
 			},
 		}),
 	},
+	{
+		id = "thunderhead",
+		name = "Thunderhead",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 30, 34, 72 },
+		accent = { 255, 224, 60 },
+		wheels = STORM_WHEELS,
+		rim = "bolt",
+		fade = { 78, 26, 160 },
+		hub = "accent",
+		leathers = { rider = { 40, 44, 74 }, suit = { 26, 28, 50 }, visor = { 255, 232, 120 }, pads = { 62, 56, 122 } },
+		-- The only legendary on two wheels: a thundercloud somebody struck. Everything is a
+		-- jagged splinter: the fork and the swing arm are bolts, so are the tail blades, and
+		-- the engine is a ball of lightning held in black claws.
+		shapes = add(bike(STORM_WHEELS, 0.5, car(STORM_WHEELS, {
+			noArches = true,
+			under = {
+				sides(lit(bolt("accent", { 1.12, 1.66, 0.13, 1.74, 0.94, 0.2, 1.4, 0.84, 0.16, 2.19, -0.12, 0.1 })), 0.33, 0.1), -- fork
+				sides(lit(bolt("accent", { -0.3, 0.2, 0.12, -1.12, 0.0, 0.2, -0.95, 0.4, 0.16, -2.16, -0.01, 0.1 })), 0.42, 0.1), -- swing arm
+				-- The tail: bolts thrown out behind, over a black one.
+				sides(lit(bolt("accent", { -0.9, 1.3, 0.12, -2.0, 1.66, 0.2, -1.86, 1.96, 0.17, -3.5, 2.72, 0.02 })), 0.2, 0.09),
+				slim(bolt("body", { -0.7, 1.32, 0.34, -2.35, 1.5, 0.34, -2.1, 1.84, 0.28, -3.85, 2.08, 0.02 }), 0.26),
+				slim(lit(bolt("accent", { -1.5, 1.22, 0.1, -2.35, 1.36, 0.12, -2.25, 1.56, 0.1, -3.3, 1.6, 0.02 })), 0.1),
+				lit({ finial(0.12, 0.56, 0.9, "accent") }), -- the engine
+			},
+			hull = {
+				-- Belly, tank and beak: splinters of black cloud.
+				shard("body", { -1.0, 0.3, -0.55, -0.34, 0.6, -0.46, 1.08, -0.1, 0.9, 0.18, -0.5, 0.1 }),
+				shard("body", { -0.85, 1.32, -0.35, 1.0, 0.8, 0.94, 1.35, 1.2, 0.95, 1.8, 0.4, 1.86, -0.15, 1.56 }),
+				slim(shard("body", { 0.7, 1.78, 0.85, 1.12, 1.7, 1.06, 3.05, 0.96, 1.6, 1.62 }), 0.36),
+				slim(add(shard("body", { 1.0, 1.2, 1.35, 0.72, 1.75, 1.15 }), shard("body", { 1.0, 1.72, 1.5, 1.6, 0.55, 2.3 })), 0.14), -- barbs: chin and screen
+				sides(bolt("body", { 0.62, 1.25, 0.24, 0.86, 0.74, 0.24, 0.62, 0.62, 0.2, 0.8, -0.05, 0.16 }), 0.4, 0.12), -- claws round the engine
+				sides(bolt("body", { -0.45, 1.25, 0.24, -0.66, 0.76, 0.24, -0.42, 0.66, 0.2, -0.58, 0.0, 0.16 }), 0.4, 0.12),
+			},
+			panels = {
+				{ bar(-0.95, 1.44, -0.2, 1.48, 0.16, "dark") }, -- seat
+			},
+			trim = pair({ bar(-2.0, 1.52, -2.16, 1.56, 0.1, "tail") }, 0.08),
+			badge = {
+				sides(lit(bolt("light", { -0.18, 0.86, 0.04, 0.26, 0.66, 0.13, 0.02, 0.54, 0.13, 0.42, 0.24, 0.03 }, 0.2)), 0.45, 0.05), -- lightning inside the engine
+				sides(lit(bolt("accent", { -0.5, 1.2, 0.02, 0.62, 1.62, 0.12, 0.5, 1.26, 0.12, 1.28, 1.44, 0.02 }, 0.3)), 0.31, 0.06), -- struck across the tank
+				sides(lit(bolt("accent", { 1.3, 1.16, 0.04, 1.98, 1.32, 0.11, 1.86, 1.12, 0.1, 2.8, 1.04, 0.03 }, 0.2)), 0.21, 0.06), -- the beak
+				sides(lit(bolt("accent", { -0.8, 0.14, 0.02, 0.2, 0.0, 0.1, 0.1, -0.2, 0.09, 0.9, -0.14, 0.02 }, 0.3)), 0.31, 0.06), -- and the belly
+			},
+			plates = {
+				{ c = "light", on = { 1.6, 1.62, 3.05, 0.96 }, from = 0.42, to = 0.72, z = 0.085, d = 0.14, lift = 0.03 }, -- slit eyes
+			},
+		})), rider(-0.6, 1.52, 1.05, 1.86, -0.5, 0.25)),
+	},
 	-- Mythic (a rare guest in the legendary market, and a very rare loot box prize) -----
 	{
 		id = "dreadwake",
@@ -3450,6 +3596,7 @@ for _, v in LIST do
 		r.name = paint.name
 		r.body, r.accent, r.rims = paint.body, paint.accent, paint.rims
 		r.fade = paint.fade
+		r.leathers = paint.leathers or v.leathers
 		r.recolorOf = v.id
 		assert(byId[r.id] == nil, `duplicate vehicle id {r.id}`)
 		byId[r.id] = r

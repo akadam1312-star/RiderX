@@ -17,6 +17,9 @@ export type Name =
 	| "crescent"
 	| "bubble"
 	| "bolt"
+	| "cloud" -- a thundercloud cut out of paper, flat underneath
+	| "lining" -- what shows round the edge of that cloud
+	| "fork" -- lightning with a side branch, from its top to its foot
 	| "candy" -- a five-armed icing star
 	| "swoosh" -- a tapering streak three fifths of the way round a circle, its head at angle 0
 	| "ring" -- a hair-thin circle
@@ -34,7 +37,7 @@ export type Shape = {
 local AuraShapes = {}
 
 AuraShapes.NAMES = {
-	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
+	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "cloud", "lining", "fork", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
 } :: { Name }
 
 local PI, TAU = math.pi, 2 * math.pi
@@ -226,6 +229,57 @@ end
 function DRAW.bolt(m)
 	quad(m, { 0.28, 1, 0 }, { -0.4, -0.1, 0 }, { -0.02, -0.02, 0 }, { 0.4, 0.98, 0 }, 1)
 	quad(m, { 0.38, 0.14, 0 }, { -0.28, -1, 0 }, { -0.04, 0.02, 0 }, { 0.02, 0.1, 0 }, 1)
+end
+
+local CLOUD_FOOT = -0.3
+local LUMPS = { { -0.66, -0.08, 0.32 }, { 0.66, -0.06, 0.34 }, { 0.32, 0.14, 0.42 }, { -0.24, 0.12, 0.54 }, { 0.06, -0.14, 0.34 } }
+
+-- Five lumps with few corners, each a little in front of the last.
+local function lumps(draw: (x: number, y: number, r: number, z: number, a: number, b: number) -> ())
+	for i, l in LUMPS do
+		local around = 9
+		for k = 1, around do
+			draw(l[1], l[2], l[3], 0.03 * i, (k - 0.75) / around * TAU, (k + 0.25) / around * TAU)
+		end
+	end
+end
+
+function DRAW.cloud(m)
+	-- Light where the sky is on them, dark towards the rain.
+	lumps(function(x, y, r, z, a, b)
+		local function edge(at: number, size: number): P
+			return { x + size * math.cos(at), math.max(CLOUD_FOOT, y + size * math.sin(at)), z }
+		end
+		local up = math.max(0, math.sin((a + b) / 2 + 0.3))
+		tri(m, { x, math.max(CLOUD_FOOT, y - 0.12 * r), z }, edge(a, 0.76 * r), edge(b, 0.76 * r), 0.2 + 0.16 * up)
+		quad(m, edge(a, 0.76 * r), edge(a, r), edge(b, r), edge(b, 0.76 * r), 0.24 + 0.76 * up * up)
+	end)
+end
+
+function DRAW.lining(m)
+	lumps(function(x, y, r, _, a, b)
+		local size = r + 0.055
+		local function edge(at: number): P
+			return { x + size * math.cos(at), math.max(CLOUD_FOOT - 0.045, y + size * math.sin(at)), 0 }
+		end
+		tri(m, { x, y - 0.1 * r, 0 }, edge(a), edge(b), 1)
+	end)
+end
+
+function DRAW.fork(m)
+	-- Blades from corner to corner, each running on past the end of the one before.
+	local function blade(ax: number, ay: number, bx: number, by: number, at: number, bt: number, tone: number)
+		local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+		local nx, ny = -(by - ay) / len, (bx - ax) / len
+		quad(m, { ax + nx * at, ay + ny * at, 0 }, { ax - nx * at, ay - ny * at, 0 }, { bx - nx * bt, by - ny * bt, 0 }, { bx + nx * bt, by + ny * bt, 0 }, tone)
+	end
+	blade(0.14, 1, -0.2, 0.34, 0.03, 0.08, 1)
+	blade(-0.24, 0.3, 0.16, 0.44, 0.06, 0.06, 1)
+	blade(0.18, 0.5, -0.12, -0.24, 0.08, 0.075, 1)
+	blade(-0.17, -0.28, 0.14, -0.14, 0.05, 0.05, 1)
+	blade(0.16, -0.08, -0.06, -1, 0.07, 0.006, 1)
+	blade(0.12, 0.38, 0.4, -0.02, 0.04, 0.03, 0.85) -- the branch
+	blade(0.41, 0.06, 0.3, -0.42, 0.03, 0.004, 0.85)
 end
 
 -- Clockwise it comes to a point; the head is the thick end.
