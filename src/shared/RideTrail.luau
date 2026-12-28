@@ -7,6 +7,7 @@
 --  * sunlance: a pulsing beam between two rays.       * grimsleigh: torn wisps of mist.
 --  * riptide: lightning.                              * gingerdread: a striped candy cane.
 --  * cinder: licking flames and embers.               * mythics: a braid of both their fires.
+--  * absolutezero: a row of ice crystals, standing up off the road.
 --  * dunebaron: dunes with sand blowing off them.
 -- All of them stay between LOW and HIGH and last no longer than LONGEST, like the plain ones:
 -- they are finer, not bigger. Pure maths so it can be tested headless. client/Wake hangs one
@@ -26,6 +27,7 @@ export type Weave =
 	| "step" -- level, then quickly to another height, like a circuit
 	| "flame" -- swells and falls off sharply, never the same height twice
 	| "dune" -- the same but soft, and even
+	| "shard" -- up in a straight slant and down a cliff, no two the same height
 	| "rope" -- a stripe on a turning rope: only its front half is seen
 	| "pulse" -- straight, with beads of light running along it
 
@@ -50,7 +52,7 @@ export type Strand = {
 	detail: boolean, -- left out with low graphics
 }
 
-export type Mote = "petal" | "ember" | "grain" | "star" | "sprinkle" | "spark"
+export type Mote = "petal" | "ember" | "grain" | "star" | "sprinkle" | "spark" | "splinter"
 
 export type Style = { strands: { Strand }, mote: Mote? }
 
@@ -193,6 +195,13 @@ RideTrail.STYLES = {
 		ribbon("wave", 0.65, 0.55, 18, 0.55, 0.15, "tip", 0.1, 0.35),
 		sheet(0, 1.25, "main", 0.89),
 	}),
+	absolutezero = cored(0.05, "splinter", {
+		filled(-0.12, "shard", 0.6, 0.72, 11, 0, "tip", 0, 0.42),
+		filled(-0.1, "shard", 0.38, 0.46, 9.5, 3.3, "main", 0.15, 0.4),
+		strand("shard", 0.6, 0.72, 11, 0, 0.035, "main", 0.9, 0),
+		strand("shard", 0.38, 0.46, 9.5, 3.3, 0.022, "main", 0.8, 0.1, true),
+		sheet(-0.1, 1.2, "main", 0.9),
+	}),
 	grimsleigh = style("ember", {
 		strand("drift", 0.05, 0.08, 17, 0, 0.06, "main", 0.75, 0.05),
 		ribbon("drift", 0.55, 0.5, 18, 0.2, 0.16, "main", 0.05, 0.5),
@@ -254,6 +263,9 @@ local function weave(s: Strand, beat: number, seed: number): (number, number)
 		-- It licks back: up in a long curve, down in a short one.
 		local lick = if f < 0.7 then (f / 0.7) ^ 1.6 else (1 - f) / 0.3
 		return -1 + (1.2 + 0.8 * hash(n, 5)) * lick, wide
+	elseif s.weave == "shard" then
+		local n, f = math.floor(beat), beat % 1
+		return -1 + (0.9 + 1.1 * hash(n, 5)) * (if f < 0.74 then f / 0.74 else (1 - f) / 0.26), wide
 	elseif s.weave == "dune" then
 		local f = beat % 1
 		return -math.cos(math.pi * (if f < 0.68 then f / 0.68 else 1 + (f - 0.68) / 0.32)), wide
@@ -361,7 +373,7 @@ function RideTrail.new(of: Style, z: number): State
 					tint = if part == 1 or i % 2 == 0 then "bone" else "accent"
 				end
 				local o: Kit.Stroke = { x = 0, y = 0, z = z, angle = 0, len = 0.1, width = 0.1, alpha = 0, tint = tint, detail = i % 2 == 0 }
-				if kind == "petal" then
+				if kind == "petal" or kind == "splinter" then
 					o.tri = if part == 1 then 1 else -1
 				end
 				table.insert(s.strokes, o)
@@ -402,6 +414,14 @@ local function draw(s: State, i: number, u: number)
 		b.len, b.width, b.angle = len, wide, spin
 		a.x, a.y = x - c * len / 2, y - sn * len / 2
 		b.x, b.y, b.alpha = x + c * len / 2, y + sn * len / 2, glow
+	elseif kind == "splinter" then
+		-- A sliver of ice: a long point one way and a short one the other.
+		local wide = 0.16 * size
+		local c, sn = math.cos(spin), math.sin(spin)
+		a.len, a.width, a.angle = 0.16 * size, wide, spin
+		b.len, b.width, b.angle = 0.37 * size, wide, spin
+		a.x, a.y = x - c * a.len / 2, y - sn * a.len / 2
+		b.x, b.y, b.alpha = x + c * b.len / 2, y + sn * b.len / 2, glow
 	elseif kind == "star" then
 		local long = 0.36 * size * (0.8 + 0.2 * math.sin(30 * s.time + i))
 		a.len, a.width, a.angle = long, 0.045, 0

@@ -8,6 +8,7 @@
 -- those can't be made, client/BikeView builds the blocky ride instead.
 -- Pure maths, so it can be tested and previewed headless.
 
+local IceBody = require("./IceBody")
 local MeshKit = require("./MeshKit")
 local RideFigure = require("./RideFigure")
 local Vehicles = require("./Vehicles")
@@ -349,6 +350,23 @@ local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 				blade(mesh, a, 0, 0.16 * r, lip * 0.6, side * (out + 0.004), { 0, 0.05 * r, 0.03, 1, 0.05 * r, 0.03 }, deep)
 			end
 		end
+	elseif style == "snow" then
+		-- A snowflake: six arms with two pairs of branches each.
+		local pale: Look = { c = mix(look.hub, WHITE, 0.5), finish = "metal", even = true }
+		for i = 0, 5 do
+			local a = i / 6 * TAU + math.pi / 2
+			blade(mesh, a, 0, 0.08 * r, far, z, { 0, 0.1 * r, deepest, 1, 0.075 * r, deepest }, pale)
+			for _, branch in { { 0.34, 0.24, 0.07 }, { 0.54, 0.22, 0.055 } } do
+				local x0, y0 = math.cos(a) * branch[1] * r, math.sin(a) * branch[1] * r
+				for _, side in { 1, -1 } do
+					local b = a + side * TAU / 6
+					MeshKit.bar(mesh, x0, y0, x0 + math.cos(b) * branch[2] * r, y0 + math.sin(b) * branch[2] * r, branch[3] * r, z, deepest * 0.8, true, pale)
+				end
+			end
+			-- And a hexagon round its middle.
+			local b = a + TAU / 6
+			MeshKit.bar(mesh, math.cos(a) * 0.25 * r, math.sin(a) * 0.25 * r, math.cos(b) * 0.25 * r, math.sin(b) * 0.25 * r, 0.05 * r, z, deepest * 0.7, true, pale)
+		end
 	elseif style == "steel" then
 		for i = 0, 7 do
 			local a = i / 8 * TAU
@@ -603,6 +621,32 @@ local function wider(line: { number }, by: number): { number }
 	return out
 end
 
+-- A car cut out of ice, and who sits in it.
+local function iceBody(spec: Vehicles.Vehicle, colors: Palette, body: Mesh, glass: Mesh, drivers: { Shape }, headFor: ({ number }, Vehicles.Room?) -> Mesh, dress: RideFigure.Colors)
+	local places: { number } = {}
+	for _, w in spec.wheels do
+		table.insert(places, w.x)
+		table.insert(places, w.r - 1)
+		table.insert(places, w.r)
+	end
+	IceBody.paint(body, glass, {
+		body = colors.body,
+		deep = rgb(spec.fade or spec.body),
+		frost = mix(colors.accent, WHITE, 0.82),
+		glow = colors.accent,
+		dark = colors.dark,
+		glass = colors.glass,
+	}, places, Vehicles.trackWidth(spec.wide or 1))
+	local helmet = drivers[2]
+	if helmet then
+		local r = (helmet.w or 0.5) / 2
+		local z = IceBody.side(helmet.x, helmet.y) - r * 1.12 - 0.08
+		for _, side in { 1, -1 } do
+			RideFigure.driver(body, headFor(helmet.neck or { helmet.x, helmet.y - r }, helmet.room), helmet.x, helmet.y, math.max(r + 0.1, z) * side, r, dress, 0.72)
+		end
+	end
+end
+
 -- Makes the ride. `colors` are its paints and `rim` the band on its wheels. `rest` is called
 -- between parts of the work, so the caller can spread it over several frames.
 function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest: (() -> ())?): { Piece }
@@ -688,6 +732,9 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			continue
 		elseif sh.role == "window" or sh.role == "glass" then
 			continue
+		end
+		if spec.ice then
+			continue -- shared/IceBody cuts its own
 		end
 		if sh.c == "top" or sh.c == "front" then
 			continue -- painted-on light and shade: this version has its own
@@ -786,6 +833,10 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 		end
 	end
 	pause()
+	if spec.ice then
+		iceBody(spec, colors, body, glass, drivers, headFor, dress)
+		pause()
+	end
 
 	-- Wheels, each turning by itself, and the arches over a car's.
 	local solid = spec.solidWheels == true
@@ -793,7 +844,7 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 	local track = Vehicles.trackWidth(wide)
 	local arches = false
 	for _, sh in spec.shapes do
-		arches = arches or sh.role == "arch"
+		arches = arches or (sh.role == "arch" and not spec.ice)
 	end
 	local made: { [string]: Piece } = {}
 	for i, w in spec.wheels do
@@ -865,7 +916,7 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 	end
 
 	-- The cabin: dark inside, glass in the opening, and a crew of two.
-	if window and form then
+	if window and form and not spec.ice then
 		local bend = bends[form] or bendOf(form)
 		local top, bottom = MeshKit.rounded(window.top), window.bottom
 		local flank = cabinDepth / 2

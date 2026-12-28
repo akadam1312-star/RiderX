@@ -18,6 +18,8 @@ export type Name =
 	| "bubble"
 	| "bolt"
 	| "candy" -- a five-armed icing star
+	| "flake" -- a snowflake
+	| "shard" -- a crystal, its point to the right
 	| "swoosh" -- a tapering streak three fifths of the way round a circle, its head at angle 0
 	| "ring" -- a hair-thin circle
 	| "wreath" -- a circle of light with maple leaves round it
@@ -34,7 +36,7 @@ export type Shape = {
 local AuraShapes = {}
 
 AuraShapes.NAMES = {
-	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
+	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "flake", "shard", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
 } :: { Name }
 
 local PI, TAU = math.pi, 2 * math.pi
@@ -226,6 +228,35 @@ end
 function DRAW.bolt(m)
 	quad(m, { 0.28, 1, 0 }, { -0.4, -0.1, 0 }, { -0.02, -0.02, 0 }, { 0.4, 0.98, 0 }, 1)
 	quad(m, { 0.38, 0.14, 0 }, { -0.28, -1, 0 }, { -0.04, 0.02, 0 }, { 0.02, 0.1, 0 }, 1)
+end
+
+function DRAW.flake(m)
+	for i = 0, 5 do
+		local a = i / 6 * TAU
+		local c, s = math.cos(a), math.sin(a)
+		-- A piece of an arm: from `u` to `v` along it, leaving it by `turn`.
+		local function rib(u: number, turn: number, long: number, half: number, tone: number)
+			local x, y = u * c, u * s
+			local dx, dy = math.cos(a + turn), math.sin(a + turn)
+			quad(m, { x - dy * half, y + dx * half, 0 }, { x + dy * half, y - dx * half, 0 }, { x + dx * long + dy * half * 0.5, y + dy * long - dx * half * 0.5, 0 }, { x + dx * long - dy * half * 0.5, y + dy * long + dx * half * 0.5, 0 }, tone)
+		end
+		tri(m, { 0, 0, 0.04 }, polar(0.27, a - PI / 6), polar(0.27, a + PI / 6), if i % 2 == 0 then 0.72 else 0.9)
+		rib(0.2, 0, 0.8, 0.055, 1)
+		for side = -1, 1, 2 do
+			rib(0.44, side * PI / 3, 0.32, 0.05, 0.92)
+			rib(0.68, side * PI / 3, 0.2, 0.042, 1)
+		end
+	end
+end
+
+function DRAW.shard(m)
+	-- Three faces of a six-sided crystal, each its own tone, and the point.
+	local ys, tones = { -0.27, -0.1, 0.12, 0.27 }, { 0.6, 1, 0.78 }
+	for i = 1, 3 do
+		local lift0, lift1 = if i == 1 then 0 else 0.1, if i == 3 then 0 else 0.1
+		quad(m, { -1, ys[i] * 0.45, lift0 }, { 0.38, ys[i], lift0 }, { 0.38, ys[i + 1], lift1 }, { -1, ys[i + 1] * 0.45, lift1 }, tones[i])
+		tri(m, { 1, 0.03, 0 }, { 0.38, ys[i], lift0 }, { 0.38, ys[i + 1], lift1 }, tones[i] * 0.85 + 0.15)
+	end
 end
 
 -- Clockwise it comes to a point; the head is the thick end.

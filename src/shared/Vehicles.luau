@@ -124,6 +124,7 @@ export type RimStyle =
 	| "claw" -- hooked claws; mythics
 	| "disc" -- nearly closed, with slots
 	| "steel" -- a work truck's
+	| "snow" -- a snowflake
 
 export type Vehicle = {
 	id: string,
@@ -139,6 +140,7 @@ export type Vehicle = {
 	rim: RimStyle?, -- default split
 	-- The smooth version's paint runs into this colour towards the tail and the sills.
 	fade: RGB?,
+	ice: boolean?, -- the smooth version is cut out of ice (shared/IceBody)
 	-- Cars: drawn this many times wider than a bike (looks only). A real car is a bit under
 	-- half as wide as it is long; much narrower and it looks stretched when it turns.
 	wide: number?,
@@ -894,6 +896,7 @@ local KRAKEN_WHEELS = wheels({ x = -1.9, r = 0.92 }, { x = 1.9, r = 0.82 })
 local SAKURA_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
 local SLEIGH_WHEELS = wheels({ x = -1.9, r = 0.82 }, { x = 1.9, r = 0.82 })
 local ROT_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
+local ZERO_WHEELS = wheels({ x = -1.9, r = 0.84 }, { x = 1.9, r = 0.8 })
 local GINGER_WHEELS = wheels({ x = -1.9, r = 0.76 }, { x = 1.9, r = 0.76 })
 local KRAMPUS_WHEELS = wheels({ x = -1.9, r = 1 }, { x = 1.9, r = 0.85 })
 local NOVA_WHEELS = wheels({ x = -1.9, r = 1.3 }, { x = 1.9, r = 0.45 })
@@ -2173,6 +2176,74 @@ local LIST: { Vehicle } = {
 				{ c = "accent", on = { 2.5, 0.68, 2.9, 0.38, 3.05, 0.05 }, from = 0.18, to = 0.95, z = 0.14, d = 0.04, lift = 0.045 },
 				{ c = "light", on = { 2.5, 0.68, 2.9, 0.38 }, from = 0.3, to = 0.95, z = 0.38, d = 0.2, lift = 0.05 }, -- headlights
 				{ c = "shine", on = { 3.05, -0.08, 3.05, -0.15, 2.8, -0.42 }, to = 0.5, d = 0.92, lift = 0.06 }, -- bumper
+			},
+		}),
+	},
+	{
+		id = "absolutezero",
+		name = "Absolute Zero",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 98, 170, 230 },
+		accent = { 90, 245, 255 },
+		wheels = ZERO_WHEELS,
+		rim = "snow",
+		fade = { 20, 62, 160 },
+		ice = true,
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- A car cut out of one block of ice: no curve anywhere, only facets, with crystals still
+		-- growing out of its back. This is the blocky version; shared/IceBody has the real one.
+		shapes = car(ZERO_WHEELS, {
+			under = {
+				slim(hull("accent", { -3.35, 2.75, -2.95, 2.62, -1.2, 1.1 }, { -3.35, 2.71, -3.1, 2.24, -1.7, 0.8, -1.2, 0.8 }), 0.34), -- the great crystal
+				slim(hull("shine", { -2.3, 2.42, -2.05, 2.36, -0.9, 1.1 }, { -2.3, 2.38, -2.24, 2.02, -1.3, 0.9, -0.9, 0.9 }), 0.3),
+				pair(hull("shine", { -3.7, 1.95, -3.25, 1.98, -1.7, 0.9 }, { -3.7, 1.91, -3.35, 1.56, -2.1, 0.6, -1.7, 0.6 }), 0.24, 0.6),
+				pair(hull("body", { -3.85, 1.36, -3.4, 1.4, -2, 0.8 }, { -3.85, 1.32, -3.45, 1.02, -2.2, 0.4, -2, 0.4 }), 0.2, 0.35),
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.12, 0.22, -3.05, 0.66, -2.8, 0.88, -2.05, 1.18, -1.05, 1.48, -0.3, 1.58, 0.2, 1.46, 1.3, 0.97, 2.3, 0.77, 3.2, 0.12, 3.62, -0.2 },
+					{ -3.12, 0.18, -2.55, -0.4, -0.1, -0.45, 2.45, -0.42, 3.05, -0.36, 3.62, -0.24 }
+				),
+			},
+			panels = {
+				-- Facets, dark ones and pale ones.
+				{
+					tri(-3.0, 0.1, -1.15, 0.6, "tr", "shade"),
+					tri(-1.15, -0.4, -0.1, 0.06, "bl", "shade"),
+					tri(-0.1, -0.42, 1.12, 0.08, "br", "shade"),
+					tri(0.75, 0.0, 2.55, 0.52, "bl", "shade"),
+					tri(2.45, -0.36, 3.3, -0.1, "bl", "shade"),
+				},
+				{
+					tri(-2.3, 0.72, -1.35, 0.94, "br", "shine"),
+					tri(-1.15, 0.52, -0.2, 0.78, "tl", "shine"),
+					tri(-0.2, 0.5, 0.7, 0.76, "tr", "shine"),
+					tri(0.75, 0.54, 1.9, 0.76, "tl", "shine"),
+					tri(2.0, 0.1, 2.85, 0.5, "tl", "shine"),
+				},
+				line("accent", 0.1, { -1.02, 0.44, -0.62, 0.2, -0.34, 0.34, 0.05, 0.02, 0.32, 0.2, 0.72, 0.04, 1.04, 0.3 }), -- light in a crack
+			},
+			cabin = { top = { -1.35, 0.94, -1.05, 1.36, -0.35, 1.44, 0.12, 1.34, 1.1, 0.88 }, bottom = { -1.35, 0.9, -0.35, 0.84, 1.1, 0.82 } },
+			driver = -0.3,
+			trim = add({
+				tri(-0.6, -0.72, -0.35, -0.42, "tr", "shine"), -- icicles
+				tri(0.05, -0.62, 0.25, -0.42, "tr", "shine"),
+				tri(0.5, -0.68, 0.72, -0.42, "tr", "shine"),
+			}, pair({
+				bar(2.5, 0.54, 3.05, 0.2, 0.09, "light"),
+				bar(-3.08, 0.6, -3.06, 0.36, 0.12, "accent"),
+			}, 0.26)),
+			plates = {
+				{ c = "screen", on = { 0.2, 1.46, 1.3, 0.97 }, from = 0.04, to = 0.97, d = 0.74 }, -- windscreen
+				{ c = "top", on = { 1.3, 0.97, 2.3, 0.77 }, z = 0.24, d = 0.4 }, -- a bonnet of two facets
+				{ c = "shine", on = { 1.3, 0.97, 2.3, 0.77, 3.2, 0.12 }, d = 0.08, lift = 0.035 }, -- and the edge between them
+				{ c = "front", on = { 2.3, 0.77, 3.2, 0.12, 3.62, -0.2, 3.05, -0.36 } }, -- nose
+				{ c = "light", on = { 2.3, 0.77, 3.2, 0.12 }, from = 0.25, to = 0.8, z = 0.36, d = 0.16, lift = 0.045 }, -- eyes
 			},
 		}),
 	},
