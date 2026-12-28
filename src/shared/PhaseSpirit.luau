@@ -2,14 +2,19 @@
 -- What a mythic ride turns into while it phases: a spirit drawn in slim strokes of light.
 --  * shark (Dreadwake): surfaces from under the road around the car, swims with it, then
 --    surges ahead, snaps its jaws and dives.
---  * dragon (Jade Wyrm): runs out from the car and coils round it, then unwinds and flies on.
+--  * dragon (Jade Wyrm): coils round the car after a burning pearl (shared/DragonSpirit).
 --  * krampus (Krampus): a hooded giant who looms behind the car (shared/KrampusSpirit).
 --  * reindeer (Rothoof): a dead reindeer that gets up and gallops along (shared/ReindeerSpirit).
+--  * phoenix (Ashborn): beats its burning wings over the car (shared/PhoenixSpirit).
+--  * kraken (Kraken): rears up behind the car, arms on every side (shared/KrakenSpirit).
 -- A spirit lies along the path the ride has taken, not on the ride itself, so it bends over
 -- hills and round loops and doesn't spin when the ride flips.
 -- shared/SpiritAura adds what drifts off it.
 -- Pure maths so it can be tested headless; client/BikeView draws the strokes.
 
+local DragonSpirit = require("./DragonSpirit")
+local KrakenSpirit = require("./KrakenSpirit")
+local PhoenixSpirit = require("./PhoenixSpirit")
 local ReindeerSpirit = require("./ReindeerSpirit")
 local Kit = require("./SpiritKit")
 local KrampusSpirit = require("./KrampusSpirit")
@@ -108,37 +113,6 @@ local SHARK_RIM = rimOf({
 	-5.6, 0.2, -2.2, -0.45, 1.4, -0.6, 4.4, -0.15, 5.9, 0.1, 7.1, 0.5, 7.8, 1.15, 8.9, 1.55,
 }, true)
 
-local HEAD_SIZE = 1.45
-local DRAGON_HEAD: { Line } = {}
-do
-	local s = DRAGON_HEAD
-	curve(s, { -0.7, 0.55, 0.0, 0.95, 0.75, 0.85, 1.35, 0.5, 2.0, 0.6, 2.5, 0.4, 2.45, 0.1 }, 2, 0.15, 1, "line") -- brow to nose
-	curve(s, { 2.45, 0.1, 1.6, 0.08, 0.6, -0.1 }, 2, 0.12, 0.95, "line")
-	curve(s, { 0.6, -0.1, 1.5, -0.32, 2.1, -0.3 }, 2, 0.12, 0.95, "line", false, true)
-	curve(s, { 2.1, -0.3, 1.5, -0.68, 0.5, -0.75, -0.7, -0.5 }, 2, 0.12, 0.9, "line", false, true)
-	curve(s, { 0.6, 0.5, 0.95, 0.42, 1.2, 0.22 }, 1, 0.24, 1, "accent") -- eye
-	curve(s, { 0.0, 0.95, -0.9, 1.55, -2.0, 1.75, -3.0, 2.2 }, 3, 0.17, 1, "accent") -- horn
-	curve(s, { -1.2, 1.62, -1.7, 2.2, -2.2, 2.5 }, 2, 0.12, 0.9, "accent")
-	curve(s, { -0.4, 0.5, -1.4, 0.75, -2.5, 0.65 }, 2, 0.12, 0.85, "accent", true) -- mane
-	curve(s, { -0.5, 0.05, -1.5, 0.1, -2.6, -0.15 }, 2, 0.12, 0.75, "accent", true)
-	curve(s, { -0.4, -0.45, -1.3, -0.7, -2.2, -1.1 }, 2, 0.11, 0.75, "accent", true)
-end
-
-local HEAD_FILL = { { -0.45, -0.58, 0.68 }, { 0.05, -0.6, 0.9 }, { 0.55, -0.1, 0.88 }, { 1.05, 0, 0.62 }, { 1.55, 0.08, 0.5 }, { 2.05, 0.1, 0.55 } }
-
--- The dragon's body: how it winds, from the neck (u = 0) to the tail (u = 1).
-local BODY = 44 -- strokes along each edge
-local BODY_LENGTH = 36
-local BODY_FRONT = 7.5 -- the neck is this far ahead of the ride
-local BODY_LIFT = 2.5 -- the middle of the coils, above the ride's own middle
-local COIL = 2.3 -- height of the coils either side of that
-local COIL_LENGTH = 15 -- studs from one coil to the next
-local COIL_SPEED = 7.5 -- radians a second
-local BODY_HALF = 0.85
-local FRONT_Z = 2.2 -- coils pass in front of the ride here
-local FINS = 26 -- spikes down its back
-local WHISKER = 9 -- strokes in each of the two
-
 ---------------------------------------------------------------------------------------
 
 -- The glow round the body: layers reaching this far past it (studs), and how strong each is.
@@ -152,6 +126,12 @@ export type Palette = { colors: { [Tint]: Rgb }, solid: number, density: number 
 function PhaseSpirit.palette(body: Rgb, accent: Rgb, kind: Kind?): Palette
 	if kind == "krampus" then
 		return { colors = KrampusSpirit.colors(body, accent), solid = 1, density = 1 }
+	elseif kind == "dragon" then
+		return { colors = DragonSpirit.colors(body, accent), solid = 1, density = 1 }
+	elseif kind == "phoenix" then
+		return { colors = PhoenixSpirit.colors(body, accent), solid = 1, density = 1 }
+	elseif kind == "kraken" then
+		return { colors = KrakenSpirit.colors(body, accent), solid = 1, density = 1 }
 	end
 	local function mix(a: Rgb, b: Rgb, t: number): Rgb
 		return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
@@ -211,6 +191,11 @@ function PhaseSpirit.palette(body: Rgb, accent: Rgb, kind: Kind?): Palette
 	}
 end
 
+-- Those drawn in full instead of in lines of light.
+function PhaseSpirit.painted(kind: Kind): boolean
+	return kind == "krampus" or kind == "dragon" or kind == "phoenix" or kind == "kraken"
+end
+
 function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 	local strokes: { Stroke } = {}
 	local function add(tint: Tint, detail: boolean)
@@ -224,29 +209,6 @@ function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 			add("fill", true)
 		end
 		for _ = 1, #HALO * #SHARK_RIM do
-			add("halo", true)
-		end
-	elseif kind == "dragon" then
-		for _ = 1, BODY do
-			add("line", false)
-			add("line", false)
-		end
-		for _ = 1, BODY do
-			add("fill", true)
-		end
-		for _ = 1, FINS do
-			add("accent", false)
-		end
-		for _ = 1, 2 * WHISKER do
-			add("accent", false)
-		end
-		for _, l in DRAGON_HEAD do
-			add(l.tint, l.detail)
-		end
-		for _ in HEAD_FILL do
-			add("fill", true)
-		end
-		for _ = 1, #HALO * BODY // 2 do
 			add("halo", true)
 		end
 	end
@@ -277,6 +239,12 @@ function PhaseSpirit.new(kind: Kind, solid: number?, density: number?): State
 		KrampusSpirit.make(s)
 	elseif kind == "reindeer" then
 		ReindeerSpirit.build(s)
+	elseif kind == "dragon" then
+		Kit.make(s, DragonSpirit.step)
+	elseif kind == "phoenix" then
+		Kit.make(s, PhoenixSpirit.step)
+	elseif kind == "kraken" then
+		Kit.make(s, KrakenSpirit.step)
 	end
 	return s
 end
@@ -452,144 +420,6 @@ local function drawShark(s: State)
 	s.eyeAlpha = fade * reach(7.15)
 end
 
--- Slides from behind the ride to in front of it: a jump would tear the body apart on screen.
-local function depthOf(near: number): number
-	local k = (math.clamp(near * 1.2, -1, 1) + 1) / 2
-	return PhaseSpirit.BACK_Z + (FRONT_Z - PhaseSpirit.BACK_Z) * k
-end
-
-local function drawDragon(s: State)
-	local out = smooth(s.appear)
-	local gone = smooth(s.leave)
-	local fade = smooth(s.appear * 2.5) * (1 - smooth((s.leave - 0.3) / 0.7))
-	local ahead = BODY_FRONT * (0.1 + 0.9 * out) + 13 * s.leave * s.leave
-	local lift = BODY_LIFT + 3.5 * gone
-	local length = BODY_LENGTH
-	local turn = 2 * math.pi / COIL_LENGTH
-	-- Along the body: place, height and depth. The neck is held steadier than the coils.
-	local function body(d: number): (number, number, number)
-		local swing = 0.35 + 0.65 * smooth(d / 8)
-		local a = turn * d - s.time * COIL_SPEED
-		return ahead - d, lift + 0.9 * (1 - smooth(d / 8)) + COIL * swing * (1 - 0.7 * gone) * math.sin(a), math.cos(a)
-	end
-	local function edge(d: number, off: number): (number, number, number)
-		local x, y, depth = body(d)
-		local x1, y1 = body(d - 0.2)
-		local x2, y2 = body(d + 0.2)
-		local tx, ty = x1 - x2, y1 - y2
-		local m = math.sqrt(tx * tx + ty * ty)
-		local px, py = place(s, x - ty / m * off, y + tx / m * off)
-		return px, py, depth
-	end
-	local function half(u: number): number
-		-- Slim neck, full chest, then a long taper.
-		return BODY_HALF * (0.75 + 0.25 * smooth(u / 0.15)) * (1 - 0.92 * smooth((u - 0.25) / 0.75))
-	end
-	-- It takes shape from the neck back, and the tail goes first when it leaves.
-	local function seen(u: number): number
-		return fade * smooth((s.appear * 1.35 - u) / 0.35) * (1 - 0.45 * u) * (1 - smooth((u - 1 + 1.3 * gone) / 0.3))
-	end
-	local n = 0
-	local strokes = s.strokes
-	for side = 1, -1, -2 do
-		local ax, ay, az = edge(0, half(0) * side)
-		for i = 1, BODY do
-			local u = i / BODY
-			local bx, by, bz = edge(u * length, half(u) * side)
-			local near = (az + bz) / 2
-			n += 1
-			draw(
-				strokes[n],
-				ax, ay, bx, by,
-				depthOf(near),
-				0.24 * (1 - 0.45 * u),
-				seen(u) * (0.72 + 0.28 * near)
-			)
-			ax, ay, az = bx, by, bz
-		end
-	end
-	for i = 1, BODY do
-		local u0, u1 = (i - 1) / BODY, i / BODY
-		local ax, ay, az = edge(u0 * length, 0)
-		local bx, by, bz = edge(u1 * length, 0)
-		local near = (az + bz) / 2
-		n += 1
-		draw(
-			strokes[n],
-			ax, ay, bx, by,
-			depthOf(near) - 0.1,
-			2 * half((u0 + u1) / 2),
-			-- Fainter in front of the ride, so you can still see it.
-			seen(u1) * math.min(FILL * s.solid, 0.6) * (1.05 - 0.25 * near),
-			true
-		)
-	end
-	for i = 1, FINS do
-		local u = (i - 0.5) / FINS * 0.92 + 0.02
-		local h = half(u)
-		local ax, ay, z = edge(u * length, h)
-		local bx, by = edge(u * length + 0.8, h + 0.75 * (1 - 0.6 * u))
-		n += 1
-		draw(strokes[n], ax, ay, bx, by, depthOf(z), 0.2 * (1 - 0.4 * u), seen(u) * (0.75 + 0.25 * z))
-	end
-	-- The head points the way the neck does, levelled out a little.
-	local hx, hy = body(0)
-	local h1x, h1y = body(0.6)
-	local tilt = math.atan2(hy - h1y, hx - h1x) * 0.6
-	local c, sn = math.cos(tilt), math.sin(tilt)
-	local function onHead(x: number, y: number): (number, number)
-		x, y = x * HEAD_SIZE, y * HEAD_SIZE
-		return place(s, hx + x * c - y * sn, hy + x * sn + y * c)
-	end
-	-- Whiskers stream back from the nose.
-	for w = 0, 1 do
-		local ax, ay = onHead(2.35, 0.3)
-		for i = 1, WHISKER do
-			local u = i / WHISKER
-			local y = 0.3 + (if w == 0 then 1.5 else -1.3) * math.sin(u * 1.9) + 0.45 * u * math.sin(s.time * 8 - u * 5 + w * 2)
-			local bx, by = onHead(2.35 - 6.2 * u + 1.1 * math.sin(u * math.pi), y)
-			n += 1
-			draw(strokes[n], ax, ay, bx, by, FRONT_Z, 0.17 * (1 - 0.7 * u), fade * (0.95 - 0.7 * u))
-			ax, ay = bx, by
-		end
-	end
-	local open = 0.28 * out * (1 - gone)
-	local jc, js = math.cos(-open), math.sin(-open)
-	local function jaw(x: number, y: number): (number, number)
-		local k = math.clamp((x + 0.7) / 1.3, 0, 1)
-		return x + (x * jc - y * js - x) * k, y + (x * js + y * jc - y) * k
-	end
-	for _, l in DRAGON_HEAD do
-		local ax, ay, bx, by = l.ax, l.ay, l.bx, l.by
-		if l.jaw then
-			ax, ay = jaw(ax, ay)
-			bx, by = jaw(bx, by)
-		end
-		ax, ay = onHead(ax, ay)
-		bx, by = onHead(bx, by)
-		n += 1
-		draw(strokes[n], ax, ay, bx, by, FRONT_Z, l.w * 1.6, l.a * fade)
-	end
-	for _, f in HEAD_FILL do
-		local ax, ay = onHead(f[1], f[2])
-		local bx, by = onHead(f[1], f[3])
-		n += 1
-		draw(strokes[n], ax, ay, bx, by, FRONT_Z - 0.1, 0.5 * HEAD_SIZE, math.min(FILL * s.solid, 0.6) * 0.9 * fade, true)
-	end
-	for h, halo in HALO do
-		for i = 1, BODY // 2 do
-			local u0, u1 = (i - 1) * 2 / BODY, i * 2 / BODY
-			local ax, ay = edge(u0 * length, 0)
-			local bx, by = edge(u1 * length, 0)
-			local reachOut = halo[1] * (0.8 + 0.3 * math.sin(s.time * 5 - u0 * 14 + h)) * (1 - 0.5 * u0)
-			n += 1
-			draw(strokes[n], ax, ay, bx, by, PhaseSpirit.BACK_Z - 0.2 - 0.05 * h, 2 * (half((u0 + u1) / 2) + reachOut), halo[2] * s.density * seen(u1), true)
-		end
-	end
-	s.eyeX, s.eyeY = onHead(0.95, 0.4)
-	s.eyeAlpha = fade
-end
-
 -- Call every frame, phasing or not: the spirit needs to know the way the ride came.
 function PhaseSpirit.step(s: State, x: number, y: number, phasing: boolean, dt: number)
 	track(s, x, y, dt)
@@ -619,8 +449,12 @@ function PhaseSpirit.step(s: State, x: number, y: number, phasing: boolean, dt: 
 		KrampusSpirit.draw(s)
 	elseif s.kind == "reindeer" then
 		ReindeerSpirit.step(s)
+	elseif s.kind == "phoenix" then
+		PhoenixSpirit.step(s)
+	elseif s.kind == "kraken" then
+		KrakenSpirit.step(s)
 	else
-		drawDragon(s)
+		DragonSpirit.step(s)
 	end
 end
 

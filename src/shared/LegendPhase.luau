@@ -11,6 +11,7 @@
 --  * sand (Dune Baron): a dust devil chases it.
 --  * chevrons (Violet Regent): its chevrons glide off the back.
 --  * moon (Moonliner): a crescent moon goes round it.
+--  * petals (Sakura Drift): a flurry of petals sweeps round it.
 --  * wisps (Grim Sleigh): marsh lights follow it.
 --  * sprinkles (Gingerdread): sugar sprinkles whirl out behind.
 -- Everything is worked out from the time alone, relative to the ride, so it can't be outrun
@@ -19,7 +20,7 @@
 local Kit = require("./SpiritKit")
 local Vehicles = require("./Vehicles")
 
-export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "wisps" | "sprinkles"
+export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "petals" | "wisps" | "sprinkles"
 -- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
 -- bone = the main colour, white-hot.
 export type Stroke = Kit.Stroke
@@ -50,6 +51,7 @@ LegendPhase.STYLES = {
 	dunebaron = "sand",
 	regent = "chevrons",
 	moonliner = "moon",
+	sakura = "petals",
 	grimsleigh = "wisps",
 	gingerdread = "sprinkles",
 } :: { [string]: Style }
@@ -330,6 +332,49 @@ PAINT.moon = function(t: number, _: Pen, p: Pen)
 	for i = 1, 6 do
 		local x, y = -4.4 + 1.7 * i + 0.5 * hash(i, 1), MIDDLE + (if i % 2 == 0 then 1.55 else 1.95) + 0.3 * hash(i, 2)
 		dot(p, x - 1.4, y, FAR, 0.13 + 0.06 * hash(i, 3), 0.5 + 0.45 * math.sin(5 * t + 2.3 * i), "bone", i > 3)
+	end
+end
+
+-- A petal: two slim leaves of light side by side, `fold` (0..1) closed as it turns over.
+local function petal(p: Pen, x: number, y: number, z: number, angle: number, size: number, fold: number, alpha: number, tint: Kit.Tint, detail: boolean?)
+	local c, sn = math.cos(angle), math.sin(angle)
+	local half = 0.42 * size * (1 - 0.75 * fold)
+	for side = -1, 1, 2 do
+		-- Widest near the front: a short triangle there and a long one behind it.
+		for dir = -1, 1, 2 do
+			local len = if dir == 1 then 0.36 * size else 0.72 * size
+			local along, up = dir * len / 2, side * half / 2
+			local o = put(p, x + along * c - up * sn, y + along * sn + up * c, z, if side == 1 then angle else angle + PI, len, half, alpha, tint, detail)
+			o.tri = if side == 1 then -dir else dir
+		end
+	end
+end
+
+PAINT.petals = function(t: number, _: Pen, p: Pen)
+	-- Two winds wind round it, each a slim thread of light...
+	local n = 14
+	for wind = 0, 1 do
+		local px, py = 0, 0
+		for i = 0, n do
+			local u = i / n
+			local a = TAU * 0.95 * u - 5 * t + wind * PI
+			local x, y = 3.9 - 8.6 * u, MIDDLE + 0.15 + (0.85 + 0.55 * swell(u)) * math.sin(a)
+			if i > 0 then
+				local fade = swell((i - 0.5) / n)
+				line(p, px, py, x, y, if math.cos(a - TAU * 0.475 / n) > 0 then 1 else FAR, 0.03 + 0.05 * fade, 0.75 * fade, if wind == 0 then "accent" else "fine")
+			end
+			px, py = x, y
+		end
+	end
+	-- ...and carry petals with them, turning over as they go.
+	for i = 1, 16 do
+		local u = (t * 0.85 + i / 16 + 0.03 * hash(i, 1)) % 1
+		local wind = i % 2
+		local a = TAU * 0.95 * u - 5 * t + wind * PI
+		local r = 0.85 + 0.55 * swell(u) + 0.3 * (hash(i, 2) - 0.5)
+		local x, y = 3.9 - 9.2 * u, MIDDLE + 0.15 + r * math.sin(a)
+		local size = 0.62 + 0.34 * hash(i, 3)
+		petal(p, x, y, if math.cos(a) > 0 then 1.02 else FAR, 0.8 * math.sin(3 * t + i) + PI * hash(i, 4), size, 0.5 + 0.5 * math.sin(6 * t + 2 * i), swell(u) ^ 0.45, if i % 3 == 0 then "bone" elseif i % 3 == 1 then "accent" else "fine", i > 9)
 	end
 end
 

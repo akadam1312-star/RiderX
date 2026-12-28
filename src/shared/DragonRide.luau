@@ -268,6 +268,10 @@ local function heightAt(pts: { number }, x: number): number
 	return pts[#pts]
 end
 
+-- The same face is on Jade Wyrm's phase spirit (shared/DragonSpirit).
+DragonRide.FACE = { top = SKULL_TOP, lip = SKULL_LIP, jawTop = JAW_TOP, jawLow = JAW_LOW, brow = BROW, cheek = CHEEK, antler = ANTLER, fangs = FANGS, lowerFangs = LOWER_FANGS }
+DragonRide.heightAt = heightAt
+
 local LEGS = { 25, 50 } -- studs behind the head
 
 -- How it looks right now. All 0..1 except `sway` (see `body`).
