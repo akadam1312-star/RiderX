@@ -15,6 +15,8 @@ export type Name =
 	| "gem"
 	| "flame"
 	| "crescent"
+	| "globe" -- a planet, lit from above
+	| "saturn" -- one with a ring, its ring reaching 1 stud out
 	| "bubble"
 	| "bolt"
 	| "candy" -- a five-armed icing star
@@ -34,7 +36,7 @@ export type Shape = {
 local AuraShapes = {}
 
 AuraShapes.NAMES = {
-	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
+	"leaf", "petal", "star", "gem", "flame", "crescent", "globe", "saturn", "bubble", "bolt", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
 } :: { Name }
 
 local PI, TAU = math.pi, 2 * math.pi
@@ -211,6 +213,47 @@ function DRAW.crescent(m)
 	band(m, PI - 2.2, PI + 2.2, 22, function(u)
 		return 1 - 0.46 * math.sin(PI * u) ^ 1.2 - 0.005, 1
 	end, 1)
+end
+
+-- A ball with soft bands of cloud on it, bright towards the light and dark on its far side.
+local function globe(m: MeshKit.Mesh, size: number)
+	local rings, steps = 5, 20
+	for i = 1, rings do
+		local r0, r1 = (i - 1) / rings, i / rings
+		for k = 1, steps do
+			local a, b = (k - 1) / steps * TAU, k / steps * TAU
+			local r, mid = (r0 + r1) / 2, (a + b) / 2
+			local x, y = r * math.cos(mid), r * math.sin(mid)
+			local lit = math.clamp(0.42 * x + 0.62 * y + 0.62 * math.sqrt(1 - r * r), 0, 1)
+			local tone = (0.3 + 0.7 * lit) * (if math.floor((y + 0.12 * x) * 4.5) % 2 == 0 then 1 else 0.86)
+			local z0, z1 = 0.3 * math.sqrt(1 - r0 * r0) * size, 0.3 * math.sqrt(1 - r1 * r1) * size
+			if i == 1 then
+				tri(m, { 0, 0, z0 }, polar(r1 * size, a, z1), polar(r1 * size, b, z1), tone)
+			else
+				quad(m, polar(r0 * size, a, z0), polar(r1 * size, a, z1), polar(r1 * size, b, z1), polar(r0 * size, b, z0), tone)
+			end
+		end
+	end
+end
+
+function DRAW.globe(m)
+	globe(m, 1)
+end
+
+function DRAW.saturn(m)
+	globe(m, 0.54)
+	-- The ring leans over: its far half goes behind the ball.
+	local steps, flat = 44, 0.26
+	for _, w in { { 0.68, 0.83, 0.8 }, { 0.87, 1, 1 } } do
+		for i = 1, steps do
+			local a, b = (i - 1) / steps * TAU, i / steps * TAU
+			local z = if math.sin((a + b) / 2) < 0 then 0.24 else -0.08
+			local function at(r: number, c: number): P
+				return { r * math.cos(c), r * math.sin(c) * flat, z }
+			end
+			quad(m, at(w[1], a), at(w[2], a), at(w[2], b), at(w[1], b), w[3])
+		end
+	end
 end
 
 function DRAW.bubble(m)

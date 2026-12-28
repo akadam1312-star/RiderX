@@ -349,6 +349,20 @@ local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 				blade(mesh, a, 0, 0.16 * r, lip * 0.6, side * (out + 0.004), { 0, 0.05 * r, 0.03, 1, 0.05 * r, 0.03 }, deep)
 			end
 		end
+	elseif style == "orbit" then
+		-- A small sun with planets round it, each on its own ring, held by three thin blades.
+		for i, share in { 0.42, 0.7 } do
+			for _, side in faces do
+				MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face((share - 0.035) * r, (share + 0.01) * r, z - 0.02, z + deepest * 0.5, 0.01, side), 44, if i == 1 then metal else bright)
+			end
+		end
+		for i = 0, 2 do
+			local a = i / 3 * TAU + math.pi / 2
+			blade(mesh, a, 0.9, 0.1 * r, far, z - 0.02, { 0, 0.1 * r, deepest * 0.8, 0.5, 0.06 * r, deepest * 0.6, 1, 0.13 * r, deepest * 0.7 }, metal)
+		end
+		for _, p in { { 0.4, 0.4, 0.075 }, { 0.68, 1.7, 0.1 }, { 0.68, 3.6, 0.07 }, { 0.4, 3.2, 0.055 }, { 0.68, 5.3, 0.085 } } do
+			MeshKit.ball(mesh, p[1] * r * math.cos(p[2]), p[1] * r * math.sin(p[2]), z + deepest * 0.4, p[3] * r, p[3] * r, p[3] * r, { c = look.rim, finish = "lamp" }, 12)
+		end
 	elseif style == "steel" then
 		for i = 0, 7 do
 			local a = i / 8 * TAU

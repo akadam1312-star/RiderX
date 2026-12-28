@@ -11,6 +11,7 @@
 --  * sand (Dune Baron): a dust devil chases it.
 --  * chevrons (Violet Regent): its chevrons glide off the back.
 --  * moon (Moonliner): a crescent moon goes round it.
+--  * warp (Apogee): it flies through hoops of light, stars streaking by.
 --  * petals (Sakura Drift): a flurry of petals sweeps round it.
 --  * wisps (Grim Sleigh): marsh lights follow it.
 --  * sprinkles (Gingerdread): sugar sprinkles whirl out behind.
@@ -20,7 +21,7 @@
 local Kit = require("./SpiritKit")
 local Vehicles = require("./Vehicles")
 
-export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "petals" | "wisps" | "sprinkles"
+export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles"
 -- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
 -- bone = the main colour, white-hot.
 export type Stroke = Kit.Stroke
@@ -51,6 +52,7 @@ LegendPhase.STYLES = {
 	dunebaron = "sand",
 	regent = "chevrons",
 	moonliner = "moon",
+	apogee = "warp",
 	sakura = "petals",
 	grimsleigh = "wisps",
 	gingerdread = "sprinkles",
@@ -332,6 +334,51 @@ PAINT.moon = function(t: number, _: Pen, p: Pen)
 	for i = 1, 6 do
 		local x, y = -4.4 + 1.7 * i + 0.5 * hash(i, 1), MIDDLE + (if i % 2 == 0 then 1.55 else 1.95) + 0.3 * hash(i, 2)
 		dot(p, x - 1.4, y, FAR, 0.13 + 0.06 * hash(i, 3), 0.5 + 0.45 * math.sin(5 * t + 2.3 * i), "bone", i > 3)
+	end
+end
+
+PAINT.warp = function(t: number, _: Pen, p: Pen)
+	local mid = MIDDLE + 0.15
+	-- Hoops it flies through: thrown out ahead of the nose, wide round the car, closing behind it.
+	local n = 20
+	for hoop = 1, 3 do
+		local f = (1.15 * t + hoop / 3) % 1
+		local open = swell(0.06 + 0.88 * f) ^ 0.7
+		local tall = 0.25 + 1.75 * open
+		local x = 4.7 - 9.4 * f
+		local lit = swell(f) ^ 0.6
+		local px, py = x + 0.3 * tall, mid
+		for i = 1, n do
+			local a = i / n * TAU
+			local nx, ny = x + 0.3 * tall * math.cos(a), mid + tall * math.sin(a)
+			-- Its back half passes in front of the car, its front half behind.
+			local near = math.cos(a - PI / n) < 0
+			line(p, px, py, nx, ny, if near then 1 else FAR, 0.1, lit * (if near then 0.95 else 0.9), if near then "bone" elseif hoop == 2 then "fine" else "accent", hoop == 3)
+			px, py = nx, ny
+		end
+	end
+	-- The bubble it sits in: two smooth lines from nose to tail.
+	n = 14
+	for side = -1, 1, 2 do
+		local px, py = 0, 0
+		for i = 0, n do
+			local u = i / n
+			local x, y = 5.4 - 10.8 * u, mid + side * 2.05 * swell(u) ^ 0.8
+			if i > 0 then
+				local v = (i - 0.5) / n
+				local gleam = math.max(0, math.cos(TAU * (v - 1.15 * t))) ^ 6
+				line(p, px, py, x, y, FAR, 0.04 + 0.07 * gleam, (0.3 + 0.65 * gleam) * swell(v) ^ 0.5, if side == 1 then "accent" else "fine", true)
+			end
+			px, py = x, y
+		end
+	end
+	-- Stars drawn out into lines, parting round it.
+	for i = 1, 16 do
+		local u = (t * (1.3 + 0.4 * hash(i, 1)) + hash(i, 2)) % 1
+		local high = if i % 4 == 0 then -0.6 - 0.25 * hash(i, 3) else 0.5 + 2 * hash(i, 3) -- not down on the road
+		local long = 0.3 + 1.5 * swell(u)
+		local x = 6.2 - 12.4 * u
+		put(p, x, mid + high * (0.55 + 0.45 * swell(u)), FAR, 0, long, 0.06, swell(u) ^ 0.8, if i % 3 == 0 then "fine" else "bone", i > 8)
 	end
 end
 

@@ -7,7 +7,7 @@
 --    squares at the back.                                  falls from it.
 --  * glints (Sunlance): sparkles run along it.          * souls (Grim Sleigh): little marsh lights.
 --  * static (Riptide): small bolts jump off it.         * icing (Gingerdread): sugar stars.
---  * embers (Cinder Rally) and grains (Dune Baron).
+--  * embers (Cinder Rally) and grains (Dune Baron).   * orbits (Apogee): small planets go round it.
 -- Those are small on purpose: at most SMALL strokes, close to the car.
 --
 -- One ride is the exception. Maple Drift, the Sakura's rare recolor, has the grandest aura in
@@ -31,7 +31,7 @@ local RideTrail = require("./RideTrail")
 local Vehicles = require("./Vehicles")
 
 export type Style =
-	"coil" | "lights" | "pixels" | "glints" | "static" | "embers" | "grains" | "gems" | "moon" | "petals" | "souls" | "icing"
+	"coil" | "lights" | "pixels" | "glints" | "static" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing"
 	| "maple"
 export type Stroke = Kit.Stroke
 -- One line of the ride's silhouette, in studs from its middle.
@@ -76,6 +76,7 @@ RideAura.STYLES = {
 	dunebaron = "grains",
 	regent = "gems",
 	moonliner = "moon",
+	apogee = "orbits",
 	sakura = "petals",
 	["sakura-maple"] = "maple",
 	grimsleigh = "souls",
@@ -371,6 +372,44 @@ function PAINT.moon(s, p)
 	y += 0.12 * math.sin(1.9 * s.flow)
 	shape(p, "crescent", "bone", x, y, -0.4 * s.reach, 0.46, 0.5 + 0.12 * math.sin(1.3 * s.flow), 0.95)
 	twinkles(s, p, 9, "star", 0.34, 0.5, { "bone", "accent", "fine" })
+end
+
+-- Three planets on orbits of their own, each drawing a piece of its path behind it. A perfect
+-- landing throws them wide for a moment.
+local PLANETS = {
+	{ shape = "saturn", tint = "bone", r = 3.7, rate = 1.15, tilt = 0.3, size = 0.62, at = 0, tail = 5 },
+	{ shape = "globe", tint = "fine", r = 3.1, rate = 1.7, tilt = 0.42, size = 0.3, at = 2.4, tail = 5 },
+	{ shape = "globe", tint = "accent", r = 4.4, rate = 0.85, tilt = 0.22, size = 0.22, at = 4.3, tail = 0 },
+}
+local ARC = 0.17 -- radians of its path in each piece of a tail
+
+function PAINT.orbits(s, p)
+	local flare = 0
+	for _, f in s.flares do
+		local age = s.time - f.at
+		flare = math.max(flare, f.power * smooth(age / 0.16) * smooth(1 - age / FLARE_LIFE))
+	end
+	for i, w in PLANETS do
+		local a = w.at - w.rate * s.flow
+		local r = w.r * (1 + 0.3 * flare)
+		local function at(b: number): (number, number, number)
+			local x, y, z = around(s, b, r, w.tilt, s.lean + 0.1)
+			return x, y + 0.7, 0.6 * z
+		end
+		local x, y, z = at(a)
+		local o = shape(p, w.shape :: AuraShapes.Name, w.tint :: Kit.Tint, x, y, z, w.size * (1 + 0.1 * z / r), s.lean + 0.35, 1)
+		o.heat = 0.08 + 0.5 * flare
+		for k = 1, w.tail do
+			local x0, y0 = at(a + ARC * (k - 0.7))
+			local x1, y1, z1 = at(a + ARC * (k + 0.3))
+			local left = 1 - (k - 1) / w.tail
+			local l = take(p, if i == 2 then "fine" else "accent", k > 2)
+			l.x, l.y, l.z = (x0 + x1) / 2, (y0 + y1) / 2, z1 - 0.1
+			l.angle, l.len, l.width = math.atan2(y1 - y0, x1 - x0), math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2) + 0.06, 0.02 + 0.06 * left
+			light(p, l, 0.8 * left)
+		end
+	end
+	twinkles(s, p, 3, "star", 0.36, 0.6, { "bone", "fine" })
 end
 
 -- Leaves and petals turn over as they fall.
