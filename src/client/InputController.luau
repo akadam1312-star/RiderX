@@ -1,11 +1,13 @@
 --!strict
 -- PC: hold left mouse (or W / Up) to accelerate, Space to phase.
 -- Mobile: hold anywhere to accelerate, tap the phase button to phase.
+-- Controller: hold A or the right trigger to accelerate, X, a bumper or the left trigger to phase.
 
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local Device = require("./Device")
 local Holds = require(ReplicatedStorage.Shared.Holds)
 
 local InputController = {}
@@ -20,6 +22,18 @@ local pressCount = 0
 local HOLD_KEYS: { [Enum.KeyCode]: boolean } = {
 	[Enum.KeyCode.W] = true,
 	[Enum.KeyCode.Up] = true,
+}
+
+local PAD_HOLD: { [Enum.KeyCode]: boolean } = {
+	[Device.HOLD] = true,
+	[Enum.KeyCode.ButtonR2] = true,
+}
+-- Several, so a thumb that is holding A has a finger free for it.
+local PAD_PHASE: { [Enum.KeyCode]: boolean } = {
+	[Device.PHASE] = true,
+	[Enum.KeyCode.ButtonL1] = true,
+	[Enum.KeyCode.ButtonR1] = true,
+	[Enum.KeyCode.ButtonL2] = true,
 }
 
 -- The last things that happened to the throttle, oldest first (for client/HoldReadout).
@@ -52,14 +66,43 @@ local function throttleName(input: InputObject): string?
 		return "finger"
 	elseif t == Enum.UserInputType.Keyboard and HOLD_KEYS[input.KeyCode] then
 		return input.KeyCode.Name
+	elseif PAD_HOLD[input.KeyCode] then
+		return input.KeyCode.Name
 	end
 	return nil
+end
+
+local function padDown(key: Enum.KeyCode): boolean
+	for _, pad in Device.pads() do
+		if UserInputService:IsGamepadButtonDown(pad, key) then
+			return true
+		end
+	end
+	return false
+end
+
+-- A press on a controller. Whether Roblox "processed" it says nothing here: its own walking
+-- controls take A even with no character to walk. What counts is that no button is selected
+-- (client/PadMenu does that while there is a menu) and that Roblox's own menu is closed.
+local function padPressed(key: Enum.KeyCode)
+	if GuiService.SelectedObject or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
+		return
+	end
+	if PAD_HOLD[key] then
+		Holds.press(holds, key)
+		pressCount += 1
+	elseif PAD_PHASE[key] then
+		phaseLatched = true
+		pressCount += 1
+	end
 end
 
 -- What the device says about something in `holds`, whatever events we got.
 local function isDown(key: any): boolean
 	if key == MOUSE then
 		return UserInputService:IsMouseButtonPressed(MOUSE)
+	elseif PAD_HOLD[key] then
+		return padDown(key)
 	elseif typeof(key) == "EnumItem" then
 		return UserInputService:IsKeyDown(key)
 	end
@@ -72,6 +115,10 @@ function InputController.start()
 		local name = throttleName(input)
 		if name then
 			note(if processed then `{name} down, on a button` else `{name} down`)
+		end
+		if Device.isPadButton(input) then
+			padPressed(input.KeyCode)
+			return
 		end
 		if processed then
 			return
@@ -104,6 +151,8 @@ function InputController.start()
 		elseif t == Enum.UserInputType.Touch then
 			Holds.release(holds, input)
 		elseif t == Enum.UserInputType.Keyboard then
+			Holds.release(holds, input.KeyCode)
+		elseif PAD_HOLD[input.KeyCode] then
 			Holds.release(holds, input.KeyCode)
 		end
 	end)
@@ -189,6 +238,11 @@ function InputController.deviceSays(): string
 	end
 	for key in HOLD_KEYS do
 		if UserInputService:IsKeyDown(key) then
+			table.insert(down, key.Name)
+		end
+	end
+	for key in PAD_HOLD do
+		if padDown(key) then
 			table.insert(down, key.Name)
 		end
 	end

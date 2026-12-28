@@ -370,6 +370,8 @@ end
 
 -- The show ---------------------------------------------------------------------------
 
+local tapTarget: GuiButton? = nil
+
 local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local player = Players.LocalPlayer
 	local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
@@ -404,6 +406,12 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	shade.AutoButtonColor = false
 	shade.Text = ""
 	shade.Parent = gui
+	-- It fills the screen, so no frame round it when a controller has it selected.
+	local noFrame = Instance.new("Frame")
+	noFrame.BackgroundTransparency = 1
+	noFrame.Parent = shade
+	shade.SelectionImageObject = noFrame
+	tapTarget = shade
 
 	local function stageFrame(z: number): Frame
 		local f = square(gui, z)
@@ -1041,6 +1049,11 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	end)
 end
 
+-- What a tap goes to, for a controller.
+function BoxOpening.target(): GuiButton?
+	return tapTarget
+end
+
 local function pump()
 	if playing then
 		return
@@ -1052,6 +1065,7 @@ local function pump()
 	playing = true
 	playOne(nextReward.reward, function()
 		playing = false
+		tapTarget = nil
 		if nextReward.onClosed then
 			nextReward.onClosed()
 		end

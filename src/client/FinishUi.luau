@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Device = require("./Device")
 local FinishShow = require(ReplicatedStorage.Shared.FinishShow)
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
@@ -153,7 +154,7 @@ function FinishUi.play(input: FinishShow.Input, hint: string, place: Types.Stand
 	Motion.setHome(p.hint, UDim2.fromScale(0.5, layout.hint))
 	hasNext = nextName ~= nil
 	p.next.Visible = false
-	p.next.Text = `PLAY {nextName or ""}`
+	p.next.Text = Device.label(`PLAY {nextName or ""}`, Device.HOLD)
 	p.next.Position = UDim2.fromScale(0.5, layout.next)
 	Motion.setHome(p.rank.frame, UDim2.fromScale(0.5, layout.rank))
 	local plan = FinishShow.plan(input)

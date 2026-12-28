@@ -217,12 +217,11 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	}
 	paintTag(card)
 	table.insert(cards, card)
-	f.MouseEnter:Connect(function()
+	Motion.pointed(f, function()
 		card.hovered = true
-	end)
-	f.MouseLeave:Connect(function()
+	end, function()
 		card.hovered = false
-	end)
+	end, action)
 	-- Big cards buy through their button only, so a stray click never spends shards.
 	f.Activated:Connect(function()
 		if not card.big then
@@ -310,6 +309,7 @@ local function arrange()
 			part.Visible = c.big
 		end
 		c.status.Visible = not c.big
+		c.frame.Selectable = not c.big -- a controller goes to the button on a big card
 	end
 end
 

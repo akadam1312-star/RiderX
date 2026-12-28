@@ -342,11 +342,10 @@ function Look.newButton(
 	pad.Parent = b
 	Look.paint(b, color, loud)
 	b.Parent = parent
-	b.MouseEnter:Connect(function()
+	Motion.pointed(b, function()
 		local bg = b:GetAttribute("Bg") :: Color3
 		Motion.tween(b, Motion.QUICK, { BackgroundColor3 = bg:Lerp(WHITE, 0.18) })
-	end)
-	b.MouseLeave:Connect(function()
+	end, function()
 		Motion.tween(b, Motion.QUICK, { BackgroundColor3 = b:GetAttribute("Bg") :: Color3 })
 	end)
 	Motion.centre(b)

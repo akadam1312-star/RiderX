@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Device = require("./Device")
 local DuelUi = require("./DuelUi")
 local Hud = require("./Hud")
 local Look = require("./Look")
@@ -75,6 +76,16 @@ local function setStatus(text: string)
 			then text
 			else `Server race every {R.autoEvery // 60} min: win with {Stars.text(Stars.MAX)} for {R.rewardShards} shards`
 	end
+end
+
+-- For a controller, which can't move to a card while it is driving: Y says yes to what is
+-- on screen, B says no. False if nothing is being asked.
+local answerCard: (yes: boolean) -> boolean = function()
+	return false
+end
+
+function RaceUi.answer(yes: boolean): boolean
+	return answerCard(yes)
 end
 
 local function refreshJoin()
@@ -509,7 +520,7 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		Look.newButton(call, "Join", "JOIN", UDim2.fromScale(0.42, 0.38), UDim2.fromScale(0.06, 0.52), Theme.giver, true)
 	local skipCall =
 		Look.newButton(call, "Skip", "NOT NOW", UDim2.fromScale(0.42, 0.38), UDim2.fromScale(0.52, 0.52), Look.STEEL, false)
-	joinCall.Activated:Connect(function()
+	local function takeCall()
 		if callIsTest then
 			hideCall()
 			Hud.showNotice(hudRef, "You're in! (just a test)")
@@ -518,9 +529,34 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		hideCall()
 		answered = true
 		Remotes.Race:FireServer("join")
-	end)
+	end
+	joinCall.Activated:Connect(takeCall)
 	skipCall.Activated:Connect(hideCall)
 	callFrame = call
+
+	answerCard = function(yes: boolean): boolean
+		if invite.Visible then
+			answer(if yes then "accept" else "decline")
+		elseif call.Visible then
+			if yes then
+				takeCall()
+			else
+				hideCall()
+			end
+		else
+			return false
+		end
+		return true
+	end
+	for _, b in { accept, decline, joinCall, skipCall } do
+		b.Selectable = false
+	end
+	Device.bind(function()
+		accept.Text = Device.label("ACCEPT", Device.YES)
+		decline.Text = Device.label("NO THANKS", Device.BACK)
+		joinCall.Text = Device.label("JOIN", Device.YES)
+		skipCall.Text = Device.label("NOT NOW", Device.BACK)
+	end)
 
 	Remotes.RaceState.OnClientEvent:Connect(onState)
 end

@@ -263,6 +263,10 @@ function LeaderboardUi.build(hud: Hud.Hud)
 		tabs[i] = b
 	end
 	marker = Look.tabLine(panel)
+	Hud.setTabs(panel, function(by: number): GuiObject
+		setTab((open - 1 + by) % #TABS + 1)
+		return tabs[open]
+	end, tabs[1])
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "List"

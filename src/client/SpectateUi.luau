@@ -165,9 +165,9 @@ function SpectateUi.build(hud: Hud.Hud, cb: Callbacks)
 		if processed or not watching then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Left then
+		if input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.DPadLeft then
 			step(-1)
-		elseif input.KeyCode == Enum.KeyCode.Right then
+		elseif input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.DPadRight then
 			step(1)
 		end
 	end)

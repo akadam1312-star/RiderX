@@ -281,6 +281,7 @@ local function buildTile(id: string, index: number, rows: number)
 			previewSoon(mine, HOVER_DELAY * 3)
 		end
 	end)
+	b:SetAttribute(Hud.PAD_FIRST, index == 1)
 	b.Activated:Connect(function()
 		pick(id)
 	end)
@@ -496,6 +497,11 @@ end
 
 function MapSelectUi.isOpen(): boolean
 	return open
+end
+
+-- The screen while there is something to pick on it.
+function MapSelectUi.screen(): ScreenGui?
+	return if picking then gui else nil
 end
 
 function MapSelectUi.open(hud: Hud.Hud, o: Options)

@@ -4,8 +4,8 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
+local Device = require("./Device")
 local Graphics = require("./Graphics")
 local LessonArt = require(ReplicatedStorage.Shared.LessonArt)
 local Look = require("./Look")
@@ -36,7 +36,10 @@ function CardPicture.build(p: Frame, picture: string)
 		light.BackgroundColor3 = colors.outline
 	end)
 
-	local sheet = LessonArt.sheet(UserInputService.TouchEnabled)
+	local sheet = LessonArt.sheet(false)
+	Device.bind(function()
+		sheet.touch, sheet.pad = Device.isTouch(), Device.padKeys()
+	end)
 	local paper = Instance.new("Frame")
 	paper.Name = "Paper"
 	paper.AnchorPoint = Vector2.new(0.5, 0.5)

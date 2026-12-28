@@ -15,6 +15,7 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local SafeTop = require(ReplicatedStorage.Shared.SafeTop)
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Device = require("./Device")
 local GlassFx = require("./GlassFx")
 local Look = require("./Look")
 local Motion = require("./Motion")
@@ -68,7 +69,7 @@ export type Hud = {
 	levelPanel: Frame,
 	dim: Frame, -- darkens the ride behind an open panel
 	edgeLoops: { [Frame]: Tween }, -- the light running round each panel's edge
-	isTouch: boolean,
+	isTouch: boolean, -- playing with a finger right now (Hud.followDevice)
 	lastChain: number,
 	lastScore: number,
 	lastUpdate: number, -- os.clock() of the last update
@@ -313,7 +314,7 @@ function Hud.new(isTouch: boolean): Hud
 		size = UDim2.new(0.3, 0, 0.028, 0),
 		position = UDim2.fromScale(0.5, 0.853),
 		anchor = Vector2.new(0.5, 0.5),
-		text = if isTouch then "PHASE" else "PHASE  [SPACE]",
+		text = "PHASE", -- Hud.followDevice adds the key
 	})
 
 	local message = label(gui, {
@@ -582,7 +583,7 @@ function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running:
 			end
 		end
 		if current then
-			text = if hud.isTouch and current.touchText then current.touchText else current.text
+			text = Device.words(current.text, current.touchText)
 			text = WorldSkins.hint(Skin.id(), text)
 		end
 	end
@@ -893,6 +894,54 @@ function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, siz
 	end)
 end
 
+-- For a controller ------------------------------------------------------------------
+
+type Tabs = (by: number) -> GuiObject
+local tabsOf: { [Frame]: Tabs } = {}
+local backOf: { [Frame]: () -> () } = {}
+
+-- Where a controller starts on a screen (the top left button otherwise).
+Hud.PAD_FIRST = "PadFirst"
+
+-- `step` opens the next tab (or the one before, -1) and returns its button: what the
+-- bumpers do on this panel.
+function Hud.setTabs(panel: Frame, step: Tabs, first: GuiObject)
+	tabsOf[panel] = step
+	first:SetAttribute(Hud.PAD_FIRST, true)
+end
+
+function Hud.stepTab(panel: Frame, by: number): GuiObject?
+	local step = tabsOf[panel]
+	return if step then step(by) else nil
+end
+
+-- What going back does on a panel where it's more than closing it.
+function Hud.setBack(panel: Frame, back: () -> ())
+	backOf[panel] = back
+end
+
+function Hud.goBack(hud: Hud, panel: Frame)
+	local back = backOf[panel]
+	if back then
+		back()
+	else
+		Hud.closePanels(hud)
+	end
+end
+
+-- The phase bar's label names the key, and only a finger has the PHASE button.
+-- `changed` runs after a switch, to show or hide the button.
+function Hud.followDevice(hud: Hud, changed: () -> ())
+	Device.bind(function()
+		hud.isTouch = Device.isTouch()
+		hud.meterLabel.Text = if Device.isPad()
+			then `PHASE  [{Device.name(Device.PHASE)}]`
+			elseif hud.isTouch then "PHASE"
+			else "PHASE  [SPACE]"
+		changed()
+	end)
+end
+
 -- Run `fn` each time the panel opens.
 function Hud.onPanelOpen(panel: Frame, fn: () -> ())
 	panel:GetAttributeChangedSignal("Open"):Connect(function()
@@ -1051,10 +1100,9 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 			stroke.Color = colors.outline
 		end)
 		Motion.button(b, { hover = 1.06 })
-		b.MouseEnter:Connect(function()
+		Motion.pointed(b, function()
 			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL:Lerp(Skin.colors().outline, 0.45) })
-		end)
-		b.MouseLeave:Connect(function()
+		end, function()
 			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL })
 		end)
 		GlassFx.breakable(b)
