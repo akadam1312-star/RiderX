@@ -67,6 +67,18 @@ Config.Zone = {
 	maxRise = 38, -- a lifting zone can't throw you upward faster than this
 }
 
+-- Gadgets (LevelDef.gadgets, shared/Gadgets).
+Config.Gadget = {
+	cannonCatch = 5.5, -- this close to the pivot and you're in the barrel
+	cannonHold = 10, -- ticks you have to hold before letting go fires it
+	rearmTicks = 20, -- ticks in the air before another cannon can catch you
+	ropeShortest = 9,
+	ropeTicks = 6, -- ticks in the air before you can grab a rope
+	ropeKeep = 0.85, -- share of your speed that always goes into the swing
+	ropeMaxSpeed = 105,
+	boostAccel = 700,
+}
+
 -- Crumbling track: a plank falls this long after a wheel first touches it, and grows
 -- back this long after falling. Riding at normal speed you're always off it in time.
 Config.Crumble = {

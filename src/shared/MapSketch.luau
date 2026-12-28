@@ -67,6 +67,13 @@ local function features(def: Types.LevelDef): { { x: number, y: number, weight: 
 	for _, l in def.loops or {} do
 		add(l.x, l.y + l.r, 4)
 	end
+	for _, g in def.gadgets or {} do
+		if g.kind == "bouncer" or g.kind == "booster" then
+			add((g.x0 + g.x1) / 2, g.y, 2.5)
+		else
+			add(g.x, g.y, 2.5)
+		end
+	end
 	for _, m in def.movers or {} do
 		local a, b = m.points[1], m.points[#m.points]
 		add((a.x + b.x) / 2, (a.y + b.y) / 2, 1.5)
@@ -259,6 +266,18 @@ function MapSketch.draw(level: Track.CompiledLevel): Sketch
 	end
 	for _, c in def.circles or {} do
 		circle(c.x, c.y, c.r, "mover")
+	end
+	for _, g in def.gadgets or {} do
+		if g.kind == "cannon" then
+			line(g.x, g.y, g.x + 9 * math.cos((g.from + g.to) / 2), g.y + 9 * math.sin((g.from + g.to) / 2), "zone")
+		elseif g.kind == "rope" then
+			line(g.x, g.y, g.x, g.y - 14, "zone")
+		elseif g.kind == "bouncer" or g.kind == "booster" then
+			line(g.x0, g.y, g.x1, g.y, "zone")
+		elseif g.kind == "portal" then
+			circle(g.x, g.y, g.r, "zone")
+			circle(g.toX, g.toY, g.r, "zone")
+		end
 	end
 	for _, ro in def.rotors or {} do
 		outline(Track.rotorCorners(ro, 0), if ro.spiked then "hazard" else "mover")

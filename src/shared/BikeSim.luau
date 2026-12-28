@@ -7,6 +7,7 @@
 
 local Config = require("./Config")
 local Curve = require("./Curve")
+local Gadgets = require("./Gadgets")
 local Track = require("./Track")
 local Types = require("./Types")
 
@@ -25,6 +26,7 @@ local Ci = Config.Circle
 local Cu = Config.Curve
 local Z = Config.Zone
 local Ch = Config.Checkpoint
+local Ga = Config.Gadget
 
 local MIN_AIR_TICKS = 4
 local LIP_GRAZE = 0.3
@@ -42,10 +44,11 @@ local BODY_GAP = 0.45 -- the frame or roof this close to a curve's line has hit 
 BikeSim.INPUT_HOLD = 1
 BikeSim.INPUT_PHASE = 2
 -- Hazard ids in passedSpikes: spike i is i, obstacle j is HAZARD_OBSTACLES + j, spiked
--- rotor j is HAZARD_ROTORS + j. Fixed offsets, so ids stay put when an infinite course
+-- rotor j is HAZARD_ROTORS + j, chasing saw j is HAZARD_GADGETS + j. Fixed offsets, so ids stay put when an infinite course
 -- grows.
 BikeSim.HAZARD_OBSTACLES = 1000000
 BikeSim.HAZARD_ROTORS = 2000000
+BikeSim.HAZARD_GADGETS = 3000000
 
 local enterLoop: (BikeState, number, CompiledLevel) -> ()
 local stepLoop: (BikeState, boolean, number, CompiledLevel) -> ()
@@ -96,6 +99,10 @@ function BikeSim.newState(level: CompiledLevel): BikeState
 		circleAngle = 0,
 		curve = nil,
 		curveS = 0,
+		gadget = nil,
+		gadgetA = 0,
+		ropeLen = 0,
+		chases = {},
 		usedGivers = {},
 		shards = {},
 		passedSpikes = {},
@@ -115,6 +122,7 @@ function BikeSim.clone(s: BikeState): BikeState
 	c.passedSpikes = table.clone(s.passedSpikes)
 	c.zoneFlips = table.clone(s.zoneFlips)
 	c.crumbled = table.clone(s.crumbled)
+	c.chases = table.clone(s.chases)
 	return c
 end
 
@@ -616,6 +624,148 @@ local function zoneAllowance(z: Types.ZoneDef): number
 	return z.flips or Z.maxFlips
 end
 
+-- Gadgets (see shared/Gadgets).
+
+-- Coming down on a trampoline: the jump is banked like a landing, and up you go again.
+-- Returns true if the bike touched one.
+local function bounce(s: BikeState, level: CompiledLevel, fromY: number, fromAngle: number, events: { SimEvent }?): boolean
+	local gadgets = level.def.gadgets
+	if not gadgets or s.vy >= 0 then
+		return false
+	end
+	local reach = Bike.halfWheelBase
+	for _, i in Track.near(level, "gadgets", s.x) do
+		local g = gadgets[i]
+		if g.kind == "bouncer" and s.x > g.x0 - reach and s.x < g.x1 + reach then
+			local low = s.y - math.abs(math.sin(s.angle)) * reach - Bike.wheelRadius
+			local was = fromY - math.abs(math.sin(fromAngle)) * reach - Bike.wheelRadius
+			if low <= g.y and was >= g.y - P.ledgeCatch then
+				local diff = wrapAngle(s.angle)
+				if math.abs(diff) > S.landTolerance then
+					crash(s, "Bad landing", events)
+					return true
+				end
+				BikeSim.bankLanding(s, diff, events)
+				s.y = g.y + Bike.wheelRadius
+				s.vx, s.vy = g.forward, g.power
+				s.angle, s.angVel, s.airTicks = 0, 0, 0
+				s.lastGroundY = s.y
+				emit(events, { kind = "Gadget", index = i, what = "bounce" })
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Into the hands of a cannon or a rope: the jump so far is banked.
+local function hangOn(s: BikeState, index: number, events: { SimEvent }?)
+	if not s.grounded then
+		BikeSim.bankLanding(s, math.pi, events)
+	end
+	s.gadget = index
+	s.gadgetA = 0
+	s.grounded = true
+	s.vx, s.vy, s.angVel = 0, 0, 0
+	emit(events, { kind = "Gadget", index = index, what = "enter" })
+end
+
+-- Whatever a cannon, rope, boost strip, portal or chase does to a bike that gets to it.
+local function meetGadgets(s: BikeState, hold: boolean, prevX: number, level: CompiledLevel, events: { SimEvent }?)
+	local gadgets = level.def.gadgets
+	if not gadgets then
+		return
+	end
+	for _, i in Track.near(level, "gadgets", s.x) do
+		local g = gadgets[i]
+		if g.kind == "cannon" then
+			local dx, dy = s.x - g.x, s.y - g.y
+			if dx * dx + dy * dy <= Ga.cannonCatch ^ 2 and (s.grounded or s.airTicks >= Ga.rearmTicks) then
+				hangOn(s, i, events)
+				s.loop, s.circle, s.curve = nil, nil, nil
+				s.speed = 0
+				s.x, s.y, s.angle = g.x, g.y, Gadgets.aim(g, timeOf(s))
+				return
+			end
+		elseif g.kind == "rope" then
+			if hold and not s.grounded and s.airTicks >= Ga.ropeTicks and Gadgets.canGrab(g, s.x, s.y, s.vx) then
+				local a = math.atan2(s.x - g.x, g.y - s.y)
+				local fast = math.sqrt(s.vx * s.vx + s.vy * s.vy)
+				local along = s.vx * math.cos(a) + s.vy * math.sin(a)
+				hangOn(s, i, events)
+				s.speed = math.min(math.max(along, fast * Ga.ropeKeep), Ga.ropeMaxSpeed)
+				s.gadgetA = a
+				s.ropeLen = math.sqrt((s.x - g.x) ^ 2 + (s.y - g.y) ^ 2)
+				s.angle = a
+				return
+			end
+		elseif g.kind == "booster" then
+			if s.grounded and s.speed > 0 and s.x >= g.x0 and s.x <= g.x1 and math.abs(s.y - g.y) < 4 then
+				if s.speed < g.speed then
+					s.speed = math.min(g.speed, s.speed + Ga.boostAccel * Config.DT)
+				end
+				if prevX < g.x0 then
+					emit(events, { kind = "Gadget", index = i, what = "boost" })
+				end
+			end
+		elseif g.kind == "portal" then
+			local dx, dy = s.x - g.x, s.y - g.y
+			if dx * dx + dy * dy <= g.r * g.r then
+				local fast = if s.grounded then math.abs(s.speed) else math.sqrt(s.vx * s.vx + s.vy * s.vy)
+				if not s.grounded then
+					BikeSim.bankLanding(s, math.pi, events)
+				end
+				s.loop, s.circle, s.curve = nil, nil, nil
+				s.x, s.y, s.angle = g.toX, g.toY, g.angle
+				s.speed = math.max(fast, g.least)
+				takeOff(s)
+				s.lastGroundY = s.y
+				emit(events, { kind = "Gadget", index = i, what = "portal" })
+				return
+			end
+		elseif g.kind == "chaser" then
+			if prevX < g.x and s.x >= g.x and not Gadgets.chaseStart(s.chases, i) then
+				table.insert(s.chases, i)
+				table.insert(s.chases, s.tick)
+				emit(events, { kind = "Gadget", index = i, what = "chase" })
+			end
+		end
+	end
+end
+
+-- In a cannon or on a rope.
+local function stepHeld(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
+	local index = s.gadget :: number
+	local g = (level.def.gadgets :: { Types.GadgetDef })[index]
+	if g.kind == "cannon" then
+		s.angle = Gadgets.aim(g, timeOf(s))
+		if hold then
+			s.gadgetA += 1
+		elseif s.gadgetA >= Ga.cannonHold then
+			s.gadget = nil
+			s.speed = g.power
+			takeOff(s)
+			emit(events, { kind = "Gadget", index = index, what = "fire" })
+		else
+			s.gadgetA = 0 -- only just got in, or not holding yet: stay put
+		end
+	elseif g.kind == "rope" then
+		local dt = Config.DT
+		s.speed -= P.gravity * math.sin(s.gadgetA) * dt
+		s.gadgetA = wrapAngle(s.gadgetA + s.speed * dt / s.ropeLen)
+		s.x, s.y = Gadgets.swingPose(g, s.ropeLen, s.gadgetA)
+		s.angle = s.gadgetA
+		-- Swinging into the road puts you down on it.
+		local ground = Track.heightAt(level, s.x, timeOf(s), s.crumbled)
+		local down = ground ~= nil and s.y - Bike.wheelRadius < ground and s.y > ground - 4
+		if not hold or down then
+			s.gadget = nil
+			takeOff(s)
+			emit(events, { kind = "Gadget", index = index, what = "fire" })
+		end
+	end
+end
+
 local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events: { SimEvent }?)
 	local dt = Config.DT
 	local fromX, fromY, fromAngle = s.x, s.y, s.angle
@@ -667,6 +817,9 @@ local function stepAir(s: BikeState, hold: boolean, level: CompiledLevel, events
 	local ca, sa = math.cos(s.angle), math.sin(s.angle)
 
 	if catchCurve(s, level, fromX, fromY, fromAngle, events) then
+		return
+	end
+	if bounce(s, level, fromY, fromAngle, events) then
 		return
 	end
 
@@ -836,6 +989,22 @@ local function hitHazard(s: BikeState, index: number, reason: string, events: { 
 	return false
 end
 
+-- Saws that have set off after you.
+local function runFromSaws(s: BikeState, level: CompiledLevel, events: { SimEvent }?)
+	for j = 1, #s.chases, 2 do
+		local index = s.chases[j]
+		local g = (level.def.gadgets :: { Types.GadgetDef })[index]
+		if g.kind == "chaser" then
+			local x, y = Gadgets.chaserPose(level, g, (s.tick - s.chases[j + 1]) * Config.DT)
+			if x and (s.x - x) ^ 2 + (s.y - y) ^ 2 <= (g.r + Bike.bodyRadius) ^ 2 then
+				if not hitHazard(s, BikeSim.HAZARD_GADGETS + index, "Sawed", events) then
+					return
+				end
+			end
+		end
+	end
+end
+
 -- Crumbling planks: forget the ones that have grown back, then start the clock on any
 -- plank a wheel is resting on.
 local function stepCrumbles(s: BikeState, level: CompiledLevel)
@@ -850,7 +1019,7 @@ local function stepCrumbles(s: BikeState, level: CompiledLevel)
 		end
 	end
 	local crumbles = level.def.crumbles
-	if not crumbles or not s.grounded or s.loop or s.circle then
+	if not crumbles or not s.grounded or s.loop or s.circle or s.gadget then
 		return
 	end
 	local ca, sa = math.cos(s.angle), math.sin(s.angle)
@@ -924,7 +1093,8 @@ local function backToCheckpoint(s: BikeState, level: CompiledLevel, checkpoints:
 	s.phaseTime = 0
 	s.crashReason = nil
 	s.lastGroundY = y
-	s.loop, s.circle, s.curve = nil, nil, nil
+	s.loop, s.circle, s.curve, s.gadget = nil, nil, nil, nil
+	table.clear(s.chases)
 	-- What lies ahead is as it was.
 	for i = #s.usedGivers, 1, -1 do
 		if level.def.givers[s.usedGivers[i]].x > x then
@@ -1003,7 +1173,9 @@ function advance(s: BikeState, input: number, level: CompiledLevel, events: { Si
 	local cap = if phasing then P.phaseMaxSpeed else P.maxSpeed
 
 	local prevX = s.x
-	if s.loop then
+	if s.gadget then
+		stepHeld(s, hold, level, events)
+	elseif s.loop then
 		stepLoop(s, hold, cap, level)
 	elseif s.circle then
 		stepCircle(s, hold, level)
@@ -1022,8 +1194,11 @@ function advance(s: BikeState, input: number, level: CompiledLevel, events: { Si
 			crash(s, "Hit the edge", events)
 		end
 	end
-	if s.status == "running" and s.grounded and runsIntoCurve(s, level) then
+	if s.status == "running" and s.grounded and not s.gadget and runsIntoCurve(s, level) then
 		crash(s, "Hit the edge", events)
+	end
+	if s.status == "running" and not s.gadget then
+		meetGadgets(s, hold, prevX, level, events)
 	end
 	if s.status ~= "running" then
 		return
@@ -1108,6 +1283,11 @@ function advance(s: BikeState, input: number, level: CompiledLevel, events: { Si
 		end
 	end
 
+	runFromSaws(s, level, events)
+	if s.status ~= "running" then
+		return
+	end
+
 	local pits = def.pits
 	for _, pi in if pits then Track.near(level, "pits", s.x) else {} do
 		local pit = (pits :: { { x0: number, x1: number, y: number } })[pi]
@@ -1148,6 +1328,8 @@ function BikeSim.diverged(a: BikeState, b: BikeState): boolean
 		or a.loop ~= b.loop
 		or a.circle ~= b.circle
 		or a.curve ~= b.curve
+		or a.gadget ~= b.gadget
+		or #a.chases ~= #b.chases
 		or math.abs(a.x - b.x) > 0.05
 		or math.abs(a.y - b.y) > 0.05
 		or math.abs(a.angle - b.angle) > 0.01

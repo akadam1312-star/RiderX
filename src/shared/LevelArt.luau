@@ -65,6 +65,8 @@ local function line(ax: number, ay: number, bx: number, by: number, t: number, s
 	return box((ax + bx) / 2, (ay + by) / 2, math.sqrt(dx * dx + dy * dy), t, math.atan2(dy, dx), s)
 end
 
+LevelArt.make = { box = box, disc = disc, line = line } -- shared/GadgetArt draws with these too
+
 -- A right-angled triangle with its corner at (cx, cy) and legs `dx` along and `dy` up, in a
 -- frame at (ox, oy) turned by `rot`.
 local function tri(ox: number, oy: number, rot: number, cx: number, cy: number, dx: number, dy: number, s: Style): Piece

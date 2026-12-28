@@ -27,6 +27,7 @@ export type Kit = {
 	curves: { Types.CurveDef },
 	zones: { Types.ZoneDef },
 	crumbles: { Types.CrumbleDef },
+	gadgets: { Types.GadgetDef },
 	cameraZones: { Types.CameraZone },
 }
 
@@ -58,6 +59,7 @@ function LevelKit.new(x: number, y: number): Kit
 		curves = {},
 		zones = {},
 		crumbles = {},
+		gadgets = {},
 		cameraZones = {},
 	}
 end
@@ -777,6 +779,65 @@ function LevelKit.crumbleTrack(k: Kit, len: number, depth: number, shape: (numbe
 	LevelKit.pit(k, len, depth, shape(1))
 end
 
+-- Gadgets (shared/Gadgets). These place one thing; GadgetPieces has whole obstacles.
+
+-- A cannon with its pivot at (offset, dy) from the cursor, swinging between two angles in
+-- degrees (0 = straight ahead, 90 = up).
+function LevelKit.cannon(k: Kit, offset: number, dy: number, from: number, to: number, period: number, power: number, phase: number?)
+	table.insert(k.gadgets, {
+		kind = "cannon" :: "cannon",
+		x = k.x + offset,
+		y = k.y + dy,
+		from = math.rad(from),
+		to = math.rad(to),
+		period = period,
+		phase = phase,
+		power = power,
+	})
+end
+
+function LevelKit.rope(k: Kit, offset: number, dy: number, reach: number)
+	table.insert(k.gadgets, { kind = "rope" :: "rope", x = k.x + offset, y = k.y + dy, reach = reach })
+end
+
+function LevelKit.bouncer(k: Kit, offset: number, dy: number, len: number, power: number, forward: number)
+	local x0 = k.x + offset
+	table.insert(k.gadgets, { kind = "bouncer" :: "bouncer", x0 = x0, x1 = x0 + len, y = k.y + dy, power = power, forward = forward })
+end
+
+-- A boost strip on `len` studs of new flat road.
+function LevelKit.booster(k: Kit, len: number, speed: number)
+	table.insert(k.gadgets, { kind = "booster" :: "booster", x0 = k.x, x1 = k.x + len, y = k.y, speed = speed })
+	LevelKit.flat(k, len)
+end
+
+-- In at (offset, dy), out at (toOffset, toDy) heading `angle` degrees.
+function LevelKit.portal(k: Kit, offset: number, dy: number, r: number, toOffset: number, toDy: number, angle: number, least: number)
+	table.insert(k.gadgets, {
+		kind = "portal" :: "portal",
+		x = k.x + offset,
+		y = k.y + dy,
+		r = r,
+		toX = k.x + toOffset,
+		toY = k.y + toDy,
+		angle = math.rad(angle),
+		least = least,
+	})
+end
+
+-- A giant saw that comes after you from here on, for `len` studs of road still to build.
+function LevelKit.chaser(k: Kit, len: number, r: number, behind: number, speed: number)
+	table.insert(k.gadgets, {
+		kind = "chaser" :: "chaser",
+		x = k.x,
+		y = k.y,
+		x1 = k.x + len,
+		r = r,
+		behind = behind,
+		speed = speed,
+	})
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -800,6 +861,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		circles = if #k.circles > 0 then k.circles else nil,
 		curves = if #k.curves > 0 then k.curves else nil,
 		zones = if #k.zones > 0 then k.zones else nil,
+		gadgets = if #k.gadgets > 0 then k.gadgets else nil,
 		crumbles = if #k.crumbles > 0 then k.crumbles else nil,
 		cameraZones = if #k.cameraZones > 0 then k.cameraZones else nil,
 	}

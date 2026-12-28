@@ -35,6 +35,7 @@ export type Kind =
 	| "curves"
 	| "zones"
 	| "crumbles"
+	| "gadgets"
 
 export type CompiledLevel = {
 	def: Types.LevelDef,
@@ -84,6 +85,7 @@ local function buildCells(
 		curves = {},
 		zones = {},
 		crumbles = {},
+		gadgets = {},
 	}
 	for i, c in curves do
 		addRange(cells.curves, c.minX - pad, c.maxX + pad, i)
@@ -93,6 +95,16 @@ local function buildCells(
 	end
 	for i, c in def.crumbles or {} do
 		addRange(cells.crumbles, c.x0 - pad, c.x1 + pad, i)
+	end
+	for i, g in def.gadgets or {} do
+		if g.kind == "bouncer" or g.kind == "booster" then
+			addRange(cells.gadgets, g.x0 - pad, g.x1 + pad, i)
+		elseif g.kind == "chaser" then
+			addRange(cells.gadgets, g.x - pad, g.x1 + g.r + pad, i)
+		else
+			local reach = if g.kind == "rope" then g.reach elseif g.kind == "portal" then g.r else 0
+			addRange(cells.gadgets, g.x - reach - pad, g.x + reach + pad, i)
+		end
 	end
 	for i, l in def.loops or {} do
 		addRange(cells.loops, l.x - pad, l.x + pad, i)

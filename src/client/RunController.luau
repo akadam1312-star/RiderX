@@ -507,6 +507,11 @@ end
 
 local wasInFront = false -- leading the race, last frame
 
+local CANNON_WAIT = 2.5 -- seconds in a cannon before it says how to fire
+local cannonTold = false
+local heldGadget: number? = nil
+local heldSince = 0
+
 local function handleEvent(e: Types.SimEvent)
 	Sfx.onEvent(e)
 	if e.kind == "Flip" then
@@ -559,6 +564,20 @@ local function handleEvent(e: Types.SimEvent)
 		local x, y, _, vx = bikePose()
 		Fx.pickup(x, y, vx, "teal")
 		Hud.popPoints(hud, "PHASE READY")
+	elseif e.kind == "Gadget" then
+		local view = levelView
+		if view then
+			LevelView.gadgetHit(view, e.index)
+		end
+		local x, y, _, vx = bikePose()
+		if e.what == "chase" then
+			Hud.popPoints(hud, "RUN!")
+		elseif e.what ~= "enter" then
+			Fx.pickup(x, y, vx, "teal")
+		end
+		if e.what == "fire" or e.what == "boost" then
+			CameraController.impact(Impact.phase(), if vx >= 0 then -1 else 1, 0)
+		end
 	elseif e.kind == "ZoneFull" then
 		Hud.popPoints(hud, "ZONE MAXED")
 	elseif e.kind == "Finish" then
@@ -1174,6 +1193,8 @@ local function onRender(dt: number)
 		local prev = p.history[s.tick - 1] or s
 		if prev.down > 0 then
 			prev = s -- just put back at a checkpoint: be there, don't slide there
+		elseif math.abs(s.x - prev.x) > 20 then
+			prev = s -- through a portal
 		end
 		local alpha = if s.status == "running" then accumulator / Config.DT else 1
 		local x = prev.x + (s.x - prev.x) * alpha
@@ -1183,6 +1204,18 @@ local function onRender(dt: number)
 			BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
 			local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, s.tick * Config.DT)
 			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy), wantDistance, wantLower)
+		end
+		-- Sitting in a cannon, not knowing what to do: say it once.
+		if s.gadget and not cannonTold and not watching then
+			local g = (level.def.gadgets or {})[s.gadget]
+			if s.gadget ~= heldGadget then
+				heldGadget, heldSince = s.gadget, os.clock()
+			elseif g and g.kind == "cannon" and os.clock() - heldSince > CANNON_WAIT then
+				cannonTold = true
+				Hud.popPoints(hud, if InputController.isHolding() then "LET GO TO FIRE" else "HOLD, THEN LET GO")
+			end
+		elseif not s.gadget then
+			heldGadget = nil
 		end
 		Fx.update(dt, {
 			x = x,

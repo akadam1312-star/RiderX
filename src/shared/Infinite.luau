@@ -6,6 +6,7 @@
 -- likely the hard ones are. No timer: you score flip points plus distance.
 
 local Config = require("./Config")
+local InfiniteGadgets = require("./InfiniteGadgets")
 local InfiniteHard = require("./InfiniteHard")
 local InfiniteTricky = require("./InfiniteTricky")
 local LevelKit = require("./LevelKit")
@@ -940,7 +941,7 @@ Infinite.CHUNKS = {
 	},
 } :: { Chunk }
 
-for _, list in { InfiniteHard, InfiniteTricky } do
+for _, list in { InfiniteHard, InfiniteTricky, InfiniteGadgets } do
 	for _, c in list do
 		table.insert(Infinite.CHUNKS, c)
 	end
@@ -950,7 +951,9 @@ end
 local function familyOf(c: Chunk): string
 	local k = LevelKit.new(0, 0)
 	c.build(k)
-	if #k.circles > 0 then
+	if #k.gadgets > 0 then
+		return k.gadgets[1].kind
+	elseif #k.circles > 0 then
 		return "discs"
 	elseif #k.rotors > 0 then
 		return "cubes"
@@ -986,14 +989,14 @@ local function rng(seed: number): () -> number
 end
 
 -- How hard a section you reach on so many points is: the tier it is most likely to come
--- from. Straight lines between these. 44 is levels 21-30, 100 the hardest daily levels.
+-- from. Straight lines between these. 28 is levels 21-30, 70 the hardest daily levels.
 Infinite.CURVE = {
 	{ score = 0, d = 1 },
-	{ score = 10, d = 2.3 },
-	{ score = 24, d = 3.7 },
-	{ score = 44, d = 5 },
-	{ score = 72, d = 5.6 },
-	{ score = 100, d = 6.2 },
+	{ score = 6, d = 2.4 },
+	{ score = 15, d = 3.9 },
+	{ score = 28, d = 5 },
+	{ score = 48, d = 5.8 },
+	{ score = 70, d = 6.4 },
 }
 
 function Infinite.difficultyForScore(score: number): number
@@ -1193,6 +1196,7 @@ function Infinite.newGenerator(seed: number): Generator
 		curves = k.curves,
 		zones = k.zones,
 		crumbles = k.crumbles,
+		gadgets = k.gadgets,
 		cameraZones = k.cameraZones,
 	}
 	return {

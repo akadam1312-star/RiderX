@@ -58,6 +58,17 @@ function SoundCues.forEvent(e: Types.SimEvent): { Cue }
 		return { cue("phaseEnd", 1, 0.8) }
 	elseif e.kind == "ShardPickup" then
 		return { cue("chime") }
+	elseif e.kind == "Gadget" then
+		if e.what == "fire" or e.what == "boost" then
+			return { cue("phaseStart", 1.15, 0.7) }
+		elseif e.what == "bounce" then
+			return { cue("flip", 0.7) }
+		elseif e.what == "portal" then
+			return { cue("phaseEnd", 1.3, 0.9) }
+		elseif e.what == "enter" then
+			return { cue("chime", semitones(-12), 0.5) }
+		end
+		return { cue("perfect", 0.8) } -- a saw sets off
 	elseif e.kind == "PhaseRefill" then
 		return { cue("chime", semitones(-5), 0.8) }
 	end

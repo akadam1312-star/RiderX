@@ -148,6 +148,57 @@ export type CrumbleDef = {
 	y1: number,
 }
 
+-- Gadgets (shared/Gadgets says where they are, BikeSim what they do).
+--
+-- A cannon: ride or fall into it and it holds you while its barrel swings between two
+-- angles. Hold, then let go to fire.
+export type CannonDef = {
+	kind: "cannon",
+	x: number, -- the barrel's pivot
+	y: number,
+	from: number, -- radians, 0 = right
+	to: number,
+	period: number, -- seconds there and back
+	phase: number?, -- 0..1
+	power: number, -- studs/s
+}
+
+-- A rope hanging from a point: hold as you fly in under it to grab on and swing, let go to
+-- fly off.
+export type RopeDef = { kind: "rope", x: number, y: number, reach: number }
+
+-- A trampoline: come down on it and it throws you up again, always equally high and far.
+export type BouncerDef = { kind: "bouncer", x0: number, x1: number, y: number, power: number, forward: number }
+
+-- A strip of road that shoots you forward.
+export type BoosterDef = { kind: "booster", x0: number, x1: number, y: number, speed: number }
+
+-- Two rings: in through one, out of the other the way it points, just as fast.
+export type PortalDef = {
+	kind: "portal",
+	x: number,
+	y: number,
+	r: number,
+	toX: number,
+	toY: number,
+	angle: number, -- radians: which way you come out
+	least: number, -- studs/s: never slower than this
+}
+
+-- A saw as big as a house that sets off after you once you pass x. It starts `behind`
+-- studs back and gives up at x1.
+export type ChaserDef = {
+	kind: "chaser",
+	x: number,
+	y: number, -- the road at x
+	x1: number,
+	r: number,
+	behind: number,
+	speed: number,
+}
+
+export type GadgetDef = CannonDef | RopeDef | BouncerDef | BoosterDef | PortalDef | ChaserDef
+
 export type LevelDef = {
 	id: string,
 	name: string,
@@ -191,6 +242,7 @@ export type LevelDef = {
 	-- `lower` studs below the bike, to show off height. Eased in and out at the edges.
 	cameraZones: { CameraZone }?,
 	crumbles: { CrumbleDef }?,
+	gadgets: { GadgetDef }?,
 }
 
 -- `angle` in radians: 0 points right.
@@ -229,6 +281,11 @@ export type BikeState = {
 	circleAngle: number, -- where on it: angle from the disc's centre (pi/2 = on top)
 	curve: number?, -- index of the curve being ridden, if any
 	curveS: number, -- how far along it, in studs
+	gadget: number?, -- index of the cannon or rope holding the bike, if any
+	gadgetA: number, -- a rope: the angle from straight down. A cannon: ticks held so far
+	ropeLen: number,
+	-- Saws that have set off after you, as flat pairs: gadget index, tick it started.
+	chases: { number },
 	usedGivers: { number },
 	shards: { number }, -- indices of shards picked up this run
 	passedSpikes: { number },
@@ -252,6 +309,7 @@ export type SimEvent =
 	| { kind: "Crash", reason: string }
 	| { kind: "Back" } -- standing at a checkpoint again after a crash
 	| { kind: "PhaseStart" }
+	| { kind: "Gadget", index: number, what: "enter" | "fire" | "bounce" | "boost" | "portal" | "chase" }
 	| { kind: "PhaseEnd" }
 	| { kind: "PhaseRefill", index: number }
 	| { kind: "ShardPickup", index: number }

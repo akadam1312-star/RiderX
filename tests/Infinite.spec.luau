@@ -63,13 +63,14 @@ do
 end
 
 -- What a rider actually meets: ride many live courses page by page, and look at the
--- sections reached around a score. Levels 21-30 stuff by 55, the hardest dailies by 130.
+-- sections reached around a score (not the big falls: those are breathers on purpose).
+-- Levels 21-30 stuff by 55, the hardest dailies by 130.
 do
 	local function share(at: number, tier: number): number
 		local hits, total = 0, 0
 		local tiers: { [string]: number } = {}
 		for _, c in Infinite.CHUNKS do
-			tiers[c.name] = c.tier
+			tiers[c.name] = if c.show then 0 else c.tier
 		end
 		for seed = 1, 60 do
 			local _, gen = Infinite.newCourse(seed * 7919)
@@ -78,7 +79,7 @@ do
 				if Infinite.needsPage(gen, gen.layout[i].x) then
 					Infinite.addPage(gen, score)
 				end
-				if math.abs(score - at) <= 10 then
+				if math.abs(score - at) <= 10 and tiers[gen.layout[i].name] > 0 then
 					total += 1
 					hits += if tiers[gen.layout[i].name] >= tier then 1 else 0
 				end
