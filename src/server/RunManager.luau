@@ -14,6 +14,7 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local ChallengeService = require("./ChallengeService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local FriendScores = require("./FriendScores")
 local FriendService = require("./FriendService")
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
@@ -150,6 +151,13 @@ local function bankInfinite(player: Player, run: Run): number
 	return if run.levelId == Infinite.ID then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
 end
 
+-- Your last score and your average only count runs that got going.
+local function noteScore(player: Player, run: Run, score: number)
+	if run.moved then
+		Profiles.noteInfinite(player, score)
+	end
+end
+
 -- Statistics for a run that is over (see Telemetry.rideEnded).
 local function report(player: Player, run: Run, gaveUp: string?)
 	if run.moved and not run.isRace then
@@ -185,6 +193,7 @@ local function abandon(player: Player, d: PlayerData, how: string)
 	grantXp(player, run)
 	if run.levelId == Infinite.ID then
 		local score = infiniteScore(run)
+		noteScore(player, run, score)
 		local isBest = Profiles.submitInfinite(player, score)
 		local kept = bankInfinite(player, run)
 		local won = Profiles.payInfiniteOffer(player, score)
@@ -223,6 +232,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		local before = Profiles.get(player)
 		local previousBest = if before then before.bestInfinite else 0
 		local standing = Leaderboards.finish(player, Leaderboard.INFINITE, score)
+		noteScore(player, run, score)
 		local isBest = Profiles.submitInfinite(player, score)
 		local offerShards = Profiles.payInfiniteOffer(player, score)
 		local gained = bankInfinite(player, run) + offerShards
@@ -376,6 +386,7 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 	-- Know your place on its leaderboard by the time the run ends.
 	if isInfinite then
 		Leaderboards.prepare(player, Leaderboard.INFINITE)
+		FriendScores.send(player)
 	elseif daily == "open" then
 		Leaderboards.prepare(player, levelId)
 	end

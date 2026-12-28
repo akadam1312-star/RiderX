@@ -25,6 +25,7 @@ local LevelNudge = require("./LevelNudge")
 local LevelRegistry = require("./LevelRegistry")
 local Progression = require("./Progression")
 local Rivals = require("./Rivals")
+local ScoreLines = require("./ScoreLines")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
 local Unlocks = require("./Unlocks")
@@ -39,6 +40,8 @@ export type Profile = {
 	equipped: string,
 	bonus: number, -- shards granted from the debug menu
 	bestInfinite: number, -- infinite mode high score
+	infiniteRuns: number, -- infinite runs ridden (since v1.71)
+	recentInfinite: { number }, -- scores of the last ones, oldest first (shared/ScoreLines)
 	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
 	infiniteOffered: boolean, -- the TRY INFINITE card was shown (shared/InfiniteOffer)
 	offerShards: number, -- shards its goal has paid
@@ -86,6 +89,8 @@ function ProfileData.new(): Profile
 		equipped = Vehicles.STARTER_ID,
 		bonus = 0,
 		bestInfinite = 0,
+		infiniteRuns = 0,
+		recentInfinite = {},
 		infiniteShards = 0,
 		infiniteOffered = false,
 		offerShards = 0,
@@ -171,6 +176,15 @@ function ProfileData.sanitize(value: unknown): Profile
 		end
 	end
 	p.bestInfinite = count(t.bestInfinite, MAX_SCORE) or 0
+	p.infiniteRuns = count(t.infiniteRuns, MAX_SCORE) or 0
+	if typeof(t.recentInfinite) == "table" then
+		for _, value in ipairs(t.recentInfinite) do
+			local n = count(value, MAX_SCORE)
+			if n then
+				ScoreLines.record(p.recentInfinite, n)
+			end
+		end
+	end
 	p.infiniteShards = count(t.infiniteShards, MAX_SCORE) or 0
 	p.infiniteOffered = t.infiniteOffered == true
 	p.offerShards = count(t.offerShards, MAX_SCORE) or 0
@@ -533,6 +547,18 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.epoch = math.max(stored.epoch, mine.epoch)
 	out.bonus = math.max(stored.bonus, mine.bonus)
 	out.bestInfinite = math.max(stored.bestInfinite, mine.bestInfinite)
+	-- Recent scores: from whoever has seen the most runs. Runs from before the stored profile
+	-- could be loaded go after the stored ones.
+	local latest = if stored.infiniteRuns > mine.infiniteRuns then stored else mine
+	out.infiniteRuns = latest.infiniteRuns
+	out.recentInfinite = table.clone(latest.recentInfinite)
+	if synced == false then
+		out.infiniteRuns = stored.infiniteRuns + mine.infiniteRuns
+		out.recentInfinite = table.clone(stored.recentInfinite)
+		for _, score in mine.recentInfinite do
+			ScoreLines.record(out.recentInfinite, score)
+		end
+	end
 	out.xp = math.max(stored.xp, mine.xp)
 	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
 	out.infiniteOffered = stored.infiniteOffered or mine.infiniteOffered

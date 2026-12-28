@@ -343,6 +343,27 @@ function Leaderboards.submit(player: Player, id: string, value: number)
 	names[userId] = player.DisplayName
 end
 
+-- Infinite bests by user id, as far as they're in memory, and whether that's everyone.
+function Leaderboards.infiniteBests(): ({ [number]: number }, boolean)
+	local board = boardFor(Leaderboard.INFINITE)
+	local bests = table.clone(board.known)
+	for _, e in board.list do
+		bests[e.id] = math.max(bests[e.id] or 0, e.value)
+	end
+	return bests, offline or (board.listRead and #board.list < Leaderboard.LISTED)
+end
+
+-- Yields. Anyone's infinite best from the store: whether that worked, and the best if any.
+function Leaderboards.lookUpInfinite(userId: number): (boolean, number?)
+	local ordered = boardFor(Leaderboard.INFINITE).ordered
+	local best: number? = nil
+	local ok = ordered ~= nil and try("look up", function()
+		local stored: unknown = (ordered :: OrderedDataStore):GetAsync(tostring(userId))
+		best = if typeof(stored) == "number" then stored else nil
+	end)
+	return ok, best
+end
+
 local function standingOf(player: Player, board: Board, before: number?, run: number?): Leaderboard.Standing?
 	local best = board.known[player.UserId]
 	if not best or not isReady(board) then
