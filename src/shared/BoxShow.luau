@@ -3,11 +3,14 @@
 -- prize are at every moment. Pure maths, so it can be tested headless; client/BoxOpening
 -- draws it. Studs and radians; the crate stands on y = 0 around its own centre.
 --
--- The show: the crate drops in and squashes, every tap makes it hop and pops the lid a
--- bit wider, the last tap winds it up (lift, spin, squeeze), then the walls blow open
--- and the prize rises out as a shape of light that cools into its real colours.
+-- The show: the crate drops in and squashes, every tap makes it hop, cracks its glass a bit
+-- further and pops the lid wider, the last tap winds it up (lift, spin, squeeze), then the
+-- glass shatters, the walls blow open and the prize rises out as a shape of light that
+-- cools into its real colours. For an epic or better, time nearly stops as the glass goes.
 --
 -- Tier 0 = shards, 1 = common, 2 = rare, 3 = epic, 4 = legendary, 5 = mythic.
+
+local Shatter = require("./Shatter")
 
 local BoxShow = {}
 
@@ -27,6 +30,10 @@ export type Flying = {
 	fade: number, -- 0 solid .. 1 gone
 }
 
+-- A piece of glass: how far it is from its place in the pane (x along it, z away from the
+-- box), how it has turned, and how much it has faded.
+export type Glass = { x: number, y: number, z: number, rx: number, ry: number, rz: number, fade: number }
+
 export type Prize = {
 	scale: number,
 	y: number,
@@ -40,7 +47,8 @@ BoxShow.SETTLE = { [0] = 1.2, 0.9, 1.0, 1.2, 1.5, 1.8 } :: { [number]: number } 
 
 BoxShow.DROP = 0.4 -- seconds the crate falls
 BoxShow.PIECES_GONE = 0.75 -- seconds after the burst until walls and lid have faded
-BoxShow.REST_YAW = 0.5 -- the crate stands at an angle, so you see two sides
+BoxShow.GLASS_GONE = 1.1 -- and until the last of the glass has
+BoxShow.REST_YAW = 0.36 -- the crate stands at an angle, so you see two sides
 local DROP_HEIGHT = 11
 local SQUEEZE_AT = 0.82 -- part of the wind-up where the crate stops growing and clenches
 local TURNS = { [0] = 0, 1, 1, 2, 3, 4 } :: { [number]: number } -- whole turns, so it ends facing you
@@ -84,6 +92,31 @@ function BoxShow.hint(tier: number, tap: number): number
 		return tier
 	end
 	return math.clamp(math.floor(1 + math.max(0, tap - 1) * (tier - 1) / (taps - 1)), 1, tier - 1)
+end
+
+-- How far the cracks have spread over the glass, 0..1. Each tap runs them further in a
+-- flash; the wind-up finishes them.
+function BoxShow.cracks(tier: number, tap: number, tapped: number, charge: number): number
+	local taps = BoxShow.tapsFor(tier)
+	local function after(n: number): number
+		return 0.8 * math.clamp(n / taps, 0, 1) ^ 1.3
+	end
+	local spread = 1 - math.exp(-22 * math.max(0, tapped))
+	local shown = after(tap - 1) + (after(tap) - after(tap - 1)) * spread
+	return shown + (1 - shown) * math.clamp(charge, 0, 1)
+end
+
+-- The slow motion after the burst: how fast the show runs, `real` seconds after it (1 =
+-- normal speed). Rarer prizes hang longer.
+BoxShow.HANG = { [0] = 0, 0, 0, 0.22, 0.32, 0.42 } :: { [number]: number }
+local HANG_FROM = 0.05 -- the glass is just clear of the frame
+local HANG_SPEED = 0.1
+function BoxShow.speed(tier: number, real: number): number
+	local hang = BoxShow.HANG[tier] or 0
+	if hang <= 0 or real < HANG_FROM then
+		return 1
+	end
+	return HANG_SPEED + (1 - HANG_SPEED) * smooth((real - HANG_FROM - hang) / 0.18)
 end
 
 -- The crate before it bursts. `t` = seconds since it appeared, `tap` = taps so far,
@@ -160,6 +193,26 @@ function BoxShow.lid(tier: number, t: number): Flying
 		y = (13 + 9 * power) * t - 9 * t * t,
 		turn = (5 + 5 * power) * t,
 		fade = fadeAt(t),
+	}
+end
+
+-- One piece of a pane (from shared/Shatter), `t` seconds after the burst: flung outward and
+-- a bit up, the splinters round the crack fastest, then falling.
+function BoxShow.glass(tier: number, s: Shatter.Shard, t: number): Glass
+	t = math.max(0, t)
+	local power = tier / 4
+	local x, y, z, rx, ry, rz = Shatter.pose(s, t)
+	local spread = 3 + 2.5 * power
+	local out = (5 + 5 * power) * (1 - math.exp(-2.6 * t)) * (0.55 + 0.45 * (1 - s.size))
+	return {
+		x = x * spread,
+		-- Shatter's y points down.
+		y = -y * spread + (3 + 3 * power) * t - 5 * t * t,
+		z = z * spread + out,
+		rx = rx * 0.8,
+		ry = ry * 0.8,
+		rz = rz * 0.8,
+		fade = smooth((t - 0.35) / (BoxShow.GLASS_GONE - 0.35 - 0.2 * (1 - s.size))),
 	}
 end
 

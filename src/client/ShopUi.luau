@@ -19,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
+local CrateView = require("./CrateView")
 local Hud = require("./Hud")
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local LegendaryUi = require("./LegendaryUi")
@@ -107,6 +108,7 @@ local cards: { Card } = {}
 local fxCards: { FxCard } = {}
 local balance: TextLabel? = nil
 local boxButton: TextButton? = nil
+local boxPicture: ViewportFrame? = nil -- the little box on it
 local lastView: View? = nil
 local previewRide = Vehicles.STARTER_ID
 local tabButtons: { [Tab]: TextButton } = {}
@@ -544,6 +546,41 @@ function ShopUi.build(hud: Hud.Hud)
 		Remotes.Shop:FireServer("open")
 	end)
 	boxButton = open
+	-- The box itself, sitting on the button's left end and bigger than it.
+	local boxView = Instance.new("ViewportFrame")
+	boxView.Name = "Box"
+	boxView.AnchorPoint = Vector2.new(0.5, 0.5)
+	boxView.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	boxView.Size = UDim2.fromScale(2.5, 2.5)
+	boxView.Position = UDim2.fromScale(-0.21, 0.42)
+	boxView.BackgroundTransparency = 1
+	boxView.Ambient = Color3.fromRGB(125, 125, 145)
+	boxView.LightColor = Color3.new(1, 1, 1)
+	boxView.LightDirection = Vector3.new(-0.5, -1, -0.6)
+	boxView.ZIndex = 9
+	boxView.Visible = false
+	boxView.Parent = open
+	local boxCamera = Instance.new("Camera")
+	boxCamera.FieldOfView = 20
+	boxCamera.CFrame = CFrame.lookAt(Vector3.new(0, 6.5, 17), Vector3.new(0, 1.6, 0))
+	boxCamera.Parent = boxView
+	boxView.CurrentCamera = boxCamera
+	boxPicture = boxView
+	local box = CrateView.new(boxView, false)
+	local function poseBox(t: number, gap: number)
+		CrateView.place(box, {
+			base = CFrame.Angles(0, 0.36, 0),
+			wide = 1,
+			tall = 1,
+			gap = gap,
+			lidTilt = -0.12 * gap,
+			time = t,
+			light = rgb(Vehicles.RARITY_COLORS.Legendary),
+			glow = 0.55,
+			cracks = 0,
+		})
+	end
+	poseBox(0, 0)
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "Rides"
@@ -729,7 +766,12 @@ function ShopUi.build(hud: Hud.Hud)
 			-- An unopened loot box rattles every couple of seconds.
 			local since = clock % 2.4
 			local boxes = if lastView then lastView.boxes else 0
-			open.Rotation = if boxes > 0 and since < 0.5 then math.sin(since * 45) * 3 * (1 - since * 2) else 0
+			-- Its lid jumps with it; in between, the picture keeps still, which is cheap to draw.
+			local rattle = if boxes > 0 and since < 0.5 then 1 - since * 2 else 0
+			open.Rotation = math.sin(since * 45) * 3 * rattle
+			if boxes > 0 and since < 0.6 then
+				poseBox(clock, 0.7 * rattle * math.abs(math.sin(since * 22)))
+			end
 		end
 		if panel.Visible and currentTab == "win" then
 			for _, c in fxCards do
@@ -770,6 +812,13 @@ local function apply(view: View)
 		open.Text = if view.boxes > 0 then `OPEN LOOT BOX ({view.boxes})` else "NO LOOT BOXES"
 		Look.paint(open, rgb(Vehicles.RARITY_COLORS.Legendary), view.boxes > 0)
 		open.TextTransparency = if view.boxes > 0 then 0 else 0.4
+	end
+	if boxPicture then
+		boxPicture.Visible = view.boxes > 0
+		local pad = if open then open:FindFirstChildOfClass("UIPadding") :: UIPadding? else nil
+		if pad then
+			pad.PaddingLeft = UDim.new(if view.boxes > 0 then 0.19 else 0.08, 0) -- room for it
+		end
 	end
 
 	local skins = skinCards
