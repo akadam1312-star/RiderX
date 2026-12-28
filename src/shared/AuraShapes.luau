@@ -18,6 +18,9 @@ export type Name =
 	| "bubble"
 	| "bolt"
 	| "candy" -- a five-armed icing star
+	| "feather" -- a peacock's, its eye towards the tip; tip to the right
+	| "note" -- two quavers under one beam
+	| "slash" -- the glint of a blade, pointed at both ends
 	| "swoosh" -- a tapering streak three fifths of the way round a circle, its head at angle 0
 	| "ring" -- a hair-thin circle
 	| "wreath" -- a circle of light with maple leaves round it
@@ -34,7 +37,7 @@ export type Shape = {
 local AuraShapes = {}
 
 AuraShapes.NAMES = {
-	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
+	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "feather", "note", "slash", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
 } :: { Name }
 
 local PI, TAU = math.pi, 2 * math.pi
@@ -182,6 +185,58 @@ end
 
 function DRAW.candy(m)
 	star(m, 5, 0.44, 0.76)
+end
+
+function DRAW.feather(m)
+	local edge: { P } = { { -0.45, 0, 0 }, { -0.1, 0.13, -0.03 }, { 0.3, 0.32, -0.08 }, { 0.62, 0.34, -0.08 }, { 0.86, 0.2, -0.04 }, { 1, 0, 0 } }
+	for side = -1, 1, 2 do
+		for i = 1, #edge - 1 do
+			local a, b = edge[i], edge[i + 1]
+			tri(m, { 0.5, 0, 0.05 }, { a[1], a[2] * side, a[3] }, { b[1], b[2] * side, b[3] }, if side == 1 then 0.8 else 0.62)
+		end
+	end
+	quad(m, { -1, 0.012, 0 }, { -1, -0.012, 0 }, { -0.1, -0.03, 0.01 }, { -0.1, 0.03, 0.01 }, 0.9)
+	-- The eye: a bright ring with a dark middle, on both faces.
+	for face = -1, 1, 2 do
+		for i = 1, 12 do
+			local a, b = i / 12 * TAU, (i + 1) / 12 * TAU
+			local function at(r: number, u: number, z: number): P
+				return { 0.55 + r * math.cos(u), 0.85 * r * math.sin(u), face * z }
+			end
+			tri(m, at(0, a, 0.1), at(0.23, a, 0.1), at(0.23, b, 0.1), 1)
+			tri(m, at(0, a, 0.12), at(0.13, a, 0.12), at(0.13, b, 0.12), 0.25)
+		end
+	end
+end
+
+function DRAW.note(m)
+	for side = -1, 1, 2 do
+		local x, y = 0.42 * side - 0.16, -0.62 + 0.1 * side
+		for i = 1, 14 do -- the head, a leaning oval
+			local a, b = i / 14 * TAU, (i + 1) / 14 * TAU
+			local function at(u: number): P
+				local c, s = 0.26 * math.cos(u), 0.18 * math.sin(u)
+				return { x + 0.94 * c - 0.34 * s, y + 0.34 * c + 0.94 * s, 0 }
+			end
+			tri(m, { x, y, 0.05 }, at(a), at(b), 1)
+		end
+		quad(m, { x + 0.18, y, 0 }, { x + 0.26, y, 0 }, { x + 0.26, y + 1.2, 0 }, { x + 0.18, y + 1.2, 0 }, 0.85)
+	end
+	quad(m, { -0.4, 0.28, 0 }, { 0.52, 0.48, 0 }, { 0.52, 0.72, 0 }, { -0.4, 0.52, 0 }, 1)
+end
+
+function DRAW.slash(m)
+	-- Nearly straight, with a belly on one side like a sword's curve.
+	for i = 1, 12 do
+		local u, v = (i - 1) / 12, i / 12
+		local function edge(w: number): (P, P)
+			local x, bow = 2 * w - 1, 0.22 * math.sin(PI * w)
+			return { x, bow, 0 }, { x, bow - 0.13 * math.sin(PI * w) ^ 1.3 - 0.003, 0 }
+		end
+		local a, b = edge(u)
+		local c, d = edge(v)
+		quad(m, a, b, d, c, 1)
+	end
 end
 
 function DRAW.gem(m)

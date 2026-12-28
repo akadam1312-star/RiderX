@@ -46,10 +46,10 @@ Recolors.BY_RIDE = {
 	train = { key = "phantom", name = "Phantom Loco", body = { 58, 68, 96 }, accent = { 120, 245, 210 }, rims = { 95, 220, 190 }, fade = { 30, 90, 100 } },
 	-- Legendary
 	vortex = { key = "venom", name = "Venom Vortex", body = { 34, 36, 44 }, accent = { 150, 245, 40 }, rims = { 120, 210, 35 }, fade = { 70, 120, 20 } },
-	aurora = { key = "borealis", name = "Borealis V12", body = { 40, 32, 84 }, accent = { 70, 250, 165 }, rims = { 160, 90, 240 }, fade = { 20, 120, 110 } },
-	shadow = { key = "daybreak", name = "Daybreak Interceptor", body = { 232, 222, 212 }, accent = { 255, 110, 45 }, rims = { 240, 125, 60 }, fade = { 220, 120, 60 } },
+	aurora = { key = "borealis", name = "Borealis Plume", body = { 40, 32, 84 }, accent = { 70, 250, 165 }, rims = { 160, 90, 240 }, fade = { 20, 120, 110 } },
+	shadow = { key = "daybreak", name = "Daybreak Ronin", body = { 232, 222, 212 }, accent = { 255, 110, 45 }, rims = { 240, 125, 60 }, fade = { 220, 120, 60 } },
 	sunlance = { key = "eclipse", name = "Eclipse Lance", body = { 38, 30, 42 }, accent = { 255, 165, 30 }, rims = { 235, 140, 25 }, fade = { 150, 60, 20 } },
-	riptide = { key = "redtide", name = "Red Tide", body = { 160, 14, 38 }, accent = { 255, 165, 90 }, rims = { 235, 70, 65 }, fade = { 70, 4, 40 } },
+	riptide = { key = "redtide", name = "Redline", body = { 160, 14, 38 }, accent = { 255, 165, 90 }, rims = { 235, 70, 65 }, fade = { 70, 4, 40 } },
 	cinder = { key = "frostfire", name = "Frostfire Rally", body = { 50, 170, 240 }, accent = { 235, 240, 250 }, rims = { 130, 205, 240 }, fade = { 20, 70, 190 } },
 	dunebaron = { key = "moonlit", name = "Moonlit Baron", body = { 38, 50, 112 }, accent = { 255, 185, 90 }, rims = { 115, 145, 240 }, fade = { 90, 40, 120 } },
 	regent = { key = "rose", name = "Rose Regent", body = { 225, 95, 130 }, accent = { 255, 220, 165 }, rims = { 235, 175, 125 }, fade = { 130, 30, 90 } },
