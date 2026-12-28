@@ -47,6 +47,7 @@ export type ProfileView = {
 	collected: { [string]: { number } },
 	bestInfinite: number,
 	infiniteOffer: InfiniteOffer.State,
+	firstRide: boolean, -- due the PICK YOUR FIRST RIDE card
 	xp: number,
 	boxes: number, -- loot boxes ready to open
 	ownedFx: { string },
@@ -370,6 +371,15 @@ end
 function Profiles.countNudge(player: Player)
 	local p = profiles[player]
 	if p and ProfileData.countNudge(p) then
+		Profiles.save(player)
+	end
+end
+
+-- The PICK YOUR FIRST RIDE card is on the player's screen.
+function Profiles.showFirstRide(player: Player)
+	local p = profiles[player]
+	if p and ProfileData.firstRide(p, Profiles.balance(p, player.UserId)) then
+		p.firstRideShown = true
 		Profiles.save(player)
 	end
 end
@@ -843,6 +853,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		collected = p.collected,
 		bestInfinite = p.bestInfinite,
 		infiniteOffer = ProfileData.offerState(p),
+		firstRide = ProfileData.firstRide(p, Profiles.balance(p, player.UserId)),
 		xp = p.xp,
 		boxes = Profiles.boxesReady(p),
 		ownedFx = table.clone(p.ownedFx),

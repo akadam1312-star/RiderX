@@ -14,7 +14,9 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
+local CrashTips = require(ReplicatedStorage.Shared.CrashTips)
 local FinishUi = require("./FinishUi")
+local FirstRideUi = require("./FirstRideUi")
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Fx = require("./Fx")
 local GlassFx = require("./GlassFx")
@@ -22,6 +24,8 @@ local Graphics = require("./Graphics")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local Guide = require(ReplicatedStorage.Shared.Guide)
+local GuideView = require("./GuideView")
 local Hud = require("./Hud")
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
@@ -84,6 +88,10 @@ local FLY_FOLLOW = 3.5 -- how fast the view follows the ground up and down (per 
 local FLY_DISTANCE = 115
 local FLY_LOWER = 0.13 -- how far below the track to look, as a share of the distance
 local MIN_RETRY_DELAY = 0.35
+-- The rider that shows the way after a few crashes at one spot (shared/Guide).
+local LOOK_TICKS = 150 -- how much of its ride to work out per frame, while the crash plays
+local GUIDE_SETTLE = 1.2 -- seconds before a press skips it, so pressing to ride again doesn't
+local GUIDE_REST = 0.5 -- seconds it stays after it's done
 local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by then
 
 local levelId = LevelRegistry.DEFAULT_ID
@@ -124,6 +132,12 @@ local bestTicks: number? = nil
 type Best = { ghost: Types.GhostData?, ticks: number? }
 local bests: { [string]: Best } = {}
 
+local crashes = Guide.newCrashes() -- on this level, by spot
+local crashesHere = 0 -- at the spot of the last crash, that one included
+local clip: Guide.Clip? = nil -- the way past that spot, to show before the next run
+local clipFrom: number? = nil -- os.clock() when it came on screen
+local clipOver: number? = nil -- and when it was done
+
 -- Profile from the server: shards, rides, and which shards are banked per level.
 type ProfileView = {
 	shards: number,
@@ -132,6 +146,7 @@ type ProfileView = {
 	collected: { [string]: { number } },
 	bestInfinite: number,
 	infiniteOffer: InfiniteOffer.State,
+	firstRide: boolean, -- due the PICK YOUR FIRST RIDE card
 	xp: number,
 	boxes: number,
 	ownedFx: { string },
@@ -210,6 +225,7 @@ local function isInfinite(): boolean
 end
 
 local function clearEndScreens()
+	FirstRideUi.close()
 	InfiniteOfferUi.close()
 	LevelNudgeUi.close()
 	FinishUi.clear()
@@ -254,6 +270,11 @@ local function showVehicle()
 	setVehicle(Recording.ride() or (if w then w.vehicle elseif prof then prof.equipped else Vehicles.STARTER_ID))
 end
 
+local function dropClip()
+	clip, clipFrom, clipOver = nil, nil, nil
+	GuideView.close()
+end
+
 -- Stop spectating. Whatever comes next loads its own level.
 local function stopWatching()
 	if not watching then
@@ -276,6 +297,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	startState = nil
 	CameraController.standBack()
 	WinFx.stop()
+	dropClip()
 	clearEndScreens()
 	if id == Infinite.ID then
 		-- The course is built once the server sends the seed (a new one every run). They all
@@ -415,6 +437,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		return
 	end
 	WinFx.stop()
+	dropClip()
 	clearEndScreens()
 	if startedLevel ~= levelId then
 		-- The server can start a race run on another level; otherwise it's stale.
@@ -478,6 +501,14 @@ local function crashLine(reason: string?): string?
 	if help then
 		return if UserInputService.TouchEnabled and help.touchText then help.touchText else help.text
 	end
+	-- Elsewhere too, unless there are shards to tell about; but the second time in a row that
+	-- it goes wrong at one spot, how to get past it comes first.
+	if p and p.state.status == "crashed" and (lost == 0 or crashesHere >= 2) then
+		local better = CrashTips.get(level, p.state)
+		if better then
+			return if UserInputService.TouchEnabled and better.touchText then better.touchText else better.text
+		end
+	end
 	if lost == 0 then
 		return reason
 	end
@@ -485,7 +516,19 @@ local function crashLine(reason: string?): string?
 	return if reason then `{reason}  ·  {tip}` else tip
 end
 
+-- Remember where you crashed. The third time at one spot, a rider will show the way.
+local function countCrash()
+	crashesHere = 0
+	local p = predictor
+	if not p or watching or isInfinite() or RaceUi.isRacing() or level.def.checkpoints or Recording.isOn() then
+		return
+	end
+	crashesHere = Guide.crashed(crashes, levelId, p.state.x)
+	clip = if Guide.isDue(crashesHere) then Guide.clip(level, p.state.x) else nil
+end
+
 local function onCrash(reason: string?)
+	countCrash()
 	if isInfinite() and not watching then
 		Hud.hold(hud) -- the XP and shards land during the end screen
 	end
@@ -584,6 +627,7 @@ local function onSnapshot(id: unknown, server: unknown)
 	if fixed.status == "running" and (lying or not wasRunning) then
 		-- We predicted a crash the server didn't agree with; carry on.
 		endedAt = nil
+		dropClip()
 		BikeView.reset(bike)
 		clearEndScreens()
 		Hud.hideMessage(hud)
@@ -672,6 +716,7 @@ local function onRunResult(id: unknown, r: unknown)
 		elseif nextName then (if fullShow then nil else `{tap} for next level`)
 		else `{tap} to ride again`
 	if res.kind == "finish" and res.ticks then
+		Guide.forget(crashes)
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
 		local hints: { string } = {}
 		local stars = if typeof(res.stars) == "number" then res.stars else 1
@@ -795,6 +840,7 @@ local function onProfile(data: unknown)
 		equipped = d.equipped,
 		collected = if typeof(d.collected) == "table" then d.collected else {},
 		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
+		firstRide = d.firstRide == true,
 		infiniteOffer = if typeof(d.infiniteOffer) == "string" then (d.infiniteOffer :: InfiniteOffer.State) else "none",
 		xp = if typeof(d.xp) == "number" then d.xp else 0,
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
@@ -913,7 +959,6 @@ local function onWatchedRun(w: Watching, data: unknown)
 	result = nil
 	showVehicle()
 	BikeView.reset(bike)
-	BikeView.setVisible(bike, true)
 	CameraController.snap()
 	Fx.clear()
 	Hud.hideMessage(hud)
@@ -1067,6 +1112,101 @@ local function offerInfinite(): boolean
 	return true
 end
 
+local function showFirstRide()
+	clearEndScreens()
+	Hud.hideMessage(hud)
+	local name = if isInfinite() then "" else level.def.name
+	FirstRideUi.open(string.upper(string.match(name, "^Level %d+") or "Level"), if profile then profile.shards else 0)
+end
+
+-- Show the PICK YOUR FIRST RIDE card if the player is due it, in place of going on. Once only.
+local function offerFirstRide(): boolean
+	local prof = profile
+	if not prof or not prof.firstRide or dailyTier or Recording.isOn() or levelId == LevelRegistry.DEFAULT_ID then
+		return false
+	end
+	prof.firstRide = false
+	Remotes.Shop:FireServer("firstRide")
+	showFirstRide()
+	return true
+end
+
+-- On to the next level after that card, on the new ride if one was picked.
+local function goOnFromCard()
+	-- From the debug menu there may be no finished level to go on from.
+	local res = result
+	if endedAt and res and res.kind == "finish" and not isInfinite() and not MenuUi.isOpen() then
+		goOn()
+	end
+end
+
+local function pickFirstRide(id: string)
+	local v = Vehicles.get(id)
+	local prof = profile
+	if not v or not prof then
+		return
+	end
+	Remotes.Shop:FireServer("buy", id)
+	-- Ride off on it right away. If the server says no, its next profile puts the old one back.
+	prof.equipped = id
+	showVehicle()
+	goOnFromCard()
+	Sfx.play("chime", 1.1, 0.6)
+	AchievementsUi.banner({
+		kind = "YOUR NEW RIDE",
+		name = v.name,
+		desc = "There are more in the shop, on the menu",
+		color = Skin.colors().outline,
+		back = Skin.colors().panel,
+	})
+end
+
+-- Have the rider show the way past the spot where you keep crashing, before the next run.
+local function showTheWay(): boolean
+	local c = clip
+	if not c then
+		return false
+	end
+	Guide.look(c, math.huge) -- whatever is left to work out
+	if c.stage ~= "ready" then
+		clip = nil
+		return false
+	end
+	clipFrom = os.clock()
+	pressesAtEnd = InputController.pressCount()
+	Hud.hideMessage(hud)
+	GuideView.open(hud)
+	BikeView.setVisible(bike, false)
+	BikeView.reset(ghostBike)
+	Fx.clear()
+	CameraController.snap()
+	return true
+end
+
+-- Draw it: the rider, the level at that moment, and what to press.
+local function drawClip(c: Guide.Clip, dt: number)
+	local wasPhasing = c.state.phaseTime > 0
+	Guide.play(c, dt)
+	local s = c.state
+	local x, y, angle, t = Guide.pose(c)
+	BikeView.setVisible(ghostBike, true)
+	BikeView.update(ghostBike, x, y, angle, 0, s.phaseTime > 0, dt)
+	if s.phaseTime > 0 and not wasPhasing then
+		Fx.phaseStart(x, y, s.vx, Impact.phase(), nil)
+		Sfx.play("phaseStart")
+	end
+	local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, t)
+	CameraController.update(x, y, dt, nil, wantDistance, wantLower)
+	local view = levelView
+	if view then
+		LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), t)
+	end
+	GuideView.update(x, y, Guide.press(c))
+	if c.stage == "over" and not clipOver then
+		clipOver = os.clock()
+	end
+end
+
 -- Point a new player who crashed early in infinite at `id`, in place of riding again.
 local function showLevelNudge(id: string)
 	clearEndScreens()
@@ -1107,7 +1247,18 @@ local function maybeRetry()
 		return
 	end
 	local ended = endedAt
-	if ended == nil or InfiniteOfferUi.isOpen() or LevelNudgeUi.isOpen() then
+	if ended == nil or FirstRideUi.isOpen() or InfiniteOfferUi.isOpen() or LevelNudgeUi.isOpen() then
+		return
+	end
+	local from = clipFrom
+	if from then
+		if now - from < GUIDE_SETTLE then
+			pressesAtEnd = InputController.pressCount()
+		end
+		local over = clipOver
+		if InputController.pressCount() ~= pressesAtEnd or (over and now - over > GUIDE_REST) then
+			requestStart()
+		end
 		return
 	end
 	local res = result
@@ -1121,11 +1272,11 @@ local function maybeRetry()
 			-- The first press shows the full score; the next one rides again.
 			pressesAtEnd = InputController.pressCount()
 		elseif pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel then
-			if not offerInfinite() then
+			if not offerFirstRide() and not offerInfinite() then
 				goOn()
 			end
 		elseif autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
-			if not nudge(res) then
+			if not showTheWay() and not nudge(res) then
 				requestStart()
 			end
 		end
@@ -1141,6 +1292,10 @@ local function onRender(dt: number)
 		stepSimulation(p, id, dt)
 	else
 		InputController.consumePhase() -- presses between runs don't carry into the next one
+	end
+	local ahead = clip
+	if ahead and ahead.stage == "looking" then
+		Guide.look(ahead, LOOK_TICKS)
 	end
 	maybeRetry()
 	local watched = watching
@@ -1163,7 +1318,10 @@ local function onRender(dt: number)
 	end
 
 	local s = if p then p.state else nil
-	if p and s then
+	local showing = if clipFrom then clip else nil
+	if showing then
+		drawClip(showing, dt)
+	elseif p and s then
 		-- Interpolate between the last two ticks for smooth motion at any frame rate.
 		local prev = p.history[s.tick - 1] or s
 		if prev.down > 0 then
@@ -1284,14 +1442,9 @@ function RunController.start()
 		play = function()
 			playFromMenu(Infinite.ID)
 		end,
-		later = function()
-			-- From the debug menu there may be no finished level to go on from.
-			local res = result
-			if endedAt and res and res.kind == "finish" and not isInfinite() and not MenuUi.isOpen() then
-				goOn()
-			end
-		end,
+		later = goOnFromCard,
 	})
+	FirstRideUi.build(hud, { pick = pickFirstRide, later = goOnFromCard })
 	LevelNudgeUi.build(hud, {
 		play = playFromMenu,
 		again = function()
@@ -1332,6 +1485,7 @@ function RunController.start()
 		testMapSelect = RaceUi.testSelect,
 		testRaceCall = RaceUi.testCall,
 		testInfiniteOffer = showInfiniteOffer,
+		testFirstRide = showFirstRide,
 		testLevelNudge = function()
 			showLevelNudge(LevelRegistry.ORDER[3])
 		end,

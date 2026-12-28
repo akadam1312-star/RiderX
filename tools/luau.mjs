@@ -1,6 +1,9 @@
 // Headless tooling for the Luau sources.
 //   node luau.mjs test [filter] - runs tests/*.spec.luau (optionally only paths containing filter)
 //   node luau.mjs check  - strict type check of src/ with Roblox API definitions
+//   node luau.mjs guides [level06 ...] - ride levels again for the rider that shows stuck
+//                          players the way (src/shared/GuideRides.luau). Run it after changing
+//                          a level; without ids it does the ones whose ride no longer works.
 // String requires ("./Track") resolve relative to the requiring file, like Roblox.
 // Instance requires of ReplicatedStorage.Shared.X are mapped to src/shared/X for the check.
 import { readFileSync, existsSync, readdirSync, mkdirSync, writeFileSync, statSync } from "node:fs";
@@ -165,10 +168,55 @@ async function check() {
   if (errors) process.exit(1);
 }
 
+async function guides() {
+  const { Lua } = await import("@luau-rs/luau");
+  const file = join(root, "src/shared/GuideRides.luau");
+  const rides = new Map(
+    [...readFileSync(file, "utf8").matchAll(/^\t(\w+) = "([^"]*)",$/gm)].map((m) => [m[1], m[2]]),
+  );
+  const run = async (entry, ids, onLine) => {
+    const { source, locate } = bundle(entry);
+    const lua = await Lua.create({});
+    lua.addEventListener?.("print", (e) => onLine(e.text.trim()));
+    const list = ids.map((id) => JSON.stringify(id)).join(", ");
+    try {
+      await lua.executeAsync(`local LEVELS = { ${list} } ${source}`, { name: "bundle" });
+    } catch (err) {
+      throw new Error(String(err?.message ?? err).replace(/bundle:(\d+)/g, (_, n) => locate(Number(n))));
+    }
+  };
+  let ids = process.argv.slice(3);
+  if (ids.length === 0) await run("tests/helpers/GuideCheck.luau", [], (id) => ids.push(id));
+  let failed = 0;
+  for (const id of ids) {
+    await run("tests/helpers/GuideMaker.luau", [id], (line) => {
+      const [, name, status, ride] = line.match(/^(\w+) (\w+) (.*)$/);
+      console.log(`${name}: ${status}`);
+      if (status === "finished") rides.set(name, ride);
+      else failed++;
+    });
+  }
+  const lines = [...rides].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, ride]) => `\t${id} = "${ride}",`);
+  writeFileSync(
+    file,
+    `--!strict
+-- A good ride through each level, for the rider that shows stuck players the way
+-- (shared/Guide says how to read them). Written by \`node tools/luau.mjs guides\`; run that
+-- after changing a level.
+
+return {
+${lines.join("\n")}
+} :: { [string]: string }
+`,
+  );
+  if (failed) process.exit(1);
+}
+
 const cmd = process.argv[2];
 if (cmd === "test") await test();
 else if (cmd === "check") await check();
+else if (cmd === "guides") await guides();
 else {
-  console.log("usage: node luau.mjs test|check");
+  console.log("usage: node luau.mjs test|check|guides");
   process.exit(2);
 }
