@@ -7,7 +7,7 @@
 --  * sunlance: a pulsing beam between two rays.       * grimsleigh: torn wisps of mist.
 --  * riptide: lightning.                              * gingerdread: a striped candy cane.
 --  * cinder: licking flames and embers.               * mythics: a braid of both their fires.
---  * dunebaron: dunes with sand blowing off them.
+--  * dunebaron: dunes with sand blowing off them.     * medusa: a jellyfish's arms and frill.
 -- All of them stay between LOW and HIGH and last no longer than LONGEST, like the plain ones:
 -- they are finer, not bigger. Pure maths so it can be tested headless. client/Wake hangs one
 -- Trail on each thread, client/BikeView draws the specks that come off.
@@ -27,6 +27,7 @@ export type Weave =
 	| "flame" -- swells and falls off sharply, never the same height twice
 	| "dune" -- the same but soft, and even
 	| "rope" -- a stripe on a turning rope: only its front half is seen
+	| "frill" -- hangs in soft scallops, like lace
 	| "pulse" -- straight, with beads of light running along it
 
 export type Strand = {
@@ -50,7 +51,7 @@ export type Strand = {
 	detail: boolean, -- left out with low graphics
 }
 
-export type Mote = "petal" | "ember" | "grain" | "star" | "sprinkle" | "spark"
+export type Mote = "petal" | "ember" | "grain" | "star" | "sprinkle" | "spark" | "bubble"
 
 export type Style = { strands: { Strand }, mote: Mote? }
 
@@ -193,6 +194,15 @@ RideTrail.STYLES = {
 		ribbon("wave", 0.65, 0.55, 18, 0.55, 0.15, "tip", 0.1, 0.35),
 		sheet(0, 1.25, "main", 0.89),
 	}),
+	medusa = style("bubble", {
+		filled(1.34, "frill", 0.98, 0.24, 15, 0, "main", 0.12, 0.35),
+		strand("frill", 0.98, 0.24, 15, 0, 0.035, "main", 0.85, 0),
+		ribbon("wave", 0.62, 0.42, 24, 0.2, 0.13, "main", 0.35, 0.2),
+		ribbon("wave", 0.3, 0.42, 19, 0.65, 0.13, "tip", 0.15, 0.2),
+		strand("wave", 0.5, 0.72, 29, 0.45, 0.03, "tip", 0.7, 0.05),
+		strand("wave", 0.35, 0.6, 21, 0.05, 0.025, "main", 0.7, 0.1),
+		sheet(-0.1, 1.3, "tip", 0.89),
+	}),
 	grimsleigh = style("ember", {
 		strand("drift", 0.05, 0.08, 17, 0, 0.06, "main", 0.75, 0.05),
 		ribbon("drift", 0.55, 0.5, 18, 0.2, 0.16, "main", 0.05, 0.5),
@@ -257,6 +267,8 @@ local function weave(s: Strand, beat: number, seed: number): (number, number)
 	elseif s.weave == "dune" then
 		local f = beat % 1
 		return -math.cos(math.pi * (if f < 0.68 then f / 0.68 else 1 + (f - 0.68) / 0.32)), wide
+	elseif s.weave == "frill" then
+		return 1 - 2 * math.abs(math.sin(a / 2)) ^ 0.8, wide
 	elseif s.weave == "wave" then
 		return math.sin(a), wide
 	elseif s.weave == "twist" then
@@ -361,6 +373,10 @@ function RideTrail.new(of: Style, z: number): State
 					tint = if part == 1 or i % 2 == 0 then "bone" else "accent"
 				end
 				local o: Kit.Stroke = { x = 0, y = 0, z = z, angle = 0, len = 0.1, width = 0.1, alpha = 0, tint = tint, detail = i % 2 == 0 }
+				if kind == "bubble" then
+					o.round = true
+					o.tint = if part == 2 then "bone" else "fine"
+				end
 				if kind == "petal" then
 					o.tri = if part == 1 then 1 else -1
 				end
@@ -410,6 +426,13 @@ local function draw(s: State, i: number, u: number)
 		a.len, a.width, a.angle = 0.24 * size, 0.09, spin
 	elseif kind == "spark" then
 		a.len, a.width, a.angle = 0.36 * size, 0.045, math.atan2(s.vy[i], s.vx[i])
+	elseif kind == "bubble" then
+		-- It grows and has a glint in it.
+		local wide = 0.16 * size * (1 + 1.6 * u)
+		a.len, a.width, a.alpha = wide, wide, 0.5 * glow
+		b.len, b.width, b.alpha = 0.4 * wide, 0.4 * wide, glow
+		b.x, b.y = x - 0.2 * wide, y + 0.2 * wide
+		b.z = s.z + 0.03
 	elseif kind == "ember" then
 		a.len, a.width, a.angle = 0.14 * size, 0.14 * size, spin
 	else

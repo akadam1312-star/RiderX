@@ -375,7 +375,7 @@ local END_ROUND = 0.045 -- how far a blunt end bulges out
 -- as much as half the depth makes a tube.
 function MeshKit.loft(mesh: Mesh, slices: { Slice }, frame: Frame, radius: number, look: Look, opening: Opening?)
 	local ca, sa = math.cos(frame.a), math.sin(frame.a)
-	local ARC = if radius > 0.09 then 3 elseif radius > 0.03 then 2 else 1 -- pieces in a rounded edge
+	local ARC = if radius > 0.2 then 6 elseif radius > 0.09 then 3 elseif radius > 0.03 then 2 else 1 -- pieces in a rounded edge
 	-- Slices no further apart than STEP, so bent bodies stay smooth.
 	local list: { Slice } = {}
 	for i, sl in slices do

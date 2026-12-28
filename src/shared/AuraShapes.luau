@@ -16,6 +16,8 @@ export type Name =
 	| "flame"
 	| "crescent"
 	| "bubble"
+	| "jelly" -- a jellyfish's bell, seen from the side, its top up
+	| "arms" -- what hangs from it
 	| "bolt"
 	| "candy" -- a five-armed icing star
 	| "swoosh" -- a tapering streak three fifths of the way round a circle, its head at angle 0
@@ -34,7 +36,7 @@ export type Shape = {
 local AuraShapes = {}
 
 AuraShapes.NAMES = {
-	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
+	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "jelly", "arms", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
 } :: { Name }
 
 local PI, TAU = math.pi, 2 * math.pi
@@ -221,6 +223,40 @@ function DRAW.bubble(m)
 		local w = 0.1 * math.sin(PI * u) + 0.005
 		return 0.52 - w, 0.52 + w
 	end, 1)
+end
+
+function DRAW.jelly(m)
+	-- A dome with ribs, lighter towards a rim that hangs in four scallops.
+	local cuts, tall = 16, 4
+	local function at(i: number, k: number): P
+		local u, v = i / cuts * 2 - 1, k / tall -- across it, and down it
+		local a = v * PI / 2
+		local hang = 0.13 * math.abs(math.sin(TAU * (u + 1))) * v ^ 4
+		local out = math.sin(a) ^ 0.85 * (1 + 0.08 * v ^ 6)
+		return { 0.82 * u * out, 0.98 * math.cos(a) ^ 0.8 * (1 - 0.1 * u * u) - hang, 0.3 * (1 - u * u) * out }
+	end
+	for i = 1, cuts do
+		local rib = if i % 4 == 0 or i % 4 == 1 then 0.86 else 0.7
+		for k = 1, tall do
+			quad(m, at(i - 1, k - 1), at(i - 1, k), at(i, k), at(i, k - 1), if k == tall then 1 else rib * (0.8 + 0.07 * k))
+		end
+	end
+end
+
+function DRAW.arms(m)
+	-- Three frilly ones and two threads, waving, from just under the bell down.
+	for i = -2, 2 do
+		local thread = i % 2 ~= 0
+		local long, thick = if thread then 1 else 0.86 - 0.1 * math.abs(i), if thread then 0.03 else 0.09
+		local function at(k: number, side: number): P
+			local v = k / 10
+			local half = thick * (1 - 0.8 * v) * (if thread then 1 else 1 + 0.35 * math.sin(9 * v + i))
+			return { 0.22 * i * (1 - 0.25 * v) + 0.1 * v * math.sin(6 * v + 1.3 * i) + side * half, 0.08 - long * v, 0.03 * i }
+		end
+		for k = 1, 10 do
+			quad(m, at(k - 1, -1), at(k, -1), at(k, 1), at(k - 1, 1), (if thread then 0.75 else 1) * (1 - 0.03 * k))
+		end
+	end
 end
 
 function DRAW.bolt(m)

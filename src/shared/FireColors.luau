@@ -41,6 +41,8 @@ FireColors.BY_RIDE = {
 	["moonliner-sunliner"] = { main = { 255, 205, 75 }, tip = { 255, 105, 20 } },
 	sakura = { main = { 255, 110, 175 }, tip = { 150, 45, 215 } },
 	["sakura-maple"] = { main = { 255, 130, 25 }, tip = { 200, 20, 20 } },
+	medusa = { main = { 255, 92, 104 }, tip = { 20, 205, 215 } },
+	["medusa-pearl"] = { main = { 45, 225, 225 }, tip = { 255, 110, 150 } },
 	grimsleigh = { main = { 115, 255, 85 }, tip = { 225, 20, 40 } },
 	["grimsleigh-midnight"] = { main = { 255, 60, 55 }, tip = { 70, 55, 225 } },
 	gingerdread = { main = { 255, 160, 75 }, tip = { 255, 80, 140 } },

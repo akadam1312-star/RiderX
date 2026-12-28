@@ -12,6 +12,7 @@
 --  * chevrons (Violet Regent): its chevrons glide off the back.
 --  * moon (Moonliner): a crescent moon goes round it.
 --  * petals (Sakura Drift): a flurry of petals sweeps round it.
+--  * bloom (Medusa): a bell of light swims round it, its arms trailing.
 --  * wisps (Grim Sleigh): marsh lights follow it.
 --  * sprinkles (Gingerdread): sugar sprinkles whirl out behind.
 -- Everything is worked out from the time alone, relative to the ride, so it can't be outrun
@@ -20,7 +21,7 @@
 local Kit = require("./SpiritKit")
 local Vehicles = require("./Vehicles")
 
-export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "petals" | "wisps" | "sprinkles"
+export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "petals" | "wisps" | "sprinkles" | "bloom"
 -- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
 -- bone = the main colour, white-hot.
 export type Stroke = Kit.Stroke
@@ -52,6 +53,7 @@ LegendPhase.STYLES = {
 	regent = "chevrons",
 	moonliner = "moon",
 	sakura = "petals",
+	medusa = "bloom",
 	grimsleigh = "wisps",
 	gingerdread = "sprinkles",
 } :: { [string]: Style }
@@ -375,6 +377,60 @@ PAINT.petals = function(t: number, _: Pen, p: Pen)
 		local x, y = 3.9 - 9.2 * u, MIDDLE + 0.15 + r * math.sin(a)
 		local size = 0.62 + 0.34 * hash(i, 3)
 		petal(p, x, y, if math.cos(a) > 0 then 1.02 else FAR, 0.8 * math.sin(3 * t + i) + PI * hash(i, 4), size, 0.5 + 0.5 * math.sin(6 * t + 2 * i), swell(u) ^ 0.45, if i % 3 == 0 then "bone" elseif i % 3 == 1 then "accent" else "fine", i > 9)
+	end
+end
+
+PAINT.bloom = function(t: number, _: Pen, p: Pen)
+	-- One stroke of a jellyfish: a quick squeeze, then a long glide.
+	local beat = t / 0.85
+	local function squeeze(at: number): number
+		local f = at % 1
+		return if f < 0.3 then swell(f / 0.6) else swell(0.5 + (f - 0.3) / 1.4)
+	end
+	local now = squeeze(beat)
+	-- The bell, nose first: a bright skin and a softer one inside it.
+	local n = 16
+	local open = 1.72 -- how far round it goes, radians either side
+	for skin = 0, 1 do
+		local long, tall = 3.9 + 0.45 * now - 0.5 * skin, 2.3 - 0.3 * now - 0.28 * skin
+		local px, py = 0, 0
+		for i = 0, n do
+			local a = open * (2 * i / n - 1)
+			local x, y = -0.1 + long * math.cos(a), MIDDLE + 0.1 + tall * math.sin(a) * (if a < 0 then 0.6 else 1) -- flatter where the road is
+			if i > 0 then
+				local rim = math.abs(2 * (i - 0.5) / n - 1)
+				line(p, px, py, x, y, FAR, (if skin == 0 then 0.12 else 0.06) * (1 - 0.6 * rim ^ 3), (if skin == 0 then 0.9 else 0.55) * (1 - 0.8 * rim ^ 3), if skin == 1 then "fine" elseif rim < 0.25 then "bone" else "accent", skin == 1)
+			end
+			px, py = x, y
+		end
+	end
+	-- Its arms stream back from the rim, and each stroke runs down them as a wave.
+	local pieces = 9
+	for k = 0, 5 do
+		local up = 1 - 2 * k / 5
+		local thick = if k % 2 == 0 then 0.07 else 0.15
+		local long = if k % 2 == 0 then 5.6 else 4.6
+		local function at(u: number): (number, number)
+			local wave = math.sin(7.5 * u - TAU * beat + 1.1 * k)
+			return -0.7 + 0.45 * now * (1 - u) - long * u, MIDDLE + 0.1 + (2 - 0.25 * now) * (if up < 0 then 0.6 else 1) * up * (1 - 0.42 * u) + (0.06 + 0.3 * u) * wave
+		end
+		local px, py = at(0)
+		for i = 1, pieces do
+			local u = i / pieces
+			local x, y = at(u)
+			local mid = u - 0.5 / pieces
+			line(p, px, py, x, y, FAR, thick * (1 - 0.7 * mid), (0.95 - 0.65 * mid) * math.min(1, 5 * mid + 0.3), if k % 2 == 0 then "fine" else "accent", k == 2)
+			px, py = x, y
+		end
+		-- A light runs down each.
+		local f = (0.8 * t + 0.37 * k) % 1
+		local x, y = at(f)
+		dot(p, x, y, FAR + 0.03, 0.2 * (1 - 0.4 * f), swell(f) ^ 0.6, "bone", k % 2 == 1)
+	end
+	for i = 1, 8 do
+		local f = (0.75 * t + i / 8) % 1
+		local x = 1.8 - 6.2 * f + 0.5 * hash(i, 1)
+		dot(p, x, MIDDLE + 1.7 * (hash(i, 2) - 0.35) + 1.1 * f + 0.1 * math.sin(6 * t + i), FAR, 0.12 + 0.1 * hash(i, 3), 0.75 * swell(f), if i % 2 == 0 then "bone" else "fine", i > 4)
 	end
 end
 
