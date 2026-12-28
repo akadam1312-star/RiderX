@@ -77,7 +77,7 @@ function Wake.new(parent: Instance, axles: { Vector3 }, radii: { number }, rideI
 		trail.FaceCamera = false
 		trail.Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, s.clear),
-			NumberSequenceKeypoint.new(0.5, s.clear + (1 - s.clear) * 0.4),
+			NumberSequenceKeypoint.new(0.5, s.clear + (1 - s.clear) * 0.32),
 			NumberSequenceKeypoint.new(1, 1),
 		})
 		trail.WidthScale = NumberSequence.new({

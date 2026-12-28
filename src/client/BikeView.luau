@@ -149,6 +149,7 @@ local ECHO_COUNT = 4 -- phase afterimages alive at once
 local ECHO_EVERY = 0.06 -- seconds between afterimages
 local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
 local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
+local ECHO_FAINT = 0.8 -- the same for a legendary, so they don't clutter its trail
 local TRAIL_TIME = 0.45 -- seconds of light trail after a perfect landing...
 local TRAIL_PER_FLIP = 0.2 -- ...and more for each flip
 local TRAIL_FLIPS = 4
@@ -1137,11 +1138,12 @@ local function updateEchoes(view: BikeView, phasing: boolean)
 			p.CFrame = echo.anchor * (o - o.Position + at)
 		end
 	end
+	local birth = if view.own and view.ownTip then ECHO_FAINT else ECHO_TRANSPARENCY
 	for _, echo in view.echoes do
 		local age = now - echo.born
 		if age < ECHO_LIFETIME then
 			local t = age / ECHO_LIFETIME
-			local transparency = ECHO_TRANSPARENCY + (1 - ECHO_TRANSPARENCY) * t
+			local transparency = birth + (1 - birth) * t
 			-- A legendary's turn from its main colour into the other one.
 			local tint = if view.own and view.ownTip then view.own:Lerp(view.ownTip, t) else nil
 			for _, p in echo.parts do

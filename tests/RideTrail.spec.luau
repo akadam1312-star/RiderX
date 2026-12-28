@@ -29,6 +29,9 @@ for _, r in Vehicles.RECOLORS do
 end
 print("  ok  every legendary has its own, recolors too")
 
+-- These are meant to have corners.
+local SHARP: { [string]: boolean } = { bolt = true, step = true, flame = true, dune = true, rope = true }
+
 local function height(s: RideTrail.State, i: number): number
 	return s.highs[i] - s.lows[i]
 end
@@ -58,8 +61,9 @@ for style, name in used do
 				assert(s.lows[i] >= RideTrail.LOW - 1e-6 and s.highs[i] <= RideTrail.HIGH + 1e-6, `{name}: thread {i} from {s.lows[i]} to {s.highs[i]}`)
 				assert(height(s, i) > 0, `{name}: thread {i} has a width`)
 				local mid = (s.lows[i] + s.highs[i]) / 2
-				if was[i] and strand.weave ~= "bolt" then
-					assert(math.abs(mid - was[i]) <= 1.3 * strand.swing + 0.001, `{name}: thread {i} jumps at {fps} frames a second`)
+				if was[i] then
+					local most = if SHARP[strand.weave] then 2 else 1.3
+					assert(math.abs(mid - was[i]) <= most * strand.swing + 0.001, `{name}: thread {i} jumps at {fps} frames a second`)
 				end
 				was[i] = mid
 			end

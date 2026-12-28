@@ -1,13 +1,13 @@
 --!strict
 -- The light a ride leaves behind it, as threads. Every ride leaves three plain ones while it
 -- phases; a legendary has a weave of its own, and so do the mythics after a perfect landing:
---  * vortex: two threads wound round each other.      * regent: a chain of diamonds.
---  * aurora: curtains of northern light.              * moonliner: one slow wave of moonlight.
---  * shadow: scan lines, breaking up.                 * sakura: two ribbons crossing, petals.
---  * sunlance: a beam between two rays.               * grimsleigh: mist that wanders.
---  * riptide: lightning.                              * gingerdread: a candy cane twist.
+--  * vortex: two ribbons wound round each other.    * regent: a chain of cut diamonds.
+--  * aurora: curtains of northern light.              * moonliner: brush strokes of moonlight.
+--  * shadow: a circuit, and scan lines breaking up.   * sakura: two silk ribbons and petals.
+--  * sunlance: a pulsing beam between two rays.       * grimsleigh: torn wisps of mist.
+--  * riptide: lightning.                              * gingerdread: a striped candy cane.
 --  * cinder: licking flames and embers.               * mythics: a braid of both their fires.
---  * dunebaron: streaming sand.
+--  * dunebaron: dunes with sand blowing off them.
 -- All of them stay between LOW and HIGH and last no longer than LONGEST, like the plain ones:
 -- they are finer, not bigger. Pure maths so it can be tested headless. client/Wake hangs one
 -- Trail on each thread, client/BikeView draws the specks that come off.
@@ -23,6 +23,11 @@ export type Weave =
 	| "bolt" -- straight lines between corners at random heights
 	| "zigzag" -- straight lines between even corners
 	| "drift" -- wanders, never quite repeating
+	| "step" -- level, then quickly to another height, like a circuit
+	| "flame" -- swells and falls off sharply, never the same height twice
+	| "dune" -- the same but soft, and even
+	| "rope" -- a stripe on a turning rope: only its front half is seen
+	| "pulse" -- straight, with beads of light running along it
 
 export type Strand = {
 	y: number, -- height of its middle: from the back axle, or from the ride's middle with `top`
@@ -32,6 +37,10 @@ export type Strand = {
 	swing: number, -- how far it goes up and down
 	long: number, -- studs from one wave to the next
 	at: number, -- where in the wave it starts, 0..1
+	-- A ribbon: filled between the weave and the same weave this much further on (0..1), or
+	-- between the weave and a fixed height.
+	span: number?,
+	floor: number?,
 	gaps: number?, -- broken into dashes: how much of each wave is left out
 	life: number, -- seconds
 	clear: number, -- how see-through it starts
@@ -81,6 +90,21 @@ local function dashed(s: Strand, gaps: number): Strand
 	return s
 end
 
+local THIN = 0.012 -- how narrow a ribbon gets where it turns over
+
+local function ribbon(weave: Weave, y: number, swing: number, long: number, at: number, span: number, color: Color, white: number, clear: number, detail: boolean?): Strand
+	local s = strand(weave, y, swing, long, at, THIN, color, white, clear, detail)
+	s.span = span
+	return s
+end
+
+-- Filled from `floor` up to the weave.
+local function filled(floor: number, weave: Weave, y: number, swing: number, long: number, at: number, color: Color, white: number, clear: number, detail: boolean?): Strand
+	local s = strand(weave, y, swing, long, at, THIN, color, white, clear, detail)
+	s.floor = floor
+	return s
+end
+
 local function style(mote: Mote?, strands: { Strand }): Style
 	return { strands = strands, mote = mote }
 end
@@ -94,89 +118,104 @@ end
 
 -- By ride id; a recolor weaves what its ride weaves, in its own colours.
 RideTrail.STYLES = {
-	vortex = cored(0.09, "spark", {
-		strand("twist", 0.62, 0.62, 21, 0, 0.1, "main", 0.35, 0.1),
-		strand("twist", 0.62, 0.62, 21, 0.5, 0.1, "tip", 0.35, 0.1),
-		sheet(0.05, 1.2, "main", 0.86),
+	vortex = cored(0.06, "spark", {
+		strand("wave", 0.65, 0.66, 17, 0, 0.035, "main", 0.8, 0),
+		strand("wave", 0.65, 0.66, 17, 0.5, 0.035, "tip", 0.7, 0),
+		ribbon("wave", 0.65, 0.66, 17, 0, 0.17, "main", 0.15, 0.35),
+		ribbon("wave", 0.65, 0.66, 17, 0.5, 0.17, "tip", 0.1, 0.35),
+		sheet(0, 1.3, "main", 0.88),
 	}),
-	aurora = cored(0.07, "star", {
-		strand("wave", 1.0, 0.2, 21, 0, 0.17, "main", 0.45, 0.35),
-		strand("wave", 0.7, 0.26, 21, 0.12, 0.2, "main", 0.05, 0.5),
-		strand("wave", 0.4, 0.26, 21, 0.24, 0.2, "tip", 0, 0.55),
-		sheet(0.1, 1.25, "tip", 0.84),
+	aurora = style("star", {
+		strand("wave", 0.48, 0.18, 18, 0, 0.045, "main", 0.8, 0),
+		strand("wave", 0.85, 0.18, 18, 0, 0.32, "main", 0.05, 0.62),
+		strand("wave", 0.66, 0.18, 18, 0, 0.16, "main", 0.3, 0.6, true),
+		strand("wave", 0.04, 0.18, 15, 0.45, 0.04, "tip", 0.6, 0.05),
+		strand("wave", 0.38, 0.18, 15, 0.45, 0.32, "tip", 0, 0.66),
+		sheet(-0.1, 1.35, "tip", 0.9),
 	}),
-	shadow = cored(0.07, nil, {
-		dashed(strand("flat", 0.32, 0, 9, 0, 0.035, "main", 0.5, 0.15), 0.25),
-		dashed(strand("flat", 0.62, 0, 12, 0.4, 0.05, "tip", 0.3, 0.15), 0.4),
-		dashed(strand("flat", 0.92, 0, 8, 0.7, 0.035, "main", 0.5, 0.2), 0.35),
-		dashed(strand("flat", 1.25, 0, 15, 0.2, 0.05, "tip", 0.3, 0.2), 0.3),
-		sheet(-0.1, 1.3, "tip", 0.84),
+	shadow = cored(0.06, nil, {
+		strand("step", 0.72, 0.52, 17, 0, 0.045, "main", 0.6, 0),
+		strand("step", 0.72, 0.52, 17, 0, 0.14, "main", 0, 0.7, true),
+		strand("step", 0.6, 0.55, 14, 3.4, 0.035, "tip", 0.35, 0.05),
+		dashed(strand("flat", 0.4, 0, 14, 0, 0.1, "tip", 0.1, 0.5), 0.45),
+		dashed(strand("flat", 1.05, 0, 19, 0.4, 0.13, "main", 0, 0.6), 0.55),
+		sheet(-0.1, 1.3, "tip", 0.88),
 	}),
 	sunlance = style("star", {
-		strand("flat", 0.5, 0, 1, 0, 0.1, "main", 0.92, 0),
-		strand("flat", 0.5, 0, 1, 0, 0.3, "main", 0.2, 0.62),
-		strand("wave", 0.98, 0.04, 26, 0, 0.045, "main", 0.6, 0.15),
-		strand("wave", 0.02, 0.04, 26, 0.5, 0.045, "main", 0.6, 0.15),
-		sheet(0, 1, "tip", 0.82),
+		strand("flat", 0.5, 0, 1, 0, 0.055, "main", 0.95, 0),
+		strand("pulse", 0.5, 0, 15, 0, 0.19, "main", 0.65, 0.25),
+		strand("pulse", 0.5, 0, 15, 0, 0.42, "main", 0.05, 0.68, true),
+		strand("flat", 1.08, 0, 1, 0, 0.035, "main", 0.6, 0.1),
+		strand("flat", -0.08, 0, 1, 0, 0.035, "main", 0.6, 0.1),
+		ribbon("wave", 0.5, 0.56, 20, 0, 0.5, "tip", 0, 0.68),
 	}),
 	riptide = style("spark", {
-		strand("bolt", 0.55, 0.62, 13, 0, 0.055, "main", 0.85, 0.05),
-		strand("bolt", 0.55, 0.62, 13, 0, 0.18, "main", 0, 0.62, true),
-		strand("bolt", 0.45, 0.5, 10, 0.37, 0.04, "tip", 0.5, 0.15),
-		strand("flat", 0, 0, 1, 0, 0.09, "main", 0.6, 0.15),
-		sheet(-0.1, 1.2, "tip", 0.86),
+		strand("bolt", 0.55, 0.68, 13, 0, 0.065, "main", 0.95, 0),
+		strand("bolt", 0.55, 0.68, 13, 0, 0.18, "main", 0.1, 0.42),
+		strand("bolt", 0.45, 0.6, 11, 4.37, 0.035, "tip", 0.7, 0),
+		ribbon("bolt", 0.52, 0.64, 13, 0, 0.5, "tip", 0, 0.62),
+		dashed(strand("bolt", 0.55, 0.75, 10, 9.1, 0.035, "main", 0.8, 0.05, true), 0.5),
+		strand("flat", 0, 0, 1, 0, 0.07, "main", 0.7, 0.1),
+		sheet(-0.1, 1.2, "tip", 0.88),
 	}),
-	cinder = cored(0.12, "ember", {
-		strand("drift", 0.32, 0.2, 21, 0, 0.17, "main", 0.3, 0.35),
-		strand("drift", 0.62, 0.3, 18, 0.3, 0.11, "main", 0.15, 0.3),
-		strand("drift", 0.92, 0.34, 15, 0.6, 0.06, "tip", 0.1, 0.25),
+	cinder = cored(0.07, "ember", {
+		filled(-0.12, "flame", 0.62, 0.74, 12, 0, "tip", 0, 0.5),
+		filled(-0.1, "flame", 0.45, 0.55, 10, 3.3, "main", 0.05, 0.45),
+		filled(-0.08, "flame", 0.26, 0.32, 9, 7.6, "main", 0.6, 0.35),
+		dashed(strand("drift", 0.95, 0.3, 14, 0.3, 0.05, "main", 0.35, 0.1), 0.45),
 	}),
-	dunebaron = cored(0.06, "grain", {
-		dashed(strand("wave", 0.22, 0.08, 10, 0, 0.05, "main", 0.4, 0.2), 0.3),
-		dashed(strand("wave", 0.5, 0.1, 13, 0.3, 0.07, "main", 0.1, 0.35), 0.35),
-		dashed(strand("wave", 0.8, 0.12, 11, 0.6, 0.04, "tip", 0.2, 0.2), 0.4),
-		dashed(strand("wave", 1.12, 0.12, 16, 0.8, 0.04, "main", 0.3, 0.3), 0.45),
-		sheet(-0.1, 1.2, "main", 0.85),
+	dunebaron = cored(0.05, "grain", {
+		strand("dune", 0.42, 0.4, 16, 0, 0.035, "main", 0.75, 0),
+		filled(-0.1, "dune", 0.42, 0.4, 16, 0, "main", 0.1, 0.45),
+		filled(-0.1, "dune", 0.6, 0.5, 21, 0.4, "tip", 0, 0.6),
+		dashed(strand("wave", 0.98, 0.08, 13, 0.3, 0.04, "main", 0.5, 0.05), 0.35),
+		dashed(strand("wave", 1.22, 0.08, 17, 0.7, 0.03, "main", 0.4, 0.15), 0.45),
+		dashed(strand("wave", 0.72, 0.1, 11, 0.1, 0.03, "tip", 0.4, 0.15, true), 0.4),
 	}),
-	regent = cored(0.06, nil, {
-		strand("zigzag", 0.65, 0.58, 18, 0, 0.065, "main", 0.45, 0.08),
-		strand("zigzag", 0.65, 0.58, 18, 0.5, 0.065, "tip", 0.45, 0.08),
-		strand("zigzag", 0.65, 0.26, 18, 0, 0.035, "main", 0.7, 0.2, true),
-		strand("zigzag", 0.65, 0.26, 18, 0.5, 0.035, "tip", 0.7, 0.2, true),
-		sheet(0.1, 1.2, "main", 0.88),
+	regent = cored(0.05, nil, {
+		strand("zigzag", 0.65, 0.64, 15, 0, 0.04, "main", 0.6, 0),
+		strand("zigzag", 0.65, 0.64, 15, 0.5, 0.04, "main", 0.6, 0),
+		ribbon("zigzag", 0.65, 0.6, 15, 0, 0.5, "main", 0, 0.68),
+		ribbon("zigzag", 0.65, 0.28, 15, 0, 0.5, "tip", 0.35, 0.3),
+		sheet(0.05, 1.25, "main", 0.9),
 	}),
-	moonliner = cored(0.05, "star", {
-		strand("wave", 0.62, 0.5, 28, 0, 0.13, "main", 0.75, 0.1),
-		strand("wave", 0.62, 0.5, 28, 0.07, 0.2, "main", 0, 0.6),
-		strand("wave", 0.62, 0.34, 28, 0.2, 0.05, "tip", 0.3, 0.2),
-		sheet(0.1, 1.2, "tip", 0.86),
+	moonliner = cored(0.04, "star", {
+		ribbon("wave", 0.62, 0.6, 20, 0, 0.09, "main", 0.8, 0.05),
+		ribbon("wave", 0.62, 0.66, 20, -0.05, 0.2, "main", 0, 0.62),
+		ribbon("wave", 0.62, 0.42, 16, 0.4, 0.12, "tip", 0.3, 0.25),
+		strand("wave", 0.62, 0.7, 20, 0.62, 0.025, "main", 0.6, 0.2),
+		sheet(0, 1.25, "tip", 0.88),
 	}),
-	sakura = cored(0.06, "petal", {
-		strand("wave", 0.62, 0.52, 23, 0, 0.12, "main", 0.4, 0.15),
-		strand("wave", 0.62, 0.52, 23, 0.5, 0.12, "tip", 0.2, 0.2),
-		strand("wave", 0.62, 0.3, 23, 0.25, 0.035, "main", 0.85, 0.1),
-		sheet(0.1, 1.15, "main", 0.87),
+	sakura = cored(0.05, "petal", {
+		strand("wave", 0.65, 0.62, 18, 0, 0.03, "main", 0.85, 0),
+		ribbon("wave", 0.65, 0.62, 18, 0, 0.15, "main", 0.25, 0.25),
+		strand("wave", 0.65, 0.55, 18, 0.55, 0.025, "tip", 0.75, 0.05),
+		ribbon("wave", 0.65, 0.55, 18, 0.55, 0.15, "tip", 0.1, 0.35),
+		sheet(0, 1.25, "main", 0.89),
 	}),
 	grimsleigh = style("ember", {
-		strand("drift", 0.05, 0.1, 17, 0, 0.08, "main", 0.6, 0.1),
-		strand("drift", 0.5, 0.36, 19, 0.2, 0.2, "main", 0, 0.62),
-		strand("drift", 0.8, 0.36, 15, 0.5, 0.06, "main", 0.45, 0.15),
-		dashed(strand("drift", 1.0, 0.3, 12, 0.8, 0.045, "tip", 0.15, 0.15), 0.3),
-		sheet(-0.1, 1.2, "main", 0.88),
+		strand("drift", 0.05, 0.08, 17, 0, 0.06, "main", 0.75, 0.05),
+		ribbon("drift", 0.55, 0.5, 18, 0.2, 0.16, "main", 0.05, 0.5),
+		ribbon("drift", 0.75, 0.55, 16, 0.6, 0.13, "main", 0.35, 0.35),
+		ribbon("drift", 0.5, 0.55, 17, 1.4, 0.1, "tip", 0.1, 0.3),
+		strand("drift", 0.75, 0.55, 16, 0.6, 0.025, "main", 0.8, 0.1),
+		sheet(-0.1, 1.25, "main", 0.89),
 	}),
 	gingerdread = cored(0.05, "sprinkle", {
-		strand("twist", 0.6, 0.34, 14, 0, 0.15, "main", 0.75, 0.05),
-		strand("twist", 0.6, 0.34, 14, 0.5, 0.15, "tip", 0, 0.05),
-		sheet(0.2, 1.0, "tip", 0.86),
+		ribbon("rope", 0.65, 0.42, 16, 0, 0.25, "main", 0.8, 0.05),
+		ribbon("rope", 0.65, 0.42, 16, 0.25, 0.25, "tip", 0, 0.05),
+		ribbon("rope", 0.65, 0.42, 16, 0.5, 0.25, "main", 0.8, 0.05),
+		ribbon("rope", 0.65, 0.42, 16, 0.75, 0.25, "tip", 0, 0.05),
+		strand("flat", 0.65, 0, 1, 0, 0.62, "tip", 0, 0.82, true),
 	}),
 } :: { [string]: Style }
 
-local MYTHIC = cored(0.1, "ember", {
-	strand("twist", 0.62, 0.6, 24, 0, 0.12, "main", 0.3, 0.05),
-	strand("twist", 0.62, 0.6, 24, 1 / 3, 0.12, "second", 0.3, 0.05),
-	strand("twist", 0.62, 0.6, 24, 2 / 3, 0.08, "main", 0.85, 0.05),
-	strand("wave", 1.28, 0.05, 30, 0, 0.04, "second", 0.5, 0.2),
-	sheet(-0.1, 1.3, "main", 0.8),
+local MYTHIC = cored(0.08, "ember", {
+	strand("wave", 0.65, 0.66, 18, 0, 0.035, "main", 0.8, 0),
+	strand("wave", 0.65, 0.66, 18, 0.5, 0.035, "second", 0.8, 0),
+	ribbon("wave", 0.65, 0.66, 18, 0, 0.2, "main", 0.2, 0.25),
+	ribbon("wave", 0.65, 0.66, 18, 0.5, 0.2, "second", 0.2, 0.25),
+	sheet(-0.1, 1.35, "main", 0.82),
 })
 
 function RideTrail.styleOf(rideId: string): Style
@@ -204,7 +243,21 @@ local function weave(s: Strand, beat: number, seed: number): (number, number)
 		wide = math.clamp(4 * math.min(beat % 1, 1 - gaps - beat % 1) / (1 - gaps), 0, 1)
 	end
 	local a = TAU * beat
-	if s.weave == "wave" then
+	if s.weave == "pulse" then
+		return 0, 0.35 + 0.65 * (0.5 + 0.5 * math.cos(a)) ^ 2
+	elseif s.weave == "step" then
+		local n, f = math.floor(beat * 2), beat * 2 % 1
+		local u, v = 2 * hash(n, 3) - 1, 2 * hash(n + 1, 3) - 1
+		return u + (v - u) * math.clamp((f - 0.62) / 0.38, 0, 1), wide
+	elseif s.weave == "flame" then
+		local n, f = math.floor(beat), beat % 1
+		-- It licks back: up in a long curve, down in a short one.
+		local lick = if f < 0.7 then (f / 0.7) ^ 1.6 else (1 - f) / 0.3
+		return -1 + (1.2 + 0.8 * hash(n, 5)) * lick, wide
+	elseif s.weave == "dune" then
+		local f = beat % 1
+		return -math.cos(math.pi * (if f < 0.68 then f / 0.68 else 1 + (f - 0.68) / 0.32)), wide
+	elseif s.weave == "wave" then
 		return math.sin(a), wide
 	elseif s.weave == "twist" then
 		return math.sin(a), wide * (0.62 + 0.38 * math.cos(a))
@@ -222,6 +275,26 @@ local function weave(s: Strand, beat: number, seed: number): (number, number)
 		return 0.6 * math.sin(a + seed) + 0.4 * math.sin(1.7 * a + 2.3 * seed), wide * (0.7 + 0.3 * math.sin(1.3 * a + seed))
 	end
 	return 0, wide
+end
+
+-- Its lower and upper edge there, in studs from where it hangs.
+local function edges(s: Strand, beat: number): (number, number)
+	local mid, wide = weave(s, beat, 7 * s.at)
+	local one = s.y + s.swing * mid
+	local two = one
+	local span = s.span
+	if s.floor then
+		two = s.floor
+	elseif span and s.weave == "rope" then
+		-- The stripe's two ends, as far as they are on the front.
+		local turn = beat % 1
+		one = s.y + s.swing * math.sin(TAU * math.clamp(turn - 0.25 - span, -0.25, 0.25))
+		two = s.y + s.swing * math.sin(TAU * math.clamp(turn - 0.25, -0.25, 0.25))
+	elseif span then
+		two = s.y + s.swing * (weave(s, beat + span, 7 * s.at))
+	end
+	local half = math.max(s.half * wide, 0.004)
+	return math.min(one, two) - half, math.max(one, two) + half
 end
 
 ---------------------------------------------------------------------------------------
@@ -359,9 +432,7 @@ function RideTrail.step(s: State, x: number, y: number, angle: number, lit: bool
 			if t.weave ~= "flat" or t.gaps then
 				-- Forwards along the thread; it keeps moving a little when the ride stands still.
 				s.beats[i] += math.min((far + 4 * dt) / t.long, if t.weave == "drift" then MOST_TURN / 1.7 else MOST_TURN)
-				local mid, wide = weave(t, s.beats[i], 7 * t.at)
-				local half = math.max(t.half * wide, 0.004)
-				s.lows[i], s.highs[i] = t.y + t.swing * mid - half, t.y + t.swing * mid + half
+				s.lows[i], s.highs[i] = edges(t, s.beats[i])
 			end
 		end
 	end
