@@ -1225,6 +1225,16 @@ local function buildBoards(view: LevelView)
 	end
 end
 
+-- Out of the way while something else is explained on screen.
+function LevelView.showBoards(view: LevelView, on: boolean)
+	for _, b in view.boards do
+		local gui = b.part:FindFirstChildOfClass("SurfaceGui") :: SurfaceGui?
+		if gui then
+			gui.Enabled = on
+		end
+	end
+end
+
 function LevelView.build(level: Track.CompiledLevel): LevelView
 	local folder = Instance.new("Folder")
 	folder.Name = "Level"

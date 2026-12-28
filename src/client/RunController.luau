@@ -271,6 +271,10 @@ local function showVehicle()
 end
 
 local function dropClip()
+	local view = levelView
+	if clipFrom and view then
+		LevelView.showBoards(view, true)
+	end
 	clip, clipFrom, clipOver = nil, nil, nil
 	GuideView.close()
 end
@@ -1176,6 +1180,10 @@ local function showTheWay(): boolean
 	pressesAtEnd = InputController.pressCount()
 	Hud.hideMessage(hud)
 	GuideView.open(hud)
+	local view = levelView
+	if view then
+		LevelView.showBoards(view, false)
+	end
 	BikeView.setVisible(bike, false)
 	BikeView.reset(ghostBike)
 	Fx.clear()
@@ -1201,7 +1209,7 @@ local function drawClip(c: Guide.Clip, dt: number)
 	if view then
 		LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), t)
 	end
-	GuideView.update(x, y, Guide.press(c))
+	GuideView.update(c, x, y, dt)
 	if c.stage == "over" and not clipOver then
 		clipOver = os.clock()
 	end

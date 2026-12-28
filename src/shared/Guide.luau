@@ -248,7 +248,12 @@ function Guide.pose(c: Clip): (number, number, number, number)
 	local s, last = c.state, c.last
 	local t = if c.stage == "ready" then c.accumulator / Config.DT else 1
 	local angle = last.angle + BikeSim.wrapAngle(s.angle - last.angle) * t
-	return last.x + (s.x - last.x) * t, last.y + (s.y - last.y) * t, angle, (s.tick - 1 + t) * Config.DT
+	return last.x + (s.x - last.x) * t, last.y + (s.y - last.y) * t, angle, Guide.tick(c) * Config.DT
+end
+
+-- Where it is in `presses`, smooth like the pose.
+function Guide.tick(c: Clip): number
+	return c.state.tick - 1 + (if c.stage == "ready" then c.accumulator / Config.DT else 1)
 end
 
 function Guide.press(c: Clip): Press
