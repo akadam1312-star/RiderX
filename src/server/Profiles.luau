@@ -33,6 +33,7 @@ local Purchases = require("./Purchases")
 local Rivals = require(ReplicatedStorage.Shared.Rivals)
 local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Streak = require(ReplicatedStorage.Shared.Streak)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
@@ -58,6 +59,8 @@ export type ProfileView = {
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
 	stars: { [string]: number }, -- best star rating per level
 	dailyStars: { [string]: number }, -- best stars on the latest daily levels
+	streak: Streak.State,
+	nextLevel: string?, -- the first one they haven't beaten
 	challenges: Challenges.Progress,
 	levelCount: number,
 	tutorialDone: boolean, -- finished the tutorial at least once
@@ -588,6 +591,7 @@ function Profiles.debugResetShards(player: Player)
 	p.dailyStars = {}
 	p.dailyShards = {}
 	p.raceShards = {}
+	p.streak = Streak.new()
 	p.infiniteShards = 0
 	p.offerShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
@@ -808,6 +812,37 @@ function Profiles.debugResetChallenges(player: Player)
 	Profiles.save(player)
 end
 
+-- The player rode today. Returns the shards their streak paid: 0 after the day's first ride.
+function Profiles.rideStreak(player: Player): number
+	local p = profiles[player]
+	local paid = if p then Streak.ride(p.streak, os.time()) else 0
+	if paid > 0 then
+		Profiles.save(player)
+	end
+	return paid
+end
+
+-- Remember the notification that is waiting to be sent ("" = none).
+function Profiles.setReminder(player: Player, id: string)
+	local p = profiles[player]
+	if p and p.streak.reminder ~= id then
+		p.streak.reminder = id
+		Profiles.save(player)
+	end
+end
+
+-- Debug: as if the last ride was a day earlier, so the next one is a new day of the streak
+-- (bumps the epoch so other servers' saves don't merge the real day back).
+function Profiles.debugStreakDay(player: Player)
+	local p = profiles[player]
+	if p and p.streak.count > 0 then
+		p.epoch += 1
+		p.streak.day -= 1
+		p.streak.began -= 1
+		Profiles.save(player)
+	end
+end
+
 local function settingsView(p: Profile): { [string]: Settings.Value }
 	local out: { [string]: Settings.Value } = {}
 	for name in Settings.DEFAULTS do
@@ -855,6 +890,8 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		stars = table.clone(p.stars),
 		dailyStars = recentDailies(p),
 		challenges = Challenges.copy(p.challenges),
+		streak = table.clone(p.streak),
+		nextLevel = ProfileData.nextLevel(p),
 		levelCount = #LevelRegistry.ORDER,
 		tutorialDone = progress.tutorialDone,
 		levelsDone = progress.levels,

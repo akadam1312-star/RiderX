@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v1.60"
+Config.BUILD = "v1.69"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -141,6 +141,14 @@ Config.Race = {
 	inviteTime = 30, -- seconds a duel invite stays open
 	winXp = 100, -- bonus XP for winning a race (half for second)
 	posEvery = 0.1, -- seconds between rider position updates
+}
+
+-- "Your streak is waiting" notifications (server/StreakReminder). Off, with no button in the
+-- game, until `messageId` is filled in: docs/streak-reminders.md says how to get one. The text
+-- lives on the Creator Dashboard and can use {day} and {shards}.
+Config.Reminder = {
+	messageId = "",
+	secret = "REMINDER_KEY", -- name of the Open Cloud key in the game's secrets store
 }
 
 Config.Ghost = {

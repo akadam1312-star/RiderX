@@ -10,9 +10,11 @@ local RunService = game:GetService("RunService")
 
 local FinishShow = require(ReplicatedStorage.Shared.FinishShow)
 local GlassFx = require("./GlassFx")
+local GoalUi = require("./GoalUi")
 local Hud = require("./Hud")
 local Look = require("./Look")
 local Motion = require("./Motion")
+local NextGoal = require(ReplicatedStorage.Shared.NextGoal)
 local Payout = require("./Payout")
 local RankUi = require("./RankUi")
 local Sfx = require("./Sfx")
@@ -28,12 +30,14 @@ type Parts = {
 	hint: TextLabel,
 	next: TextButton,
 	payout: Payout.Payout,
+	goal: GoalUi.Plate, -- what to chase next, at the bottom
 	rank: RankUi.Plate, -- daily levels: your place on the leaderboard, above the stars
 }
 
 local parts: Parts? = nil
 local connection: RBXScriptConnection? = nil
 local standing: Types.Standing? = nil
+local chase: NextGoal.Goal? = nil
 local hasNext = false -- the button to the next level belongs to this finish
 local layout = FinishShow.MIDDLE
 
@@ -61,6 +65,7 @@ function FinishUi.build(hud: Hud.Hud): TextButton
 		hint = hint,
 		next = nextButton,
 		payout = Payout.build(hud, holder),
+		goal = GoalUi.build(holder, UDim2.fromScale(0.36, 0.088), UDim2.fromScale(0.5, FinishShow.MIDDLE.goal), 4),
 		rank = RankUi.build(holder, UDim2.fromScale(0.52, 0.135), UDim2.fromScale(0.5, FinishShow.MIDDLE.rank), 4),
 	}
 	return nextButton
@@ -88,6 +93,10 @@ local function showHint(p: Parts)
 	if hasNext then
 		p.next.Visible = true
 		Motion.pop(p.next, 0.6)
+	end
+	local goal = chase
+	if goal then
+		GoalUi.show(p.goal, goal)
 	end
 end
 
@@ -129,11 +138,22 @@ function FinishUi.clear()
 	stop()
 	hideFlying(p)
 	RankUi.hide(p.rank)
+	GoalUi.hide(p.goal)
 	p.next.Visible = false -- at once, or it would take presses meant for the next run
 	Motion.tween(p.points, Motion.QUICK, { TextTransparency = 1 })
 	Motion.tween(p.hint, Motion.QUICK, { TextTransparency = 1 })
 	Hud.release(p.hud, "xp")
 	Hud.release(p.hud, "shards")
+end
+
+-- The goal under the numbers. It can change while it's on screen: the server counts the run
+-- towards levels and challenges just after it sends the result.
+function FinishUi.setGoal(goal: NextGoal.Goal)
+	local p = parts
+	chase = goal
+	if p and GoalUi.isShown(p.goal) then
+		GoalUi.set(p.goal, goal)
+	end
 end
 
 -- Play it for a finished run, under the finish time. `hint` is the line that says what to
@@ -155,6 +175,8 @@ function FinishUi.play(input: FinishShow.Input, hint: string, place: Types.Stand
 	p.next.Visible = false
 	p.next.Text = `PLAY {nextName or ""}`
 	p.next.Position = UDim2.fromScale(0.5, layout.next)
+	GoalUi.hide(p.goal)
+	Motion.setHome(p.goal.frame, UDim2.fromScale(0.5, if hasNext then layout.goal else layout.goalAlone))
 	Motion.setHome(p.rank.frame, UDim2.fromScale(0.5, layout.rank))
 	local plan = FinishShow.plan(input)
 	p.hint.Text = hint

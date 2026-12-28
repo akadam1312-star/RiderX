@@ -47,6 +47,7 @@ local ACTIONS: { Action } = {
 	{ id = "resetAchievements", label = "RESET ACHIEVEMENTS" },
 	{ id = "challengeNext", label = "COMPLETE NEXT CHALLENGE" },
 	{ id = "resetChallenges", label = "RESET CHALLENGES" },
+	{ id = "streakDay", label = "STREAK: SKIP TO NEXT DAY" },
 	{ id = "resetShards", label = "RESET PICKED-UP SHARDS" },
 	{ id = "resetAll", label = "RESET MY PROFILE" },
 }

@@ -30,6 +30,7 @@ local Remotes = require("./Remotes")
 local RunClock = require(ReplicatedStorage.Shared.RunClock)
 local ShopService = require("./ShopService")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local StreakService = require("./StreakService")
 local Telemetry = require("./Telemetry")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -141,6 +142,9 @@ local function runBookkeeping(player: Player, run: Run)
 	local score = if run.levelId == Infinite.ID then infiniteScore(run) else nil
 	ChallengeService.onRunEnd(player, run.state, run.level.def.startX, score)
 	AchievementService.onRunEnd(player, run.levelId, run.state.status == "finished")
+	if run.moved then
+		StreakService.onRide(player)
+	end
 	ShopService.sendProfile(player)
 end
 

@@ -30,6 +30,7 @@ local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local SpectateUi = require("./SpectateUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local StreakUi = require("./StreakUi")
 local Theme = require("./Theme")
 local TopBar = require("./TopBar")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -89,7 +90,7 @@ local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlo
 	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
 	{ text = "RACE", sub = "Race the whole server, or duel", panel = "RacePanel", feature = "race" },
 }
--- The cards on the right, away from the column: invite, shop, daily levels, settings.
+-- The cards on the right, away from the column: streak, invite, shop, daily levels, settings.
 local RIGHT_X, RIGHT_WIDTH = 0.7, 0.265
 
 local SPECTATE_CARD = "Spectate"
@@ -154,6 +155,7 @@ local back: TextButton? = nil
 local playSub: TextLabel? = nil
 local cards: { Card } = {}
 local callbacks: Callbacks
+local streakCard: TextButton? = nil
 local dailyCards: { TextButton } = {} -- today's easier and harder level, on the right
 local dailyIds: { string } = {}
 local dailyTimer: TextLabel? = nil
@@ -1039,6 +1041,31 @@ function MenuUi.refreshDaily()
 	end
 end
 
+local function setText(b: TextButton, name: string, text: string)
+	local l = b:FindFirstChild(name, true) :: TextLabel?
+	if l then
+		l.Text = text
+	end
+end
+
+-- Show which day of your streak today is and what it pays.
+function MenuUi.refreshStreak()
+	if streakCard then
+		local title, sub = StreakUi.summary()
+		setText(streakCard, "Label", title)
+		setText(streakCard, "Sub", sub)
+		StreakUi.drawPips(streakCard)
+	end
+end
+
+-- The line on the LEVELS card: the first level you haven't beaten (nil = none left).
+function MenuUi.setNextLevel(name: string?)
+	local b = column and column:FindFirstChild("LevelPanel")
+	if b then
+		setText(b :: TextButton, "Sub", if name then `Next up: {name}` else "Every one beaten. Go for the stars")
+	end
+end
+
 -- Two cards on the right, away from the column: these are courses of the day, not another
 -- menu entry.
 local function buildDaily(parent: Instance)
@@ -1072,6 +1099,7 @@ local function buildDaily(parent: Instance)
 			task.wait(1)
 			if opened and math.ceil(DailyLevels.secondsLeft(workspace:GetServerTimeNow()) / 60) ~= dailyMinute then
 				MenuUi.refreshDaily()
+				MenuUi.refreshStreak() -- it may have become a new day
 			end
 		end
 	end)
@@ -1375,9 +1403,17 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		end
 	end)
 
-	-- Only the owner of the game ever sees this one.
-	local spectatePos = UDim2.fromScale(RIGHT_X, 0.08)
-	local spectate = card(col, SPECTATE_CARD, "SPECTATE", nil, nil, UDim2.fromScale(RIGHT_WIDTH, 0.075), spectatePos, false)
+	local streakPos = UDim2.fromScale(RIGHT_X, 0.075)
+	local streak = card(col, "StreakPanel", "DAILY STREAK", "", nil, UDim2.fromScale(RIGHT_WIDTH, 0.085), streakPos, false)
+	cards[#cards].feature = "levels"
+	cards[#cards].place = "right"
+	StreakUi.addPips(streak)
+	streakCard = streak
+	opens(streak, "StreakPanel")
+
+	-- Only the owner of the game ever sees this one, beside the others.
+	local spectatePos = UDim2.fromScale(0.545, 0.175)
+	local spectate = card(col, SPECTATE_CARD, "SPECTATE", nil, nil, UDim2.fromScale(0.14, 0.085), spectatePos, false)
 	cards[#cards].place = "right"
 	spectate.Activated:Connect(function()
 		if opened then
@@ -1509,6 +1545,7 @@ function MenuUi.open(playName: string)
 	setRideHud(false)
 	MenuUi.setPlayName(playName)
 	MenuUi.refreshDaily()
+	MenuUi.refreshStreak()
 	if root then
 		root.Visible = true
 	end
