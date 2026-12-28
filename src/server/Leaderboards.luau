@@ -27,6 +27,7 @@ local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Remotes = require("./Remotes")
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 
 type Counts = Leaderboard.Counts
 type Entry = Leaderboard.Entry
@@ -72,6 +73,7 @@ end
 local offline = countStore == nil -- Studio without API access: this server's riders only
 local ownPart = Random.new():NextInteger(1, PARTS)
 local boards: { [string]: Board } = {}
+local finals: { [string]: Board } = {} -- boards that are over, read once (see Leaderboards.final)
 local names: { [number]: string } = {}
 local lastRequest: { [Player]: number } = {}
 
@@ -94,11 +96,7 @@ local function try(label: string, fn: () -> ()): boolean
 	return ok
 end
 
-local function boardFor(id: string): Board
-	local found = boards[id]
-	if found then
-		return found
-	end
+local function newBoard(id: string): Board
 	local board: Board = {
 		id = id,
 		ordered = nil,
@@ -120,7 +118,15 @@ local function boardFor(id: string): Board
 		board.parts[i] = {}
 		board.partsRead[i] = false
 	end
-	boards[id] = board
+	return board
+end
+
+local function boardFor(id: string): Board
+	local board = boards[id]
+	if not board then
+		board = newBoard(id)
+		boards[id] = board
+	end
 	return board
 end
 
@@ -362,6 +368,33 @@ function Leaderboards.finish(player: Player, id: string, value: number): Leaderb
 	return if sure then standingOf(player, board, before, value) else nil
 end
 
+-- Yields. Where a rider's `best` ended up on a board that is over (and has been long enough
+-- for every server to have written its riders down). Nil if it can't be read right now.
+function Leaderboards.final(id: string, best: number): Leaderboard.Standing?
+	local board = finals[id]
+	if not board then
+		board = newBoard(id)
+		finals[id] = board
+	end
+	while board.busy do
+		task.wait(0.2) -- someone else's is being looked up
+	end
+	if offline then
+		return nil
+	end
+	if not isReady(board) then
+		board.busy = true
+		refresh(board)
+		board.busy = false
+		if not isReady(board) then
+			finals[id] = nil -- open it again next time
+			return nil
+		end
+	end
+	local counts, list = current(board)
+	return Leaderboard.standing(id, counts, list, best, nil, best)
+end
+
 local function view(player: Player, board: Board): Leaderboard.View
 	local ready = isReady(board)
 	local rows: { Leaderboard.Row } = {}
@@ -412,6 +445,7 @@ function Leaderboards.start()
 			for _, d in DailyLevels.on(DailyLevels.dayOf(now())) do
 				boardFor(d.id)
 			end
+			boardFor(Weekly.current(now()))
 			for id, board in table.clone(boards) do
 				if not Leaderboard.isOpen(id, now()) and isSaved(board) then
 					boards[id] = nil

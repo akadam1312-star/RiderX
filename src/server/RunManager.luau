@@ -33,6 +33,7 @@ local Stars = require(ReplicatedStorage.Shared.Stars)
 local Telemetry = require("./Telemetry")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 
 type Run = {
 	id: number,
@@ -46,9 +47,9 @@ type Run = {
 	forgiven: number, -- seconds of lag forgiven so far (see shared/RunClock)
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
 	daily: ("open" | "debug")?, -- a daily level: one of today's, or another tried from the debug menu
-	seed: number?, -- infinite mode: what the course is built from...
+	seed: number?, -- infinite mode and weekly races: what the course is built from...
 	pages: { number }, -- ...and the score each page after the first two was added at
-	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
+	gen: Infinite.Generator?, -- the same: builds more course as the bike gets near the end
 	isRace: boolean, -- left out of the level statistics
 	moved: boolean, -- got going, so it counts for the statistics
 }
@@ -111,7 +112,7 @@ end
 -- much of it was the bonus.
 local function grantXp(player: Player, run: Run): (number, number)
 	local s = run.state
-	local isInfinite = run.levelId == Infinite.ID
+	local isInfinite = Weekly.isEndless(run.levelId)
 	local base = Progression.runXp(s.totalFlips, s.status == "finished", s.maxX - run.level.def.startX, isInfinite)
 	if base <= 0 then
 		return 0, 0
@@ -138,16 +139,16 @@ end
 -- Challenge and achievement bookkeeping for a run that is over, however it ended. Always
 -- sends the profile: the challenge panel shows the new counts.
 local function runBookkeeping(player: Player, run: Run)
-	local score = if run.levelId == Infinite.ID then infiniteScore(run) else nil
+	local score = if Weekly.isEndless(run.levelId) then infiniteScore(run) else nil
 	ChallengeService.onRunEnd(player, run.state, run.level.def.startX, score)
 	AchievementService.onRunEnd(player, run.levelId, run.state.status == "finished")
 	ShopService.sendProfile(player)
 end
 
--- Bank the shards an infinite run picked up. Every infinite run counts, however it ends:
+-- Bank the shards an infinite or weekly race run picked up. Every such run counts, however it ends:
 -- there's no finish line, and the server rode it itself up to here.
 local function bankInfinite(player: Player, run: Run): number
-	return if run.levelId == Infinite.ID then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
+	return if Weekly.isEndless(run.levelId) then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
 end
 
 -- Statistics for a run that is over (see Telemetry.rideEnded).
@@ -196,6 +197,18 @@ local function abandon(player: Player, d: PlayerData, how: string)
 		elseif kept > 0 then
 			Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
 		end
+	elseif Weekly.parse(run.levelId) then
+		local score = infiniteScore(run)
+		Leaderboards.submit(player, run.levelId, score)
+		local isBest, _, paid = Profiles.submitWeekly(player, run.levelId, score)
+		local kept = bankInfinite(player, run) + paid
+		Telemetry.earned(player, Weekly.NAME)
+		if isBest then
+			local extra = if kept > 0 then `, +{kept} shards` else ""
+			Remotes.Notice:FireClient(player, `Your best of the week: {score}{extra}`)
+		elseif kept > 0 then
+			Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
+		end
 	end
 	runBookkeeping(player, run)
 end
@@ -215,18 +228,24 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		xpGained, friendXp = grantXp(player, run)
 	end
 	local result: Types.RunResult
-	if run.levelId == Infinite.ID then
+	if Weekly.isEndless(run.levelId) then
 		-- No timer in infinite: the score is flip points plus distance, and a run that
 		-- ended early on bad input still counts up to where it got.
 		local layout = if run.gen then run.gen.layout else nil
 		local score = infiniteScore(run)
-		local before = Profiles.get(player)
-		local previousBest = if before then before.bestInfinite else 0
-		local standing = Leaderboards.finish(player, Leaderboard.INFINITE, score)
-		local isBest = Profiles.submitInfinite(player, score)
-		local offerShards = Profiles.payInfiniteOffer(player, score)
-		local gained = bankInfinite(player, run) + offerShards
-		Telemetry.earned(player, "Infinite")
+		local standing = Leaderboards.finish(player, run.levelId, score)
+		local isWeekly = Weekly.parse(run.levelId) ~= nil
+		local isBest, previousBest, offerShards, weeklyShards = false, 0, 0, 0
+		if isWeekly then
+			isBest, previousBest, weeklyShards = Profiles.submitWeekly(player, run.levelId, score)
+		else
+			local before = Profiles.get(player)
+			previousBest = if before then before.bestInfinite else 0
+			isBest = Profiles.submitInfinite(player, score)
+			offerShards = Profiles.payInfiniteOffer(player, score)
+		end
+		local gained = bankInfinite(player, run) + offerShards + weeklyShards
+		Telemetry.earned(player, if isWeekly then Weekly.NAME else "Infinite")
 		local p = Profiles.get(player)
 		result = {
 			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
@@ -234,13 +253,14 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			score = score,
 			flips = s.totalFlips,
 			isBest = isBest,
-			bestScore = if p then p.bestInfinite else score,
+			bestScore = math.max(previousBest, score),
 			shardsGained = gained,
 			xpGained = xpGained,
 			friendXp = friendXp,
 			infinite = Infinite.breakdown(s, layout, previousBest),
 			offerShards = offerShards,
-			tryLevel = if p and earned then ProfileData.nudgeLevel(p, score) else nil,
+			weeklyShards = weeklyShards,
+			tryLevel = if p and earned and not isWeekly then ProfileData.nudgeLevel(p, score) else nil,
 			standing = standing,
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)
@@ -350,17 +370,18 @@ local function ensureLoaded(player: Player, d: PlayerData, levelId: string)
 	task.spawn(loadBest, player, levelId)
 end
 
--- Start a run for `player` on `levelId` (infinite gets a fresh seed). `raceId` tags
+-- Start a run for `player` on `levelId` (infinite gets a fresh seed, a weekly race its own). `raceId` tags
 -- runs that are part of a race, so the client knows to show it as one.
 local function startRun(player: Player, d: PlayerData, levelId: string, raceId: number?)
 	local old = d.run
 	abandon(player, d, if old and old.levelId == levelId then "Restarted" else "Switched level")
-	local isInfinite = levelId == Infinite.ID
+	local week = Weekly.parse(levelId)
+	local isInfinite = Weekly.isEndless(levelId)
 	local now = os.clock()
 	d.lastStart = now
-	-- Infinite mode: a fresh random course every run. The client builds the same one
-	-- from the seed.
-	local seed = if isInfinite then rng:NextInteger(1, 2147483646) else nil
+	-- Infinite mode: a fresh random course every run (in a weekly race the same one all
+	-- week). The client builds the same one from the seed.
+	local seed = if week then Weekly.seed(week) elseif isInfinite then rng:NextInteger(1, 2147483646) else nil
 	local level, gen
 	if seed then
 		level, gen = Infinite.newCourse(seed)
@@ -375,7 +396,7 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 
 	-- Know your place on its leaderboard by the time the run ends.
 	if isInfinite then
-		Leaderboards.prepare(player, Leaderboard.INFINITE)
+		Leaderboards.prepare(player, levelId) -- the board of either goes by its id
 	elseif daily == "open" then
 		Leaderboards.prepare(player, levelId)
 	end
@@ -438,6 +459,10 @@ local function onRequestStart(player: Player, levelId: unknown)
 	if DailyLevels.parse(levelId) then
 		-- Only today's (checked before the course is built). Debug users can try any.
 		if not DailyLevels.isOpen(levelId, workspace:GetServerTimeNow()) and not ShopService.isDebugUser(player) then
+			return
+		end
+	elseif Weekly.parse(levelId) then
+		if not Weekly.isOpen(levelId, workspace:GetServerTimeNow()) then
 			return
 		end
 	elseif levelId ~= Infinite.ID and not LevelRegistry.get(levelId) then
@@ -534,10 +559,11 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 			Ghost.record(ghost, s)
 		end
 		-- Infinite: near the end of the built course, add the next page, as hard as the
-		-- score so far calls for. The client is told the score so it builds the same page.
+		-- score so far calls for (in a weekly race, as hard as it is for everyone). The
+		-- client is told the score so it builds the same page.
 		local gen = run.gen
 		if gen and Infinite.needsPage(gen, s.x) then
-			local score = infiniteScore(run)
+			local score = if Weekly.parse(run.levelId) then Weekly.pageScore(gen) else infiniteScore(run)
 			Infinite.extend(run.level, gen, score)
 			table.insert(run.pages, score)
 			Remotes.InfinitePage:FireClient(player, run.id, #gen.pages, score)

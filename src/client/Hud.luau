@@ -878,8 +878,9 @@ function Hud.togglePanel(hud: Hud, panel: Frame)
 	end
 end
 
--- A button in a panel's header that goes to the panel it shares a menu card with.
-function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, size: UDim2, pos: UDim2)
+-- A button in a panel's header that goes to another panel. `before` runs first, to set that
+-- one up.
+function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, size: UDim2, pos: UDim2, before: (() -> ())?)
 	local b, edge = Look.newButton(panel, "Link", text, size, pos, Skin.colors().outline, false)
 	Skin.bind(function(colors)
 		Look.paint(b, colors.outline, false)
@@ -888,6 +889,9 @@ function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, siz
 	b.Activated:Connect(function()
 		local other = hud.gui:FindFirstChild(target)
 		if other then
+			if before then
+				before()
+			end
 			Hud.openPanel(hud, other :: Frame)
 		end
 	end)

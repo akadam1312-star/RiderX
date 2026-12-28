@@ -35,6 +35,7 @@ local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
 export type Profile = ProfileData.Profile
@@ -58,6 +59,7 @@ export type ProfileView = {
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
 	stars: { [string]: number }, -- best star rating per level
 	dailyStars: { [string]: number }, -- best stars on the latest daily levels
+	weekly: { id: string, best: number }, -- this week's race and your best score in it
 	challenges: Challenges.Progress,
 	levelCount: number,
 	tutorialDone: boolean, -- finished the tutorial at least once
@@ -396,6 +398,35 @@ function Profiles.submitInfinite(player: Player, score: number): boolean
 	return true
 end
 
+-- Record a weekly race score. Returns whether it beat the week's best, what that was, and
+-- the shards its goals paid.
+function Profiles.submitWeekly(player: Player, id: string, score: number): (boolean, number, number)
+	local p = profiles[player]
+	if not p then
+		return false, 0, 0
+	end
+	local isBest, before, paid = ProfileData.rateWeekly(p, id, score)
+	if isBest then
+		Profiles.save(player)
+	end
+	return isBest, before, paid
+end
+
+-- Pay the prize of a week that is over (0: no prize). Returns false if it was settled already.
+function Profiles.settleWeek(player: Player, id: string, shards: number): boolean
+	local p = profiles[player]
+	if not p or not ProfileData.settleWeek(p, id, shards) then
+		return false
+	end
+	Profiles.save(player)
+	return true
+end
+
+-- Is this the saved profile, rather than a blank one because the store couldn't be read?
+function Profiles.isLoaded(player: Player): boolean
+	return profiles[player] ~= nil and synced[player] == true
+end
+
 local function pay(p: Profile, kind: ProfileData.PaidKind, id: string, price: number)
 	p.paid[ProfileData.paidKey(kind, id)] = if price > 0 then price else nil
 end
@@ -588,6 +619,7 @@ function Profiles.debugResetShards(player: Player)
 	p.dailyStars = {}
 	p.dailyShards = {}
 	p.raceShards = {}
+	p.weekly = {}
 	p.infiniteShards = 0
 	p.offerShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
@@ -829,6 +861,12 @@ local function recentDailies(p: Profile): { [string]: number }
 	return out
 end
 
+local function weeklyView(p: Profile): { id: string, best: number }
+	local id = Weekly.current(workspace:GetServerTimeNow())
+	local e = p.weekly[id]
+	return { id = id, best = if e then e.best else 0 }
+end
+
 function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 	local p = profiles[player]
 	if not p then
@@ -854,6 +892,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		settings = settingsView(p),
 		stars = table.clone(p.stars),
 		dailyStars = recentDailies(p),
+		weekly = weeklyView(p),
 		challenges = Challenges.copy(p.challenges),
 		levelCount = #LevelRegistry.ORDER,
 		tutorialDone = progress.tutorialDone,

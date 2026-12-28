@@ -310,10 +310,11 @@ export type RunResult = {
 	starShards: number?,
 	timeBonus: number?,
 	rating: number?,
-	infinite: InfiniteBreakdown?, -- infinite mode only
+	infinite: InfiniteBreakdown?, -- infinite mode and weekly races only
 	offerShards: number?, -- infinite: shards paid by the "try infinite" goal (included in shardsGained)
+	weeklyShards: number?, -- weekly race: shards paid by its goals (included in shardsGained)
 	tryLevel: string?, -- infinite: the level to point a new player at after a short run (shared/LevelNudge)
-	standing: Standing?, -- infinite and today's daily levels, once the leaderboard has loaded
+	standing: Standing?, -- infinite, today's daily levels and the weekly race, once the leaderboard has loaded
 }
 
 -- Another racer, as sent to each client in a race.
