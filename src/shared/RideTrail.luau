@@ -336,7 +336,7 @@ local function draw(s: State, i: number, u: number)
 	elseif kind == "sprinkle" then
 		a.len, a.width, a.angle = 0.24 * size, 0.09, spin
 	elseif kind == "spark" then
-		a.len, a.width, a.angle = 0.42 * size, 0.045, math.atan2(s.vy[i], s.vx[i])
+		a.len, a.width, a.angle = 0.36 * size, 0.045, math.atan2(s.vy[i], s.vx[i])
 	elseif kind == "ember" then
 		a.len, a.width, a.angle = 0.14 * size, 0.14 * size, spin
 	else

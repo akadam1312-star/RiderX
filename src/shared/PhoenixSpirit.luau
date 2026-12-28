@@ -134,14 +134,16 @@ function PhoenixSpirit.step(s: State)
 				local m = math.max(math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2), 1e-3)
 				local tx, ty = (bx - ax) / m, (by - ay) / m
 				local function flame(tint: Tint, detail: boolean, from: number, wide: number, to: number, dz: number)
-					local mx, my = bx + tx * size * (from + 0.55 * wide), by + ty * size * (from + 0.55 * wide)
+					-- Widest near its middle, like a leaf; further back it looks like an arrow.
+					local at0 = from + 0.42 * (to - from)
+					local mx, my = bx + tx * size * at0, by + ty * size * at0
 					local lx, ly, ox, oy = mx - ty * size * wide, my + tx * size * wide, mx + ty * size * wide, my - tx * size * wide
 					tri(tint, detail, bx + tx * size * from, by + ty * size * from, lx, ly, ox, oy, z + dz, shown)
 					tri(tint, detail, lx, ly, ox, oy, bx + tx * size * to, by + ty * size * to, z + dz, shown)
 				end
-				flame("fire", false, -0.7, 0.62, 2.5, 0.1)
-				flame("deep", true, -0.25, 0.38, 1.35, 0.12)
-				flame("hot", true, -0.02, 0.2, 0.75, 0.14)
+				flame("fire", false, -1.3, 0.62, 2.6, 0.1)
+				flame("deep", true, -0.55, 0.38, 1.5, 0.12)
+				flame("hot", true, -0.1, 0.2, 0.95, 0.14)
 			end
 			ax, ay = bx, by
 		end
