@@ -17,8 +17,10 @@ local Look = require("./Look")
 local MapSketch = require(ReplicatedStorage.Shared.MapSketch)
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local Motion = require("./Motion")
+local SafeTop = require(ReplicatedStorage.Shared.SafeTop)
 local Skin = require("./Skin")
 local Theme = require("./Theme")
+local TopBar = require("./TopBar")
 local Track = require(ReplicatedStorage.Shared.Track)
 
 export type Rider = { id: number, name: string }
@@ -37,6 +39,7 @@ local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
 local COLUMNS = 10
 local ROW_NAMES = { "EASY", "MEDIUM", "HARD" }
+local TITLE_TOP = 0.05 -- of the part above the tray
 local TRAY_TOP = 0.575 -- the rest of the screen is the view of the map
 local LEFT, RIGHT = 0.03, 0.97
 local TILES_LEFT = 0.095 -- after the row names
@@ -347,8 +350,9 @@ local function build(): ScreenGui
 	g.Enabled = false
 
 	top = layer("Top", UDim2.fromScale(1, TRAY_TOP), UDim2.new(), g)
-	shade(top, "Shade", UDim2.fromScale(1, 0.55), UDim2.new(), false)
-	title = Look.text(top, "Title", "PICK A MAP", UDim2.fromScale(0.36, 0.13), UDim2.fromScale(LEFT, 0.05))
+	-- Starts above the layer, which may be pushed down (below).
+	shade(top, "Shade", UDim2.new(1, 0, 0.55, 100), UDim2.fromOffset(0, -100), false)
+	title = Look.text(top, "Title", "PICK A MAP", UDim2.fromScale(0.36, 0.13), UDim2.fromScale(LEFT, TITLE_TOP))
 	title.FontFace = Look.TITLE
 	sub = Look.quiet(top, "Sub", "", UDim2.fromScale(0.4, 0.056), UDim2.fromScale(LEFT, 0.205), Look.SUB)
 	clock = Look.text(top, "Clock", "", UDim2.fromScale(0.16, 0.2), UDim2.fromScale(0.42, 0.045))
@@ -366,6 +370,12 @@ local function build(): ScreenGui
 		Theme.hazardMoving,
 		false
 	)
+	-- The title starts under Roblox's own buttons.
+	TopBar.bind(function(bar, screen)
+		local push = SafeTop.push(bar, screen * TRAY_TOP, TITLE_TOP)
+		top.Size = UDim2.new(1, 0, TRAY_TOP, -push)
+		Motion.setHome(top, UDim2.fromOffset(0, push))
+	end)
 	leave.Activated:Connect(function()
 		local o = options
 		if picking and o then
