@@ -1,6 +1,7 @@
 // Headless tooling for the Luau sources.
 //   node luau.mjs test [filter] - runs tests/*.spec.luau (optionally only paths containing filter)
-//   node luau.mjs check  - strict type check of src/ with Roblox API definitions
+//   node luau.mjs check  - strict type check of src/ with Roblox API definitions, and
+//                          whether every file compiles (no more than 200 locals and such)
 //   node luau.mjs guides [level06 ...] - ride levels again for the rider that shows stuck
 //                          players the way (src/shared/GuideRides.luau). Run it after changing
 //                          a level; without ids it does the ones whose ride no longer works.
@@ -162,6 +163,18 @@ async function check() {
       if (/^Unknown type 'Enum\./.test(d.message)) continue;
       if (d.severity === "error") errors++;
       console.log(`${d.severity.toUpperCase()} ${d.module}:${d.location.begin.line + 1}:${d.location.begin.column + 1} [${d.kind} ${d.code}] ${d.message}`);
+    }
+  }
+  // Limits of the compiler, which the analysis doesn't know. The files don't really run.
+  const { Lua } = await import("@luau-rs/luau");
+  const lua = await Lua.create({});
+  for (const f of files) {
+    const src = readFileSync(join(root, f), "utf8").replace(/^export type /gm, "type ");
+    try {
+      await lua.executeAsync(`if not ... then return end ${src}`, { name: "file" });
+    } catch (err) {
+      errors++;
+      console.log(`ERROR ${f}: ${String(err?.message ?? err).split("\n")[0]}`);
     }
   }
   console.log(`${files.length} files checked, ${errors} errors`);
