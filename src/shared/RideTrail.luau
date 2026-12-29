@@ -7,6 +7,7 @@
 --  * sunlance: a pulsing beam between two rays.       * grimsleigh: torn wisps of mist.
 --  * riptide: lightning.                              * gingerdread: a striped candy cane.
 --  * cinder: licking flames and embers.               * mythics: a braid of both their fires.
+--  * apogee: a comet's tail, two orbits round it.
 --  * dunebaron: dunes with sand blowing off them.
 -- All of them stay between LOW and HIGH and last no longer than LONGEST, like the plain ones:
 -- they are finer, not bigger. Pure maths so it can be tested headless. client/Wake hangs one
@@ -192,6 +193,14 @@ RideTrail.STYLES = {
 		strand("wave", 0.65, 0.55, 18, 0.55, 0.025, "tip", 0.75, 0.05),
 		ribbon("wave", 0.65, 0.55, 18, 0.55, 0.15, "tip", 0.1, 0.35),
 		sheet(0, 1.25, "main", 0.89),
+	}),
+	apogee = style("star", {
+		strand("flat", 0.5, 0, 1, 0, 0.07, "main", 0.95, 0),
+		strand("flat", 0.76, 0, 1, 0, 0.2, "main", 0.25, 0.3),
+		strand("flat", 0.24, 0, 1, 0, 0.2, "tip", 0.15, 0.3),
+		strand("twist", 0.5, 0.82, 19, 0, 0.05, "main", 0.75, 0),
+		strand("twist", 0.5, 0.82, 19, 0.5, 0.05, "tip", 0.65, 0),
+		strand("flat", 0.5, 0, 1, 0, 0.72, "main", 0, 0.82, true),
 	}),
 	grimsleigh = style("ember", {
 		strand("drift", 0.05, 0.08, 17, 0, 0.06, "main", 0.75, 0.05),

@@ -123,6 +123,7 @@ export type RimStyle =
 	| "star" -- five broad blades
 	| "claw" -- hooked claws; mythics
 	| "disc" -- nearly closed, with slots
+	| "orbit" -- rings and planets
 	| "steel" -- a work truck's
 
 export type Vehicle = {
@@ -379,6 +380,29 @@ local function hull(c: ColorKey, top: { number }, bottom: { number }): { Shape }
 	return list
 end
 
+local function orb(c: ColorKey, x: number, y: number, d: number): Shape
+	local sh = disc(x, y, d, c)
+	sh.kind = "ball"
+	return sh
+end
+
+-- A ringed planet r big, its ring reaching `out` from its middle and tipped by `tilt` degrees.
+local function saturn(c: ColorKey, ring: ColorKey, x: number, y: number, r: number, out: number, tilt: number): { Shape }
+	local ball = orb(c, x, y, 2 * r)
+	ball.z, ball.d = 0, 2 * r
+	local list = { ball }
+	local dx, dy = out * math.cos(math.rad(tilt)), out * math.sin(math.rad(tilt))
+	local cuts = 14
+	for i = 1, cuts do -- a round plate, in strips across the ride
+		local a, b = 2 * (i - 1) / cuts - 1, 2 * i / cuts - 1
+		local strip = bar(x + a * dx, y + a * dy, x + b * dx, y + b * dy, 0.04, ring)
+		strip.flat = true
+		strip.z, strip.d = 0, 2 * out * math.sqrt(1 - ((a + b) / 2) ^ 2)
+		table.insert(list, strip)
+	end
+	return list
+end
+
 -- Joined bars through {x, y, x, y, ...}.
 local function line(c: ColorKey, t: number, points: { number }): { Shape }
 	local list: { Shape } = {}
@@ -437,6 +461,21 @@ local function arm(c: ColorKey, points: { number }): { Shape }
 		table.insert(list, sh)
 	end
 	return list
+end
+
+-- A ring round (x, y), r across from its middle, thick at the bottom and fine at the top.
+local function hoop(c: ColorKey, x: number, y: number, r: number, foot: number, top: number, pieces: number): { Shape }
+	local points: { number } = {}
+	for i = 0, pieces + 1 do -- the ends overlap: no seam
+		local a = 2 * math.pi * i / pieces
+		local high = (1 - math.cos(a)) / 2
+		-- Its hole sits a little high, like a new moon's.
+		local thick = foot + (top - foot) * high
+		table.insert(points, x - (r - thick / 2) * math.sin(a))
+		table.insert(points, y - (r - thick / 2) * math.cos(a))
+		table.insert(points, thick)
+	end
+	return arm(c, points)
 end
 
 -- Suckers along the inside of a curl drawn by `horn`, shrinking with it.
@@ -892,6 +931,7 @@ local WYRM_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
 local ASH_WHEELS = wheels({ x = -1.9, r = 0.88 }, { x = 1.9, r = 0.8 })
 local KRAKEN_WHEELS = wheels({ x = -1.9, r = 0.92 }, { x = 1.9, r = 0.82 })
 local SAKURA_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
+local APOGEE_WHEELS = wheels({ x = -1.9, r = 0.79 }, { x = 1.9, r = 0.79 })
 local SLEIGH_WHEELS = wheels({ x = -1.9, r = 0.82 }, { x = 1.9, r = 0.82 })
 local ROT_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
 local GINGER_WHEELS = wheels({ x = -1.9, r = 0.76 }, { x = 1.9, r = 0.76 })
@@ -2246,6 +2286,73 @@ local LIST: { Vehicle } = {
 				{ c = "dark", on = { 3.08, 0.14, 3.08, -0.18, 2.85, -0.42 }, from = 0.06, to = 0.86, d = 0.62, lift = 0.04 }, -- mouth
 				{ c = "accent", on = { 3.08, 0.14, 3.08, -0.18, 2.85, -0.42 }, from = 0.2, to = 0.6, z = 0.41, d = 0.09, lift = 0.05 }, -- fangs of light
 				{ c = "tail", on = { -3.05, 0.6, -2.9, 0.86 }, from = 0.2, to = 0.7, d = 0.84, lift = 0.05 }, -- light across the tail
+			},
+		}),
+	},
+	{
+		id = "apogee",
+		name = "Apogee",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 40, 54, 158 },
+		accent = { 150, 225, 255 },
+		wheels = APOGEE_WHEELS,
+		rim = "orbit",
+		fade = { 112, 26, 140 },
+		solidWheels = true,
+		wide = 2.4,
+		hub = "accent",
+		-- A starship for the road: one smooth shell with a canopy from bonnet to tail, a slot in
+		-- its side that you can see the stars through, and a hoop over the tail with a little
+		-- ringed planet hanging in the middle of it.
+		shapes = car(APOGEE_WHEELS, {
+			under = {
+				slim(hoop("body", -2.62, 1.38, 0.72, 0.4, 0.09, 28), 0.26),
+			},
+			hull = {
+				hull(
+					"body",
+					{ -3.3, 0.3, -3.0, 0.62, -2.4, 0.84, -1.6, 1.02, -0.8, 1.2, -0.1, 1.26, 0.6, 1.16, 1.3, 1.0, 2.0, 0.86, 2.6, 0.57, 3.1, 0.14, 3.32, -0.16 },
+					{ -3.3, 0.14, -2.85, -0.28, -2.3, -0.42, 2.9, -0.42, 3.32, -0.26 }
+				),
+			},
+			panels = {
+				hull("accent", { -1.12, 0.12, -0.5, 0.36, 0.2, 0.42, 0.7, 0.36, 1.12, 0.2 }, { -1.12, 0.1, -0.6, -0.08, 0.1, -0.14, 0.7, -0.04, 1.12, 0.18 }), -- rim of the slot
+				hull("dark", { -1.02, 0.12, -0.5, 0.31, 0.2, 0.37, 0.68, 0.31, 1.02, 0.2 }, { -1.02, 0.1, -0.6, -0.03, 0.1, -0.09, 0.68, 0.01, 1.02, 0.18 }),
+			},
+			cabin = {
+				top = { -1.9, 0.82, -0.8, 1.08, -0.1, 1.14, 0.6, 1.02, 1.25, 0.84 },
+				bottom = { -1.9, 0.76, -0.4, 0.66, 1.25, 0.74 },
+			},
+			driver = 0.1,
+			trim = add({
+				bar(-1, -0.33, 1, -0.33, 0.06, "accent"),
+			}, saturn("accent", "light", -2.62, 1.52, 0.2, 0.36, 17)), -- a ringed planet in the hoop
+			badge = {
+				{ -- a constellation
+					bar(-0.66, 0.1, -0.28, 0.2, 0.022, "accent"),
+					bar(-0.28, 0.2, 0.08, 0.06, 0.022, "accent"),
+					bar(0.08, 0.06, 0.36, 0.24, 0.022, "accent"),
+					bar(0.36, 0.24, 0.72, 0.16, 0.022, "accent"),
+				},
+				{
+					disc(-0.66, 0.1, 0.09, "light"),
+					disc(-0.28, 0.2, 0.12, "light"),
+					disc(0.08, 0.06, 0.08, "light"),
+					disc(0.36, 0.24, 0.14, "light"),
+					disc(0.72, 0.16, 0.08, "light"),
+				},
+			},
+			plates = {
+				{ c = "screen", on = { -1.6, 1.02, -0.8, 1.2, -0.1, 1.26, 0.6, 1.16, 1.3, 1.0, 2.0, 0.86 }, from = 0.04, to = 0.84, d = 0.62 }, -- one pane from bonnet to tail
+				{ c = "front", on = { 2.6, 0.57, 3.1, 0.14, 3.32, -0.16, 3.32, -0.26, 2.9, -0.42 } }, -- nose
+				{ c = "light", on = { 2.6, 0.57, 3.1, 0.14, 3.32, -0.16 }, from = 0.4, to = 0.48, d = 0.92, lift = 0.05 }, -- a blade of light across it
+				{ c = "screen", on = { 2.6, 0.57, 3.1, 0.14, 3.32, -0.16 }, from = 0.5, to = 0.8, d = 0.84, lift = 0.025 }, -- a visor under it
+				{ c = "accent", on = { 3.32, -0.16, 3.32, -0.26, 2.9, -0.42 }, from = 0.5, to = 0.62, d = 0.8, lift = 0.05 },
+				{ c = "accent", on = { -3.3, 0.3, -3.0, 0.62 }, from = 0.4, to = 0.6, d = 0.92, lift = 0.05 }, -- and one across the tail
+				{ c = "dark", on = { -2.85, -0.28, -3.3, 0.14 }, from = 0.12, to = 0.9, d = 0.78, lift = 0.03 }, -- the engine: two long jets
+				{ c = "accent", on = { -2.85, -0.28, -3.3, 0.14 }, from = 0.36, to = 0.64, z = 0.22, d = 0.3, lift = 0.05 },
 			},
 		}),
 	},
