@@ -14,6 +14,7 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local ChallengeService = require("./ChallengeService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local FilmSpots = require(ReplicatedStorage.Shared.FilmSpots)
 local FriendService = require("./FriendService")
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
@@ -51,6 +52,22 @@ type Run = {
 	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
 	isRace: boolean, -- left out of the level statistics
 	moved: boolean, -- got going, so it counts for the statistics
+	film: boolean, -- a filming run (server/FilmService): counts for nothing at all
+	section: number?, -- filming infinite: the section its road opens with
+	firstTick: number, -- the tick it started at; 0 unless filming
+	waiting: boolean, -- filming: the clock starts with the first input
+}
+
+-- Where a filming run starts.
+export type FilmStart = { state: Types.BikeState, seed: number?, section: number?, pages: { number } }
+
+-- What it takes to follow the player's run from here on, if they have one going.
+export type Watchable = {
+	levelId: string,
+	seed: number?,
+	section: number?,
+	pages: { number },
+	state: Types.BikeState,
 }
 
 type PlayerData = {
@@ -79,6 +96,10 @@ type Hooks = {
 	onTicks: ((Player, string, Types.BikeState) -> ())?, -- the inputs just ridden, and the state after them
 	onPage: ((Player, number) -> ())?, -- infinite got a page, built at this score
 	onRunOver: ((Player, Types.BikeState, string?) -> ())?, -- however it ended; why, if the server cut it off
+	-- For the film service: where this player's runs start, if not at the start, and every
+	-- run as it is ridden.
+	filmStart: ((Player, string) -> FilmStart?)?,
+	filmTicks: ((Player, number, Watchable) -> ())?,
 }
 RunManager.hooks = {} :: Hooks
 local rng = Random.new()
@@ -177,7 +198,7 @@ end
 local function abandon(player: Player, d: PlayerData, how: string)
 	local run = d.run
 	d.run = nil
-	if not run then
+	if not run or run.film then
 		return
 	end
 	runOver(player, run, nil)
@@ -204,8 +225,21 @@ end
 -- gives XP and challenge progress (too much lag); without it, it doesn't (bad input).
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?, counts: boolean?)
 	d.run = nil
-	runOver(player, run, invalidReason)
 	local s = run.state
+	if run.film then
+		local over: Types.RunResult = {
+			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
+			reason = invalidReason or s.crashReason,
+			score = s.score,
+			flips = s.totalFlips,
+			isBest = false,
+			film = true,
+		}
+		Remotes.Snapshot:FireClient(player, run.id, s)
+		Remotes.RunResult:FireClient(player, run.id, over)
+		return
+	end
+	runOver(player, run, invalidReason)
 	local earned = invalidReason == nil or counts == true
 	if earned then
 		report(player, run, invalidReason)
@@ -360,9 +394,13 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 	d.lastStart = now
 	-- Infinite mode: a fresh random course every run. The client builds the same one
 	-- from the seed.
-	local seed = if isInfinite then rng:NextInteger(1, 2147483646) else nil
+	local filmStart = RunManager.hooks.filmStart
+	local film = if filmStart and not raceId then filmStart(player, levelId) else nil
+	local seed = if film then film.seed elseif isInfinite then rng:NextInteger(1, 2147483646) else nil
 	local level, gen
-	if seed then
+	if film and seed then
+		level, gen = FilmSpots.course(seed, film.section, film.pages)
+	elseif seed then
 		level, gen = Infinite.newCourse(seed)
 	else
 		level = LevelRegistry.get(levelId) :: Track.CompiledLevel
@@ -374,7 +412,9 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 	end
 
 	-- Know your place on its leaderboard by the time the run ends.
-	if isInfinite then
+	if film then
+		-- It won't be on any.
+	elseif isInfinite then
 		Leaderboards.prepare(player, Leaderboard.INFINITE)
 	elseif daily == "open" then
 		Leaderboards.prepare(player, levelId)
@@ -386,27 +426,31 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		id = runId,
 		levelId = levelId,
 		level = level,
-		state = BikeSim.newState(level),
+		state = if film then BikeSim.clone(film.state) else BikeSim.newState(level),
 		queue = {},
 		queueHead = 1,
 		received = 0,
 		startClock = now,
 		forgiven = 0,
-		ghost = if isInfinite then nil else Ghost.newRecording(),
+		ghost = if isInfinite or film then nil else Ghost.newRecording(),
 		seed = seed,
-		pages = {},
+		pages = if film then table.clone(film.pages) else {},
 		gen = gen,
 		daily = daily,
 		isRace = raceId ~= nil,
 		moved = false,
+		film = film ~= nil,
+		section = if film then film.section else nil,
+		firstTick = if film then film.state.tick else 0,
+		waiting = film ~= nil,
 	}
 	if not isInfinite then
 		ensureLoaded(player, d, levelId)
 		sendGhostIfChanged(player, d, levelId)
 	end
-	Remotes.RunStarted:FireClient(player, runId, levelId, seed, raceId)
+	Remotes.RunStarted:FireClient(player, runId, levelId, seed, raceId, film)
 	local onStart = RunManager.hooks.onRunStart
-	if onStart then
+	if onStart and not film then
 		onStart(player)
 	end
 end
@@ -461,12 +505,25 @@ function RunManager.stateOf(player: Player): Types.BikeState?
 	return if run then run.state else nil
 end
 
--- What it takes to follow the player's run from here on, if they have one going.
-export type Watchable = { levelId: string, seed: number?, pages: { number }, state: Types.BikeState }
+local function watchableOf(run: Run): Watchable
+	return { levelId = run.levelId, seed = run.seed, section = run.section, pages = run.pages, state = run.state }
+end
+
+-- nil for a filming run, which can't be watched.
 function RunManager.watchable(player: Player): Watchable?
 	local d = players[player]
 	local run = d and d.run
-	return if run then { levelId = run.levelId, seed = run.seed, pages = run.pages, state = run.state } else nil
+	return if run and not run.film then watchableOf(run) else nil
+end
+
+-- Stop the player's run without a result, to change how the next one is filmed. Never in a
+-- race.
+function RunManager.pause(player: Player)
+	local d = players[player]
+	local run = d and d.run
+	if d and run and not run.isRace then
+		abandon(player, d, "Paused to film")
+	end
 end
 
 -- Stop the player's run without a result (leaving a race).
@@ -498,6 +555,10 @@ local function onInputs(player: Player, runId: unknown, firstTick: unknown, inpu
 		table.insert(run.queue, InputCodec.at(inputs, i))
 	end
 	run.received += #inputs
+	if run.waiting then
+		run.waiting = false
+		run.startClock = os.clock()
+	end
 	if #run.queue - run.queueHead + 1 > NetCfg.maxQueuedTicks then
 		endRun(player, d, run, "Too much input")
 	end
@@ -507,24 +568,29 @@ end
 local tickEvents: { Types.SimEvent } = {}
 
 local function advance(player: Player, d: PlayerData, run: Run, now: number)
+	if run.waiting then
+		return
+	end
 	local s = run.state
 	local before = s.tick
 	local firstInput = run.queueHead
 	local elapsed = now - run.startClock
-	local allowed = math.floor(elapsed * Config.TICK_RATE) + NetCfg.tickSlack
+	local allowed = run.firstTick + math.floor(elapsed * Config.TICK_RATE) + NetCfg.tickSlack
 	local q = run.queue
 	while s.status == "running" and s.tick < allowed and run.queueHead <= #q do
 		local input = q[run.queueHead]
 		run.queueHead += 1
 		BikeSim.step(s, input, run.level, tickEvents)
 		if #tickEvents > 0 then
-			local paid = ChallengeService.onEvents(player, s, tickEvents)
-			local unlocked = AchievementService.onEvents(player, s, tickEvents)
-			if paid or unlocked then
-				ShopService.sendProfile(player)
+			if not run.film then
+				local paid = ChallengeService.onEvents(player, s, tickEvents)
+				local unlocked = AchievementService.onEvents(player, s, tickEvents)
+				if paid or unlocked then
+					ShopService.sendProfile(player)
+				end
 			end
 			-- In the tutorial a crash doesn't end the run, but it's still a failed try.
-			if s.down > 0 and not run.isRace then
+			if s.down > 0 and not run.isRace and not run.film then
 				report(player, run, nil)
 			end
 			table.clear(tickEvents)
@@ -542,7 +608,7 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 			table.insert(run.pages, score)
 			Remotes.InfinitePage:FireClient(player, run.id, #gen.pages, score)
 			local onPage = RunManager.hooks.onPage
-			if onPage then
+			if onPage and not run.film then
 				onPage(player, score)
 			end
 		end
@@ -551,8 +617,12 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		end
 	end
 	local onTicks = RunManager.hooks.onTicks
-	if onTicks and run.queueHead > firstInput then
+	if onTicks and run.queueHead > firstInput and not run.film then
 		onTicks(player, table.concat(q, "", firstInput, run.queueHead - 1), s) -- one digit each
+	end
+	local filmTicks = RunManager.hooks.filmTicks
+	if filmTicks and s.tick > before and not run.isRace then
+		filmTicks(player, run.id, watchableOf(run))
 	end
 	-- Drop consumed inputs now and then so the queue doesn't grow for the whole run.
 	if run.queueHead > 512 then
@@ -562,12 +632,12 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 
 	if not run.moved and s.maxX > run.level.def.startX + PlayerStats.MOVED then
 		run.moved = true
-		if not run.isRace then
+		if not run.isRace and not run.film then
 			Telemetry.rode(player, run.levelId)
 		end
 	end
 
-	local lag = elapsed - s.tick / Config.TICK_RATE
+	local lag = elapsed - (s.tick - run.firstTick) / Config.TICK_RATE
 	run.forgiven = RunClock.forgive(run.forgiven, lag, s.tick - before)
 	if s.status ~= "running" then
 		endRun(player, d, run, nil)

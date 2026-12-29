@@ -8,9 +8,9 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Owner = require("./Owner")
 local Profiles = require("./Profiles")
 local Remotes = require("./Remotes")
 local RunManager = require("./RunManager")
@@ -24,23 +24,8 @@ type Link = {
 
 local SpectateService = {}
 
-local GROUP_OWNER = 255 -- the rank Roblox gives the owner of a group
-
 local allowed: { [Player]: boolean } = {}
 local links: { [Player]: Link } = {} -- by who is watching
-
--- The first check of a group's game asks Roblox, so this can take a moment.
-local function isOwner(player: Player): boolean
-	if RunService:IsStudio() then
-		return true
-	elseif game.CreatorType == Enum.CreatorType.User then
-		return player.UserId == game.CreatorId
-	end
-	local ok, rank = pcall(function(): any
-		return (player :: any):GetRankInGroupAsync(game.CreatorId)
-	end)
-	return ok and rank == GROUP_OWNER
-end
 
 local function sendRun(watcher: Player, link: Link)
 	table.clear(link.inputs)
@@ -122,7 +107,7 @@ function SpectateService.start()
 
 	Remotes.Spectate.OnServerEvent:Connect(onRequest)
 	local function onPlayerAdded(player: Player)
-		if isOwner(player) and player.Parent then
+		if Owner.is(player) and player.Parent then
 			allowed[player] = true
 			Remotes.Spectate:FireClient(player, "allowed")
 		end

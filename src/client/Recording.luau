@@ -1,12 +1,13 @@
 --!strict
 -- Recording mode, for filming trailers. Only for debug users and whoever owns the game,
 -- and only on their own screen: the server knows nothing about it and nothing is saved.
---   R  on or off (not while the main menu is up)
+--   R  on or off (not while the main menu is up); on a phone CLEAN SCREEN in client/FilmUi
 --   T  next GUI skin (and with it the world's colours), without owning it
 --   Y  next ride, the rarest first, without owning it
 -- While it is on, the buttons, corner texts, ghost, mouse pointer and Roblox's own
 -- buttons are gone, and the camera frames the ride for a vertical crop from the middle
 -- of the screen. The score, phase bar and flip counts stay: they are part of the game.
+-- So does the PHASE button on a phone, which you can't ride without.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,6 +27,9 @@ export type Callbacks = {
 }
 
 local Recording = {}
+
+-- Turn it on or off, as R does. Set by Recording.start.
+Recording.toggle = function() end
 
 local on = false
 local skinId: string? = nil
@@ -93,6 +97,8 @@ function Recording.start(hud: Hud.Hud, cb: Callbacks)
 			cb.restore()
 		end
 	end
+
+	Recording.toggle = toggle
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if processed or MenuUi.isOpen() or not Recording.isAllowed() then

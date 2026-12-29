@@ -313,6 +313,7 @@ export type RunResult = {
 	infinite: InfiniteBreakdown?, -- infinite mode only
 	offerShards: number?, -- infinite: shards paid by the "try infinite" goal (included in shardsGained)
 	tryLevel: string?, -- infinite: the level to point a new player at after a short run (shared/LevelNudge)
+	film: boolean?, -- a filming run that started halfway (server/FilmService): nothing was counted
 	standing: Standing?, -- infinite and today's daily levels, once the leaderboard has loaded
 }
 

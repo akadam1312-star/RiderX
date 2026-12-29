@@ -4,6 +4,7 @@
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 
+local FilmService = require("./FilmService")
 local FriendService = require("./FriendService")
 local Leaderboards = require("./Leaderboards")
 local RaceService = require("./RaceService")
@@ -51,4 +52,5 @@ FriendService.start()
 RunManager.start()
 RaceService.start()
 SpectateService.start()
+FilmService.start()
 Leaderboards.start()

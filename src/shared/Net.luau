@@ -26,6 +26,7 @@ Net.Names = {
 	Challenge = "Challenge", -- server -> client: (kind, desc, shards) a daily or weekly challenge was just completed
 	Leaderboard = "Leaderboard", -- client -> server: (board) show me this one; server -> client: (Leaderboard.View)
 	Spectate = "Spectate", -- client -> server: ("watch", userId) or ("stop"), only for the game's owner; server -> client: ("allowed") / ("run", run so far) / ("ticks", inputs, BikeState) / ("page", score) / ("over", reason?) / ("gone", userId)
+	Film = "Film", -- client -> server: ("part", levelId, index) / ("crash") / ("off") where the next runs start, or ("pause"), only for the game's owner; server -> client: ("allowed")
 	InfinitePage = "InfinitePage", -- server -> client: (runId, pageCount, score) build the next infinite page
 }
 

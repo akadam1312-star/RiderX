@@ -37,6 +37,7 @@ local Remotes = {
 	Leaderboard = event(Net.Names.Leaderboard),
 	Challenge = event(Net.Names.Challenge),
 	Spectate = event(Net.Names.Spectate),
+	Film = event(Net.Names.Film),
 }
 
 folder.Parent = ReplicatedStorage
