@@ -30,7 +30,7 @@ end
 print("  ok  every legendary has its own, recolors too")
 
 -- These are meant to have corners.
-local SHARP: { [string]: boolean } = { bolt = true, step = true, flame = true, dune = true, rope = true, saw = true, shard = true }
+local SHARP: { [string]: boolean } = { bolt = true, step = true, flame = true, dune = true, rope = true, saw = true, shard = true, stairs = true }
 
 local function height(s: RideTrail.State, i: number): number
 	return s.highs[i] - s.lows[i]

@@ -20,13 +20,14 @@
 --  * sprinkles (Gingerdread): sugar sprinkles whirl out behind.
 --  * thunder (Thunderhead): lightning strikes it from the sky, and each strike bursts out
 --    of it as a jagged star.
+--  * gate (Temple Colossus): a stone gate builds itself round it and lights up.
 -- Everything is worked out from the time alone, relative to the ride, so it can't be outrun
 -- or pile up. Pure maths so it can be tested headless; client/BikeView draws the strokes.
 
 local Kit = require("./SpiritKit")
 local Vehicles = require("./Vehicles")
 
-export type Style = "spiral" | "lance" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles" | "thunder" | "train" | "cuts" | "beat" | "bloom" | "frost"
+export type Style = "spiral" | "lance" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles" | "thunder" | "train" | "cuts" | "beat" | "bloom" | "frost" | "gate"
 -- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
 -- bone = the main colour, white-hot.
 export type Stroke = Kit.Stroke
@@ -61,6 +62,7 @@ LegendPhase.STYLES = {
 	sakura = "petals",
 	medusa = "bloom",
 	absolutezero = "frost",
+	colossus = "gate",
 	grimsleigh = "wisps",
 	gingerdread = "sprinkles",
 	thunderhead = "thunder",
@@ -634,6 +636,50 @@ PAINT.thunder = function(t: number, _: Pen, p: Pen)
 			line(p, qx, qy, x, y, FAR - 0.1, 0.06 + 0.16 * (1 - v), 0.9 * glow, if i % 4 < 2 then "accent" else "fine")
 			qx, qy = x, y
 		end
+	end
+end
+
+local GATE_WIDE, GATE_TALL, GATE_FOOT = 4.15, 2.5, 1.02 -- half its span, its arch, and where that starts
+local GATE_ARCH, GATE_PILLAR = 9, 2 -- stones in each
+
+PAINT.gate = function(t: number, _: Pen, p: Pen)
+	-- Every so often a light runs up both sides, and meets in the keystone with a thud.
+	local run = (t / 1.05) % 1
+	local thud = math.exp(-5 * ((run - 0.62) % 1)) * (if run > 0.62 or t > 0.62 then 1 else 0)
+	local function stone(x: number, y: number, angle: number, size: number, step: number, last: boolean)
+		-- From the ground up they fly in and lock.
+		local u = math.clamp(2.1 * p.level - 1.05 * step, 0, 1)
+		local e = 1 - (1 - u) ^ 3
+		local far = math.max(math.sqrt(x * x + (y - 0.6) ^ 2), 0.1)
+		local out = 1.7 * (1 - e) + 0.1 * thud
+		local px, py = x + x / far * out, y + (y - 0.6) / far * out
+		local turn = angle + 1.1 * (1 - e) * (if x < 0 then 1 else -1)
+		local rock = put(p, px, py, FAR, turn, size, size, u * 1.2, "hide")
+		rock.shape = "block"
+		local near = (step - 1.6 * run) / 0.13
+		local sign = put(p, px, py, FAR + 0.01, turn, size, size, u * 1.2, "accent", not last and step > 0 and step % 0.5 < 0.2)
+		sign.shape = "blocksign"
+		sign.heat = math.clamp(math.exp(-near * near) + (if last then 1 else 0.5) * thud, 0, 1)
+	end
+	local steps = GATE_PILLAR + (GATE_ARCH - 1) / 2
+	for side = -1, 1, 2 do
+		for i = 1, GATE_PILLAR do
+			stone(side * GATE_WIDE, -0.92 + 0.97 * (i - 0.5), 0, 0.62, (i - 1) / steps, false)
+		end
+	end
+	for i = 1, GATE_ARCH do
+		local a = PI * (i - 0.5) / GATE_ARCH
+		local x, y = GATE_WIDE * math.cos(a), GATE_FOOT + GATE_TALL * math.sin(a)
+		local way = math.atan2(math.sin(a) / GATE_TALL, math.cos(a) / GATE_WIDE) - PI / 2
+		local middle = (GATE_ARCH + 1) / 2
+		stone(x, y, way, if i == middle then 0.78 else 0.6, (GATE_PILLAR + middle - 1 - math.abs(i - middle)) / steps, i == middle)
+	end
+	-- Dust comes out of the joints.
+	for i = 1, 10 do
+		local u = (t * (0.9 + 0.4 * hash(i, 1)) + hash(i, 2)) % 1
+		local a = PI * hash(i, 3)
+		local x, y = GATE_WIDE * math.cos(a), GATE_FOOT + GATE_TALL * math.sin(a)
+		dot(p, x - 0.9 * u, y - 0.3 - 1.4 * u * u, FAR, 0.13 - 0.05 * u, 0.85 * swell(u), if i % 2 == 0 then "bone" else "accent", i > 4)
 	end
 end
 

@@ -132,6 +132,7 @@ export type RimStyle =
 	| "steel" -- a work truck's
 	| "bolt" -- jagged spokes, like lightning
 	| "snow" -- a snowflake
+	| "sunstone" -- a carved calendar stone
 
 export type Leathers = Recolors.Leathers
 
@@ -153,6 +154,7 @@ export type Vehicle = {
 	-- Cars: drawn this many times wider than a bike (looks only). A real car is a bit under
 	-- half as wide as it is long; much narrower and it looks stretched when it turns.
 	wide: number?,
+	stone: boolean?, -- its smooth version is masonry (shared/StoneBody), not bodywork
 	noBox: boolean?, -- never in a loot box: only sold in the shop
 	season: string?, -- only sold while this is on (shared/Season), and shown nowhere else until owned
 	spirit: Spirit?,
@@ -1111,6 +1113,7 @@ end
 local SAKURA_WHEELS = wheels({ x = -1.9, r = 0.8 }, { x = 1.9, r = 0.8 })
 local APOGEE_WHEELS = wheels({ x = -1.9, r = 0.79 }, { x = 1.9, r = 0.79 })
 local MEDUSA_WHEELS = wheels({ x = -1.9, r = 0.82 }, { x = 1.9, r = 0.8 })
+local COLOSSUS_WHEELS = wheels({ x = -1.9, r = 0.84 }, { x = 1.9, r = 0.8 })
 local SLEIGH_WHEELS = wheels({ x = -1.9, r = 0.82 }, { x = 1.9, r = 0.82 })
 local ROT_WHEELS = wheels({ x = -1.9, r = 0.85 }, { x = 1.9, r = 0.8 })
 local STORM_WHEELS = wheels({ x = -2.1, r = 1.05, w = 0.56 }, { x = 2.15, r = 0.95, w = 0.4 })
@@ -2800,6 +2803,93 @@ local LIST: { Vehicle } = {
 				{ c = "accent", on = { 0.95, 0.93, 1.4, 0.88, 2.0, 0.86, 2.55, 0.72, 2.95, 0.48, 3.18, 0.2 }, d = 0.05, lift = 0.04 }, -- veins over the bonnet
 				{ c = "accent", on = { 1.2, 0.9, 1.4, 0.88, 2.0, 0.86, 2.55, 0.72 }, to = 0.9, z = 0.2, d = 0.035, lift = 0.04 },
 				{ c = "dark", on = { 3.24, -0.02, 3.24, -0.14, 3.1, -0.32, 2.7, -0.42 }, from = 0.05, to = 0.7, d = 0.5, lift = 0.03 }, -- mouth
+			},
+		}),
+	},
+	{
+		id = "colossus",
+		name = "Temple Colossus",
+		rarity = "Legendary",
+		price = PRICE.Legendary,
+		noBox = true,
+		body = { 146, 134, 110 },
+		accent = { 255, 184, 48 },
+		wheels = COLOSSUS_WHEELS,
+		rim = "sunstone",
+		fade = { 70, 104, 42 }, -- its moss
+		solidWheels = true,
+		stone = true,
+		wide = 2.4,
+		hub = "accent",
+		-- An old temple that got up and drove off: a giant's stone face for a nose, a pillared
+		-- hall with a stepped roof for a cabin, and a broken pyramid behind. shared/StoneBody
+		-- builds the smooth one, to the same measures.
+		shapes = car(COLOSSUS_WHEELS, {
+			hull = {
+				hull("body", { -3.28, 0.96, 1.3, 0.92, 2.4, 0.9 }, { -3.28, -0.36, -3.1, -0.42, 2.4, -0.42 }),
+				-- The face: chin, lips, nose and brow.
+				hull(
+					"body",
+					{ 1.28, 1.2, 3.0, 1.3, 3.12, 1.16, 3.24, 0.98, 3.34, 0.62, 3.48, 0.36 },
+					{ 1.28, 0.8, 1.6, -0.44, 3.0, -0.44, 3.18, -0.3, 3.24, 0.22, 3.48, 0.3 }
+				),
+				{
+					box(2.1, 1.3, 1.36, 0.2, "body"), -- headdress
+					box(2.07, 1.47, 0.9, 0.18, "body"),
+					box(-0.15, 1.59, 2.3, 0.18, "body"), -- roof
+					box(-0.18, 1.76, 1.7, 0.18, "body"),
+					box(-0.15, 1.93, 1.04, 0.18, "body"),
+					box(-2.27, 1.09, 1.32, 0.24, "body"), -- the steps at the back
+					box(-2.06, 1.31, 0.9, 0.22, "body"),
+					box(-0.4, 1.2, 2.28, 0.64, "body"), -- the hall
+				},
+				slim({ disc(-0.15, 2.2, 0.5, "accent") }, 0.2), -- the sun on the roof
+			},
+			panels = {
+				{
+					box(0.03, -0.28, 2.0, 0.3, "shade"), -- the courses of the wall
+					box(-3.05, -0.2, 0.4, 0.36, "shade"),
+					box(-0.8, 0.1, 0.36, 0.42, "shade"),
+					box(0.86, 0.1, 0.36, 0.42, "shade"),
+					box(-2.27, 1.0, 1.32, 0.05, "shade"),
+					box(-0.18, 1.68, 1.7, 0.05, "shade"),
+				},
+				{
+					bar(-1.26, 1.585, 0.94, 1.585, 0.07, "accent"),
+					bar(1.34, 1.2, 2.8, 1.2, 0.07, "accent"),
+					bar(1.34, 0.92, 2.3, 0.92, 0.05, "accent"),
+					disc(0.02, 0.2, 0.84, "shade"),
+				},
+			},
+			cabin = { top = { -1.3, 1.48, 0.54, 1.48 }, bottom = { -1.3, 0.94, 0.54, 0.94 } },
+			cabinWidth = 0.8,
+			driver = 0.06,
+			trim = add({
+				bar(-0.62, 0.94, -0.62, 1.5, 0.2, "body"), -- pillar
+				bar(0.56, 0.36, 0.72, 0.6, 0.04, "accent"), -- cracks full of light
+				bar(0.72, 0.6, 0.92, 0.84, 0.03, "accent"),
+				bar(-0.5, 0.04, -0.82, -0.28, 0.04, "accent"),
+				disc(2.3, 0.84, 0.36, "accent"), -- ear
+			}, pair({
+				bar(2.78, 0.71, 3.1, 0.7, 0.14, "light"), -- eyes
+				box(-3.26, 0.56, 0.08, 0.14, "tail"),
+			}, 0.26)),
+			badge = {
+				add({ disc(0.02, 0.2, 0.5, "accent") }, {
+					bar(0.02, -0.22, 0.02, 0.62, 0.06, "accent"),
+					bar(-0.4, 0.2, 0.44, 0.2, 0.06, "accent"),
+					bar(-0.28, -0.1, 0.32, 0.5, 0.05, "accent"),
+					bar(-0.28, 0.5, 0.32, -0.1, 0.05, "accent"),
+				}),
+				{ disc(0.02, 0.2, 0.26, "light") },
+			},
+			plates = {
+				{ c = "top", on = { -1.3, 1.68, 1.0, 1.68 }, d = 0.86 }, -- roof
+				{ c = "screen", on = { 0.72, 1.5, 1.02, 0.92 }, from = 0.04, to = 0.96, d = 0.74 }, -- windscreen
+				{ c = "front", on = { 3.12, 1.16, 3.24, 0.98, 3.34, 0.62 }, d = 0.7 }, -- brow
+				{ c = "accent", on = { 3.0, 1.3, 3.12, 1.16 }, d = 0.72, lift = 0.05 },
+				{ c = "light", on = { 3.24, 0.98, 3.34, 0.62 }, from = 0.4, to = 0.8, z = 0.3, d = 0.24, lift = 0.05 }, -- eyes
+				{ c = "dark", on = { 3.22, 0.12, 3.19, 0.04 }, d = 0.4, lift = 0.05 }, -- mouth
 			},
 		}),
 	},

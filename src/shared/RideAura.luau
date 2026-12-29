@@ -13,6 +13,7 @@
 --  * jellies (Medusa): little jellyfish swim after it through bubbles.
 --  * rime (Absolute Zero): ice grows on it and snaps off, among snowflakes; a perfect landing
 --    throws up a crown of crystals.
+--  * relic (Temple Colossus): a broken stone wheel hangs behind it and turns in heavy clicks.
 -- Those are small on purpose: at most SMALL strokes, close to the car.
 --
 -- One ride is the exception. Maple Drift, the Sakura's rare recolor, has the grandest aura in
@@ -36,7 +37,7 @@ local RideTrail = require("./RideTrail")
 local Vehicles = require("./Vehicles")
 
 export type Style =
-	"coil" | "glints" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm" | "plumes" | "blades" | "notes" | "jellies" | "rime"
+	"coil" | "glints" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm" | "plumes" | "blades" | "notes" | "jellies" | "rime" | "relic"
 	| "maple"
 export type Stroke = Kit.Stroke
 -- One line of the ride's silhouette, in studs from its middle.
@@ -86,6 +87,7 @@ RideAura.STYLES = {
 	["sakura-maple"] = "maple",
 	medusa = "jellies",
 	absolutezero = "rime",
+	colossus = "relic",
 	grimsleigh = "souls",
 	gingerdread = "icing",
 	thunderhead = "storm",
@@ -124,6 +126,14 @@ local MAPLE: { [string]: RGB } = {
 	hot = { 255, 240, 196 }, -- what the wave of light turns them to
 }
 
+-- A ride's paint as bare stone: its effects are cut from the same rock.
+function RideAura.stone(rideId: string): RGB
+	local spec = Vehicles.get(rideId)
+	local c = if spec then spec.body else { 128, 128, 128 }
+	local k = 0.86 * Vehicles.glowScale(c)
+	return { c[1] * k, c[2] * k, c[3] * k }
+end
+
 -- The colours its strokes ask for, 0..255.
 function RideAura.palette(rideId: string): { [string]: RGB }
 	if RideAura.isGrand(RideAura.styleOf(rideId)) then
@@ -133,6 +143,9 @@ function RideAura.palette(rideId: string): { [string]: RGB }
 	local main, tip = if fire then fire.main else { 255, 255, 255 }, if fire then fire.tip else { 255, 255, 255 }
 	local function pale(c: RGB, by: number): RGB
 		return { c[1] + (255 - c[1]) * by, c[2] + (255 - c[2]) * by, c[3] + (255 - c[3]) * by }
+	end
+	if RideAura.styleOf(rideId) == "relic" then
+		return { accent = main, fine = pale(tip, 0.15), bone = pale(main, 0.45), hot = pale(main, 0.9), hide = RideAura.stone(rideId) }
 	end
 	return { accent = main, fine = pale(tip, 0.15), bone = pale(main, 0.7), hot = pale(main, 0.9), deep = tip }
 end
@@ -620,6 +633,50 @@ function PAINT.rime(s, p)
 		local r = 0.9 + size + 3.2 * math.max(0, u - 0.35) ^ 1.5
 		local o = shape(p, "shard", if i % 2 == 0 then "bone" else "fine", (s.x or 0) + 1.5 * r * math.cos(a), s.y + 0.2 + r * math.sin(a), far - 0.05 * i, size, a, if u < 1 then up * smooth((1 - u) / 0.5) else 0, i % 2 == 1)
 		o.heat = 0.7 * (1 - u) ^ 3
+	end
+end
+
+-- A heavy wheel that turns a step at a time, a day of its calendar each: it swings over, lands
+-- with a jolt and its signs light up. A perfect landing knocks the pieces apart, and they
+-- snap together again.
+function PAINT.relic(s, p)
+	local far = -0.4 * s.reach
+	local beat = s.flow / 0.95
+	local f = beat % 1
+	local swing = math.clamp(f / 0.34, 0, 1)
+	local turn = -(math.floor(beat) + swing * swing * (3 - 2 * swing)) * TAU / 10
+	local since = math.max(0, f - 0.34) * 0.95 -- seconds since it landed
+	local jolt = if f > 0.34 then math.exp(-9 * since) else 0
+	local knock = 0
+	for _, flare in s.flares do
+		local u = math.clamp((s.time - flare.at) / 0.8, 0, 1)
+		knock = math.max(knock, flare.power * smooth(u / 0.2) * (1 - smooth((u - 0.45) / 0.4)))
+	end
+	local cx, cy = shed(s, 1, 0, 0, wake(s, 0.1, 1), 0)
+	-- Upright to the road, whatever the car does.
+	local c, sn = math.cos(s.lean), math.sin(s.lean)
+	cx, cy = cx - 1.7 * c - 1.72 * sn, cy - 1.7 * sn + 1.72 * c
+	cy += 0.06 * math.sin(1.7 * s.time)
+	-- While it phases, the stones are in the gate (shared/LegendPhase).
+	local here = 1 - smooth((s.surge - 0.65) / 0.25)
+	for i = 1, 5 do
+		local a = turn + i / 5 * TAU
+		local loose = 0.05 + 0.035 * math.sin(1.9 * s.time + 2.3 * i) + 0.09 * jolt + 1.05 * knock + 0.12 * s.surge
+		local x, y = cx + loose * math.cos(a), cy + loose * math.sin(a)
+		local skew = 0.05 * math.sin(1.3 * s.time + 1.9 * i) + 0.5 * knock * (if i % 2 == 0 then 1 else -1)
+		local rock = shape(p, "arcstone", "hide", x, y, far, 1.46, a + skew, here)
+		rock.heat = 0.12 * jolt
+		-- One sign after another is the brightest.
+		local lit = if (math.floor(beat) + 2 * i) % 5 == 0 then 1 else 0.3
+		local sign = shape(p, "arcsign", "accent", x, y, far + 0.01, 1.46, a + skew, here)
+		sign.heat = math.clamp(lit * jolt + knock + 0.4 * s.surge, 0, 1)
+	end
+	for i = 1, 6 do
+		-- Crumbs, shaken loose.
+		local u, roll = turnOf(s, i, 6, 1.1)
+		local x, y = shed(s, u, -2.9 + 2.2 * hash(roll, 1), 0.7 + 1.5 * hash(roll, 2), wake(s, 0.5, 5.5), 0.5 * u - 2 * u * u)
+		local o = shape(p, "chunk", if i % 3 == 0 then "accent" else "hide", x, y, far, 0.13 + 0.12 * hash(roll, 3), roll + 6 * u, live(u, 0.1, 0.3), true)
+		tumble(o, 3 * u, roll)
 	end
 end
 
