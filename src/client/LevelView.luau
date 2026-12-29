@@ -13,6 +13,7 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Curve = require(ReplicatedStorage.Shared.Curve)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Fx = require("./Fx")
+local GadgetView = require("./GadgetView")
 local Graphics = require("./Graphics")
 local LessonView = require("./LessonView")
 local LevelArt = require(ReplicatedStorage.Shared.LevelArt)
@@ -62,6 +63,7 @@ export type LevelView = {
 	rotors: { [number]: Model },
 	circles: { [number]: Model },
 	crumbles: { [number]: CrumbleView },
+	gadgets: { [number]: GadgetView.View },
 	boards: { LessonView.Board }, -- the tutorial's; they move with the view, so no tile has them
 	banked: { number }, -- shard indices this player already banked (drawn faded)
 }
@@ -1081,6 +1083,18 @@ local function track<T>(tile: Tile, map: { [number]: T }, index: number, inst: T
 	end)
 end
 
+local function makeGadget(pieces: { LevelArt.Piece }, where: CFrame, color: Color3, name: string, parent: Instance): { BasePart }
+	return buildArts(pieces, where, shades(color, World.colors.crest), name, parent)
+end
+
+-- Gadget `index` just did something to the bike.
+function LevelView.gadgetHit(view: LevelView, index: number)
+	local g = view.gadgets[index]
+	if g then
+		g.hit()
+	end
+end
+
 -- Work out what goes in each tile (nothing is built until the camera gets near).
 local function addBuilders(view: LevelView)
 	local level = view.level
@@ -1109,6 +1123,12 @@ local function addBuilders(view: LevelView)
 	for i, c in def.crumbles or {} do
 		at((c.x0 + c.x1) / 2, function(tile)
 			track(tile, view.crumbles, i, buildCrumble(c, i, tile.folder))
+		end)
+	end
+	for i, g in def.gadgets or {} do
+		local x = if g.kind == "chaser" then ROAMING * TILE elseif g.kind == "bouncer" or g.kind == "booster" then (g.x0 + g.x1) / 2 else g.x
+		at(x, function(tile)
+			track(tile, view.gadgets, i, GadgetView.build(g, i, tile.folder, makeGadget))
 		end)
 	end
 	for i, o in def.obstacles or {} do
@@ -1264,6 +1284,7 @@ function LevelView.build(level: Track.CompiledLevel): LevelView
 		rotors = {},
 		circles = {},
 		crumbles = {},
+		gadgets = {},
 		boards = {},
 		banked = {},
 	}
@@ -1433,6 +1454,11 @@ function LevelView.update(
 	local crumbled = if state then state.crumbled else nil
 	for i, v in view.crumbles do
 		poseCrumble(v, Track.crumbleTouch(crumbled, i), simTime)
+	end
+	for _, g in view.gadgets do
+		if seen(g.x, g.size) then
+			g.update(level, state, simTime)
+		end
 	end
 	local t = os.clock()
 	-- Shards sway and glitter; ones picked up this run vanish, ones banked before are faint.

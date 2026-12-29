@@ -4,6 +4,7 @@
 -- land on stays there.
 
 local LevelKit = require("../LevelKit")
+local TrickyPieces = require("../TrickyPieces")
 
 -- A crumbling ramp up to a jump over spikes.
 local function ramp(k: LevelKit.Kit, len: number, rise: number, gap: number, drop: number)
@@ -35,6 +36,9 @@ LevelKit.shard(k, -40)
 LevelKit.popper(k, 40, 2, 2.4)
 LevelKit.flat(k, 140)
 LevelKit.shard(k, -40)
+LevelKit.hint(k, -90, "Short landing ahead: don't overshoot it")
+TrickyPieces.shortIsland(k)
+LevelKit.flat(k, 60)
 LevelKit.crumbleBridge(k, 96, 10)
 LevelKit.flat(k, 40)
 LevelKit.bowLoop(k, 18)

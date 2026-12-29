@@ -76,7 +76,7 @@ return {
 	-- Tier 5: levels 21-30.
 	{
 		name = "broken bridge", -- 21
-		tier = 5,
+		tier = 4,
 		fussy = true,
 		still = true,
 		build = function(k)
@@ -103,7 +103,7 @@ return {
 	},
 	{
 		name = "crumble landing", -- 22
-		tier = 5,
+		tier = 4,
 		drops = true,
 		fussy = true,
 		still = true,
@@ -199,7 +199,7 @@ return {
 	},
 	{
 		name = "lift to crumble", -- 30
-		tier = 5,
+		tier = 4,
 		fussy = true,
 		build = function(k)
 			LevelKit.flat(k, 60)

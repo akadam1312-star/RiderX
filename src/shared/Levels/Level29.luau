@@ -3,13 +3,14 @@
 -- orbiting bars, saws, crumbling jumps and a split road, with just enough flat to breathe.
 
 local LevelKit = require("../LevelKit")
+local TrickyPieces = require("../TrickyPieces")
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 210)
 LevelKit.hint(k, -170, "OVERDRIVE: everything, back to back")
 LevelKit.shard(k, -130)
 -- Five triangles, one more than anywhere before.
-LevelKit.triangleJumps(k, 5, { turn = 1.47 })
+LevelKit.triangleJumps(k, 5, { radius = 8, gap = 12, drop = 18, spin = -0.9, turn = 1.2 })
 LevelKit.flat(k, 150)
 LevelKit.shard(k, -50)
 -- Crumbling ramps.
@@ -29,15 +30,13 @@ LevelKit.shard(k, -40)
 -- The low road is shut: let go over the nose and fly.
 LevelKit.split(k, "low")
 LevelKit.flat(k, 135)
-LevelKit.updraft(k, 115, 18)
-LevelKit.flat(k, 60)
+TrickyPieces.shortIsland(k)
+LevelKit.flat(k, 100)
 LevelKit.shard(k, -40)
 -- Two platforms passing each other.
-LevelKit.kicker(k, 40, 10)
-LevelKit.platform(k, 45, -4, 60, 12, 10, 3, 0)
-LevelKit.platform(k, 130, -10, 60, 12, -10, 3, 0.5)
-LevelKit.pit(k, 215, 40, -18)
-LevelKit.landing(k, 40, 10)
+LevelKit.platform(k, 14, -18, 66, 12, 10, 3, 0)
+LevelKit.platform(k, 108, -38, 66, 12, -10, 3, 0.5)
+LevelKit.pit(k, 202, 90, -62)
 LevelKit.flat(k, 110)
 LevelKit.shard(k, -40)
 -- A saw row at the bottom of a hill.
@@ -55,9 +54,7 @@ end
 LevelKit.flat(k, 230)
 LevelKit.bowLoop(k, 21)
 LevelKit.flat(k, 40)
-LevelKit.kicker(k, 50, 18)
-LevelKit.pit(k, 80, 40, -10)
-LevelKit.landing(k, 80, 46)
+LevelKit.cliff(k, 9, 85, 70, 170, 85)
 LevelKit.flat(k, 220)
 
 return LevelKit.build(k, "level29", "Level 29: Overdrive", -80)

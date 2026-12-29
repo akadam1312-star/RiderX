@@ -100,6 +100,9 @@ local opening = Infinite.opening() -- behind the main menu, and until an infinit
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
 local clearedShown = 0 -- section points already popped this run
 local distShown = 0 -- distance points already popped this run
+local milestoneShown = 0 -- the last round score (MILESTONE, twice that...) cheered this run
+local recordShown = false -- said that the high score is beaten, this run
+local MILESTONE = 25
 local goalShown = false -- said that the offer's goal is reached, this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
@@ -460,6 +463,8 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		clearedShown = 0
 		distShown = 0
 		goalShown = false
+		milestoneShown = 0
+		recordShown = false
 		showLevel(lv)
 	end
 	runId = id
@@ -549,6 +554,11 @@ end
 
 local wasInFront = false -- leading the race, last frame
 
+local CANNON_WAIT = 2.5 -- seconds in a cannon before it says how to fire
+local cannonTold = false
+local heldGadget: number? = nil
+local heldSince = 0
+
 local function handleEvent(e: Types.SimEvent)
 	Sfx.onEvent(e)
 	if e.kind == "Flip" then
@@ -601,6 +611,20 @@ local function handleEvent(e: Types.SimEvent)
 		local x, y, _, vx = bikePose()
 		Fx.pickup(x, y, vx, "teal")
 		Hud.popPoints(hud, "PHASE READY")
+	elseif e.kind == "Gadget" then
+		local view = levelView
+		if view then
+			LevelView.gadgetHit(view, e.index)
+		end
+		local x, y, _, vx = bikePose()
+		if e.what == "chase" then
+			Hud.popPoints(hud, "RUN!")
+		elseif e.what ~= "enter" then
+			Fx.pickup(x, y, vx, "teal")
+		end
+		if e.what == "fire" or e.what == "boost" then
+			CameraController.impact(Impact.phase(), if vx >= 0 then -1 else 1, 0)
+		end
 	elseif e.kind == "ZoneFull" then
 		Hud.popPoints(hud, "ZONE MAXED")
 	elseif e.kind == "Finish" then
@@ -957,6 +981,7 @@ local function onWatchedRun(w: Watching, data: unknown)
 	-- Joining halfway: don't pop the points they already had.
 	clearedShown = if gen then (Infinite.clearedPoints(gen.layout, d.state.maxX)) else 0
 	distShown = Infinite.distancePoints(d.state.maxX)
+	milestoneShown = math.huge -- someone else's run
 	ghostData = nil
 	bestTicks = nil
 	endedAt = nil
@@ -1334,6 +1359,8 @@ local function onRender(dt: number)
 		local prev = p.history[s.tick - 1] or s
 		if prev.down > 0 then
 			prev = s -- just put back at a checkpoint: be there, don't slide there
+		elseif math.abs(s.x - prev.x) > 20 then
+			prev = s -- through a portal
 		end
 		local alpha = if s.status == "running" then accumulator / Config.DT else 1
 		local x = prev.x + (s.x - prev.x) * alpha
@@ -1343,6 +1370,18 @@ local function onRender(dt: number)
 			BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
 			local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, s.tick * Config.DT)
 			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy), wantDistance, wantLower)
+		end
+		-- Sitting in a cannon, not knowing what to do: say it once.
+		if s.gadget and not cannonTold and not watching then
+			local g = (level.def.gadgets or {})[s.gadget]
+			if s.gadget ~= heldGadget then
+				heldGadget, heldSince = s.gadget, os.clock()
+			elseif g and g.kind == "cannon" and os.clock() - heldSince > CANNON_WAIT then
+				cannonTold = true
+				Hud.popPoints(hud, if InputController.isHolding() then "LET GO TO FIRE" else "HOLD, THEN LET GO")
+			end
+		elseif not s.gadget then
+			heldGadget = nil
 		end
 		Fx.update(dt, {
 			x = x,
@@ -1410,6 +1449,28 @@ local function onRender(dt: number)
 		end
 		local score = s.score + cleared + dist
 		infScore = score
+		-- A cheer at every 25 points, and once when you pass your own high score.
+		local best = if prof and not watched then prof.bestInfinite else 0
+		if score >= milestoneShown + MILESTONE then
+			milestoneShown = score // MILESTONE * MILESTONE
+			if s.status == "running" then
+				Hud.popPoints(hud, `{milestoneShown} POINTS!`)
+				if levelView then
+					LevelView.celebrate(levelView, 3)
+				end
+			end
+		end
+		if not recordShown and best > 0 and score > best and s.status == "running" then
+			recordShown = true
+			Sfx.play("chime", 1.2, 0.6)
+			AchievementsUi.banner({
+				kind = "NEW HIGH SCORE",
+				name = `You passed {best}`,
+				desc = "Keep going!",
+				color = Theme.shard,
+				back = Skin.colors().panel,
+			})
+		end
 		if not goalShown and score >= InfiniteOffer.TARGET and not watched and prof and prof.infiniteOffer == "open" then
 			goalShown = true
 			Sfx.play("chime", 1.1, 0.6)

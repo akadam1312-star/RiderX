@@ -12,7 +12,10 @@ local Riders = {}
 
 export type Crowd = { finished: number, riders: number, deaths: { [string]: number } }
 
-function Riders.send(level: Track.CompiledLevel, count: number, seed: number): Crowd
+-- `holdPhase`: nobody eases off in the middle of a phase, which is there to carry them over
+-- something. Without it slow riders can't clear long phase jumps (the daily levels' pay was
+-- set that way, so tests/DailyDifficulty.spec leaves it out).
+function Riders.send(level: Track.CompiledLevel, count: number, seed: number, holdPhase: boolean?): Crowd
 	local state = seed
 	local function between(lo: number, hi: number): number
 		state = (state * 48271) % 2147483647
@@ -25,7 +28,13 @@ function Riders.send(level: Track.CompiledLevel, count: number, seed: number): C
 	Bot.reads = true
 	local crowd: Crowd = { finished = 0, riders = count, deaths = {} }
 	for _ = 1, count do
-		Bot.cruise = between(55, 95) -- over 90 is flat out
+		local pace = between(55, 95) -- over 90 is flat out
+		Bot.cruise = pace
+		if holdPhase then
+			Bot.onTick = function(s)
+				Bot.cruise = if s.phaseTime > 0 then nil else pace
+			end
+		end
 		Bot.lead = between(8, 40)
 		Bot.slip = function(): number
 			return between(-0.55, 0.55) + between(-0.35, 0.35)
@@ -41,7 +50,7 @@ function Riders.send(level: Track.CompiledLevel, count: number, seed: number): C
 			crowd.deaths[where] = (crowd.deaths[where] or 0) + 1
 		end
 	end
-	Bot.cruise, Bot.lead, Bot.slip, Bot.late, Bot.reads = nil, lead, nil, nil, reads
+	Bot.cruise, Bot.lead, Bot.slip, Bot.late, Bot.reads, Bot.onTick = nil, lead, nil, nil, reads, nil
 	return crowd
 end
 
