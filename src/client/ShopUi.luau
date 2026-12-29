@@ -19,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 
 local Achievements = require(ReplicatedStorage.Shared.Achievements)
 local BikeView = require("./BikeView")
+local CrateView = require("./CrateView")
 local Hud = require("./Hud")
 local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local LegendaryUi = require("./LegendaryUi")
@@ -26,6 +27,7 @@ local Look = require("./Look")
 local Market = require(ReplicatedStorage.Shared.Market)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local Season = require(ReplicatedStorage.Shared.Season)
 local ShardsUi = require("./ShardsUi")
 local Skin = require("./Skin")
@@ -107,6 +109,7 @@ local cards: { Card } = {}
 local fxCards: { FxCard } = {}
 local balance: TextLabel? = nil
 local boxButton: TextButton? = nil
+local boxPicture: ViewportFrame? = nil -- the little box on it
 local lastView: View? = nil
 local previewRide = Vehicles.STARTER_ID
 local tabButtons: { [Tab]: TextButton } = {}
@@ -154,9 +157,19 @@ local function fillPreviews()
 				return
 			end
 		end
+		-- Swap in the real models as they are made; most cards never move by themselves.
+		local ids: { string } = {}
+		for _, c in cards do
+			if c.view and BikeView.refreshStatic(c.view) then
+				return
+			elseif c.preview.Visible then
+				table.insert(ids, c.vehicle.id)
+			end
+		end
+		RideModels.show(ids)
 	elseif currentTab == "win" then
 		for _, c in fxCards do
-			if WinPreviewView.fill(c.rig, c.t) then
+			if WinPreviewView.fill(c.rig, c.t) or WinPreviewView.refresh(c.rig, c.t) then
 				return
 			end
 		end
@@ -354,12 +367,11 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		equipped = false,
 	}
 	table.insert(cards, card)
-	b.MouseEnter:Connect(function()
+	Motion.pointed(b, function()
 		card.hovered = true
 		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD_HOVER }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = 0 }):Play()
-	end)
-	b.MouseLeave:Connect(function()
+	end, function()
 		card.hovered = false
 		TweenService:Create(b, QUICK, { BackgroundColor3 = b:GetAttribute("Bg") :: Color3? or Look.CARD }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = LIGHT }):Play()
@@ -421,6 +433,7 @@ local function buildFxCard(hud: Hud.Hud, grid: GuiObject, a: WinAnims.WinAnim, i
 	-- Touch screens have no hover: tapping the window plays it (and tapping again stops).
 	local tap = Instance.new("TextButton")
 	tap.Name = "Tap"
+	tap.Selectable = false -- a controller plays it by being on the button below
 	tap.Size = UDim2.fromScale(1, 1)
 	tap.BackgroundTransparency = 1
 	tap.Text = ""
@@ -452,14 +465,13 @@ local function buildFxCard(hud: Hud.Hud, grid: GuiObject, a: WinAnims.WinAnim, i
 	}
 	table.insert(fxCards, card)
 
-	f.MouseEnter:Connect(function()
+	Motion.pointed(f, function()
 		startPreview(card, "hover")
-	end)
-	f.MouseLeave:Connect(function()
+	end, function()
 		if card.playing == "hover" then
 			stopPreview(card)
 		end
-	end)
+	end, action)
 	tap.Activated:Connect(function()
 		if card.playing == "tap" then
 			stopPreview(card)
@@ -529,6 +541,17 @@ function ShopUi.build(hud: Hud.Hud)
 		end)
 	end
 	tabMarker = Look.tabLine(panel)
+	Hud.setTabs(panel, function(by: number): GuiObject
+		local at = 1
+		for i, t in TABS do
+			if t.id == currentTab then
+				at = i
+			end
+		end
+		local id = TABS[(at - 1 + by) % #TABS + 1].id
+		setTab(id)
+		return tabButtons[id]
+	end, tabButtons[TABS[1].id])
 
 	-- RIDES: loot boxes and the grid.
 	local open = Look.newButton(
@@ -544,6 +567,41 @@ function ShopUi.build(hud: Hud.Hud)
 		Remotes.Shop:FireServer("open")
 	end)
 	boxButton = open
+	-- The box itself, sitting on the button's left end and bigger than it.
+	local boxView = Instance.new("ViewportFrame")
+	boxView.Name = "Box"
+	boxView.AnchorPoint = Vector2.new(0.5, 0.5)
+	boxView.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	boxView.Size = UDim2.fromScale(2.5, 2.5)
+	boxView.Position = UDim2.fromScale(-0.21, 0.42)
+	boxView.BackgroundTransparency = 1
+	boxView.Ambient = Color3.fromRGB(125, 125, 145)
+	boxView.LightColor = Color3.new(1, 1, 1)
+	boxView.LightDirection = Vector3.new(-0.5, -1, -0.6)
+	boxView.ZIndex = 9
+	boxView.Visible = false
+	boxView.Parent = open
+	local boxCamera = Instance.new("Camera")
+	boxCamera.FieldOfView = 20
+	boxCamera.CFrame = CFrame.lookAt(Vector3.new(0, 6.5, 17), Vector3.new(0, 1.6, 0))
+	boxCamera.Parent = boxView
+	boxView.CurrentCamera = boxCamera
+	boxPicture = boxView
+	local box = CrateView.new(boxView, false)
+	local function poseBox(t: number, gap: number)
+		CrateView.place(box, {
+			base = CFrame.Angles(0, 0.36, 0),
+			wide = 1,
+			tall = 1,
+			gap = gap,
+			lidTilt = -0.12 * gap,
+			time = t,
+			light = rgb(Vehicles.RARITY_COLORS.Legendary),
+			glow = 0.55,
+			cracks = 0,
+		})
+	end
+	poseBox(0, 0)
 
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "Rides"
@@ -723,13 +781,24 @@ function ShopUi.build(hud: Hud.Hud)
 				if view and (c.sway ~= want or want > 0) then
 					c.sway = UiMotion.approach(c.sway, want, 8, dt)
 					local turn = CFrame.Angles(0, math.sin(clock * 1.8) * 0.55 * c.sway, 0)
-					BikeView.placeStatic(view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
+					local at = CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn
+					BikeView.placeStatic(view, at, c.sway, clock)
+					if c.sway > 0.02 then
+						BikeView.showWorn(view, at, dt)
+					else
+						BikeView.hideWorn(view)
+					end
 				end
 			end
 			-- An unopened loot box rattles every couple of seconds.
 			local since = clock % 2.4
 			local boxes = if lastView then lastView.boxes else 0
-			open.Rotation = if boxes > 0 and since < 0.5 then math.sin(since * 45) * 3 * (1 - since * 2) else 0
+			-- Its lid jumps with it; in between, the picture keeps still, which is cheap to draw.
+			local rattle = if boxes > 0 and since < 0.5 then 1 - since * 2 else 0
+			open.Rotation = math.sin(since * 45) * 3 * rattle
+			if boxes > 0 and since < 0.6 then
+				poseBox(clock, 0.7 * rattle * math.abs(math.sin(since * 22)))
+			end
 		end
 		if panel.Visible and currentTab == "win" then
 			for _, c in fxCards do
@@ -770,6 +839,13 @@ local function apply(view: View)
 		open.Text = if view.boxes > 0 then `OPEN LOOT BOX ({view.boxes})` else "NO LOOT BOXES"
 		Look.paint(open, rgb(Vehicles.RARITY_COLORS.Legendary), view.boxes > 0)
 		open.TextTransparency = if view.boxes > 0 then 0 else 0.4
+	end
+	if boxPicture then
+		boxPicture.Visible = view.boxes > 0
+		local pad = if open then open:FindFirstChildOfClass("UIPadding") :: UIPadding? else nil
+		if pad then
+			pad.PaddingLeft = UDim.new(if view.boxes > 0 then 0.19 else 0.08, 0) -- room for it
+		end
 	end
 
 	local skins = skinCards

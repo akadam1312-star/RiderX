@@ -42,6 +42,9 @@ Bot.late = nil :: (() -> number)?
 -- something, like a player waiting for spikes to go down.
 Bot.reads = false
 
+-- When set, called before every tick of a run: lets a live infinite course grow as it's ridden.
+Bot.onTick = nil :: ((Types.BikeState) -> ())?
+
 local function airInput(s: Types.BikeState, target: number): number
 	local coast = s.angVel / Config.Physics.spinDamping
 	return if s.airRotation + coast < target then HOLD else 0
@@ -87,13 +90,24 @@ local function hazardAhead(level: Track.CompiledLevel, s: Types.BikeState): bool
 	return false
 end
 
+local function ropeAhead(level: Track.CompiledLevel, x: number): boolean
+	for _, g in level.def.gadgets or {} do
+		if g.kind == "rope" and g.x > x and g.x - x < 160 then
+			return true
+		end
+	end
+	return false
+end
+
 -- Plays a jump out to its landing with a fixed rotation target. True if it lands (on
 -- the ground or a disc) and is still riding a moment later.
 local function airProbe(level: Track.CompiledLevel, probe: Types.BikeState, target: number, from: number?): boolean
-	while probe.status == "running" and not probe.grounded and probe.tick < 60 * 180 do
+	local air = probe.airTicks
+	while probe.status == "running" and not probe.grounded and probe.airTicks >= air and probe.tick < 60 * 180 do
+		air = probe.airTicks
 		BikeSim.step(probe, airInput(probe, target), level)
 	end
-	if probe.status ~= "running" or (from ~= nil and probe.circle == from) then
+	if probe.status == "crashed" or (from ~= nil and probe.circle == from) then
 		return false
 	end
 	-- Ride on a little: holding on a disc, full throttle on the ground.
@@ -103,7 +117,7 @@ local function airProbe(level: Track.CompiledLevel, probe: Types.BikeState, targ
 		end
 		BikeSim.step(probe, HOLD, level)
 	end
-	return probe.status == "running"
+	return probe.status ~= "crashed"
 end
 
 -- Landed on a curve: true if holding carries the bike along to a clean exit (a poor
@@ -149,6 +163,44 @@ local function planRelease(level: Track.CompiledLevel, s: Types.BikeState): numb
 		end
 	end
 	return math.huge
+end
+
+-- In a cannon or on a rope: the middle of the longest stretch of moments to let go that
+-- come down somewhere good, like a player who has seen where it leads.
+local function planLetGo(level: Track.CompiledLevel, s: Types.BikeState): number
+	local held = BikeSim.clone(s)
+	local bestFrom, bestLen, from, len = 0, 0, 0, 0
+	for n = 0, 240, 2 do
+		local good = false
+		local off = BikeSim.clone(held)
+		BikeSim.step(off, 0, level)
+		if off.status == "running" and off.gadget == nil then
+			for _, target in { 0, 0.6, -0.6, math.huge, TAU, 5.5, 1.2 } do
+				local probe = BikeSim.clone(off)
+				if airProbe(level, probe, target) and probe.x > s.x and probe.gadget ~= s.gadget then
+					good = true
+					break
+				end
+			end
+		end
+		if good then
+			if len == 0 then
+				from = n
+			end
+			len += 2
+			if len > bestLen then
+				bestFrom, bestLen = from, len
+			end
+		else
+			len = 0
+		end
+		BikeSim.step(held, HOLD, level)
+		BikeSim.step(held, HOLD, level)
+		if held.status ~= "running" or held.gadget ~= s.gadget or (bestLen > 0 and len == 0 and n > bestFrom + bestLen + 40) then
+			break
+		end
+	end
+	return if bestLen > 0 then s.tick + bestFrom + bestLen // 2 else s.tick + 60
 end
 
 -- On a curve where holding on runs into something (a dead end, a saw): how many ticks to
@@ -276,16 +328,39 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 	local easeUntil, lookAt = 0, 0
 	local savePhase = false
 	local waitAt: number?, waitFor = nil, 0
+	local heldBy: number? = nil
+	local letGoAt = math.huge
+	local airBefore = 0
 	local leaping = false -- jumping clear of a curve as planned: no phasing on the way
 	while s.status == "running" and s.tick < 60 * 180 do
-		if wasGrounded and not s.grounded then
+		local onTick = Bot.onTick
+		if onTick then
+			onTick(s)
+		end
+		-- Off the ground, or off a trampoline: a new jump to plan.
+		local jumped = not s.grounded and (wasGrounded or s.airTicks < airBefore)
+		airBefore = s.airTicks
+		if jumped then
 			jumpTarget = 0
 			local found = false
+			-- A rope to catch: just keep holding.
+			if ropeAhead(level, s.x) then
+				local probe = BikeSim.clone(s)
+				found = airProbe(level, probe, math.huge) and probe.gadget ~= nil
+				if found then
+					jumpTarget = math.huge
+				end
+			end
 			for k = maxFlips, 0, -1 do
+				if found then
+					break
+				end
 				for offset = -1.2, 1.2, 0.1 do
 					local probe = BikeSim.clone(s)
 					local target = k * TAU + offset
-					while probe.status == "running" and not probe.grounded do
+					local air = probe.airTicks
+					while probe.status == "running" and not probe.grounded and probe.airTicks >= air do
+						air = probe.airTicks
 						local pin = airInput(probe, target)
 						if usePhase and not leaping and probe.meter >= 1 and probe.phaseTime <= 0 and hazardAhead(level, probe) then
 							pin += PHASE
@@ -318,13 +393,20 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 			end
 		end
 		local slip = Bot.slip
-		if wasGrounded and not s.grounded and slip then
+		if jumped and slip then
 			jumpTarget += slip()
 		end
 		wasGrounded = s.grounded
 		if s.circle ~= onCircle then
 			onCircle = s.circle
 			releaseAt = if s.circle then planRelease(level, s) else math.huge
+		end
+		if s.gadget ~= heldBy then
+			heldBy = s.gadget
+			if s.gadget then
+				local late = Bot.late
+				letGoAt = planLetGo(level, s) + (if late then late() else 0)
+			end
 		end
 		if s.curve ~= onCurve then
 			onCurve = s.curve
@@ -356,7 +438,9 @@ function Bot.run(level: Track.CompiledLevel, maxFlips: number, usePhase: boolean
 		local throttle = s.tick >= easeUntil
 			and not inCoast(coasts, s.x)
 			and (cruise == nil or s.curve ~= nil or s.speed < cruise)
-		local input = if s.circle
+		local input = if s.gadget
+			then (if s.tick < letGoAt then HOLD else 0)
+			elseif s.circle
 			then (if s.tick < releaseAt then HOLD else 0)
 			elseif s.curve and s.tick >= curveReleaseAt then 0
 			elseif s.curve and waitAt and s.tick >= waitAt and s.tick < waitAt + waitFor then 0

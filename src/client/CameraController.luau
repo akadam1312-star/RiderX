@@ -122,7 +122,7 @@ function CameraController.update(
 	lower += ((wantLower or 0) - lower) * k
 	local target = Vector3.new(x + LOOK_AHEAD, y + HEIGHT - lower, 0)
 	local current = focus
-	if current == nil or (current - target).Magnitude > 80 then
+	if current == nil or (current - target).Magnitude > 220 then
 		current = target
 	else
 		current = current:Lerp(target, 1 - math.exp(-SMOOTHING * dt))

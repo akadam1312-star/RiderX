@@ -20,15 +20,19 @@ local Config = require("./Config")
 local DailyLevels = require("./DailyLevels")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
+local FirstRide = require("./FirstRide")
 local InfiniteOffer = require("./InfiniteOffer")
 local LevelNudge = require("./LevelNudge")
 local LevelRegistry = require("./LevelRegistry")
 local Progression = require("./Progression")
 local Rivals = require("./Rivals")
+local ScoreLines = require("./ScoreLines")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
+local Streak = require("./Streak")
 local Unlocks = require("./Unlocks")
 local Vehicles = require("./Vehicles")
+local Weekly = require("./Weekly")
 local WinAnims = require("./WinAnims")
 
 export type Profile = {
@@ -39,10 +43,13 @@ export type Profile = {
 	equipped: string,
 	bonus: number, -- shards granted from the debug menu
 	bestInfinite: number, -- infinite mode high score
+	infiniteRuns: number, -- infinite runs ridden (since v1.71)
+	recentInfinite: { number }, -- scores of the last ones, oldest first (shared/ScoreLines)
 	infiniteShards: number, -- shards banked from infinite runs (only ever grows)
 	infiniteOffered: boolean, -- the TRY INFINITE card was shown (shared/InfiniteOffer)
 	offerShards: number, -- shards its goal has paid
 	nudged: number, -- times the "play your next level" card was shown (shared/LevelNudge)
+	firstRideShown: boolean, -- the PICK YOUR FIRST RIDE card was shown (shared/FirstRide)
 	xp: number, -- total XP (sets the player level)
 	opened: number, -- loot boxes opened
 	boxShards: number, -- shards won from loot boxes (only ever grows)
@@ -61,8 +68,10 @@ export type Profile = {
 	dailyStars: { [string]: number }, -- daily level id (one per day) -> best stars
 	dailyShards: { [string]: number }, -- daily level id -> shards it has paid
 	raceShards: { [string]: number }, -- day ("d20812") -> shards won in server races that day
+	weekly: { [string]: Weekly.Entry }, -- weekly race id -> best score and the shards it paid
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 	challenges: Challenges.Progress, -- daily and weekly challenges, and the shards they paid
+	streak: Streak.State, -- days ridden in a row, and the shards that paid
 	unlocked: { string }, -- menu features opened so far (shared/Unlocks), only ever grows
 	rivals: Rivals.Records, -- duel record against each player
 }
@@ -86,10 +95,13 @@ function ProfileData.new(): Profile
 		equipped = Vehicles.STARTER_ID,
 		bonus = 0,
 		bestInfinite = 0,
+		infiniteRuns = 0,
+		recentInfinite = {},
 		infiniteShards = 0,
 		infiniteOffered = false,
 		offerShards = 0,
 		nudged = 0,
+		firstRideShown = false,
 		xp = 0,
 		opened = 0,
 		boxShards = 0,
@@ -108,8 +120,10 @@ function ProfileData.new(): Profile
 		dailyStars = {},
 		dailyShards = {},
 		raceShards = {},
+		weekly = {},
 		eggs = {},
 		challenges = Challenges.new(),
+		streak = Streak.new(),
 		unlocked = {},
 		rivals = {},
 	}
@@ -171,10 +185,20 @@ function ProfileData.sanitize(value: unknown): Profile
 		end
 	end
 	p.bestInfinite = count(t.bestInfinite, MAX_SCORE) or 0
+	p.infiniteRuns = count(t.infiniteRuns, MAX_SCORE) or 0
+	if typeof(t.recentInfinite) == "table" then
+		for _, value in ipairs(t.recentInfinite) do
+			local n = count(value, MAX_SCORE)
+			if n then
+				ScoreLines.record(p.recentInfinite, n)
+			end
+		end
+	end
 	p.infiniteShards = count(t.infiniteShards, MAX_SCORE) or 0
 	p.infiniteOffered = t.infiniteOffered == true
 	p.offerShards = count(t.offerShards, MAX_SCORE) or 0
 	p.nudged = count(t.nudged, LevelNudge.TIMES) or 0
+	p.firstRideShown = t.firstRideShown == true
 	if typeof(t.collected) == "table" then
 		for levelId, list in t.collected do
 			local level = typeof(levelId) == "string" and LevelRegistry.get(levelId)
@@ -244,6 +268,7 @@ function ProfileData.sanitize(value: unknown): Profile
 	p.settings = Settings.sanitize(t.settings)
 	p.rivals = Rivals.sanitize(t.rivals)
 	p.challenges = Challenges.sanitize(t.challenges)
+	p.streak = Streak.sanitize(t.streak)
 	if typeof(t.stars) == "table" then
 		for id, value in t.stars do
 			local n = count(value, Stars.MAX)
@@ -275,6 +300,17 @@ function ProfileData.sanitize(value: unknown): Profile
 			end
 		end
 	end
+	if typeof(t.weekly) == "table" then
+		for id, value in t.weekly do
+			if typeof(id) == "string" and Weekly.parse(id) and typeof(value) == "table" then
+				p.weekly[id] = {
+					best = count(value.best, MAX_SCORE) or 0,
+					goals = count(value.goals, Weekly.MAX_GOALS) or 0,
+					prize = count(value.prize, Weekly.MAX_PRIZE),
+				}
+			end
+		end
+	end
 	return p
 end
 
@@ -287,7 +323,7 @@ end
 
 -- Shards to spend, given the shards bought with Robux.
 function ProfileData.balance(p: Profile, purchased: number): number
-	local total = p.bonus + p.boxShards + p.infiniteShards + p.offerShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + purchased
+	local total = p.bonus + p.boxShards + p.infiniteShards + p.offerShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + p.streak.paid + purchased
 	for _, list in p.collected do
 		total += #list
 	end
@@ -301,7 +337,48 @@ function ProfileData.balance(p: Profile, purchased: number): number
 	for _, n in p.raceShards do
 		total += n
 	end
+	for _, e in p.weekly do
+		total += Weekly.earned(e)
+	end
 	return total - ProfileData.spent(p)
+end
+
+-- Record a weekly race score and pay the goals it reaches. Returns whether it beat your
+-- best of the week, that best, and the shards paid.
+function ProfileData.rateWeekly(p: Profile, id: string, score: number): (boolean, number, number)
+	local e = p.weekly[id]
+	local before = if e then e.best else 0
+	local best = math.min(math.floor(score), MAX_SCORE)
+	if best <= before then
+		return false, before, 0
+	end
+	local paid = if e then e.goals else 0
+	local goals = math.max(paid, Weekly.goalShards(best))
+	p.weekly[id] = { best = best, goals = goals, prize = if e then e.prize else nil }
+	return true, before, goals - paid
+end
+
+-- Weekly races whose places are final and that haven't been settled with this player.
+function ProfileData.unsettledWeeks(p: Profile, now: number): { string }
+	local out: { string } = {}
+	for id, e in p.weekly do
+		local week = Weekly.parse(id)
+		if week and e.prize == nil and now >= Weekly.endOf(week) + Weekly.SETTLE then
+			table.insert(out, id)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+-- Pay the prize for a week's final place (0: none). Only once; returns whether it did.
+function ProfileData.settleWeek(p: Profile, id: string, shards: number): boolean
+	local e = p.weekly[id]
+	if not e or e.prize ~= nil then
+		return false
+	end
+	e.prize = shards
+	return true
 end
 
 -- Rate a finished daily level. Returns the best stars before and after, and the shards
@@ -374,18 +451,23 @@ function ProfileData.payInfiniteOffer(p: Profile, score: number): number
 	return p.offerShards
 end
 
--- The level to point the player at after an infinite run of `score`: the first one they
--- haven't beaten. nil if they don't need telling.
-function ProfileData.nudgeLevel(p: Profile, score: number): string?
-	if not LevelNudge.isDue({ levels = ProfileData.progress(p).levels, shown = p.nudged }, score) then
-		return nil
-	end
+-- The first level the player hasn't beaten, or nil if they have beaten them all.
+function ProfileData.nextLevel(p: Profile): string?
 	for _, id in LevelRegistry.ORDER do
 		if not table.find(p.cleared, id) then
 			return id
 		end
 	end
 	return nil
+end
+
+-- The level to point the player at after an infinite run of `score`: their next one. nil if
+-- they don't need telling.
+function ProfileData.nudgeLevel(p: Profile, score: number): string?
+	if not LevelNudge.isDue({ levels = ProfileData.progress(p).levels, shown = p.nudged }, score) then
+		return nil
+	end
+	return ProfileData.nextLevel(p)
 end
 
 -- That card is on screen. Returns false if it has been shown often enough.
@@ -395,6 +477,16 @@ function ProfileData.countNudge(p: Profile): boolean
 	end
 	p.nudged += 1
 	return true
+end
+
+-- Is the player due the PICK YOUR FIRST RIDE card? `shards` is what they have to spend.
+function ProfileData.firstRide(p: Profile, shards: number): boolean
+	return FirstRide.isDue({
+		levels = ProfileData.progress(p).levels,
+		owned = p.owned,
+		shards = shards,
+		shown = p.firstRideShown,
+	})
 end
 
 -- Open every menu feature the player has earned by now. Returns the new ones.
@@ -533,11 +625,24 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.epoch = math.max(stored.epoch, mine.epoch)
 	out.bonus = math.max(stored.bonus, mine.bonus)
 	out.bestInfinite = math.max(stored.bestInfinite, mine.bestInfinite)
+	-- Recent scores: from whoever has seen the most runs. Runs from before the stored profile
+	-- could be loaded go after the stored ones.
+	local latest = if stored.infiniteRuns > mine.infiniteRuns then stored else mine
+	out.infiniteRuns = latest.infiniteRuns
+	out.recentInfinite = table.clone(latest.recentInfinite)
+	if synced == false then
+		out.infiniteRuns = stored.infiniteRuns + mine.infiniteRuns
+		out.recentInfinite = table.clone(stored.recentInfinite)
+		for _, score in mine.recentInfinite do
+			ScoreLines.record(out.recentInfinite, score)
+		end
+	end
 	out.xp = math.max(stored.xp, mine.xp)
 	out.infiniteShards = math.max(stored.infiniteShards, mine.infiniteShards)
 	out.infiniteOffered = stored.infiniteOffered or mine.infiniteOffered
 	out.offerShards = math.max(stored.offerShards, mine.offerShards)
 	out.nudged = math.max(stored.nudged, mine.nudged)
+	out.firstRideShown = stored.firstRideShown or mine.firstRideShown
 	out.opened = math.max(stored.opened, mine.opened)
 	out.boxShards = math.max(stored.boxShards, mine.boxShards)
 	for _, name in Achievements.STORED_STATS do
@@ -581,6 +686,15 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		for day, n in src.raceShards do
 			out.raceShards[day] = math.max(out.raceShards[day] or 0, n)
 		end
+		for id, e in src.weekly do
+			local o = out.weekly[id]
+			local a, b = if o then o.prize else nil, e.prize
+			out.weekly[id] = {
+				best = math.max(if o then o.best else 0, e.best),
+				goals = math.max(if o then o.goals else 0, e.goals),
+				prize = if a and b then math.max(a, b) else a or b,
+			}
+		end
 	end
 	out.equipped = if table.find(out.owned, choices.equipped) then choices.equipped else mine.equipped
 	out.equippedFx = if choices.equippedFx == "" or table.find(out.ownedFx, choices.equippedFx)
@@ -592,6 +706,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.settings = table.clone(choices.settings)
 	out.rivals = Rivals.merge(stored.rivals, mine.rivals)
 	out.challenges = Challenges.merge(stored.challenges, mine.challenges)
+	out.streak = Streak.merge(stored.streak, mine.streak)
 	return out
 end
 

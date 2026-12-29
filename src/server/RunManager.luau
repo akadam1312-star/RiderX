@@ -14,9 +14,12 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local ChallengeService = require("./ChallengeService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local FriendScores = require("./FriendScores")
+local FilmSpots = require(ReplicatedStorage.Shared.FilmSpots)
 local FriendService = require("./FriendService")
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local GhostRun = require(ReplicatedStorage.Shared.GhostRun)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
@@ -30,9 +33,26 @@ local Remotes = require("./Remotes")
 local RunClock = require(ReplicatedStorage.Shared.RunClock)
 local ShopService = require("./ShopService")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local StreakService = require("./StreakService")
 local Telemetry = require("./Telemetry")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
+
+-- A road infinite mode has built before: its seed, and the score each page was added at.
+export type Course = { seed: number, pages: { number } }
+
+-- A run that is over, with its recording.
+export type Recorded = {
+	levelId: string,
+	level: Track.CompiledLevel,
+	state: Types.BikeState,
+	score: number, -- infinite: all of the points
+	isBest: boolean, -- levels: a new best time
+	seed: number?,
+	pages: { number },
+	run: GhostRun.Run,
+}
 
 type Run = {
 	id: number,
@@ -46,11 +66,29 @@ type Run = {
 	forgiven: number, -- seconds of lag forgiven so far (see shared/RunClock)
 	ghost: Types.GhostData?, -- nil in infinite mode (no ghost there)
 	daily: ("open" | "debug")?, -- a daily level: one of today's, or another tried from the debug menu
-	seed: number?, -- infinite mode: what the course is built from...
+	seed: number?, -- infinite mode and weekly races: what the course is built from...
 	pages: { number }, -- ...and the score each page after the first two was added at
-	gen: Infinite.Generator?, -- infinite mode: builds more course as the bike gets near the end
+	course: Course?, -- infinite mode: ridden again on the road of a run someone shared
+	recorder: GhostRun.Recorder,
+	gen: Infinite.Generator?, -- the same: builds more course as the bike gets near the end
 	isRace: boolean, -- left out of the level statistics
 	moved: boolean, -- got going, so it counts for the statistics
+	film: boolean, -- a filming run (server/FilmService): counts for nothing at all
+	section: number?, -- filming infinite: the section its road opens with
+	firstTick: number, -- the tick it started at; 0 unless filming
+	waiting: boolean, -- filming: the clock starts with the first input
+}
+
+-- Where a filming run starts.
+export type FilmStart = { state: Types.BikeState, seed: number?, section: number?, pages: { number } }
+
+-- What it takes to follow the player's run from here on, if they have one going.
+export type Watchable = {
+	levelId: string,
+	seed: number?,
+	section: number?,
+	pages: { number },
+	state: Types.BikeState,
 }
 
 type PlayerData = {
@@ -78,7 +116,13 @@ type Hooks = {
 	onRunStart: ((Player) -> ())?,
 	onTicks: ((Player, string, Types.BikeState) -> ())?, -- the inputs just ridden, and the state after them
 	onPage: ((Player, number) -> ())?, -- infinite got a page, built at this score
+	onRecorded: ((Player, Recorded) -> ())?, -- a run that counts is over
+	courseFor: ((Player) -> Course?)?, -- infinite: the road of the run this player is racing
 	onRunOver: ((Player, Types.BikeState, string?) -> ())?, -- however it ended; why, if the server cut it off
+	-- For the film service: where this player's runs start, if not at the start, and every
+	-- run as it is ridden.
+	filmStart: ((Player, string) -> FilmStart?)?,
+	filmTicks: ((Player, number, Watchable) -> ())?,
 }
 RunManager.hooks = {} :: Hooks
 local rng = Random.new()
@@ -111,7 +155,7 @@ end
 -- much of it was the bonus.
 local function grantXp(player: Player, run: Run): (number, number)
 	local s = run.state
-	local isInfinite = run.levelId == Infinite.ID
+	local isInfinite = Weekly.isEndless(run.levelId)
 	local base = Progression.runXp(s.totalFlips, s.status == "finished", s.maxX - run.level.def.startX, isInfinite)
 	if base <= 0 then
 		return 0, 0
@@ -138,16 +182,27 @@ end
 -- Challenge and achievement bookkeeping for a run that is over, however it ended. Always
 -- sends the profile: the challenge panel shows the new counts.
 local function runBookkeeping(player: Player, run: Run)
-	local score = if run.levelId == Infinite.ID then infiniteScore(run) else nil
+	local score = if Weekly.isEndless(run.levelId) then infiniteScore(run) else nil
 	ChallengeService.onRunEnd(player, run.state, run.level.def.startX, score)
 	AchievementService.onRunEnd(player, run.levelId, run.state.status == "finished")
+	if run.moved then
+		StreakService.onRide(player)
+	end
 	ShopService.sendProfile(player)
 end
 
--- Bank the shards an infinite run picked up. Every infinite run counts, however it ends:
--- there's no finish line, and the server rode it itself up to here.
+-- Bank the shards an infinite or weekly race run picked up. Every such run counts, however it ends:
+-- there's no finish line, and the server rode it itself up to here. Not on a shared road,
+-- where the same shards would be there every time.
 local function bankInfinite(player: Player, run: Run): number
-	return if run.levelId == Infinite.ID then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
+	return if Weekly.isEndless(run.levelId) and not run.course then Profiles.bankInfiniteShards(player, #run.state.shards) else 0
+end
+
+-- Your last score and your average only count runs that got going.
+local function noteScore(player: Player, run: Run, score: number)
+	if run.moved then
+		Profiles.noteInfinite(player, score)
+	end
 end
 
 -- Statistics for a run that is over (see Telemetry.rideEnded).
@@ -164,6 +219,25 @@ local function report(player: Player, run: Run, gaveUp: string?)
 	end
 end
 
+-- Hand on the recording of a run that counts. On a shared road it's no use: you know what's
+-- coming there. A weekly race has its own board instead.
+local function recorded(player: Player, run: Run, isBest: boolean)
+	local onRecorded = RunManager.hooks.onRecorded
+	local ride = GhostRun.pack(run.recorder)
+	if onRecorded and ride and not run.course and not Weekly.parse(run.levelId) then
+		onRecorded(player, {
+			levelId = run.levelId,
+			level = run.level,
+			state = run.state,
+			score = if run.gen then infiniteScore(run) else run.state.score,
+			isBest = isBest,
+			seed = run.seed,
+			pages = run.pages,
+			run = ride,
+		})
+	end
+end
+
 local function runOver(player: Player, run: Run, reason: string?)
 	local onOver = RunManager.hooks.onRunOver
 	if onOver then
@@ -177,14 +251,16 @@ end
 local function abandon(player: Player, d: PlayerData, how: string)
 	local run = d.run
 	d.run = nil
-	if not run then
+	if not run or run.film then
 		return
 	end
 	runOver(player, run, nil)
 	report(player, run, how)
 	grantXp(player, run)
-	if run.levelId == Infinite.ID then
+	recorded(player, run, false)
+	if run.levelId == Infinite.ID and not run.course then
 		local score = infiniteScore(run)
+		noteScore(player, run, score)
 		local isBest = Profiles.submitInfinite(player, score)
 		local kept = bankInfinite(player, run)
 		local won = Profiles.payInfiniteOffer(player, score)
@@ -196,6 +272,18 @@ local function abandon(player: Player, d: PlayerData, how: string)
 		elseif kept > 0 then
 			Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
 		end
+	elseif Weekly.parse(run.levelId) then
+		local score = infiniteScore(run)
+		Leaderboards.submit(player, run.levelId, score)
+		local isBest, _, paid = Profiles.submitWeekly(player, run.levelId, score)
+		local kept = bankInfinite(player, run) + paid
+		Telemetry.earned(player, Weekly.NAME)
+		if isBest then
+			local extra = if kept > 0 then `, +{kept} shards` else ""
+			Remotes.Notice:FireClient(player, `Your best of the week: {score}{extra}`)
+		elseif kept > 0 then
+			Remotes.Notice:FireClient(player, `+{kept} shards from your last run`)
+		end
 	end
 	runBookkeeping(player, run)
 end
@@ -204,8 +292,21 @@ end
 -- gives XP and challenge progress (too much lag); without it, it doesn't (bad input).
 local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: string?, counts: boolean?)
 	d.run = nil
-	runOver(player, run, invalidReason)
 	local s = run.state
+	if run.film then
+		local over: Types.RunResult = {
+			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
+			reason = invalidReason or s.crashReason,
+			score = s.score,
+			flips = s.totalFlips,
+			isBest = false,
+			film = true,
+		}
+		Remotes.Snapshot:FireClient(player, run.id, s)
+		Remotes.RunResult:FireClient(player, run.id, over)
+		return
+	end
+	runOver(player, run, invalidReason)
 	local earned = invalidReason == nil or counts == true
 	if earned then
 		report(player, run, invalidReason)
@@ -215,18 +316,29 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 		xpGained, friendXp = grantXp(player, run)
 	end
 	local result: Types.RunResult
-	if run.levelId == Infinite.ID then
+	if Weekly.isEndless(run.levelId) then
 		-- No timer in infinite: the score is flip points plus distance, and a run that
 		-- ended early on bad input still counts up to where it got.
 		local layout = if run.gen then run.gen.layout else nil
 		local score = infiniteScore(run)
+		local isWeekly = Weekly.parse(run.levelId) ~= nil
+		-- On a shared road you can learn what's coming, so it doesn't count for the high score.
+		local ranked = run.course == nil
+		local standing = if ranked then Leaderboards.finish(player, run.levelId, score) else nil
 		local before = Profiles.get(player)
-		local previousBest = if before then before.bestInfinite else 0
-		local standing = Leaderboards.finish(player, Leaderboard.INFINITE, score)
-		local isBest = Profiles.submitInfinite(player, score)
-		local offerShards = Profiles.payInfiniteOffer(player, score)
-		local gained = bankInfinite(player, run) + offerShards
-		Telemetry.earned(player, "Infinite")
+		local isBest, previousBest, offerShards, weeklyShards = false, if before then before.bestInfinite else 0, 0, 0
+		if isWeekly then
+			isBest, previousBest, weeklyShards = Profiles.submitWeekly(player, run.levelId, score)
+		elseif ranked then
+			noteScore(player, run, score)
+			isBest = Profiles.submitInfinite(player, score)
+			offerShards = Profiles.payInfiniteOffer(player, score)
+		end
+		if earned then
+			recorded(player, run, isBest)
+		end
+		local gained = bankInfinite(player, run) + offerShards + weeklyShards
+		Telemetry.earned(player, if isWeekly then Weekly.NAME else "Infinite")
 		local p = Profiles.get(player)
 		result = {
 			kind = if invalidReason then "invalid" elseif s.status == "finished" then "finish" else "crash",
@@ -234,13 +346,14 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			score = score,
 			flips = s.totalFlips,
 			isBest = isBest,
-			bestScore = if p then p.bestInfinite else score,
+			bestScore = math.max(previousBest, score),
 			shardsGained = gained,
 			xpGained = xpGained,
 			friendXp = friendXp,
 			infinite = Infinite.breakdown(s, layout, previousBest),
 			offerShards = offerShards,
-			tryLevel = if p and earned then ProfileData.nudgeLevel(p, score) else nil,
+			weeklyShards = weeklyShards,
+			tryLevel = if p and earned and not isWeekly then ProfileData.nudgeLevel(p, score) else nil,
 			standing = standing,
 		}
 		Remotes.Snapshot:FireClient(player, run.id, s)
@@ -268,6 +381,7 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 	elseif s.status == "finished" then
 		local ticks = s.finishTick or s.tick
 		local isBest = BestTimes.submit(player, run.levelId, ticks, s.score, run.ghost :: Types.GhostData)
+		recorded(player, run, isBest)
 		local newBest = BestTimes.get(player, run.levelId)
 		-- Shards only count once the level is finished, and only ones not banked before.
 		local gained = Profiles.bankShards(player, run.levelId, s.shards)
@@ -350,19 +464,25 @@ local function ensureLoaded(player: Player, d: PlayerData, levelId: string)
 	task.spawn(loadBest, player, levelId)
 end
 
--- Start a run for `player` on `levelId` (infinite gets a fresh seed). `raceId` tags
--- runs that are part of a race, so the client knows to show it as one.
-local function startRun(player: Player, d: PlayerData, levelId: string, raceId: number?)
+-- Start a run for `player` on `levelId` (infinite gets a fresh seed, a weekly race its own). `raceId` tags
+-- runs that are part of a race, so the client knows to show it as one. `course`: infinite on
+-- a road built before, page by page, and as hard as your own score calls for after that.
+local function startRun(player: Player, d: PlayerData, levelId: string, raceId: number?, course: Course?)
 	local old = d.run
 	abandon(player, d, if old and old.levelId == levelId then "Restarted" else "Switched level")
-	local isInfinite = levelId == Infinite.ID
+	local week = Weekly.parse(levelId)
+	local isInfinite = Weekly.isEndless(levelId)
 	local now = os.clock()
 	d.lastStart = now
-	-- Infinite mode: a fresh random course every run. The client builds the same one
-	-- from the seed.
-	local seed = if isInfinite then rng:NextInteger(1, 2147483646) else nil
+	-- Infinite mode: a fresh random course every run (in a weekly race the same one all
+	-- week). The client builds the same one from the seed.
+	local filmStart = RunManager.hooks.filmStart
+	local film = if filmStart and not raceId then filmStart(player, levelId) else nil
+	local seed = if film then film.seed elseif week then Weekly.seed(week) elseif not isInfinite then nil elseif course then course.seed else rng:NextInteger(1, 2147483646)
 	local level, gen
-	if seed then
+	if film and seed then
+		level, gen = FilmSpots.course(seed, film.section, film.pages)
+	elseif seed then
 		level, gen = Infinite.newCourse(seed)
 	else
 		level = LevelRegistry.get(levelId) :: Track.CompiledLevel
@@ -374,8 +494,13 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 	end
 
 	-- Know your place on its leaderboard by the time the run ends.
-	if isInfinite then
-		Leaderboards.prepare(player, Leaderboard.INFINITE)
+	if film then
+		-- It won't be on any.
+	elseif isInfinite then
+		Leaderboards.prepare(player, levelId) -- the board of either goes by its id
+		if levelId == Infinite.ID then
+			FriendScores.send(player)
+		end
 	elseif daily == "open" then
 		Leaderboards.prepare(player, levelId)
 	end
@@ -386,32 +511,38 @@ local function startRun(player: Player, d: PlayerData, levelId: string, raceId: 
 		id = runId,
 		levelId = levelId,
 		level = level,
-		state = BikeSim.newState(level),
+		state = if film then BikeSim.clone(film.state) else BikeSim.newState(level),
 		queue = {},
 		queueHead = 1,
 		received = 0,
 		startClock = now,
 		forgiven = 0,
-		ghost = if isInfinite then nil else Ghost.newRecording(),
+		ghost = if isInfinite or film then nil else Ghost.newRecording(),
 		seed = seed,
-		pages = {},
+		pages = if film then table.clone(film.pages) else {},
+		course = if film then nil else course,
+		recorder = GhostRun.recorder(),
 		gen = gen,
 		daily = daily,
 		isRace = raceId ~= nil,
 		moved = false,
+		film = film ~= nil,
+		section = if film then film.section else nil,
+		firstTick = if film then film.state.tick else 0,
+		waiting = film ~= nil,
 	}
 	if not isInfinite then
 		ensureLoaded(player, d, levelId)
 		sendGhostIfChanged(player, d, levelId)
 	end
-	Remotes.RunStarted:FireClient(player, runId, levelId, seed, raceId)
+	Remotes.RunStarted:FireClient(player, runId, levelId, seed, raceId, film)
 	local onStart = RunManager.hooks.onRunStart
-	if onStart then
+	if onStart and not film then
 		onStart(player)
 	end
 end
 
-local function onRequestStart(player: Player, levelId: unknown)
+local function onRequestStart(player: Player, levelId: unknown, again: unknown)
 	if typeof(levelId) ~= "string" or #levelId > 64 then
 		return
 	end
@@ -440,10 +571,17 @@ local function onRequestStart(player: Player, levelId: unknown)
 		if not DailyLevels.isOpen(levelId, workspace:GetServerTimeNow()) and not ShopService.isDebugUser(player) then
 			return
 		end
+	elseif Weekly.parse(levelId) then
+		if not Weekly.isOpen(levelId, workspace:GetServerTimeNow()) then
+			return
+		end
 	elseif levelId ~= Infinite.ID and not LevelRegistry.get(levelId) then
 		return
 	end
-	startRun(player, d, levelId, nil)
+	-- `again`: infinite on the road of the run they are racing.
+	local courseFor = hooks.courseFor
+	local course = if again == true and levelId == Infinite.ID and courseFor then courseFor(player) else nil
+	startRun(player, d, levelId, nil, course)
 end
 
 -- Start a race run (called by the race service when the countdown ends).
@@ -461,12 +599,25 @@ function RunManager.stateOf(player: Player): Types.BikeState?
 	return if run then run.state else nil
 end
 
--- What it takes to follow the player's run from here on, if they have one going.
-export type Watchable = { levelId: string, seed: number?, pages: { number }, state: Types.BikeState }
+local function watchableOf(run: Run): Watchable
+	return { levelId = run.levelId, seed = run.seed, section = run.section, pages = run.pages, state = run.state }
+end
+
+-- nil for a filming run, which can't be watched.
 function RunManager.watchable(player: Player): Watchable?
 	local d = players[player]
 	local run = d and d.run
-	return if run then { levelId = run.levelId, seed = run.seed, pages = run.pages, state = run.state } else nil
+	return if run and not run.film then watchableOf(run) else nil
+end
+
+-- Stop the player's run without a result, to change how the next one is filmed. Never in a
+-- race.
+function RunManager.pause(player: Player)
+	local d = players[player]
+	local run = d and d.run
+	if d and run and not run.isRace then
+		abandon(player, d, "Paused to film")
+	end
 end
 
 -- Stop the player's run without a result (leaving a race).
@@ -498,6 +649,10 @@ local function onInputs(player: Player, runId: unknown, firstTick: unknown, inpu
 		table.insert(run.queue, InputCodec.at(inputs, i))
 	end
 	run.received += #inputs
+	if run.waiting then
+		run.waiting = false
+		run.startClock = os.clock()
+	end
 	if #run.queue - run.queueHead + 1 > NetCfg.maxQueuedTicks then
 		endRun(player, d, run, "Too much input")
 	end
@@ -507,24 +662,29 @@ end
 local tickEvents: { Types.SimEvent } = {}
 
 local function advance(player: Player, d: PlayerData, run: Run, now: number)
+	if run.waiting then
+		return
+	end
 	local s = run.state
 	local before = s.tick
 	local firstInput = run.queueHead
 	local elapsed = now - run.startClock
-	local allowed = math.floor(elapsed * Config.TICK_RATE) + NetCfg.tickSlack
+	local allowed = run.firstTick + math.floor(elapsed * Config.TICK_RATE) + NetCfg.tickSlack
 	local q = run.queue
 	while s.status == "running" and s.tick < allowed and run.queueHead <= #q do
 		local input = q[run.queueHead]
 		run.queueHead += 1
 		BikeSim.step(s, input, run.level, tickEvents)
 		if #tickEvents > 0 then
-			local paid = ChallengeService.onEvents(player, s, tickEvents)
-			local unlocked = AchievementService.onEvents(player, s, tickEvents)
-			if paid or unlocked then
-				ShopService.sendProfile(player)
+			if not run.film then
+				local paid = ChallengeService.onEvents(player, s, tickEvents)
+				local unlocked = AchievementService.onEvents(player, s, tickEvents)
+				if paid or unlocked then
+					ShopService.sendProfile(player)
+				end
 			end
 			-- In the tutorial a crash doesn't end the run, but it's still a failed try.
-			if s.down > 0 and not run.isRace then
+			if s.down > 0 and not run.isRace and not run.film then
 				report(player, run, nil)
 			end
 			table.clear(tickEvents)
@@ -533,16 +693,21 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		if ghost then
 			Ghost.record(ghost, s)
 		end
+		GhostRun.record(run.recorder, s, BikeSim.displayChain(s))
 		-- Infinite: near the end of the built course, add the next page, as hard as the
-		-- score so far calls for. The client is told the score so it builds the same page.
+		-- score so far calls for (in a weekly race, as hard as it is for everyone). The
+		-- client is told the score so it builds the same page.
 		local gen = run.gen
 		if gen and Infinite.needsPage(gen, s.x) then
-			local score = infiniteScore(run)
+			local course = run.course
+			local score = if Weekly.parse(run.levelId)
+				then Weekly.pageScore(gen)
+				else (if course then course.pages[#run.pages + 1] else nil) or infiniteScore(run)
 			Infinite.extend(run.level, gen, score)
 			table.insert(run.pages, score)
 			Remotes.InfinitePage:FireClient(player, run.id, #gen.pages, score)
 			local onPage = RunManager.hooks.onPage
-			if onPage then
+			if onPage and not run.film then
 				onPage(player, score)
 			end
 		end
@@ -551,8 +716,12 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 		end
 	end
 	local onTicks = RunManager.hooks.onTicks
-	if onTicks and run.queueHead > firstInput then
+	if onTicks and run.queueHead > firstInput and not run.film then
 		onTicks(player, table.concat(q, "", firstInput, run.queueHead - 1), s) -- one digit each
+	end
+	local filmTicks = RunManager.hooks.filmTicks
+	if filmTicks and s.tick > before and not run.isRace then
+		filmTicks(player, run.id, watchableOf(run))
 	end
 	-- Drop consumed inputs now and then so the queue doesn't grow for the whole run.
 	if run.queueHead > 512 then
@@ -562,12 +731,12 @@ local function advance(player: Player, d: PlayerData, run: Run, now: number)
 
 	if not run.moved and s.maxX > run.level.def.startX + PlayerStats.MOVED then
 		run.moved = true
-		if not run.isRace then
+		if not run.isRace and not run.film then
 			Telemetry.rode(player, run.levelId)
 		end
 	end
 
-	local lag = elapsed - s.tick / Config.TICK_RATE
+	local lag = elapsed - (s.tick - run.firstTick) / Config.TICK_RATE
 	run.forgiven = RunClock.forgive(run.forgiven, lag, s.tick - before)
 	if s.status ~= "running" then
 		endRun(player, d, run, nil)

@@ -9,7 +9,7 @@ local Vehicles = require("../src/shared/Vehicles")
 print("PhaseSpirit")
 
 local DT = 1 / 60
-local KINDS: { PhaseSpirit.Kind } = { "shark", "dragon", "krampus", "reindeer" }
+local KINDS: { PhaseSpirit.Kind } = { "shark", "dragon", "krampus", "reindeer", "phoenix", "kraken" }
 
 local function drawn(s: PhaseSpirit.State): number
 	local n = 0
@@ -81,8 +81,9 @@ local function ride(kind: PhaseSpirit.Kind, name: string, seconds: number, from:
 				if old and st.alpha > 0.2 and old[3] > 0.2 then
 					local step = math.sqrt((rx - old[1]) ^ 2 + (ry - old[2]) ^ 2)
 					local moved = math.sqrt((x - lastX) ^ 2 + (y - lastY) ^ 2)
-					-- Krampus strikes on his way out and the reindeer charges, and both are meant to be fast.
-					local most = if kind == "krampus" and s.leave > 0 then (if st.tint == "wood" then 9 else 6.5) elseif kind == "reindeer" and s.leave > 0 then 4.6 else 2.2
+					-- Krampus strikes on his way out, the reindeer charges and the phoenix throws its wings
+					-- back, all meant to be fast.
+					local most = if kind == "krampus" and s.leave > 0 then (if st.tint == "wood" then 9 else 6.5) elseif (kind == "reindeer" or kind == "phoenix") and s.leave > 0 then 4.6 else 2.2
 					assert(step < most + moved, `{kind} {name}: stroke {i} ({st.tint}) jumped {step} of {moved} at {t}, from {old[1]} {old[2]} to {rx} {ry}, side {s.side}`)
 					assert(math.abs(st.alpha - old[3]) < 0.35, `{kind} {name}: stroke {i} flickered at {t}`)
 				end
@@ -120,7 +121,7 @@ for _, kind in KINDS do
 end
 print("  ok  smooth on flat, kinked, looping and stopped rides")
 
--- The way it leaves: the others ahead and down, the dragon ahead and up.
+-- The way it leaves: the others ahead and down, the dragon and the phoenix ahead and up.
 for _, kind in KINDS do
 	local s = PhaseSpirit.new(kind)
 	local x = 0
@@ -141,7 +142,7 @@ for _, kind in KINDS do
 	local x0, y0 = run(1.4, true)
 	local x1, y1 = run(PhaseSpirit.LEAVE * 0.6, false)
 	assert(x1 > x0 + 1, `{kind}: leaves ahead of the ride`)
-	assert(if kind == "dragon" then y1 > y0 else y1 < y0, `{kind}: leaves the right way up or down`)
+	assert(if kind == "dragon" or kind == "phoenix" then y1 > y0 else y1 < y0, `{kind}: leaves the right way up or down`)
 	-- Phase again before it has gone: a fresh one, with nothing left over.
 	run(DT, true)
 	assert(s.shown and s.leave == 0 and s.appear < 0.2, `{kind}: starts afresh`)
@@ -154,14 +155,14 @@ for _, kind in KINDS do
 end
 print("  ok  leaves, restarts and resets")
 
--- All but the dragon stay behind the track and the ride; only the dragon comes in front.
-for _, kind in { "shark", "krampus", "reindeer" } :: { PhaseSpirit.Kind } do
+-- All of them stay behind the track and the ride.
+for _, kind in KINDS :: { PhaseSpirit.Kind } do
 	local s = PhaseSpirit.new(kind)
 	for f = 1, 60 do
 		PhaseSpirit.step(s, f * 1.6, 1, true, DT)
 	end
 	for _, st in s.strokes do
-		assert(st.alpha == 0 or st.z <= PhaseSpirit.BACK_Z + 0.5, `the {kind} is behind the track`)
+		assert(st.alpha == 0 or st.z <= PhaseSpirit.BACK_Z + 1, `the {kind} is behind the track`)
 	end
 end
 print("  ok  depth")

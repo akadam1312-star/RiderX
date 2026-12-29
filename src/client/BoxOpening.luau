@@ -1,11 +1,12 @@
 --!strict
--- Loot box opening: a full-screen 3D crate you tap to open. It drops in, every tap makes
--- it hop and pops the lid wider with more light pouring out, the last tap winds it up,
--- then the walls blow open and the prize rises out as a shape of light that cools into
--- its real colours. The light climbs through the rarities, and rarer prizes take more
+-- Loot box opening: a full-screen 3D crate you tap to open. It drops onto a stand, every
+-- tap makes it hop, cracks its glass further and pops the lid wider with more light pouring
+-- out, the last tap winds it up, then the glass shatters, the frame blows open and the
+-- prize rises out as a shape of light that cools into its real colours. The light climbs through the rarities, and rarer prizes take more
 -- taps, wind up longer and burst harder. A recolor comes out in the ordinary paint first,
 -- then its own sweeps over it.
--- The timing and movement are in shared/BoxShow; this draws them. The server already
+-- The timing and movement are in shared/BoxShow and the crate is drawn by client/CrateView;
+-- this runs the show. The server already
 -- picked and banked the reward; this only shows it.
 -- With Roblox's Reduced Motion setting on there is no shake, flash, spinning or sparks.
 
@@ -16,27 +17,29 @@ local RunService = game:GetService("RunService")
 local BikeView = require("./BikeView")
 local RideModels = require("./RideModels")
 local BoxShow = require(ReplicatedStorage.Shared.BoxShow)
+local CrateView = require("./CrateView")
+local Graphics = require("./Graphics")
+local LevelArt = require(ReplicatedStorage.Shared.LevelArt)
+local Look = require("./Look")
 local Motion = require("./Motion")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Sfx = require("./Sfx")
 local Shake = require(ReplicatedStorage.Shared.Shake)
 local Theme = require("./Theme")
+local Triangle = require("./Triangle")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local BoxOpening = {}
 
-local FONT = Enum.Font.GothamBlack
 local WHITE = Color3.new(1, 1, 1)
-local PANEL = Color3.fromRGB(20, 23, 33)
-local INSET = Color3.fromRGB(32, 37, 52)
-local METAL = Color3.fromRGB(88, 98, 116)
-local TRIM = Color3.fromRGB(105, 118, 135) -- the neon edges before they light up
+local STAND = Color3.fromRGB(24, 29, 39)
+local STAND_EDGE = Color3.fromRGB(70, 81, 100)
 local SHARD_COLOR = Theme.shard
 
--- Crate size (studs): across, wall height, wall thickness. It stands on FLOOR.
-local W, H, THICK = 4, 2.7, 0.3
+-- The crate stands on FLOOR.
 local FLOOR = -1.9
+local LIFT = 0.9 -- the prize floats a bit above the middle, clear of its name
 local FOV = 34
 local CAMERA_UP = 0.24 -- camera height per stud of distance
 local MAX_SPARKS = 110
@@ -90,25 +93,10 @@ function BoxOpening.parse(value: unknown): Progression.Reward?
 	return nil
 end
 
--- The crate ------------------------------------------------------------------------
+-- 3D ---------------------------------------------------------------------------------
 
-type Piece = {
-	part: Part,
-	size: Vector3,
-	offset: CFrame, -- from its group's pivot (a wall's bottom edge, the lid's underside)
-	diamond: boolean, -- turned 45 degrees, so it stretches evenly
-}
-
-type Crate = {
-	walls: { { Piece } },
-	lid: { Piece },
-	floor: { Piece },
-	core: Part, -- the light inside
-	glows: { Part }, -- neon edges that take the light's colour
-}
-
-local function part(parent: Instance, size: Vector3, color: Color3, neon: boolean): Part
-	local p = Instance.new("Part")
+local function part(parent: Instance, class: string, size: Vector3, color: Color3, neon: boolean): Part
+	local p = Instance.new(class :: any) :: Part
 	p.Anchored = true
 	p.CanCollide = false
 	p.CanQuery = false
@@ -121,87 +109,85 @@ local function part(parent: Instance, size: Vector3, color: Color3, neon: boolea
 	return p
 end
 
-local function buildCrate(parent: Instance): Crate
-	local glows: { Part } = {}
-	local function add(list: { Piece }, size: Vector3, color: Color3, offset: CFrame, diamond: boolean?)
-		local neon = color == TRIM
-		local p = part(parent, size, color, neon)
-		if neon then
-			table.insert(glows, p)
-		end
-		table.insert(list, { part = p, size = size, offset = offset, diamond = diamond == true })
+-- The round stand everything happens on: dark steel with rings of light let into it.
+type Stand = { discs: { { part: Part, radius: number, height: number, y: number, lit: boolean } }, ticks: { Part } }
+local TICKS = 24
+
+local function buildStand(parent: Instance): Stand
+	local stand: Stand = { discs = {}, ticks = {} }
+	-- Radius as a share of the whole, height and top in studs.
+	local function disc(radius: number, height: number, top: number, color: Color3, lit: boolean)
+		local p = part(parent, "Part", Vector3.new(0.01, 0.01, 0.01), color, lit)
+		p.Shape = Enum.PartType.Cylinder
+		table.insert(stand.discs, { part = p, radius = radius, height = height, y = top - height / 2, lit = lit })
 	end
-	local quarter = CFrame.Angles(0, 0, math.pi / 4)
-
-	local walls: { { Piece } } = {}
-	for _ = 1, 4 do
-		local wall: { Piece } = {}
-		add(wall, Vector3.new(W - 0.02, H, THICK), PANEL, CFrame.new(0, H / 2, -THICK / 2))
-		add(wall, Vector3.new(W - 1, H - 0.9, 0.08), INSET, CFrame.new(0, H / 2, 0.02))
-		-- Neon edges: bottom, the seam under the lid, and one corner post each.
-		add(wall, Vector3.new(W, 0.14, 0.14), TRIM, CFrame.new(0, 0.07, 0.02))
-		add(wall, Vector3.new(W, 0.14, 0.14), TRIM, CFrame.new(0, H - 0.07, 0.02))
-		add(wall, Vector3.new(0.2, H, 0.2), TRIM, CFrame.new(-W / 2, H / 2, 0))
-		for _, sx in { -1, 1 } do
-			for _, y in { 0.45, H - 0.45 } do
-				add(wall, Vector3.new(0.62, 0.62, 0.12), METAL, CFrame.new(sx * (W / 2 - 0.42), y, 0.03))
-			end
-		end
-		-- Diamond emblem.
-		add(wall, Vector3.new(1.05, 1.05, 0.1), TRIM, CFrame.new(0, H / 2, 0.08) * quarter, true)
-		add(wall, Vector3.new(0.78, 0.78, 0.12), PANEL, CFrame.new(0, H / 2, 0.1) * quarter, true)
-		add(wall, Vector3.new(0.36, 0.36, 0.14), TRIM, CFrame.new(0, H / 2, 0.12) * quarter, true)
-		table.insert(walls, wall)
+	disc(0.94, 0.3, -0.16, STAND, false)
+	disc(0.985, 0.07, -0.1, WHITE, true)
+	disc(1, 0.1, 0, STAND_EDGE, false)
+	disc(0.965, 0.1, 0.01, STAND, false)
+	disc(0.8, 0.1, 0.02, WHITE, true)
+	disc(0.785, 0.1, 0.03, STAND, false)
+	for i = 1, TICKS do
+		stand.ticks[i] = part(parent, "Part", Vector3.new(0.01, 0.01, 0.01), WHITE, true)
 	end
-
-	local lid: { Piece } = {}
-	add(lid, Vector3.new(W + 0.36, 0.6, W + 0.36), PANEL, CFrame.new(0, 0.3, 0))
-	add(lid, Vector3.new(W - 0.5, 0.24, W - 0.5), INSET, CFrame.new(0, 0.7, 0))
-	for _, s in { -1, 1 } do
-		add(lid, Vector3.new(W + 0.46, 0.13, 0.13), TRIM, CFrame.new(0, 0.6, s * (W + 0.36) / 2))
-		add(lid, Vector3.new(0.13, 0.13, W + 0.46), TRIM, CFrame.new(s * (W + 0.36) / 2, 0.6, 0))
-		for _, sz in { -1, 1 } do
-			add(lid, Vector3.new(0.7, 0.5, 0.7), METAL, CFrame.new(s * (W / 2 - 0.12), 0.3, sz * (W / 2 - 0.12)))
-		end
-	end
-	add(lid, Vector3.new(1.3, 0.1, 1.3), TRIM, CFrame.new(0, 0.84, 0) * CFrame.Angles(0, math.pi / 4, 0))
-	add(lid, Vector3.new(0.9, 0.12, 0.9), PANEL, CFrame.new(0, 0.86, 0) * CFrame.Angles(0, math.pi / 4, 0))
-
-	local floor: { Piece } = {}
-	add(floor, Vector3.new(W - 0.1, 0.2, W - 0.1), PANEL, CFrame.new(0, 0.1, 0))
-
-	local core = part(parent, Vector3.new(W - 0.8, H, W - 0.8), TRIM, true)
-	return { walls = walls, lid = lid, floor = floor, core = core, glows = glows }
+	return stand
 end
 
--- Pose one group. `wide` and `tall` squash it; `size` shrinks it away.
-local function pose(list: { Piece }, pivot: CFrame, wide: number, tall: number, size: number)
-	local even = (wide + tall) / 2
-	for _, p in list do
-		local s = p.size
-		if p.diamond then
-			p.part.Size = Vector3.new(s.X * even, s.Y * even, s.Z) * size
-		else
-			p.part.Size = Vector3.new(s.X * wide, s.Y * tall, s.Z * wide) * size
+-- Top of the stand at `y`, `radius` studs wide; `turn` moves the ticks round it.
+local function placeStand(stand: Stand, y: number, radius: number, turn: number, light: Color3)
+	local upright = CFrame.Angles(0, 0, math.pi / 2)
+	for _, d in stand.discs do
+		local across = math.max(0.01, 2 * d.radius * radius)
+		d.part.Size = Vector3.new(d.height, across, across)
+		d.part.CFrame = CFrame.new(0, y + d.y, 0) * upright
+		if d.lit then
+			d.part.Color = light
 		end
-		local at = p.offset.Position
-		p.part.CFrame = pivot
-			* CFrame.new(Vector3.new(at.X * wide, at.Y * tall, at.Z * wide) * size)
-			* (p.offset - at)
+	end
+	for i, p in stand.ticks do
+		local long = i % 6 == 0
+		p.Size = Vector3.new(if long then 0.12 else 0.06, 0.04, (if long then 0.13 else 0.08) * radius)
+		p.CFrame = CFrame.new(0, y + 0.02, 0)
+			* CFrame.Angles(0, turn + i / TICKS * 2 * math.pi, 0)
+			* CFrame.new(0, 0, radius * 0.885)
+		p.Color = light
 	end
 end
 
-local function wallPivot(crate: CFrame, i: number, wide: number, out: number): CFrame
-	return crate * CFrame.Angles(0, (i - 1) * math.pi / 2, 0) * CFrame.new(0, 0, W / 2 * wide + out)
-end
+-- A shard you won: a cut stone like the ones on the track, its facets lit in turn.
+type Gem = { part: Part, offset: CFrame }
+local GEM = { half = 0.52, up = 1.15, down = 0.75, thick = 0.36 }
 
-local function destroyCrate(crate: Crate)
-	for _, list in { crate.walls[1], crate.walls[2], crate.walls[3], crate.walls[4], crate.lid, crate.floor } do
-		for _, p in list do
-			p.part:Destroy()
+local function buildGem(parent: Instance): { Gem }
+	local gem: { Gem } = {}
+	local left, right = Vector3.new(-GEM.half, 0, 0), Vector3.new(GEM.half, 0, 0)
+	for _, tip in { Vector3.new(0, GEM.up, 0), Vector3.new(0, -GEM.down, 0) } do
+		local one = part(parent, "WedgePart", Vector3.new(1, 1, 1), SHARD_COLOR, true)
+		local two = part(parent, "WedgePart", Vector3.new(1, 1, 1), SHARD_COLOR, true)
+		local atOne, atTwo = Triangle.fit(one, two, tip, left, right, GEM.thick)
+		if atOne and atTwo then
+			table.insert(gem, { part = one, offset = atOne })
+			table.insert(gem, { part = two, offset = atTwo })
 		end
 	end
-	crate.core:Destroy()
+	return gem
+end
+
+local GEM_DEEP = SHARD_COLOR:Lerp(Color3.fromRGB(10, 60, 110), 0.6)
+-- Which facet of LevelArt's four each piece is, going round the stone.
+local FACET_OF = { 1, 2, 4, 3 }
+
+local function placeGem(gem: { Gem }, at: CFrame, scale: number, t: number)
+	for i, g in gem do
+		local size = g.part:GetAttribute("Size") :: Vector3?
+		if not size then
+			size = g.part.Size
+			g.part:SetAttribute("Size", size)
+		end
+		g.part.Size = (size :: Vector3) * scale
+		g.part.CFrame = at * CFrame.new(g.offset.Position * scale) * g.offset.Rotation
+		g.part.Color = GEM_DEEP:Lerp(WHITE, LevelArt.facet(FACET_OF[i], t))
+	end
 end
 
 -- Flat light on screen ---------------------------------------------------------------
@@ -225,25 +211,30 @@ local function round(f: Frame)
 	c.Parent = f
 end
 
--- A soft ball of light made of stacked faint circles. Returns a function to set it.
-local GLOW_LAYERS = 22
-local function softGlow(parent: Instance, z: number, flat: number, y: number): (Color3, number, number) -> ()
-	local layers: { Frame } = {}
-	for _ = 1, GLOW_LAYERS do
-		local f = square(parent, z)
-		f.Position = UDim2.fromScale(0.5, y)
-		f.BackgroundTransparency = 1
-		round(f)
-		table.insert(layers, f)
+-- A soft ball of light. Returns a function to set it.
+local GLOW_FADE = { { 0, 0 }, { 0.15, 0.12 }, { 0.35, 0.45 }, { 0.6, 0.78 }, { 0.8, 0.94 }, { 1, 1 } }
+
+local function fadeOut(parent: Instance)
+	local g = Instance.new("UIGradient")
+	g.Type = Enum.GradientType.Elliptical
+	local keys = {}
+	for _, k in GLOW_FADE do
+		table.insert(keys, NumberSequenceKeypoint.new(k[1], k[2]))
 	end
+	g.Transparency = NumberSequence.new(keys)
+	g.Parent = parent
+end
+
+local function softGlow(parent: Instance, z: number, flat: number, y: number): (Color3, number, number) -> ()
+	local f = square(parent, z)
+	f.Position = UDim2.fromScale(0.5, y)
+	f.BackgroundTransparency = 1
+	round(f)
+	fadeOut(f)
 	return function(color: Color3, strength: number, size: number)
-		for i, f in layers do
-			local u = i / GLOW_LAYERS
-			f.Size = UDim2.fromScale(size * u, size * u * flat)
-			f.BackgroundColor3 = color
-			-- The outer circles are the faintest, so there is no hard edge.
-			f.BackgroundTransparency = 1 - 0.13 * (1.04 - u) * math.clamp(strength, 0, 1.5)
-		end
+		f.Size = UDim2.fromScale(size, size * flat)
+		f.BackgroundColor3 = color
+		f.BackgroundTransparency = 1 - math.clamp(strength, 0, 1)
 	end
 end
 
@@ -260,18 +251,12 @@ local function buildRays(parent: Instance, tier: Tier): Rays
 		table.insert(rays.holders, holder)
 		for i = 1, count do
 			local r = square(holder, 2)
-			local wide = if (i + layer) % 2 == 0 then 0.09 else 0.045
-			r.Size = UDim2.fromScale(wide, 1.7 - 0.35 * (i % 3))
+			local wide = if (i + layer) % 2 == 0 then 0.15 else 0.07
+			r.Size = UDim2.fromScale(wide, 1.9 - 0.35 * (i % 3))
 			r.Rotation = (i - 1 + layer * 0.37) * 180 / count
 			r.BackgroundTransparency = 1
-			local grad = Instance.new("UIGradient")
-			grad.Rotation = 90
-			grad.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 0),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-			grad.Parent = r
+			round(r)
+			fadeOut(r) -- to its sides as well as its ends
 			table.insert(rays.beams, r)
 		end
 	end
@@ -326,31 +311,56 @@ local function stepSpark(s: Spark, dt: number)
 	s.frame.Position = UDim2.fromScale(0.5 + x, 0.5 + y)
 end
 
-local function label(parent: Instance, value: string, y: number, width: number, height: number, color: Color3, edge: Color3?): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
+local function label(parent: Instance, value: string, y: number, width: number, height: number, color: Color3, face: Font): TextLabel
+	local l = Look.text(parent, "Words", value, UDim2.fromScale(width, height), UDim2.fromScale(0.5, y), color)
 	l.AnchorPoint = Vector2.new(0.5, 0.5)
-	l.Size = UDim2.fromScale(width, height)
-	l.Position = UDim2.fromScale(0.5, y)
-	l.Font = FONT
-	l.TextScaled = true
-	l.TextColor3 = color
-	l.Text = value
+	l.Position = UDim2.fromScale(0.5, y) -- Look.text gives tall letters room; keep the middle
+	l.TextXAlignment = Enum.TextXAlignment.Center
+	l.FontFace = face
 	l.ZIndex = 5
-	if edge then
-		-- Its own outline in the prize's colour (see TextOutline).
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = edge
-		stroke.Thickness = 2
-		stroke.Parent = l
-	end
-	l.Parent = parent
 	return l
 end
 
+-- Dark letters on a plate painted in `color`, with bars of light shooting off both sides.
+type Plate = { frame: Frame, text: TextLabel, paint: (Color3) -> () }
+
+local function buildPlate(parent: Instance, value: string, y: number, color: Color3): Plate
+	local f = square(parent, 5)
+	f.Position = UDim2.fromScale(0.5, y)
+	Look.corner(f, 0.42)
+	local halo = Look.halo(f, color, 18)
+	halo.Transparency = 0.45
+	local bars: { Frame } = {}
+	for _, side in { -1, 1 } do
+		local b = Look.streaks(f, "Bars", 5)
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.Size = UDim2.fromScale(0.42, 0.62)
+		b.Position = UDim2.fromScale(0.5 + side * 0.74, 0.5)
+		if side < 0 then
+			b.Rotation = 180
+		end
+		table.insert(bars, b)
+	end
+	local l = label(f, value, 0.5, 0.86, 0.78, Look.INK, Look.LOUD)
+	local function fit()
+		f.Size = UDim2.fromScale(0.09 + 0.0205 * #l.Text, 0.05)
+	end
+	fit()
+	l:GetPropertyChangedSignal("Text"):Connect(fit)
+	local function paint(c: Color3)
+		f.BackgroundColor3 = Look.bright(c)
+		halo.Color = c
+		for _, b in bars do
+			b.BackgroundColor3 = c
+		end
+	end
+	paint(color)
+	return { frame = f, text = l, paint = paint }
+end
+
 -- How much to scale a ride so that long and tall ones all fill the same space, and the
--- height of its middle.
-local function fitRide(view: BikeView.BikeView): (number, number)
+-- height of its middle, and how far it reaches below that.
+local function fitRide(view: BikeView.BikeView): (number, number, number)
 	local wide, low, high = 1, math.huge, -math.huge
 	for i, o in view.offsets do
 		local s = view.baseSizes[i]
@@ -361,7 +371,7 @@ local function fitRide(view: BikeView.BikeView): (number, number)
 		low = math.min(low, o.Y - hy)
 		high = math.max(high, o.Y + hy)
 	end
-	return math.min(4.8 / wide, 5.2 / math.max(1, high - low)), (low + high) / 2
+	return math.min(4.8 / wide, 5.2 / math.max(1, high - low)), (low + high) / 2, (high - low) / 2
 end
 
 local function semitones(n: number): number
@@ -369,6 +379,8 @@ local function semitones(n: number): number
 end
 
 -- The show ---------------------------------------------------------------------------
+
+local tapTarget: GuiButton? = nil
 
 local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local player = Players.LocalPlayer
@@ -404,6 +416,12 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	shade.AutoButtonColor = false
 	shade.Text = ""
 	shade.Parent = gui
+	-- It fills the screen, so no frame round it when a controller has it selected.
+	local noFrame = Instance.new("Frame")
+	noFrame.BackgroundTransparency = 1
+	noFrame.Parent = shade
+	shade.SelectionImageObject = noFrame
+	tapTarget = shade
 
 	local function stageFrame(z: number): Frame
 		local f = square(gui, z)
@@ -437,16 +455,21 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 
 	local setPool = softGlow(back, 1, 0.22, 0.66) -- light on the floor under the crate
 	local setGlow = softGlow(back, 1, 1, 0.5)
+	local setAir = softGlow(back, 0, 0.8, 0.5) -- the whole room takes the colour
 	local rays = buildRays(back, tier)
-	local title = label(front, "LOOT BOX", 0.13, 0.7, 0.07, Theme.text)
-	local hint = label(front, "TAP TO OPEN", 0.935, 0.7, 0.05, Theme.text)
+	local title = label(front, "LOOT BOX", 0.12, 0.8, 0.095, Theme.text, Look.TITLE)
+	local hint = label(front, "TAP TO OPEN", 0.945, 0.7, 0.048, Theme.text, Look.NAME)
 	Motion.pop(title, 0.3)
 	local hintPulse = Motion.loop(Motion.scaleOf(hint), 0.5, { Scale = 1.1 })
 	if not calm then
 		hintPulse:Play()
 	end
 
-	local crate: Crate? = buildCrate(world)
+	local low = Graphics.isLow()
+	local stand = buildStand(world)
+	local standY, standRadius = FLOOR, 0
+	local crate: CrateView.Crate? = CrateView.new(world, true)
+	local from: CrateView.Pose? = nil -- how the crate stood when it burst
 	local sparks: { Spark } = {}
 	local shake = Shake.new()
 
@@ -455,12 +478,13 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local tap = 0
 	local tapped = 10 -- seconds since the last tap
 	local charge = 0 -- 0..1 through the wind-up after the last tap
-	local burstT = -1 -- seconds since the burst, or -1
+	local burstT = -1 -- seconds since the burst (they run slow at first, see BoxShow.speed), or -1
+	local burstReal = 0
 	local closing = -1 -- seconds since it was dismissed, or -1
 	local closable = false
 	local glow = 0 -- how much light is showing, eased
-	local tint = WHITE
-	local distance = 23
+	local tint = Theme.shard -- ice white until the first tap
+	local distance = 21
 	local flashLeft = 0
 	local moteWait = 0
 	local confettiLeft = 0
@@ -479,10 +503,11 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	local before: BikeView.BikeView? = nil -- a smooth recolor: the same ride in its ordinary paint
 	local rideFit, rideMiddle = 1, 0
 	local rideScale, rideLight = -1, -1
-	local shards: { Part } = {}
+	local rideLow = 0 -- its lowest point below its middle, before scaling
+	local shards: { { Gem } } = {}
 	local amount: TextLabel? = nil
 	local nameLabel: TextLabel? = nil
-	local rarityLabel: TextLabel? = nil
+	local plate: Plate? = nil
 	local cues: { { at: number, run: () -> () } } = {}
 
 	-- Effects -------------------------------------------------------------------------
@@ -605,12 +630,12 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 					BikeView.destroy(plain)
 				end
 			end
-			rideFit, rideMiddle = fitRide(view)
+			rideFit, rideMiddle, rideLow = fitRide(view)
 			ride = view
 			table.insert(cues, {
 				at = 0.55,
 				run = function()
-					nameLabel = label(front, prizeName, 0.79, 1.2, 0.085, Theme.text, color)
+					nameLabel = label(front, prizeName, 0.8, 1.2, 0.105, Theme.text, Look.TITLE)
 					Motion.pop(nameLabel, 2.2)
 					Sfx.play("flip", semitones(5), 0.8)
 				end,
@@ -618,8 +643,9 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			table.insert(cues, {
 				at = 0.75,
 				run = function()
-					rarityLabel = label(front, rarityName, 0.72, 0.6, 0.048, color, PANEL)
-					Motion.pop(rarityLabel, 0.2)
+					local made = buildPlate(front, rarityName, 0.883, color)
+					plate = made
+					Motion.pop(made.frame, 0.2)
 				end,
 			})
 			-- What you actually got, where the title was.
@@ -631,7 +657,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			table.insert(cues, {
 				at = if repaints then BoxShow.RECOLOR_AT + BoxShow.RECOLOR_SECONDS + 0.3 else 1,
 				run = function()
-					Motion.pop(label(front, got, 0.13, 1.1, 0.05, if dup then SHARD_COLOR else Theme.text, PANEL), 0.2)
+					Motion.pop(label(front, got, 0.1, 1.2, 0.05, if dup then SHARD_COLOR else Theme.text, Look.NAME), 0.2)
 				end,
 			})
 			if recolor and repaints then
@@ -652,16 +678,13 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 						jolt(0.3)
 						burstSparks(26, 1.2, 0.8, 0)
 						Sfx.play("perfect", semitones(3), 0.9)
-						local l, r = nameLabel, rarityLabel
+						local l, r = nameLabel, plate
 						if l and r then
 							l.Text = newName
-							local edge = l:FindFirstChildOfClass("UIStroke") :: UIStroke?
-							if edge then
-								edge.Color = tint
-							end
-							r.Text = `{rarityName} RECOLOR`
+							r.text.Text = `{rarityName} RECOLOR`
+							r.paint(tint)
 							Motion.pop(l, 1.6)
-							Motion.pop(r, 1.6)
+							Motion.pop(r.frame, 1.6)
 						end
 					end,
 				})
@@ -672,10 +695,12 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 					at = 0.8 + 0.12 * i,
 					run = function()
 						local pip = square(front, 5)
-						pip.Position = UDim2.fromScale(0.5 + (i - (tier + 1) / 2) * 0.045, 0.86)
-						pip.Size = UDim2.fromScale(0.02, 0.02)
+						pip.Position = UDim2.fromScale(0.5 + (i - (tier + 1) / 2) * 0.04, 0.73)
+						pip.Size = UDim2.fromScale(0.019, 0.019)
 						pip.Rotation = 45
-						pip.BackgroundColor3 = color
+						pip.BackgroundColor3 = color:Lerp(WHITE, 0.35)
+						local halo = Look.halo(pip, color, 12)
+						halo.Transparency = 0.3
 						Motion.pop(pip, 2.6)
 						Sfx.play("chime", semitones(i * 3 - 3), 0.6)
 					end,
@@ -683,15 +708,15 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 			end
 		else
 			for _ = 1, math.min(reward.amount, MAX_SHARDS) do
-				table.insert(shards, part(world, Vector3.new(0.01, 0.01, 0.01), SHARD_COLOR, true))
+				table.insert(shards, buildGem(world))
 			end
-			local l = label(front, "", 0.485, 0.6, 0.17, Theme.text, color)
+			local l = label(front, "", 0.27, 0.8, 0.2, Theme.text, Look.TITLE)
 			amount = l
 			Motion.pop(l, 0.2)
 			table.insert(cues, {
 				at = 0.55,
 				run = function()
-					Motion.pop(label(front, rarityName, 0.79, 0.8, 0.07, color, PANEL), 1.8)
+					Motion.pop(buildPlate(front, rarityName, 0.86, color).frame, 1.8)
 				end,
 			})
 			table.insert(cues, {
@@ -713,6 +738,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 
 	local function burst()
 		burstT = 0
+		burstReal = 0
 		tint = color
 		-- Legendary and up go fully white for an instant before their colour.
 		flashScreen(if tier >= 4 then WHITE else color:Lerp(WHITE, 0.4), 0.4 + 0.5 * power)
@@ -742,6 +768,9 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 	-- After the last tap.
 	local function wind()
 		hint.Text = ""
+		if crate and not calm and not low then
+			CrateView.prepare(crate) -- while everything shakes; low graphics goes without the glass
+		end
 		if calm then
 			burst()
 		else
@@ -804,74 +833,63 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 		onDone()
 	end
 
-	local function drawCrate(c: Crate, dt: number)
+	local function drawCrate(c: CrateView.Crate)
 		if burstT < 0 and not landed and t >= BoxShow.DROP then
 			landed = true
 			jolt(0.45)
-			wave(0.8, 0.45, 4, TRIM)
+			wave(0.8, 0.45, 4, Theme.shard)
 			for i = 1, 12 do
 				local side = if i % 2 == 0 then 1 else -1
-				spark("streak", side * 0.12, 0.13, side * (0.3 + math.random() * 0.6), -math.random() * 0.25, 0.45, 0.005, METAL)
+				spark("streak", side * 0.12, 0.13, side * (0.3 + math.random() * 0.6), -math.random() * 0.25, 0.45, 0.005, STAND_EDGE)
 			end
 			Sfx.play("land1", 0.8, 0.8)
 		end
+		local start = from
+		if burstT >= 0 and start then
+			if calm or not CrateView.burst(c, start, tier, burstT) then
+				CrateView.destroy(c)
+				crate = nil
+			end
+			return
+		end
 		local now = if calm then BoxShow.DROP + 1.2 else t
-		local p = BoxShow.crate(tier, now, tap, if calm then 10 else tapped, if burstT >= 0 and not calm then 1 else charge)
-		local x = 0
-		if charge > 0 and burstT < 0 then
-			-- Trembles harder and harder as it winds up.
-			x = (0.03 + 0.06 * power) * charge * math.sin(t * 71)
-		end
-		local base = CFrame.new(x, FLOOR + p.y, 0) * CFrame.Angles(0, p.yaw, 0)
-		if burstT < 0 then
-			for i, wall in c.walls do
-				pose(wall, wallPivot(base, i, p.wide, 0), p.wide, p.tall, 1)
-			end
-			pose(c.floor, base, p.wide, p.tall, 1)
-			pose(
-				c.lid,
-				base * CFrame.new(0, H * p.tall + p.gap, 0) * CFrame.Angles(0, 0, p.lidTilt),
-				p.wide,
-				p.tall,
-				1
-			)
-			-- The light inside swells up into the gap under the lid.
-			local tall = H * p.tall + p.gap * 0.8
-			c.core.Size = Vector3.new((W - 0.8) * p.wide, tall, (W - 0.8) * p.wide)
-			c.core.CFrame = base * CFrame.new(0, tall / 2, 0)
-			c.core.Color = tint:Lerp(WHITE, 0.45)
-			local pulse = 0.85 + 0.15 * math.sin(t * (5 + 12 * charge))
-			local lit = TRIM:Lerp(tint, math.min(1, glow * 1.6) * pulse)
-			for _, g in c.glows do
-				g.Color = lit:Lerp(WHITE, 0.6 * charge)
-			end
-			return
-		end
-		c.core.Size = Vector3.new(0.01, 0.01, 0.01)
-		local w = BoxShow.wall(tier, burstT)
-		if calm or w.fade >= 1 then
-			destroyCrate(c)
-			crate = nil
-			return
-		end
-		for i, wall in c.walls do
-			-- Each wall tumbles a little differently, so it doesn't look stamped.
-			local own = 1 + 0.12 * ((i * 2) % 3 - 1)
-			local pivot = wallPivot(base, i, p.wide, w.x * own) * CFrame.new(0, w.y * own, 0)
-			pose(wall, pivot * CFrame.Angles(w.turn * own, 0, 0), p.wide, p.tall, 1 - w.fade)
-		end
-		pose(c.floor, base * CFrame.new(0, w.y - 3 * burstT, 0), p.wide, p.tall, 1 - w.fade)
-		local l = BoxShow.lid(tier, burstT)
-		pose(
-			c.lid,
-			base * CFrame.new(l.x, H * p.tall + l.y, 0) * CFrame.Angles(l.turn * 0.6, l.turn * 0.2, -l.turn),
-			p.wide,
-			p.tall,
-			1 - l.fade
-		)
+		local since = if calm then 10 else tapped
+		local p = BoxShow.crate(tier, now, tap, since, charge)
+		-- Trembles harder and harder as it winds up.
+		local x = (0.03 + 0.06 * power) * charge * math.sin(t * 71)
+		local placed: CrateView.Pose = {
+			base = CFrame.new(x, FLOOR + p.y, 0) * CFrame.Angles(0, p.yaw, 0),
+			wide = p.wide,
+			tall = p.tall,
+			gap = p.gap,
+			lidTilt = p.lidTilt,
+			time = if calm then 0 else t,
+			light = tint,
+			glow = math.clamp(glow * (0.9 + 0.1 * math.sin(t * (5 + 12 * charge))), 0, 1),
+			cracks = BoxShow.cracks(tier, tap, since, charge),
+		}
+		CrateView.place(c, placed)
+		from = placed
 	end
 
-	local function drawPrize(out: number)
+	-- The stand slides out under the crate, then opens up and sinks to fit the prize.
+	local function drawStand(out: number, dt: number)
+		local y, radius = FLOOR, 3.5
+		if burstT >= 0 then
+			radius = 4.8
+			y = if ride then LIFT - rideLow * rideFit - 0.12 else FLOOR - 0.3
+		end
+		if calm then
+			standY, standRadius = y, radius
+		else
+			standY = UiMotion.approach(standY, y, 7, dt)
+			standRadius = UiMotion.approach(standRadius, radius, 9, dt)
+		end
+		local lit = STAND_EDGE:Lerp(tint, math.min(1, 0.25 + glow))
+		placeStand(stand, standY - (1 - out) * 3, math.max(0.02, standRadius * out), if calm then 0 else t * 0.25, lit)
+	end
+
+	local function drawPrize(out: number, dt: number)
 		local view = ride
 		if view then
 			local p = BoxShow.ride(tier, burstT)
@@ -920,16 +938,20 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 					newColors = nil
 				end
 			end
-			local at = CFrame.new(0, p.y, 0) * CFrame.Angles(0, p.yaw, 0) * CFrame.new(0, -rideMiddle * scale, 0)
+			local at = CFrame.new(0, LIFT + p.y, 0) * CFrame.Angles(0, p.yaw, 0) * CFrame.new(0, -rideMiddle * scale, 0)
 			BikeView.placeStatic(view, at)
 			if before then
 				BikeView.placeStatic(before, at)
 			end
+			if not calm and not newColors and burstT > 0.6 then
+				BikeView.showWorn(view, at, dt)
+			end
 		end
-		for i, s in shards do
-			local x, y, z, scale = BoxShow.shard(i, #shards, if calm then 5 else burstT)
-			s.Size = Vector3.new(0.9, 1.5, 0.4) * math.max(0.01, scale * out * 0.8)
-			s.CFrame = CFrame.new(x, y, z) * CFrame.Angles(0, burstT * 2.2 + i, math.pi / 4)
+		for i, gem in shards do
+			local age = if calm then 5 else burstT
+			local x, y, z, scale = BoxShow.shard(i, #shards, age)
+			local turn = CFrame.Angles(0, 0.6 * math.sin(age * 1.6 + i), 0.18 * math.sin(age * 1.1 + 2 * i))
+			placeGem(gem, CFrame.new(x, y, z) * turn, math.max(0.01, scale * out * 0.8), age + i)
 		end
 		local l = amount
 		if l and reward.kind == "shards" then
@@ -948,7 +970,8 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 				burst()
 			end
 		elseif burstT >= 0 then
-			burstT += dt
+			burstReal += dt
+			burstT += dt * (if calm then 1 else BoxShow.speed(tier, burstReal))
 			for i = #cues, 1, -1 do
 				if burstT >= cues[i].at then
 					local cue = table.remove(cues, i)
@@ -972,7 +995,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 		-- Light: a bit more with every tap, a lot while winding up, sucked back in just
 		-- before the burst, then steady behind the prize.
 		local clench = math.clamp((charge - 0.82) / 0.18, 0, 1)
-		local want = 0.1 + 0.45 * tap / taps + 0.5 * charge
+		local want = 0.25 + 0.35 * tap / taps + 0.45 * charge
 		if burstT >= 0 then
 			want = 0.65 + 0.35 * power
 		elseif clench > 0 then
@@ -981,6 +1004,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 		glow = UiMotion.approach(glow, want, if clench > 0 then 18 else 9, dt)
 		local kick = if burstT >= 0 then math.exp(-4 * burstT) else 0
 		setGlow(tint, (glow + kick) * out, (0.35 + 0.75 * glow + 0.6 * kick) * (0.5 + 0.5 * out))
+		setAir(tint, 0.3 * (glow + kick) * out, 2.6)
 		setPool(tint, if burstT >= 0 then 0 else glow * 0.9, 0.75 + 0.3 * glow)
 		local beam = if burstT >= 0 then 0.16 + 0.2 * power + 0.3 * kick else 0.22 * math.max(0, glow - 0.2)
 		for _, r in rays.beams do
@@ -1023,7 +1047,7 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 		end
 
 		-- Camera: leans in with every tap, thrown back by the burst.
-		local near = if burstT >= 0 then 22 else 21.5 - 2.5 * tap / taps - 1.5 * charge
+		local near = if burstT >= 0 then 22 else 19.5 - 2 * tap / taps - 1.2 * charge
 		distance = if calm then 22 else UiMotion.approach(distance, near, if burstT >= 0 then 5 else 8, dt)
 		local size = viewport.AbsoluteSize
 		-- On a tall screen, back off until the prize fits across it.
@@ -1033,12 +1057,18 @@ local function playOne(reward: Progression.Reward, onDone: () -> ())
 
 		local c = crate
 		if c then
-			drawCrate(c, dt)
+			drawCrate(c)
 		end
+		drawStand(out, dt)
 		if burstT >= 0 then
-			drawPrize(out)
+			drawPrize(out, dt)
 		end
 	end)
+end
+
+-- What a tap goes to, for a controller.
+function BoxOpening.target(): GuiButton?
+	return tapTarget
 end
 
 local function pump()
@@ -1052,6 +1082,7 @@ local function pump()
 	playing = true
 	playOne(nextReward.reward, function()
 		playing = false
+		tapTarget = nil
 		if nextReward.onClosed then
 			nextReward.onClosed()
 		end

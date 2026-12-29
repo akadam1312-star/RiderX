@@ -3,6 +3,7 @@
 -- every phase section fair, and the bot can ride a good way into them.
 
 local Bot = require("./helpers/Bot")
+local Explorer = require("./helpers/Explorer")
 local Fairness = require("./helpers/Fairness")
 local Infinite = require("../src/shared/Infinite")
 local LevelKit = require("../src/shared/LevelKit")
@@ -30,14 +31,46 @@ for score = 1, 200 do
 	assert(Infinite.difficultyForScore(score) >= Infinite.difficultyForScore(score - 1), "gets easier")
 end
 
+-- Fresh all the way: no section comes back soon, the same kind is rarely twice in a row, and
+-- there's a big fall to breathe in every few sections.
+do
+	local byName: { [string]: Infinite.Chunk } = {}
+	for _, c in Infinite.CHUNKS do
+		byName[c.name] = c
+	end
+	local pairsSeen, same = 0, 0
+	for seed = 1, 40 do
+		local gen = Infinite.newGenerator(seed * 7919)
+		for page = 0, 14 do
+			Infinite.addPage(gen, page * 11)
+		end
+		local since = 0
+		for i, p in gen.layout do
+			for back = 1, Infinite.NO_REPEAT do
+				local earlier = gen.layout[i - back]
+				assert(not earlier or earlier.name ~= p.name, `seed {seed}: {p.name} again after {back}`)
+			end
+			since = if byName[p.name].show then 0 else since + 1
+			assert(since <= Infinite.SHOW_EVERY + 3, `seed {seed}: no big fall for {since} sections`)
+			if i > 1 then
+				pairsSeen += 1
+				same += if byName[p.name].family == byName[gen.layout[i - 1].name].family then 1 else 0
+			end
+		end
+	end
+	print(string.format("  the same kind twice in a row: %.0f%%", same / pairsSeen * 100))
+	assert(same / pairsSeen < 0.15, "too much of the same kind")
+end
+
 -- What a rider actually meets: ride many live courses page by page, and look at the
--- sections reached around a score. Levels 21-30 stuff by 55, the hardest dailies by 130.
+-- sections reached around a score (not the big falls: those are breathers on purpose).
+-- Levels 21-30 stuff by 55, the hardest dailies by 130.
 do
 	local function share(at: number, tier: number): number
 		local hits, total = 0, 0
 		local tiers: { [string]: number } = {}
 		for _, c in Infinite.CHUNKS do
-			tiers[c.name] = c.tier
+			tiers[c.name] = if c.show then 0 else c.tier
 		end
 		for seed = 1, 60 do
 			local _, gen = Infinite.newCourse(seed * 7919)
@@ -46,7 +79,7 @@ do
 				if Infinite.needsPage(gen, gen.layout[i].x) then
 					Infinite.addPage(gen, score)
 				end
-				if math.abs(score - at) <= 10 then
+				if math.abs(score - at) <= 10 and tiers[gen.layout[i].name] > 0 then
 					total += 1
 					hits += if tiers[gen.layout[i].name] >= tier then 1 else 0
 				end
@@ -74,7 +107,7 @@ end
 for _, case in cases do
 	local def, layout = Infinite.generate(case.seed, case.count, case.skip)
 	local level = Track.compile(def)
-	local r = Bot.solve(level, 3, 80)
+	local r = Explorer.solve(level, 150)
 	local s = r.state
 	local section = "start"
 	for _, p in layout do

@@ -4,12 +4,15 @@
 -- Also owns the bike's effects: subtle cyan flip outlines, a white outline burst on a
 -- perfect landing, flames round the wheels at 3+ flips in a chain (the wheels
 -- themselves keep their dim glow), phase shimmer (legendaries add an effect of their own,
--- shared/LegendPhase; mythics turn into a spirit instead, shared/PhaseSpirit), the light
+-- shared/LegendPhase; mythics turn into a spirit instead, shared/PhaseSpirit), the little
+-- things that come off a legendary all the time (shared/RideAura), the light
 -- trail legendaries and mythics leave after a perfect landing, and the crash break-apart.
 -- Used for both the player and the ghost.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local AuraModels = require("./AuraModels")
+local AuraShapes = require(ReplicatedStorage.Shared.AuraShapes)
 local Config = require(ReplicatedStorage.Shared.Config)
 local FireColors = require(ReplicatedStorage.Shared.FireColors)
 local FlameView = require("./FlameView")
@@ -20,8 +23,10 @@ local Impact = require(ReplicatedStorage.Shared.Impact)
 local LegendPhase = require(ReplicatedStorage.Shared.LegendPhase)
 local Outline = require(ReplicatedStorage.Shared.Outline)
 local PhaseSpirit = require(ReplicatedStorage.Shared.PhaseSpirit)
+local RideAura = require(ReplicatedStorage.Shared.RideAura)
 local RideModels = require("./RideModels")
 local SpiritAura = require(ReplicatedStorage.Shared.SpiritAura)
+local Spotlight = require(ReplicatedStorage.Shared.Spotlight)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local Wake = require("./Wake")
 local WheelFire = require(ReplicatedStorage.Shared.WheelFire)
@@ -31,7 +36,7 @@ local World = require("./World")
 type HeadPart = { neck: Vector2, room: Vehicles.Room? }
 
 -- One straight stroke of the ride's outline, in body space.
-type Edge = { cf: CFrame, len: number }
+type Edge = { cf: CFrame, len: number, turn: number }
 
 type Shell = {
 	parts: { BasePart },
@@ -116,10 +121,22 @@ export type BikeView = {
 	wake: Wake.Wake?, -- light streaming off it while phasing (not mythics), made when first lit
 	own: Color3?, -- legendaries and mythics: the two colours of their fire, for their effects
 	ownTip: Color3?,
+	ownSecond: Color3?, -- mythics: their other fire
+	spotlight: Spotlight.State?, -- mythics: what makes them easy to see in front of their spirit
+	spotlightParts: { BasePart },
+	spotlightShown: boolean,
+	specks: { BasePart }, -- what comes off its light trail
+	specksShown: boolean,
 	trailLeft: number, -- seconds more it leaves a light trail after a perfect landing
 	legend: LegendPhase.State?, -- legendaries: their small phase effect
 	legendParts: { BasePart },
 	legendShown: boolean,
+	worn: RideAura.State?, -- legendaries: what comes off them all the time
+	wornParts: { BasePart },
+	wornColors: { [PhaseSpirit.Tint]: Color3 },
+	wornShown: boolean,
+	wornOff: boolean, -- until the next reset: a win animation has taken the ride over
+	silk: Wake.Wake?, -- and the trail of the grandest one
 	back: number, -- how far behind the track's middle it is drawn: race rivals pass behind you
 	turn: number, -- turned about the upright, radians: 0 = riding right (the Snow Globe win animation)
 	outlineZ: number, -- flip outlines float just in front of the ride
@@ -142,12 +159,13 @@ local ECHO_COUNT = 4 -- phase afterimages alive at once
 local ECHO_EVERY = 0.06 -- seconds between afterimages
 local ECHO_LIFETIME = ECHO_COUNT * ECHO_EVERY
 local ECHO_TRANSPARENCY = 0.55 -- at birth; fades to gone
+local ECHO_FAINT = 0.8 -- the same for a legendary, so they don't clutter its trail
 local TRAIL_TIME = 0.45 -- seconds of light trail after a perfect landing...
 local TRAIL_PER_FLIP = 0.2 -- ...and more for each flip
 local TRAIL_FLIPS = 4
 -- A mythic's body fades into the dark while its eyes, gills or horns stay lit, with a soft
 -- band of light running back along it: smooth, where other rides flicker.
-local VEIL = 0.72 -- how see-through the body gets
+local VEIL = 0.12 -- how see-through the body gets: it has to stand out from its spirit
 local VEIL_IN = 7 -- per second
 local VEIL_OUT = 14 -- back to solid quickly: you can crash again
 local VEIL_BAND = 1.5 -- studs, half the width of the band of light
@@ -271,6 +289,10 @@ local function paints(spec: Vehicles.Vehicle): ({ [Vehicles.ColorKey]: Color3 },
 		tail = TAIL,
 		glow = accent(BLACK, 0.35),
 	}
+	local leathers = spec.leathers
+	if leathers then
+		colors.rider, colors.suit, colors.visor = rgb(leathers.rider), rgb(leathers.suit), rgb(leathers.visor)
+	end
 	return colors, bodyGlow
 end
 
@@ -283,6 +305,9 @@ local function buildBlocks(view: BikeView, spec: Vehicles.Vehicle, colors: { [Ve
 	for i, shape in spec.shapes do
 		local firstPart = #view.parts + 1
 		local color = if isGhost then Theme.ghost else colors[shape.c]
+		if spec.leathers and shape.role == "figure" and shape.c == "accent" and not isGhost then
+			color = rgb(spec.leathers.pads)
+		end
 		local outline = if shape.outline ~= nil then shape.outline else (shape.c == "body" or shape.c == "accent")
 		local layer = shape.layer
 		if isGhost and layer and not outline and not shape.onGhost then
@@ -533,6 +558,15 @@ function BikeView.refresh(view: BikeView): boolean
 	return true
 end
 
+-- The same for a ride standing still in a window, which nothing else would redraw.
+function BikeView.refreshStatic(view: BikeView): boolean
+	if not view.waiting or not RideModels.get(view.vehicleId) then
+		return false
+	end
+	BikeView.placeStatic(view, CFrame.new())
+	return true
+end
+
 -- Builds the ride `vehicleId` (see shared/Vehicles). `parent` defaults to the workspace;
 -- the shop passes a ViewportFrame's WorldModel for previews.
 -- It starts smooth if that model has been made, or turns smooth when it is.
@@ -569,10 +603,22 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		wake = nil,
 		own = nil,
 		ownTip = nil,
+		ownSecond = nil,
+		spotlight = nil,
+		spotlightParts = {},
+		spotlightShown = false,
+		specks = {},
+		specksShown = false,
 		trailLeft = 0,
 		legend = nil,
 		legendParts = {},
 		legendShown = false,
+		worn = nil,
+		wornParts = {},
+		wornColors = {},
+		wornShown = false,
+		wornOff = false,
+		silk = nil,
 		back = 0,
 		turn = 0,
 		outlineZ = wheelDepthOf(spec.wide) / 2 + OUTLINE_GAP,
@@ -626,18 +672,35 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		for tint, c in look.colors do
 			view.spiritColors[tint] = Color3.new(c[1], c[2], c[3])
 		end
+		view.spiritColors.shade = BLACK
+		view.spiritColors.rim = colors.accent:Lerp(WHITE, 0.7)
 		view.spirit = PhaseSpirit.new(spec.spirit, look.solid, look.density)
-		view.aura = SpiritAura.new(spec.spirit == "krampus")
+		view.aura = SpiritAura.new(PhaseSpirit.painted(spec.spirit))
 	end
 
 	local fire = if isGhost then nil else FireColors.get(spec.id)
 	if fire then
 		local main = rgb(fire.main)
 		view.own, view.ownTip = main, rgb(fire.tip)
+		view.ownSecond = if fire.second then rgb(fire.second) else nil
 		local style = LegendPhase.styleOf(spec.id)
-		if style then
+		local worn = RideAura.styleOf(spec.id)
+		if style and not RideAura.isGrand(worn) then
 			view.legend = LegendPhase.new(style, view.outlineZ)
-			view.spiritColors = { accent = main, fine = rgb(fire.tip), bone = main:Lerp(WHITE, 0.75) }
+		end
+		if worn then
+			for tint, c in RideAura.palette(spec.id) do
+				view.wornColors[tint :: PhaseSpirit.Tint] = rgb(c)
+			end
+		end
+		-- What a legendary's effects are drawn in, and the specks in any light trail.
+		local paint = view.spiritColors
+		paint.accent = paint.accent or main
+		paint.fine = paint.fine or rgb(fire.tip)
+		paint.bone = paint.bone or main:Lerp(WHITE, 0.75)
+		paint.hot = paint.hot or main:Lerp(WHITE, 0.9)
+		if spec.stone then
+			paint.hide = rgb(RideAura.stone(spec.id))
 		end
 	end
 
@@ -713,23 +776,39 @@ function BikeView.steadyGlow(view: BikeView, flash: number)
 	end
 end
 
--- Draw the strokes of a spirit, its aura or a legendary's phase effect on `parts`, which are made the first time.
-local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, parts: { BasePart })
+-- The part one stroke of an effect is drawn with. A shape that hasn't been made yet has a
+-- stand-in, which only shows if it is something small.
+local PLAIN_MOST = 0.7 -- studs: as a plain square, anything bigger would look broken
+local function strokePart(view: BikeView, st: PhaseSpirit.Stroke, color: Color3): BasePart
+	local p: BasePart
+	local template = if st.shape then AuraModels.get(st.shape) else nil
+	if template then
+		p = template:Clone() :: MeshPart
+		p.Color = color
+		p.Parent = view.model
+	elseif st.tri then
+		p = newWedge(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), color)
+	else
+		p = newPart(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), color, if st.round then Enum.PartType.Cylinder else nil)
+	end
+	p.Transparency = 1
+	return p
+end
+
+-- Draw the strokes of a spirit, its aura or a legendary's effects on `parts`, which are made
+-- the first time. `from` moves the whole drawing (in a shop window).
+local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, parts: { BasePart }, paint: { [PhaseSpirit.Tint]: Color3 }?, from: CFrame?)
+	local colors = paint or view.spiritColors
 	if #parts == 0 then
 		for _, st in strokes do
-			local shape = if st.round then Enum.PartType.Cylinder else nil
-			local color = view.spiritColors[st.tint]
-			local p: BasePart
-			if st.tri then
-				p = newWedge(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), color)
-			else
-				p = newPart(view.model, "Spirit", Vector3.new(0.05, 0.1, 0.1), color, shape)
+			if st.shape then
+				AuraModels.load(st.shape)
 			end
-			p.Transparency = 1
-			table.insert(parts, p)
+			table.insert(parts, strokePart(view, st, colors[st.tint]))
 		end
 	end
-	local low = Graphics.isLow()
+	-- A race rival's aura is drawn as simply as with low graphics.
+	local low = Graphics.isLow() or (paint ~= nil and view.back > 0)
 	local moved: { BasePart } = {}
 	local cframes: { CFrame } = {}
 	for i, st in strokes do
@@ -737,7 +816,32 @@ local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, part
 		if st.alpha > 0 and not (low and st.detail) then
 			local at = CFrame.new(st.x, st.y, st.z - view.back)
 			local size: Vector3
-			if st.round then
+			local shape = st.shape
+			if shape and not p:IsA("MeshPart") then
+				if AuraModels.get(shape) then
+					p:Destroy()
+					p = strokePart(view, st, colors[st.tint])
+					parts[i] = p
+				elseif st.len > PLAIN_MOST then
+					continue
+				end
+			end
+			if shape and p:IsA("MeshPart") then
+				local form = AuraShapes.get(shape :: AuraShapes.Name)
+				local k = st.len
+				size = Vector3.new(form.size[1], form.size[2], form.size[3]) * k
+				at *= CFrame.Angles(0, 0, st.angle)
+				if st.turnY or st.turnX then
+					at *= CFrame.Angles(0, st.turnY or 0, 0) * CFrame.Angles(st.turnX or 0, 0, 0)
+				end
+				if st.roll then
+					at *= CFrame.Angles(0, 0, st.roll)
+				end
+				at *= CFrame.new(form.at[1] * k, form.at[2] * k, form.at[3] * k)
+			elseif shape then
+				size = Vector3.new(st.len, st.len, 0.05)
+				at *= CFrame.Angles(0, 0, st.angle + HALF_PI / 2)
+			elseif st.round then
 				size = Vector3.new(0.05, st.width, st.width)
 				at *= WHEEL_TURN
 			elseif st.tri then
@@ -749,20 +853,40 @@ local function drawStrokes(view: BikeView, strokes: { PhaseSpirit.Stroke }, part
 			end
 			-- Resizing a part costs far more than moving it, and most of a spirit is stiff.
 			local old = p.Size
-			if math.abs(old.X - size.X) + math.abs(old.Y - size.Y) + math.abs(old.Z - size.Z) > 0.012 then
+			if from and view.scale ~= 1 then
+				p.Size = size -- made bigger below
+			elseif math.abs(old.X - size.X) + math.abs(old.Y - size.Y) + math.abs(old.Z - size.Z) > 0.012 then
 				p.Size = size
 			end
 			local clear = 1 - st.alpha
 			if math.abs(p.Transparency - clear) > 0.004 or clear == 0 then
 				p.Transparency = clear
 			end
+			local heat = st.heat
+			if heat then
+				-- In steps, so a part is only repainted when it shows.
+				local want = colors[st.tint]:Lerp(colors.hot, math.round(math.clamp(heat, 0, 1) * 12) / 12)
+				if p.Color ~= want then
+					p.Color = want
+				end
+			end
+			if from and view.scale ~= 1 then
+				p.Size *= view.scale
+				at = at - at.Position + at.Position * view.scale
+			end
 			table.insert(moved, p)
-			table.insert(cframes, at)
+			table.insert(cframes, if from then from * at else at)
 		elseif p.Transparency < 1 then
 			p.Transparency = 1
 		end
 	end
-	workspace:BulkMoveTo(moved, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	if from then
+		for i, p in moved do -- in a window, which isn't part of the workspace
+			p.CFrame = cframes[i]
+		end
+	else
+		workspace:BulkMoveTo(moved, cframes, Enum.BulkMoveMode.FireCFrameChanged)
+	end
 end
 
 local function hideStrokes(parts: { BasePart })
@@ -772,7 +896,56 @@ local function hideStrokes(parts: { BasePart })
 end
 
 -- The mythic version of setPhasing, plus the spirit itself.
-local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number, y: number, phasing: boolean, dt: number)
+-- The ride's silhouette as strokes, worked out once per ride and shared.
+local edgeCache: { [string]: { Edge } } = {}
+local function outlineEdges(view: BikeView): { Edge }
+	local have = view.outlineEdges
+	if have then
+		return have
+	end
+	local edges = edgeCache[view.vehicleId]
+	if not edges then
+		local spec = Vehicles.get(view.vehicleId) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
+		local list: { Edge } = {}
+		for _, sg in Outline.of(spec, R) do
+			local dx, dy = sg.bx - sg.ax, sg.by - sg.ay
+			table.insert(list, {
+				cf = CFrame.new((sg.ax + sg.bx) / 2, (sg.ay + sg.by) / 2, view.outlineZ) * CFrame.Angles(0, 0, math.atan2(dy, dx)),
+				len = math.sqrt(dx * dx + dy * dy),
+				turn = math.atan2(dy, dx),
+			})
+		end
+		edgeCache[view.vehicleId] = list
+		edges = list
+	end
+	view.outlineEdges = edges
+	return edges
+end
+
+local function updateSpotlight(view: BikeView, x: number, y: number, angle: number)
+	if view.veil == 0 and not view.spotlightShown then
+		return
+	end
+	local light = view.spotlight
+	if not light then
+		local edges: { Spotlight.Edge } = {}
+		for _, e in outlineEdges(view) do
+			table.insert(edges, { x = e.cf.X, y = e.cf.Y, angle = e.turn, len = e.len })
+		end
+		light = Spotlight.new(edges, view.outlineZ)
+		view.spotlight = light
+	end
+	local s = light :: Spotlight.State
+	Spotlight.step(s, x, y, angle, view.veil)
+	if s.shown then
+		drawStrokes(view, s.strokes, view.spotlightParts)
+	elseif view.spotlightShown then
+		hideStrokes(view.spotlightParts)
+	end
+	view.spotlightShown = s.shown
+end
+
+local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number, y: number, angle: number, phasing: boolean, dt: number)
 	PhaseSpirit.step(spirit, x, y, phasing, dt)
 	if spirit.shown then
 		drawStrokes(view, spirit.strokes, view.spiritParts)
@@ -796,6 +969,7 @@ local function updateSpirit(view: BikeView, spirit: PhaseSpirit.State, x: number
 	if not phasing and view.veil < 0.02 then
 		view.veil = 0
 	end
+	updateSpotlight(view, x, y, angle)
 	if view.veil == 0 and before == 0 then
 		return
 	end
@@ -824,6 +998,8 @@ local function hideSpirit(view: BikeView)
 	view.auraShown = false
 	hideStrokes(view.spiritParts)
 	hideStrokes(view.auraParts)
+	view.spotlightShown = false
+	hideStrokes(view.spotlightParts)
 end
 
 local function updateLegend(view: BikeView, legend: LegendPhase.State, x: number, y: number, angle: number, phasing: boolean, dt: number)
@@ -845,16 +1021,101 @@ local function hideLegend(view: BikeView)
 	hideStrokes(view.legendParts)
 end
 
+-- What a legendary wears, made the first time it is seen.
+local function wornState(view: BikeView): RideAura.State?
+	if view.worn or view.isGhost then
+		return view.worn
+	end
+	local style = RideAura.styleOf(view.vehicleId)
+	if style then
+		local edges: { RideAura.Edge } = {}
+		if RideAura.isGrand(style) then
+			for _, e in outlineEdges(view) do
+				-- Not round the wheels, which are rounder than their outline.
+				local tyre = false
+				for w, axle in view.wheelAxles do
+					tyre = tyre or (Vector2.new(e.cf.X - axle.X, e.cf.Y - axle.Y).Magnitude < view.wheelRadii[w] * 1.12)
+				end
+				if not tyre then
+					table.insert(edges, { x = e.cf.X, y = e.cf.Y, angle = e.turn, len = e.len })
+				end
+			end
+		end
+		view.worn = RideAura.new(style, view.outlineZ, edges)
+	end
+	return view.worn
+end
+
+local function hideWorn(view: BikeView)
+	if view.worn then
+		RideAura.reset(view.worn)
+	end
+	if view.silk then
+		Wake.clear(view.silk)
+	end
+	view.wornShown = false
+	hideStrokes(view.wornParts)
+end
+
+local function updateWorn(view: BikeView, pivot: CFrame, x: number, y: number, angle: number, chain: number, phasing: boolean, jumped: boolean, dt: number)
+	if view.wornOff or view.scale ~= 1 then
+		if view.wornShown then
+			hideWorn(view)
+		end
+		return
+	end
+	local worn = wornState(view)
+	if not worn then
+		return
+	end
+	RideAura.step(worn, x, y, angle, if phasing then 1 elseif chain >= Config.Score.flameChain then 0.6 else 0, dt)
+	drawStrokes(view, worn.strokes, view.wornParts, view.wornColors)
+	view.wornShown = true
+	if RideAura.isGrand(worn.style) then
+		if not view.silk then
+			view.silk = Wake.new(view.model, view.wheelAxles, view.wheelRadii, view.vehicleId, view.outlineZ, RideAura.SILK)
+		end
+		-- The brighter trail of the phase and of a perfect landing takes over from it.
+		Wake.update(view.silk :: Wake.Wake, pivot, angle, view.scale, not phasing and view.trailLeft <= 0, jumped, dt, view.own, view.ownTip)
+	end
+end
+
+-- A win animation is about to take the ride over: nothing may hang in the air where it was.
+function BikeView.takeOff(view: BikeView)
+	view.wornOff = true
+	hideWorn(view)
+end
+
+-- The animation is over.
+function BikeView.putOn(view: BikeView)
+	view.wornOff = false
+end
+
 -- Light streaming off the ride: while phasing, and for a moment after a perfect landing.
-local function updateWake(view: BikeView, pivot: CFrame, phasing: boolean, jumped: boolean, dt: number)
+local function updateWake(view: BikeView, pivot: CFrame, angle: number, phasing: boolean, jumped: boolean, dt: number)
 	local lit = phasing or view.trailLeft > 0
 	view.trailLeft = math.max(0, view.trailLeft - dt)
 	if lit and not view.wake then
-		view.wake = Wake.new(view.model, view.wheelAxles, view.wheelRadii)
+		view.wake = Wake.new(view.model, view.wheelAxles, view.wheelRadii, view.fireRide, view.outlineZ)
 	end
+	local wake = view.wake
+	if wake then
+		Wake.update(wake, pivot, angle, view.scale, lit, jumped, dt, view.own, view.ownTip, view.ownSecond)
+		if wake.weave.shown then
+			drawStrokes(view, wake.weave.strokes, view.specks)
+		elseif view.specksShown then
+			hideStrokes(view.specks)
+		end
+		view.specksShown = wake.weave.shown
+	end
+end
+
+local function clearWake(view: BikeView)
 	if view.wake then
-		Wake.update(view.wake, pivot, view.scale, lit, jumped, view.own, view.ownTip)
+		Wake.clear(view.wake)
 	end
+	view.specksShown = false
+	hideStrokes(view.specks)
 end
 
 local function setPhasing(view: BikeView, phasing: boolean)
@@ -865,31 +1126,6 @@ local function setPhasing(view: BikeView, phasing: boolean)
 	for i, p in view.parts do
 		p.Transparency = math.max(shimmer, view.baseTransparency[i])
 	end
-end
-
--- The ride's silhouette as strokes, worked out once per ride and shared.
-local edgeCache: { [string]: { Edge } } = {}
-local function outlineEdges(view: BikeView): { Edge }
-	local have = view.outlineEdges
-	if have then
-		return have
-	end
-	local edges = edgeCache[view.vehicleId]
-	if not edges then
-		local spec = Vehicles.get(view.vehicleId) or (Vehicles.get(Vehicles.STARTER_ID) :: Vehicles.Vehicle)
-		local list: { Edge } = {}
-		for _, sg in Outline.of(spec, R) do
-			local dx, dy = sg.bx - sg.ax, sg.by - sg.ay
-			table.insert(list, {
-				cf = CFrame.new((sg.ax + sg.bx) / 2, (sg.ay + sg.by) / 2, view.outlineZ) * CFrame.Angles(0, 0, math.atan2(dy, dx)),
-				len = math.sqrt(dx * dx + dy * dy),
-			})
-		end
-		edgeCache[view.vehicleId] = list
-		edges = list
-	end
-	view.outlineEdges = edges
-	return edges
 end
 
 local function addShell(
@@ -964,6 +1200,9 @@ end
 function BikeView.lightTrail(view: BikeView, flips: number)
 	if view.own then
 		view.trailLeft = TRAIL_TIME + TRAIL_PER_FLIP * math.min(flips, TRAIL_FLIPS)
+	end
+	if view.worn then
+		RideAura.flare(view.worn, flips)
 	end
 end
 
@@ -1066,13 +1305,19 @@ local function updateEchoes(view: BikeView, phasing: boolean)
 			p.CFrame = echo.anchor * (o - o.Position + at)
 		end
 	end
+	local birth = if view.own and view.ownTip then ECHO_FAINT else ECHO_TRANSPARENCY
 	for _, echo in view.echoes do
 		local age = now - echo.born
 		if age < ECHO_LIFETIME then
 			local t = age / ECHO_LIFETIME
-			local transparency = ECHO_TRANSPARENCY + (1 - ECHO_TRANSPARENCY) * t
+			local transparency = birth + (1 - birth) * t
+			-- A legendary's turn from its main colour into the other one.
+			local tint = if view.own and view.ownTip then view.own:Lerp(view.ownTip, t) else nil
 			for _, p in echo.parts do
 				p.Transparency = transparency
+				if tint then
+					p.Color = tint
+				end
 			end
 		elseif echo.parts[1] and echo.parts[1].Transparency < 1 then
 			for _, p in echo.parts do
@@ -1115,9 +1360,8 @@ function BikeView.explode(view: BikeView)
 	hideEchoes(view)
 	hideSpirit(view)
 	hideLegend(view)
-	if view.wake then
-		Wake.clear(view.wake)
-	end
+	hideWorn(view)
+	clearWake(view)
 end
 
 function BikeView.reset(view: BikeView)
@@ -1138,10 +1382,10 @@ function BikeView.reset(view: BikeView)
 	hideEchoes(view)
 	hideSpirit(view)
 	hideLegend(view)
+	view.wornOff = false
+	hideWorn(view)
 	putOut(view)
-	if view.wake then
-		Wake.clear(view.wake)
-	end
+	clearWake(view)
 	setPhasing(view, false)
 	view.model.Parent = view.home
 end
@@ -1260,16 +1504,17 @@ function BikeView.update(
 	local jumped = math.abs(dx) > 50
 	local spirit = view.spirit
 	if spirit then
-		updateSpirit(view, spirit, x, y, phasing, dt)
-		updateWake(view, pivot, false, jumped, dt)
+		updateSpirit(view, spirit, x, y, angle, phasing, dt)
+		updateWake(view, pivot, angle, false, jumped, dt)
 	else
 		setPhasing(view, phasing)
 		if not view.isGhost then
 			updateEchoes(view, phasing and not Graphics.isLow())
-			updateWake(view, pivot, phasing, jumped, dt)
+			updateWake(view, pivot, angle, phasing, jumped, dt)
 			if view.legend then
 				updateLegend(view, view.legend, x, y, angle, phasing, dt)
 			end
+			updateWorn(view, pivot, x, y, angle, chain, phasing, jumped, dt)
 		end
 	end
 	updateShells(view)
@@ -1329,6 +1574,24 @@ function BikeView.placeStatic(view: BikeView, cframe: CFrame, bob: number?, t: n
 			o = headOffset(view.head, piece) * o
 		end
 		p.CFrame = cframe * (if view.scale == 1 then o else o - o.Position + o.Position * view.scale)
+	end
+end
+
+-- A legendary in a window, showing off what it wears; call it every frame, after placeStatic.
+-- `cframe` is where the ride is put.
+function BikeView.showWorn(view: BikeView, cframe: CFrame, dt: number)
+	local worn = if view.wornOff then nil else wornState(view)
+	if worn then
+		RideAura.step(worn, 0, 0, 0, 0, dt)
+		drawStrokes(view, worn.strokes, view.wornParts, view.wornColors, cframe)
+		view.wornShown = true
+	end
+end
+
+-- The same window at rest again.
+function BikeView.hideWorn(view: BikeView)
+	if view.wornShown then
+		hideWorn(view)
 	end
 end
 

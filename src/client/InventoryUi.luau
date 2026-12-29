@@ -17,6 +17,7 @@ local Inventory = require(ReplicatedStorage.Shared.Inventory)
 local Look = require("./Look")
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local SkinCards = require("./SkinCards")
 local Theme = require("./Theme")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -117,9 +118,19 @@ local function fillPreviews()
 				return
 			end
 		end
+		-- Swap in the real models as they are made (see ShopUi).
+		local ids: { string } = {}
+		for _, c in rideCards do
+			if c.view and BikeView.refreshStatic(c.view) then
+				return
+			elseif c.slot.Visible then
+				table.insert(ids, c.vehicle.id)
+			end
+		end
+		RideModels.show(ids)
 	elseif currentTab == "win" then
 		for _, c in winCards do
-			if c.slot.Visible and WinPreviewView.fill(c.rig, c.t) then
+			if c.slot.Visible and (WinPreviewView.fill(c.rig, c.t) or WinPreviewView.refresh(c.rig, c.t)) then
 				if not c.playing then
 					still(c)
 				end
@@ -227,12 +238,11 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		equipped = false,
 	}
 	table.insert(rideCards, card)
-	b.MouseEnter:Connect(function()
+	Motion.pointed(b, function()
 		card.hovered = true
 		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD_HOVER }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = 0 }):Play()
-	end)
-	b.MouseLeave:Connect(function()
+	end, function()
 		card.hovered = false
 		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = LIGHT }):Play()
@@ -283,6 +293,7 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 	end
 	local tap = Instance.new("TextButton")
 	tap.Name = "Tap"
+	tap.Selectable = false -- a controller plays it by being on the button below
 	tap.Size = UDim2.fromScale(1, 1)
 	tap.BackgroundTransparency = 1
 	tap.Text = ""
@@ -335,12 +346,11 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 		Motion.tween(light, Motion.QUICK, { BackgroundTransparency = if on then 0 else LIGHT })
 		Motion.tween(Motion.scaleOf(f), if on then Motion.BOUNCE else Motion.QUICK, { Scale = if on then 1.02 else 1 })
 	end
-	f.MouseEnter:Connect(function()
+	Motion.pointed(f, function()
 		play(true)
-	end)
-	f.MouseLeave:Connect(function()
+	end, function()
 		play(false)
-	end)
+	end, action)
 	tap.Activated:Connect(function()
 		play(not card.playing)
 	end)
@@ -380,6 +390,17 @@ function InventoryUi.build(hud: Hud.Hud)
 		end)
 	end
 	tabMarker = Look.tabLine(panel)
+	Hud.setTabs(panel, function(by: number): GuiObject
+		local at = 1
+		for i, t in TABS do
+			if t.id == currentTab then
+				at = i
+			end
+		end
+		local id = TABS[(at - 1 + by) % #TABS + 1].id
+		setTab(id)
+		return tabButtons[id]
+	end, tabButtons[TABS[1].id])
 
 	-- RIDES: a card for every ride, shown only once you own it. Recolors get their own.
 	local hint = Look.quiet(panel, "Hint", "TAP A RIDE TO RIDE IT", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), Look.SUB)
@@ -537,7 +558,13 @@ function InventoryUi.build(hud: Hud.Hud)
 				if view and c.slot.Visible and (c.sway ~= want or want > 0) then
 					c.sway = UiMotion.approach(c.sway, want, 8, dt)
 					local turn = CFrame.Angles(0, math.sin(clock * 1.8) * 0.55 * c.sway, 0)
-					BikeView.placeStatic(view, CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn, c.sway, clock)
+					local at = CFrame.new(0, math.sin(clock * 3) * 0.12 * c.sway, 0) * turn
+					BikeView.placeStatic(view, at, c.sway, clock)
+					if c.sway > 0.02 then
+						BikeView.showWorn(view, at, dt)
+					else
+						BikeView.hideWorn(view)
+					end
 				end
 			end
 		elseif currentTab == "win" then

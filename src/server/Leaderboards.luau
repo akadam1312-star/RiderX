@@ -27,6 +27,7 @@ local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Remotes = require("./Remotes")
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 
 type Counts = Leaderboard.Counts
 type Entry = Leaderboard.Entry
@@ -72,6 +73,7 @@ end
 local offline = countStore == nil -- Studio without API access: this server's riders only
 local ownPart = Random.new():NextInteger(1, PARTS)
 local boards: { [string]: Board } = {}
+local finals: { [string]: Board } = {} -- boards that are over, read once (see Leaderboards.final)
 local names: { [number]: string } = {}
 local lastRequest: { [Player]: number } = {}
 
@@ -94,11 +96,7 @@ local function try(label: string, fn: () -> ()): boolean
 	return ok
 end
 
-local function boardFor(id: string): Board
-	local found = boards[id]
-	if found then
-		return found
-	end
+local function newBoard(id: string): Board
 	local board: Board = {
 		id = id,
 		ordered = nil,
@@ -120,7 +118,15 @@ local function boardFor(id: string): Board
 		board.parts[i] = {}
 		board.partsRead[i] = false
 	end
-	boards[id] = board
+	return board
+end
+
+local function boardFor(id: string): Board
+	local board = boards[id]
+	if not board then
+		board = newBoard(id)
+		boards[id] = board
+	end
 	return board
 end
 
@@ -343,6 +349,27 @@ function Leaderboards.submit(player: Player, id: string, value: number)
 	names[userId] = player.DisplayName
 end
 
+-- Infinite bests by user id, as far as they're in memory, and whether that's everyone.
+function Leaderboards.infiniteBests(): ({ [number]: number }, boolean)
+	local board = boardFor(Leaderboard.INFINITE)
+	local bests = table.clone(board.known)
+	for _, e in board.list do
+		bests[e.id] = math.max(bests[e.id] or 0, e.value)
+	end
+	return bests, offline or (board.listRead and #board.list < Leaderboard.LISTED)
+end
+
+-- Yields. Anyone's infinite best from the store: whether that worked, and the best if any.
+function Leaderboards.lookUpInfinite(userId: number): (boolean, number?)
+	local ordered = boardFor(Leaderboard.INFINITE).ordered
+	local best: number? = nil
+	local ok = ordered ~= nil and try("look up", function()
+		local stored: unknown = (ordered :: OrderedDataStore):GetAsync(tostring(userId))
+		best = if typeof(stored) == "number" then stored else nil
+	end)
+	return ok, best
+end
+
 local function standingOf(player: Player, board: Board, before: number?, run: number?): Leaderboard.Standing?
 	local best = board.known[player.UserId]
 	if not best or not isReady(board) then
@@ -360,6 +387,33 @@ function Leaderboards.finish(player: Player, id: string, value: number): Leaderb
 	local sure = offline or board.loaded[player.UserId]
 	Leaderboards.submit(player, id, value)
 	return if sure then standingOf(player, board, before, value) else nil
+end
+
+-- Yields. Where a rider's `best` ended up on a board that is over (and has been long enough
+-- for every server to have written its riders down). Nil if it can't be read right now.
+function Leaderboards.final(id: string, best: number): Leaderboard.Standing?
+	local board = finals[id]
+	if not board then
+		board = newBoard(id)
+		finals[id] = board
+	end
+	while board.busy do
+		task.wait(0.2) -- someone else's is being looked up
+	end
+	if offline then
+		return nil
+	end
+	if not isReady(board) then
+		board.busy = true
+		refresh(board)
+		board.busy = false
+		if not isReady(board) then
+			finals[id] = nil -- open it again next time
+			return nil
+		end
+	end
+	local counts, list = current(board)
+	return Leaderboard.standing(id, counts, list, best, nil, best)
 end
 
 local function view(player: Player, board: Board): Leaderboard.View
@@ -412,6 +466,7 @@ function Leaderboards.start()
 			for _, d in DailyLevels.on(DailyLevels.dayOf(now())) do
 				boardFor(d.id)
 			end
+			boardFor(Weekly.current(now()))
 			for id, board in table.clone(boards) do
 				if not Leaderboard.isOpen(id, now()) and isSaved(board) then
 					boards[id] = nil

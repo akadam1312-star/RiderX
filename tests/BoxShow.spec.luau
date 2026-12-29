@@ -7,6 +7,8 @@ local BoxShow = require("../src/shared/BoxShow")
 
 print("BoxShow")
 
+local Shatter = require("../src/shared/Shatter")
+
 local DT = 1 / 60
 
 for tier = 0, 5 do
@@ -51,6 +53,36 @@ for tier = 0, 5 do
 	local still = BoxShow.crate(tier, 5, taps, 9, 0)
 	local turns = (wound.yaw - still.yaw) / (2 * math.pi)
 	assert(math.abs(turns - math.round(turns)) < 1e-6, "ends facing you")
+
+	-- The glass: whole at first, cracks only ever spread, and it never looks finished early.
+	assert(BoxShow.cracks(tier, 0, 10, 0) == 0, "whole glass before the first tap")
+	local shown = 0
+	for n = 1, taps do
+		for _, since in { 0, 0.02, 0.1, 1 } do
+			local c = BoxShow.cracks(tier, n, since, 0)
+			assert(c >= shown - 1e-6 and c < 0.85, "cracks spread, and leave some for the wind-up")
+			shown = c
+		end
+	end
+	assert(BoxShow.cracks(tier, taps, 9, 1) == 1, "cracked all over when it bursts")
+
+	-- Slow motion: time never stops or runs backwards, and it's over within a second.
+	local shownTime = 0
+	for i = 0, 60 do
+		local speed = BoxShow.speed(tier, i * DT)
+		assert(speed > 0 and speed <= 1, "always moving on")
+		shownTime += speed * DT
+	end
+	assert(BoxShow.speed(tier, 1) == 1 and shownTime > 0.4, "back to normal soon")
+	assert(tier >= 3 or math.abs(shownTime - 61 * DT) < 1e-6, "only for an epic or better")
+
+	-- Flying glass: starts in the pane, flies away from the box, ends invisible.
+	for _, s in Shatter.new(3, 230, 172, 28, 0, 12).shards do
+		local a, b = BoxShow.glass(tier, s, 0), BoxShow.glass(tier, s, 0.4)
+		assert(a.x == 0 and a.y == 0 and a.z == 0 and a.rx == 0 and a.fade == 0, "breaks where it was")
+		assert(b.z > 1, "flies outward")
+		assert(BoxShow.glass(tier, s, BoxShow.GLASS_GONE).fade >= 1, "all gone")
+	end
 
 	-- Pieces: start in place, end gone.
 	for _, f in { BoxShow.wall, BoxShow.lid } do

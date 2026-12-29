@@ -15,6 +15,7 @@ local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local SafeTop = require(ReplicatedStorage.Shared.SafeTop)
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Device = require("./Device")
 local GlassFx = require("./GlassFx")
 local Look = require("./Look")
 local Motion = require("./Motion")
@@ -47,6 +48,8 @@ export type Hud = {
 	finishStars: { TextLabel }, -- the three stars over the finish message
 	starRow: Frame, -- what holds them
 	levelStars: { [string]: TextLabel }, -- star row on each level picker button
+	levelPicks: { [string]: TextButton }, -- the buttons themselves
+	nextLevel: string?, -- the one marked as next (Hud.setNextLevel)
 	popup: TextLabel,
 	messageToken: number, -- bumped on every show and hide, so an old fade can't clear a new message
 	subPulse: Tween, -- the "hold to ride" line breathing
@@ -68,7 +71,7 @@ export type Hud = {
 	levelPanel: Frame,
 	dim: Frame, -- darkens the ride behind an open panel
 	edgeLoops: { [Frame]: Tween }, -- the light running round each panel's edge
-	isTouch: boolean,
+	isTouch: boolean, -- playing with a finger right now (Hud.followDevice)
 	lastChain: number,
 	lastScore: number,
 	lastUpdate: number, -- os.clock() of the last update
@@ -313,7 +316,7 @@ function Hud.new(isTouch: boolean): Hud
 		size = UDim2.new(0.3, 0, 0.028, 0),
 		position = UDim2.fromScale(0.5, 0.853),
 		anchor = Vector2.new(0.5, 0.5),
-		text = if isTouch then "PHASE" else "PHASE  [SPACE]",
+		text = "PHASE", -- Hud.followDevice adds the key
 	})
 
 	local message = label(gui, {
@@ -425,6 +428,8 @@ function Hud.new(isTouch: boolean): Hud
 		finishStars = finishStars,
 		starRow = starRow,
 		levelStars = {},
+		levelPicks = {},
+		nextLevel = nil,
 		popup = popup,
 		messageToken = 0,
 		subPulse = Motion.loop(subMessage, 0.9, { TextTransparency = 0.45 }),
@@ -582,7 +587,7 @@ function Hud.updateHint(hud: Hud, hints: { Types.HintDef }?, x: number, running:
 			end
 		end
 		if current then
-			text = if hud.isTouch and current.touchText then current.touchText else current.text
+			text = Device.words(current.text, current.touchText)
 			text = WorldSkins.hint(Skin.id(), text)
 		end
 	end
@@ -861,6 +866,15 @@ function Hud.openPanel(hud: Hud, panel: Frame)
 end
 
 -- Close every panel.
+function Hud.isAnyPanelOpen(hud: Hud): boolean
+	for _, panel in Hud.panels(hud) do
+		if Hud.isPanelOpen(panel) then
+			return true
+		end
+	end
+	return false
+end
+
 function Hud.closePanels(hud: Hud)
 	for _, panel in Hud.panels(hud) do
 		if Hud.isPanelOpen(panel) then
@@ -878,8 +892,9 @@ function Hud.togglePanel(hud: Hud, panel: Frame)
 	end
 end
 
--- A button in a panel's header that goes to the panel it shares a menu card with.
-function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, size: UDim2, pos: UDim2)
+-- A button in a panel's header that goes to another panel. `before` runs first, to set that
+-- one up.
+function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, size: UDim2, pos: UDim2, before: (() -> ())?)
 	local b, edge = Look.newButton(panel, "Link", text, size, pos, Skin.colors().outline, false)
 	Skin.bind(function(colors)
 		Look.paint(b, colors.outline, false)
@@ -888,8 +903,59 @@ function Hud.panelLink(hud: Hud, panel: Frame, text: string, target: string, siz
 	b.Activated:Connect(function()
 		local other = hud.gui:FindFirstChild(target)
 		if other then
+			if before then
+				before()
+			end
 			Hud.openPanel(hud, other :: Frame)
 		end
+	end)
+end
+
+-- For a controller ------------------------------------------------------------------
+
+type Tabs = (by: number) -> GuiObject
+local tabsOf: { [Frame]: Tabs } = {}
+local backOf: { [Frame]: () -> () } = {}
+
+-- Where a controller starts on a screen (the top left button otherwise).
+Hud.PAD_FIRST = "PadFirst"
+
+-- `step` opens the next tab (or the one before, -1) and returns its button: what the
+-- bumpers do on this panel.
+function Hud.setTabs(panel: Frame, step: Tabs, first: GuiObject)
+	tabsOf[panel] = step
+	first:SetAttribute(Hud.PAD_FIRST, true)
+end
+
+function Hud.stepTab(panel: Frame, by: number): GuiObject?
+	local step = tabsOf[panel]
+	return if step then step(by) else nil
+end
+
+-- What going back does on a panel where it's more than closing it.
+function Hud.setBack(panel: Frame, back: () -> ())
+	backOf[panel] = back
+end
+
+function Hud.goBack(hud: Hud, panel: Frame)
+	local back = backOf[panel]
+	if back then
+		back()
+	else
+		Hud.closePanels(hud)
+	end
+end
+
+-- The phase bar's label names the key, and only a finger has the PHASE button.
+-- `changed` runs after a switch, to show or hide the button.
+function Hud.followDevice(hud: Hud, changed: () -> ())
+	Device.bind(function()
+		hud.isTouch = Device.isTouch()
+		hud.meterLabel.Text = if Device.isPad()
+			then `PHASE  [{Device.name(Device.PHASE)}]`
+			elseif hud.isTouch then "PHASE"
+			else "PHASE  [SPACE]"
+		changed()
 	end)
 end
 
@@ -917,7 +983,6 @@ Hud.OFF_CAMERA = {
 	Timer = true,
 	Best = true,
 	PhaseLabel = true,
-	PhaseButton = true,
 	Hint = true,
 	Shards = true,
 	PlayerLevel = true,
@@ -926,6 +991,7 @@ Hud.OFF_CAMERA = {
 	LevelsButton = true,
 	DebugButton = true,
 	SpectateButton = true,
+	FilmButton = true,
 } :: { [string]: boolean }
 
 -- MenuUi.refreshRideHud shows and hides the pieces afterwards. The phase bar moves in from
@@ -949,7 +1015,7 @@ function Hud.setRunHud(hud: Hud, shown: boolean)
 	for _, obj in riding do
 		obj.Visible = shown and not (recording and Hud.OFF_CAMERA[obj.Name])
 	end
-	hud.phaseButton.Visible = shown and hud.isTouch and not recording
+	hud.phaseButton.Visible = shown and hud.isTouch -- filming on a phone still needs it
 end
 
 export type LevelEntry = { id: string, name: string }
@@ -973,6 +1039,44 @@ function Hud.setLevelStars(hud: Hud, stars: { [string]: number })
 end
 
 local LEVEL_COLUMNS = 4
+
+-- The marked level is painted like PLAY and says NEXT where its stars will be.
+local function paintPick(hud: Hud, id: string)
+	local b, row = hud.levelPicks[id], hud.levelStars[id]
+	if not b then
+		return
+	end
+	local isNext = id == hud.nextLevel
+	Look.paint(b, Skin.colors().outline, isNext)
+	if isNext then
+		if row then
+			row.Text = "NEXT"
+			row.TextColor3 = Look.INK
+			row.FontFace = Look.LOUD
+		end
+		return
+	end
+	b:SetAttribute("Bg", Look.STEEL)
+	b.BackgroundColor3 = Look.STEEL
+	b.TextColor3 = Theme.text
+	if row then
+		row.Font = Enum.Font.GothamBlack
+		row.TextColor3 = Theme.star
+	end
+end
+
+-- Mark the first level the player hasn't beaten on the picker (nil = all beaten). Call it
+-- after Hud.setLevelStars, which draws stars on every level.
+function Hud.setNextLevel(hud: Hud, id: string?)
+	local old = hud.nextLevel
+	hud.nextLevel = id
+	if old and old ~= id then
+		paintPick(hud, old)
+	end
+	if id then
+		paintPick(hud, id)
+	end
+end
 
 -- Fill the level picker, a scrolling grid that takes any number of levels. `onPick` gets
 -- the chosen level id; the panel closes itself.
@@ -1047,15 +1151,20 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 			hud.levelStars[entry.id] = row
 			drawLevelStars(row, 0)
 		end
+		hud.levelPicks[entry.id] = b
+		b:SetAttribute("Bg", Look.STEEL)
 		Skin.bind(function(colors)
 			stroke.Color = colors.outline
+			if entry.id == hud.nextLevel then
+				paintPick(hud, entry.id)
+			end
 		end)
 		Motion.button(b, { hover = 1.06 })
-		b.MouseEnter:Connect(function()
-			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL:Lerp(Skin.colors().outline, 0.45) })
-		end)
-		b.MouseLeave:Connect(function()
-			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL })
+		Motion.pointed(b, function()
+			local lit = if entry.id == hud.nextLevel then Color3.new(1, 1, 1) else Skin.colors().outline
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = (b:GetAttribute("Bg") :: Color3):Lerp(lit, 0.45) })
+		end, function()
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = b:GetAttribute("Bg") :: Color3 })
 		end)
 		GlassFx.breakable(b)
 		b.Activated:Connect(function(input: InputObject)
@@ -1069,6 +1178,16 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 		table.insert(buttons, b)
 	end
 	Hud.onPanelOpen(hud.levelPanel, function()
+		-- Start at the row with the next level, with the one before it still in view.
+		local index = 1
+		for i, entry in entries do
+			if entry.id == hud.nextLevel then
+				index = i
+			end
+		end
+		local row = (index - 1) // LEVEL_COLUMNS
+		local pitch = grid.CellSize.Y.Offset + grid.CellPadding.Y.Offset
+		scroll.CanvasPosition = Vector2.new(0, math.max(row - 1, 0) * pitch)
 		Motion.cascade(buttons, UDim2.fromScale(0, 0.9))
 	end)
 	hud.levelsButton.Activated:Connect(function()

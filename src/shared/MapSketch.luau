@@ -33,17 +33,17 @@ local FRAMES: { [string]: { x0: number, x1: number } } = {
 	level04 = { x0 = 590, x1 = 840 }, -- both lifts and the ground on either side
 	level05 = { x0 = 450, x1 = 740 },
 	level06 = { x0 = 340, x1 = 680 },
-	level15 = { x0 = 150, x1 = 1550 }, -- the whole climb and the drop
+	level15 = { x0 = 420, x1 = 1320 }, -- the whole climb and the drop
 	level16 = { x0 = 540, x1 = 1040 },
-	level17 = { x0 = 1530, x1 = 1710 }, -- two orbiting bars
+	level17 = { x0 = 1740, x1 = 1980 }, -- two orbiting bars and a loop
 	level18 = { x0 = 110, x1 = 370 }, -- a whole zone
-	level20 = { x0 = 1610, x1 = 1960 },
-	level22 = { x0 = 1780, x1 = 2480 }, -- the longest fall
+	level20 = { x0 = 1620, x1 = 1980 },
+	level22 = { x0 = 1560, x1 = 2260 }, -- the longest fall
 	level26 = { x0 = 1340, x1 = 1740 },
-	level27 = { x0 = 1080, x1 = 1480 },
-	level28 = { x0 = 590, x1 = 900 }, -- discs
+	level27 = { x0 = 1040, x1 = 1420 },
+	level28 = { x0 = 520, x1 = 800 }, -- discs
 	level29 = { x0 = 2160, x1 = 2560 }, -- saws and a loop
-	level30 = { x0 = 2000, x1 = 3300 }, -- the summit
+	level30 = { x0 = 2250, x1 = 3150 }, -- the summit
 }
 
 -- Things worth showing, and how much each counts when looking for the best stretch.
@@ -66,6 +66,13 @@ local function features(def: Types.LevelDef): { { x: number, y: number, weight: 
 	end
 	for _, l in def.loops or {} do
 		add(l.x, l.y + l.r, 4)
+	end
+	for _, g in def.gadgets or {} do
+		if g.kind == "bouncer" or g.kind == "booster" then
+			add((g.x0 + g.x1) / 2, g.y, 2.5)
+		else
+			add(g.x, g.y, 2.5)
+		end
 	end
 	for _, m in def.movers or {} do
 		local a, b = m.points[1], m.points[#m.points]
@@ -259,6 +266,18 @@ function MapSketch.draw(level: Track.CompiledLevel): Sketch
 	end
 	for _, c in def.circles or {} do
 		circle(c.x, c.y, c.r, "mover")
+	end
+	for _, g in def.gadgets or {} do
+		if g.kind == "cannon" then
+			line(g.x, g.y, g.x + 9 * math.cos((g.from + g.to) / 2), g.y + 9 * math.sin((g.from + g.to) / 2), "zone")
+		elseif g.kind == "rope" then
+			line(g.x, g.y, g.x, g.y - 14, "zone")
+		elseif g.kind == "bouncer" or g.kind == "booster" then
+			line(g.x0, g.y, g.x1, g.y, "zone")
+		elseif g.kind == "portal" then
+			circle(g.x, g.y, g.r, "zone")
+			circle(g.toX, g.toY, g.r, "zone")
+		end
 	end
 	for _, ro in def.rotors or {} do
 		outline(Track.rotorCorners(ro, 0), if ro.spiked then "hazard" else "mover")

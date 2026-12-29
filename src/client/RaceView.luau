@@ -1,7 +1,8 @@
 --!strict
 -- The other racers, with their names over them, moved to the positions the server sends (10
 -- times a second) and smoothed in between. You see their real rides, on fire and phasing
--- like yours, passing just behind you. Phones and low graphics get see-through blocks.
+-- like yours, passing just behind you. Phones and low graphics get see-through blocks, and
+-- ghosts (recorded runs) are always see-through.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,7 +35,7 @@ local LANES = 2
 local SHOWY = 110 -- studs from you; further away, nobody sees their fire
 local STALE = 1.5 -- seconds without an update before a rider is hidden
 
-local function nameTag(view: BikeView.BikeView, name: string): BasePart
+function RaceView.nameTag(view: BikeView.BikeView, name: string): BasePart
 	-- Its own point to hang on: the ride's parts are swapped for the smooth ones later on.
 	local anchor = Instance.new("Part")
 	anchor.Name = "TagAnchor"
@@ -83,7 +84,7 @@ function RaceView.set(list: { Types.RiderPos })
 				r = nil
 			end
 			if not r then
-				local full = RideModels.inWindows() -- the same machines that can draw a shop full of them
+				local full = not pos.ghost and RideModels.inWindows() -- the same machines that can draw a shop full of them
 				local view = BikeView.new(not full, pos.vehicle)
 				if full then
 					local others = 0
@@ -94,7 +95,7 @@ function RaceView.set(list: { Types.RiderPos })
 				end
 				r = {
 					view = view,
-					anchor = nameTag(view, pos.name),
+					anchor = RaceView.nameTag(view, pos.name),
 					full = full,
 					x = pos.x,
 					y = pos.y,
@@ -133,6 +134,16 @@ function RaceView.render(dt: number, meX: number)
 			BikeView.update(r.view, r.x, r.y, r.angle, if near then t.chain else 0, near and t.phasing, dt)
 		end
 	end
+end
+
+-- Are there ghosts in this race?
+function RaceView.hasGhosts(): boolean
+	for id in riders do
+		if id < 0 then
+			return true
+		end
+	end
+	return false
 end
 
 function RaceView.clear()

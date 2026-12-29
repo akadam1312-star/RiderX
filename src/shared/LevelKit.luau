@@ -27,6 +27,7 @@ export type Kit = {
 	curves: { Types.CurveDef },
 	zones: { Types.ZoneDef },
 	crumbles: { Types.CrumbleDef },
+	gadgets: { Types.GadgetDef },
 	cameraZones: { Types.CameraZone },
 }
 
@@ -58,6 +59,7 @@ function LevelKit.new(x: number, y: number): Kit
 		curves = {},
 		zones = {},
 		crumbles = {},
+		gadgets = {},
 		cameraZones = {},
 	}
 end
@@ -157,6 +159,21 @@ end
 function LevelKit.bigLeap(k: Kit)
 	LevelKit.kicker(k, 45, 4)
 	LevelKit.landing(k, 85, 52)
+end
+
+-- A drop off a cliff: a lip `lip` high, `gap` studs of nothing and the ground `fall` lower,
+-- then a long landing slope down another `slope` over `len`. The low lip is what makes it
+-- kind: a steep ramp throws slow and fast riders to very different places, a fall doesn't.
+-- From 100 studs of fall the camera pulls back so the landing is on screen in time.
+function LevelKit.cliff(k: Kit, lip: number, gap: number, fall: number, len: number, slope: number)
+	local x0 = k.x
+	LevelKit.kicker(k, 45, lip)
+	LevelKit.gap(k, gap, -fall)
+	LevelKit.landing(k, len, slope)
+	if fall + slope >= 100 then
+		local far = math.min(170, 70 + (fall + slope) * 0.35)
+		table.insert(k.cameraZones, { x0 = x0, x1 = k.x - len * 0.4, distance = far, lower = far * 0.2 })
+	end
 end
 
 -- A row of floor spikes starting `offset` ahead of the cursor, on the ground at that x.
@@ -375,6 +392,28 @@ function LevelKit.discRun(k: Kit, count: number, opts: DiscOpts?)
 	local last = 27 + (count - 1) * step
 	LevelKit.pit(k, last + 25, 40, -10 - math.max(0, (count - 3) * drop))
 	LevelKit.landing(k, 60, 20)
+end
+
+-- Spinning discs below the edge of a cliff, each a step lower than the last: ride straight
+-- off onto the first one, over the top and off the far side to the next. Unlike a discRun
+-- there is no wall to climb, so it works at any speed. `top` is the height of the first
+-- disc's top above the edge: keep it near 0, or fast bikes sail right over the discs.
+-- { step = 33, drop = 18, top = 0 } is a steep staircase, the most forgiving one.
+type DiscStepOpts = { step: number?, drop: number?, top: number?, r: number?, spin: number?, bob: number?, sway: number?, period: number? }
+function LevelKit.discSteps(k: Kit, count: number, opts: DiscStepOpts?)
+	local o: DiscStepOpts = opts or {}
+	local step, drop, top = o.step or 36, o.drop or 8, o.top or -1.5
+	local r, spin = o.r or 9, o.spin or -1.5
+	for i = 0, count - 1 do
+		local motion: Types.Motion? = nil
+		if o.bob or o.sway then
+			local m: Types.Motion = { dx = o.sway or 0, dy = o.bob or 0, period = o.period or 3, phase = i * 0.5 }
+			motion = m
+		end
+		LevelKit.circle(k, r + 6 + i * step, top - r - i * drop, r, spin, motion)
+	end
+	LevelKit.pit(k, 2 * r + 28 + (count - 1) * step, 60 + count * drop, -24 - count * drop)
+	LevelKit.landing(k, 70, 30)
 end
 
 -- One bit of a curve: a bend of radius `r` turning `degrees` (positive = up and back
@@ -740,6 +779,65 @@ function LevelKit.crumbleTrack(k: Kit, len: number, depth: number, shape: (numbe
 	LevelKit.pit(k, len, depth, shape(1))
 end
 
+-- Gadgets (shared/Gadgets). These place one thing; GadgetPieces has whole obstacles.
+
+-- A cannon with its pivot at (offset, dy) from the cursor, swinging between two angles in
+-- degrees (0 = straight ahead, 90 = up).
+function LevelKit.cannon(k: Kit, offset: number, dy: number, from: number, to: number, period: number, power: number, phase: number?)
+	table.insert(k.gadgets, {
+		kind = "cannon" :: "cannon",
+		x = k.x + offset,
+		y = k.y + dy,
+		from = math.rad(from),
+		to = math.rad(to),
+		period = period,
+		phase = phase,
+		power = power,
+	})
+end
+
+function LevelKit.rope(k: Kit, offset: number, dy: number, reach: number)
+	table.insert(k.gadgets, { kind = "rope" :: "rope", x = k.x + offset, y = k.y + dy, reach = reach })
+end
+
+function LevelKit.bouncer(k: Kit, offset: number, dy: number, len: number, power: number, forward: number)
+	local x0 = k.x + offset
+	table.insert(k.gadgets, { kind = "bouncer" :: "bouncer", x0 = x0, x1 = x0 + len, y = k.y + dy, power = power, forward = forward })
+end
+
+-- A boost strip on `len` studs of new flat road.
+function LevelKit.booster(k: Kit, len: number, speed: number)
+	table.insert(k.gadgets, { kind = "booster" :: "booster", x0 = k.x, x1 = k.x + len, y = k.y, speed = speed })
+	LevelKit.flat(k, len)
+end
+
+-- In at (offset, dy), out at (toOffset, toDy) heading `angle` degrees.
+function LevelKit.portal(k: Kit, offset: number, dy: number, r: number, toOffset: number, toDy: number, angle: number, least: number)
+	table.insert(k.gadgets, {
+		kind = "portal" :: "portal",
+		x = k.x + offset,
+		y = k.y + dy,
+		r = r,
+		toX = k.x + toOffset,
+		toY = k.y + toDy,
+		angle = math.rad(angle),
+		least = least,
+	})
+end
+
+-- A giant saw that comes after you from here on, for `len` studs of road still to build.
+function LevelKit.chaser(k: Kit, len: number, r: number, behind: number, speed: number)
+	table.insert(k.gadgets, {
+		kind = "chaser" :: "chaser",
+		x = k.x,
+		y = k.y,
+		x1 = k.x + len,
+		r = r,
+		behind = behind,
+		speed = speed,
+	})
+end
+
 function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number): Types.LevelDef
 	local def: Types.LevelDef = {
 		id = id,
@@ -763,6 +861,7 @@ function LevelKit.build(k: Kit, id: string, name: string, finishOffset: number):
 		circles = if #k.circles > 0 then k.circles else nil,
 		curves = if #k.curves > 0 then k.curves else nil,
 		zones = if #k.zones > 0 then k.zones else nil,
+		gadgets = if #k.gadgets > 0 then k.gadgets else nil,
 		crumbles = if #k.crumbles > 0 then k.crumbles else nil,
 		cameraZones = if #k.cameraZones > 0 then k.cameraZones else nil,
 	}

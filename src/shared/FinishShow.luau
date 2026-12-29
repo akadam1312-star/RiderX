@@ -59,10 +59,12 @@ export type Layout = {
 	rank: number, -- daily levels: your place on the leaderboard
 	notice: number, -- a level up
 	next: number, -- the button to the next level
+	goal: number, -- what to chase next, with that button above it
+	goalAlone: number, -- the same without the button
 }
-FinishShow.MIDDLE = { stars = 0.3, title = 0.4, points = 0.54, hint = 0.635, rank = 0.165, notice = 0.215, next = 0.745 } :: Layout
+FinishShow.MIDDLE = { stars = 0.3, title = 0.4, points = 0.54, hint = 0.635, rank = 0.165, notice = 0.215, next = 0.745, goal = 0.85, goalAlone = 0.77 } :: Layout
 -- Closer together under the score, so a win animation gets the rest of the screen.
-FinishShow.RAISED = { stars = 0.125, title = 0.215, points = 0.325, hint = 0.405, rank = 0.905, notice = 0.49, next = 0.79 } :: Layout
+FinishShow.RAISED = { stars = 0.125, title = 0.215, points = 0.325, hint = 0.405, rank = 0.905, notice = 0.49, next = 0.79, goal = 0.885, goalAlone = 0.79 } :: Layout
 
 function FinishShow.layout(raised: boolean?): Layout
 	return if raised then FinishShow.RAISED else FinishShow.MIDDLE

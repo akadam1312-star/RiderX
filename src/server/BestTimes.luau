@@ -43,8 +43,19 @@ local cache: { [Player]: { [string]: Record } } = {}
 local pendingSaves = 0
 local accessDenied = false -- Studio without API access: don't wait on retries
 
+-- When a level is rebuilt its old times and ghosts are for a road that isn't there any more:
+-- raise its number here and everyone starts afresh on it. The old records stay in the store.
+-- Stars and shards aren't touched by this.
+local LAYOUT: { [string]: number } = {}
+for n = 6, 30 do
+	if n ~= 14 and n ~= 26 then -- rebuilt in v1.67
+		LAYOUT[string.format("level%02d", n)] = 2
+	end
+end
+
 local function key(player: Player, levelId: string): string
-	return `{levelId}_{player.UserId}`
+	local layout = LAYOUT[levelId]
+	return if layout then `{levelId}v{layout}_{player.UserId}` else `{levelId}_{player.UserId}`
 end
 
 local function isRecord(value: unknown): boolean

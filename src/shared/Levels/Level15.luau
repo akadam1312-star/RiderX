@@ -9,14 +9,14 @@
 local LevelKit = require("../LevelKit")
 
 local CLIMB_DEG = 30
-local CLIMB_LEN = 470 -- horizontal length of the straight part of the climb
+local CLIMB_LEN = 415 -- horizontal length of the straight part of the climb
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 110)
 LevelKit.hint(k, -70, "THE BIG DROP: climb all the way up, then flip all the way down")
 LevelKit.shard(k, -20)
-LevelKit.waves(k, 160, 2, 6)
-LevelKit.flat(k, 60)
+LevelKit.loop(k, 14)
+LevelKit.flat(k, 40)
 
 -- The climb: bend up to 30 degrees, then a long straight ramp.
 local slope = math.tan(math.rad(CLIMB_DEG))
@@ -24,7 +24,7 @@ local climbStart = k.x
 LevelKit.curve(k, 40, 0, 80, 80 * slope / 2)
 LevelKit.shard(k, 60, 60 * slope + 1.5)
 LevelKit.giver(k, 200, 200 * slope + 1.5)
-LevelKit.shard(k, 330, 330 * slope + 1.5)
+LevelKit.shard(k, 300, 300 * slope + 1.5)
 LevelKit.flat(k, CLIMB_LEN, CLIMB_LEN * slope)
 -- Over the crest: ease back to flat (gentle enough to stay on the ground).
 LevelKit.curve(k, 60, 60 * slope, 120, 60 * slope)

@@ -53,6 +53,16 @@ for seed = 1, 60 do
 	end
 end
 
+-- Fewer pieces still cover the whole pane (the loot box's glass).
+for seed = 1, 40 do
+	local broken = Shatter.new(seed, 230, 172, 28, -20, 12)
+	local total = 0
+	for _, s in broken.shards do
+		total += area(s.points)
+	end
+	assert(#broken.shards == 12 and math.abs(total - 230 * 172) < 1e-3, "no holes with fewer pieces")
+end
+
 -- Splinters by the impact, plates far from it.
 local near, nearCount, away, awayCount = 0, 0, 0, 0
 for seed = 1, 40 do

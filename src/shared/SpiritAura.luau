@@ -131,7 +131,7 @@ local function roll(a: State): number
 end
 
 -- What can come off a spirit: its outline, or anything on one that is painted in full.
-local SHED: { [PhaseSpirit.Tint]: boolean } = { line = true, bone = true, accent = true, cloth = true, clothLight = true, fur = true, horn = true }
+local SHED: { [PhaseSpirit.Tint]: boolean } = { line = true, bone = true, accent = true, cloth = true, clothLight = true, fur = true, horn = true, sheen = true, fire = true, hide = true }
 
 -- A lit stroke of the spirit to come off, or 0.
 local function pick(a: State, s: PhaseSpirit.State): number

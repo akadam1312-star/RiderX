@@ -4,6 +4,7 @@
 -- let go, and the saws show you which answer is wrong. Bowls and dishes in between.
 
 local LevelKit = require("../LevelKit")
+local TrickyPieces = require("../TrickyPieces")
 
 local k = LevelKit.new(-40, 0)
 LevelKit.flat(k, 150)
@@ -23,12 +24,14 @@ LevelKit.paperclip(k)
 LevelKit.flat(k, 140)
 LevelKit.shard(k, -40)
 LevelKit.pillar(k)
-LevelKit.flat(k, 90)
-LevelKit.bowLoop(k, 20)
-LevelKit.flat(k, 80)
+LevelKit.flat(k, 120)
+TrickyPieces.hangingBar(k)
+LevelKit.flat(k, 70)
 LevelKit.shard(k, -30)
+TrickyPieces.hook(k)
+LevelKit.shard(k, -40)
 LevelKit.bowl(k, 20, 45, 45)
-LevelKit.pit(k, 54, 40, -8)
+LevelKit.pit(k, 48, 40, -14)
 LevelKit.crumbleBridge(k, 90, -26)
 LevelKit.flat(k, 220)
 

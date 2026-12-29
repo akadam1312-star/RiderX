@@ -8,8 +8,11 @@
 -- those can't be made, client/BikeView builds the blocky ride instead.
 -- Pure maths, so it can be tested and previewed headless.
 
+local BellMesh = require("./BellMesh")
+local IceBody = require("./IceBody")
 local MeshKit = require("./MeshKit")
 local RideFigure = require("./RideFigure")
+local StoneBody = require("./StoneBody")
 local Vehicles = require("./Vehicles")
 
 type Mesh = MeshKit.Mesh
@@ -42,8 +45,11 @@ local TAU = 2 * math.pi
 local SLICES = 8 -- pieces a body is cut into along its length: they fade and fly apart by themselves
 local BODY_ROUND = 0.12 -- rounding of a car's edges, studs
 local BIKE_ROUND = 0.2
+local SHARP_ROUND = 0.12 -- a bevel, on plates with hard corners
 local GLOW_LINE = 0.135 -- accent lines up to this thick are lights, thicker ones are metal
 local ARM_OUT = 0.33
+local SHOULDER = 0.74 -- how far up a car's side its widest line is, from sill to window
+local CROWN = 0.06 -- how much bonnets and roofs bulge, studs
 local PLATE_LIFT = 0.012
 
 local FINISH: { [Vehicles.ColorKey]: MeshKit.Finish } = {
@@ -116,6 +122,10 @@ function RideMesh.palette(spec: Vehicles.Vehicle): (Palette, number)
 	colors.front = body(BLACK, 0.2)
 	colors.shadeAccent = accent(BLACK, 0.3)
 	colors.glow = accent(BLACK, 0.35)
+	local leathers = spec.leathers
+	if leathers then
+		colors.rider, colors.suit, colors.visor = rgb(leathers.rider), rgb(leathers.suit), rgb(leathers.visor)
+	end
 	return colors, bodyGlow
 end
 
@@ -134,11 +144,39 @@ local function bendOf(form: Vehicles.Form): MeshKit.Bend
 	end
 	local boxy = form.belt == math.huge
 	local plan = if boxy then 0.05 else 1
+	-- Heights on its side: 0 at the sill, 1 at the window line.
+	local low, tall = form.sill, math.max(0.3, form.belt - form.sill)
+	-- Between the wheels the doors are drawn in, so its wheels stand on broad hips.
+	local function waist(x: number): number
+		return smooth(form.backWheel + 0.55, form.backWheel + 1.5, x) * smooth(form.frontWheel - 0.55, form.frontWheel - 1.5, x)
+	end
 	local function share(x: number, y: number): number
-		-- Sides: fullest at the shoulder, tucked in at the sills.
-		local s = 1 - (if boxy then 0.03 else 0.08) * smooth(0.3, -0.55, y)
+		if boxy then
+			local s = 1 - 0.03 * smooth(0.3, -0.55, y)
+			local front, back = form.frontWheel + 0.35, form.backWheel - 0.35
+			if x > front then
+				local u = math.min(1, (x - front) / math.max(0.3, form.nose - front))
+				s *= 1 - 0.24 * plan * u * u
+			elseif x < back then
+				local u = math.min(1, (back - x) / math.max(0.3, back - form.tail))
+				s *= 1 - 0.14 * plan * u * u
+			end
+			return s
+		end
+		-- Its side: a sharp shoulder that catches the light, a hollow under it, and a sill
+		-- that kicks out again at the bottom.
+		local v = (y - low) / tall
+		local door = 0.35 + 0.65 * waist(x)
+		local s = 1
+		if v > SHOULDER then
+			s -= 0.075 * smooth(SHOULDER - 0.25, 1.35, v) + 0.012
+		else
+			s -= 0.012 + 0.062 * door * smooth(SHOULDER, 0.36, v)
+			s += 0.032 * door * smooth(0.34, 0.12, v)
+			s -= 0.05 * smooth(0.1, -0.12, v)
+		end
 		-- Cabin.
-		if not boxy and y > form.belt - 0.06 then
+		if y > form.belt - 0.06 then
 			local t = smooth(form.belt - 0.06, form.belt + 0.42, y)
 			t *= smooth(form.cabinBack - 0.3, form.cabinBack + 0.5, x) * smooth(form.cabinFront + 0.3, form.cabinFront - 0.5, x)
 			s *= 1 + (form.cabinWidth - 1) * t * 1.15
@@ -147,74 +185,125 @@ local function bendOf(form: Vehicles.Form): MeshKit.Bend
 		local front, back = form.frontWheel + 0.35, form.backWheel - 0.35
 		if x > front then
 			local u = math.min(1, (x - front) / math.max(0.3, form.nose - front))
-			s *= 1 - 0.24 * plan * u * u
+			s *= 1 - 0.24 * u * u
 		elseif x < back then
 			local u = math.min(1, (back - x) / math.max(0.3, back - form.tail))
-			s *= 1 - 0.14 * plan * u * u
+			s *= 1 - 0.14 * u * u
 		end
 		return s
 	end
 	return function(x, y, z)
-		return x, y, z * share(x, y)
+		-- Roofs, bonnets and windscreens bulge a little in the middle.
+		local lift = if boxy then 0 else CROWN * math.max(0, 1 - (z / 1.05) ^ 2) * smooth(low + 0.15, low + 0.7, y)
+		return x, y + lift, z * share(x, y)
+	end
+end
+
+-- Under its arches, and close to the road, a car is in its own shadow.
+local function shadeOf(form: Vehicles.Form, wheels: { Vehicles.Wheel }): (x: number, y: number, z: number) -> number
+	return function(x, y, z)
+		local k = 1
+		for _, w in wheels do
+			local far = math.sqrt((x - w.x) ^ 2 + (y - w.r + 1) ^ 2) - w.r
+			k *= 1 - 0.42 * smooth(0.34, 0.04, far) * smooth(0.2, 0.6, math.abs(z))
+		end
+		return k * (1 - 0.22 * smooth(form.sill + 0.3, form.sill - 0.05, y))
 	end
 end
 
 -- Wheels --------------------------------------------------------------------------------
 
-type WheelLook = { rim: Rgb, hub: Rgb, solid: boolean, wire: boolean }
+type WheelLook = { rim: Rgb, hub: Rgb, solid: boolean, wire: boolean, style: Vehicles.RimStyle, stone: Rgb? }
+
+-- One blade of a rim: out from the hub from `r0` to `r1` at angle `a`, bending by `turn` on
+-- the way. {share of the way, how wide, how deep, ...} says how it swells and thins.
+local function blade(mesh: Mesh, a: number, turn: number, r0: number, r1: number, z: number, shape: { number }, look: Look)
+	local rings: { { number } } = {}
+	local cuts = if turn == 0 then #shape // 3 - 1 else 6
+	for i = 0, cuts do
+		local u = i / cuts
+		local k = 1
+		if turn == 0 then
+			k, u = i + 1, shape[i * 3 + 1]
+		else
+			while k < #shape // 3 - 1 and shape[k * 3 + 1] < u do
+				k += 1
+			end
+		end
+		local p = k * 3 - 2
+		local t = if turn == 0 then 0 else math.clamp((u - shape[p]) / math.max(1e-3, shape[p + 3] - shape[p]), 0, 1)
+		local half = (shape[p + 1] + (if t > 0 then (shape[p + 4] - shape[p + 1]) * t else 0)) / 2
+		local deep = (shape[p + 2] + (if t > 0 then (shape[p + 5] - shape[p + 2]) * t else 0)) / 2
+		local r, at = r0 + (r1 - r0) * u, a + turn * u ^ 1.4
+		-- Square to the way it runs there.
+		local slope = turn * 1.4 * u ^ 0.4 * r / (r1 - r0)
+		local m = math.sqrt(1 + slope * slope)
+		local c, s = math.cos(at), math.sin(at)
+		local nx, ny = (-s - c * slope) / m, (c - s * slope) / m
+		local ring: { number } = {}
+		local soft = math.min(half, deep) * 0.6
+		for _, q in { { -half, -deep + soft }, { -half + soft, -deep }, { half - soft, -deep }, { half, -deep + soft }, { half, deep - soft }, { half - soft, deep }, { -half + soft, deep }, { -half, deep - soft } } do
+			table.insert(ring, r * c + nx * q[1])
+			table.insert(ring, r * s + ny * q[1])
+			table.insert(ring, z + q[2])
+		end
+		table.insert(rings, ring)
+	end
+	MeshKit.skin(mesh, rings, look)
+end
 
 -- One wheel round its own axle, `w` wide. A car's is only finished on the outside (+z): the
 -- other one is the same, turned round.
 local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 	local half = w / 2
 	local faces = if look.solid then { 1 } else { 1, -1 }
-	local inner = if look.solid then 0.76 else 0.84
+	local inner = if look.solid then 0.79 else 0.84
 	local tyre: Look = {
-		c = TYRE,
+		c = if look.stone then mix(look.stone, BLACK, 0.5) else TYRE,
 		finish = "matte",
 		even = true,
 		tint = function(x, y, _)
 			-- Tread blocks: every other one a shade lighter.
 			local n = math.floor((math.atan2(y, x) / TAU + 1) * 48 + 0.5)
-			return if x * x + y * y > (r * 0.985) ^ 2 and n % 2 == 0 then { 0.24, 0.24, 0.27 } else nil, nil
+			return if x * x + y * y > (r * 0.985) ^ 2 and n % 2 == 0 then (if look.stone then mix(look.stone, BLACK, 0.25) else { 0.24, 0.24, 0.27 }) else nil, nil
 		end,
 	}
 	MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(r * inner, r, -half + 0.015, half - 0.015, math.min(0.1 * r, half * 0.7)), 48, tyre)
 	local lip = r * inner
 	local metal: Look = { c = look.hub, finish = "metal", even = true }
-	local deep: Look = { c = mix(look.hub, BLACK, 0.45), finish = "metal", even = true }
+	local deep: Look = { c = mix(look.hub, BLACK, 0.5), finish = "metal", even = true }
+	local dim: Look = { c = mix(look.hub, BLACK, 0.8), finish = "metal", even = true }
+	local bright: Look = { c = mix(look.hub, { 1, 1, 1 }, 0.35), finish = "metal", even = true }
 	-- The white band every ride rolls on, and the rim's bright lip inside it.
 	for _, side in faces do
-		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(r * (if look.solid then 0.79 else 0.8), r * 0.965, half - 0.06, half + 0.012, 0.022, side), 44, { c = look.rim, finish = "lamp" })
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(r * 0.815, r * 0.965, half - 0.06, half + 0.012, 0.022, side), 48, { c = look.rim, finish = "lamp" })
 	end
 	if look.solid then
-		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(lip - 0.06 * r, lip + 0.03, -half * 0.3, half * 0.9, 0.03, 1), 40, metal)
-		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(0.01, lip - 0.03 * r, -half * 0.9, half * 0.25, 0.02, 1), 24, { c = INSIDE, finish = "matte", even = true })
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(lip - 0.045 * r, lip + 0.03, -half * 0.3, half * 0.94, 0.03, 1), 44, bright)
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(lip - 0.1 * r, lip - 0.03 * r, -half * 0.3, half * 0.72, 0.03, 1), 40, deep)
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(0.01, lip - 0.03 * r, -half * 0.9, 0, 0.02, 1), 24, { c = INSIDE, finish = "matte", even = true })
 	else
-		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(lip - 0.055 * r, lip + 0.03, -half * 0.92, half * 0.92, 0.02), 40, metal)
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(lip - 0.055 * r, lip + 0.03, -half * 0.92, half * 0.92, 0.02), 40, if look.style == "bolt" then dim else metal)
 	end
-	if not look.wire then
-		local reach = if look.solid then half * 0.5 else math.min(half * 0.8, 0.13)
-		local size = if look.solid then 0.6 else 0.46
+	local style = look.style
+	if not look.wire and style ~= "disc" and style ~= "bolt" and style ~= "sunstone" then
+		local reach = if look.solid then half * 0.26 else math.min(half * 0.8, 0.13)
+		local size = if look.solid then 0.66 else 0.46
 		for _, side in faces do
-			MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(r * size * 0.62, r * size, reach - 0.03, reach, 0.01, side), 32, {
+			MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(r * size * 0.58, r * size, reach - 0.03, reach, 0.01, side), 40, {
 				c = STEEL,
 				finish = "metal",
 				even = true,
 				tint = function(x, y, _)
-					local n = math.floor((math.atan2(y, x) / TAU + 1) * 32 + 0.5)
-					return if n % 2 == 0 then { 0.34, 0.36, 0.4 } else nil, nil -- brake disc vents
+					local n = math.floor((math.atan2(y, x) / TAU + 1) * 40 + 0.5)
+					return if n % 2 == 0 then { 0.3, 0.32, 0.36 } else nil, nil -- brake disc vents
 				end,
 			})
 		end
 	end
-	local function spoke(a: number, from: number, to: number, t0: number, t1: number, w0: number, w1: number, how: Look)
-		MeshKit.loft(mesh, {
-			{ s = from, low = -t0 / 2, high = t0 / 2, w = w0 },
-			{ s = (from + to) / 2, low = -t0 * 0.3 - t1 * 0.12, high = t0 * 0.3 + t1 * 0.12, w = (w0 + w1) * 0.47 },
-			{ s = to, low = -t1 / 2, high = t1 / 2, w = w1 },
-		}, { x = 0, y = 0, a = a, z = 0 }, 0.022, how)
-	end
+	local far = lip * 0.985
+	-- Blades sit in the outer half of a car's wheel, dished towards the hub.
+	local z, deepest = if look.solid then half * 0.6 else 0, if look.solid then half * 0.5 else half * 1.5
 	if look.wire then
 		for i = 0, 17 do
 			-- Laced wires, leaning alternately forwards and back.
@@ -224,24 +313,150 @@ local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 			local x0, y0 = math.cos(a + lean * 2) * r0, math.sin(a + lean * 2) * r0
 			MeshKit.bar(mesh, x0, y0, math.cos(a) * lip * 0.97, math.sin(a) * lip * 0.97, 0.024, if i % 4 < 2 then 0.03 else -0.03, 0.024, true, metal)
 		end
+	elseif style == "mesh" then
+		for i = 0, 9 do
+			local a = i / 10 * TAU + math.pi / 2
+			blade(mesh, a, 0, 0.1 * r, 0.5 * r, z, { 0, 0.1 * r, deepest, 1, 0.065 * r, deepest * 0.8 }, metal)
+			for _, side in { 1, -1 } do
+				blade(mesh, a, side * 0.26, 0.46 * r, far, z, { 0, 0.055 * r, deepest * 0.8, 1, 0.05 * r, deepest }, metal)
+			end
+		end
+	elseif style == "turbine" then
+		for i = 0, 12 do
+			local a = i / 13 * TAU
+			blade(mesh, a, 0.62, 0.12 * r, far, z, { 0, 0.05 * r, deepest, 0.55, 0.12 * r, deepest * 0.9, 1, 0.055 * r, deepest }, if i % 2 == 0 then metal else deep)
+		end
+	elseif style == "star" then
+		for i = 0, 4 do
+			local a = i / 5 * TAU + math.pi / 2
+			blade(mesh, a, 0, 0.08 * r, far, z, { 0, 0.2 * r, deepest * 0.9, 0.5, 0.2 * r, deepest * 0.8, 1, 0.34 * r, deepest }, metal)
+			blade(mesh, a, 0, 0.3 * r, far * 0.95, z + 0.012, { 0, 0.02 * r, deepest * 0.9, 1, 0.15 * r, deepest }, deep) -- a groove down it
+		end
+	elseif style == "claw" then
+		for i = 0, 6 do
+			local a = i / 7 * TAU
+			blade(mesh, a, 0.85, 0.1 * r, far, z, { 0, 0.16 * r, deepest, 0.45, 0.17 * r, deepest * 0.95, 1, 0.03 * r, deepest * 0.8 }, metal)
+			blade(mesh, a + 0.1, 0.85, 0.2 * r, far * 0.96, z + 0.02, { 0, 0.02 * r, deepest, 0.5, 0.045 * r, deepest, 1, 0.012 * r, deepest * 0.8 }, bright)
+			blade(mesh, a + 0.45, 0.5, 0.4 * r, far, z - 0.03, { 0, 0.02 * r, deepest * 0.6, 1, 0.09 * r, deepest * 0.7 }, deep)
+		end
+	elseif style == "disc" then
+		for _, side in faces do
+			local out = half * 0.72
+			MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(0.1 * r, lip * 0.62, out - 0.05, out, 0.02, side), 44, metal)
+			MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(lip * 0.6, lip * 0.99, out - 0.12, out - 0.05, 0.02, side), 44, {
+				c = look.hub,
+				finish = "metal",
+				even = true,
+				tint = function(x, y, _)
+					-- Slots, turning with it so you can see it spin.
+					local n = math.floor((math.atan2(y, x) / TAU + 1) * 44 + 0.5) % 11
+					return if n < 3 then { 0.05, 0.05, 0.07 } else nil, nil
+				end,
+			})
+			for i = 0, 3 do
+				local a = i / 4 * TAU + 0.4
+				blade(mesh, a, 0, 0.16 * r, lip * 0.6, side * (out + 0.004), { 0, 0.05 * r, 0.03, 1, 0.05 * r, 0.03 }, deep)
+			end
+		end
+	elseif style == "orbit" then
+		-- A small sun with planets round it, each on its own ring, held by three thin blades.
+		for i, share in { 0.42, 0.7 } do
+			for _, side in faces do
+				MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face((share - 0.035) * r, (share + 0.01) * r, z - 0.02, z + deepest * 0.5, 0.01, side), 44, if i == 1 then metal else bright)
+			end
+		end
+		for i = 0, 2 do
+			local a = i / 3 * TAU + math.pi / 2
+			blade(mesh, a, 0.9, 0.1 * r, far, z - 0.02, { 0, 0.1 * r, deepest * 0.8, 0.5, 0.06 * r, deepest * 0.6, 1, 0.13 * r, deepest * 0.7 }, metal)
+		end
+		for _, p in { { 0.4, 0.4, 0.075 }, { 0.68, 1.7, 0.1 }, { 0.68, 3.6, 0.07 }, { 0.4, 3.2, 0.055 }, { 0.68, 5.3, 0.085 } } do
+			MeshKit.ball(mesh, p[1] * r * math.cos(p[2]), p[1] * r * math.sin(p[2]), z + deepest * 0.4, p[3] * r, p[3] * r, p[3] * r, { c = look.rim, finish = "lamp" }, 12)
+		end
+	elseif style == "bolt" then
+		-- Each spoke is a bolt of lightning: out, a step back round, and out again.
+		for i = 0, 4 do
+			local a = i / 5 * TAU + math.pi / 2
+			local function leg(r0: number, a0: number, r1: number, a1: number, t0: number, t1: number)
+				local x0, y0, x1, y1 = r0 * math.cos(a0), r0 * math.sin(a0), r1 * math.cos(a1), r1 * math.sin(a1)
+				local len = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+				local nx, ny = -(y1 - y0) / len, (x1 - x0) / len
+				local rings: { { number } } = {}
+				for k, p in { { x0, y0, t0 / 2 }, { x1, y1, t1 / 2 } } do
+					local ring: { number } = {}
+					local deep = deepest * (if k == 1 then 0.4 else 0.3) / 2
+					for _, q in { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } } do
+						table.insert(ring, p[1] + nx * q[1] * p[3])
+						table.insert(ring, p[2] + ny * q[1] * p[3])
+						table.insert(ring, z + q[2] * deep)
+					end
+					table.insert(rings, ring)
+				end
+				MeshKit.skin(mesh, rings, { c = look.hub, finish = "lamp" })
+			end
+			leg(0.08 * r, a, 0.6 * r, a + 0.24, 0.13 * r, 0.13 * r)
+			leg(0.6 * r, a + 0.3, 0.4 * r, a - 0.16, 0.1 * r, 0.1 * r)
+			leg(0.38 * r, a - 0.12, far, a + 0.06, 0.13 * r, 0.05 * r)
+		end
+	elseif style == "snow" then
+		-- A snowflake: six arms with two pairs of branches each.
+		local pale: Look = { c = mix(look.hub, WHITE, 0.5), finish = "metal", even = true }
+		for i = 0, 5 do
+			local a = i / 6 * TAU + math.pi / 2
+			blade(mesh, a, 0, 0.08 * r, far, z, { 0, 0.1 * r, deepest, 1, 0.075 * r, deepest }, pale)
+			for _, branch in { { 0.34, 0.24, 0.07 }, { 0.54, 0.22, 0.055 } } do
+				local x0, y0 = math.cos(a) * branch[1] * r, math.sin(a) * branch[1] * r
+				for _, side in { 1, -1 } do
+					local b = a + side * TAU / 6
+					MeshKit.bar(mesh, x0, y0, x0 + math.cos(b) * branch[2] * r, y0 + math.sin(b) * branch[2] * r, branch[3] * r, z, deepest * 0.8, true, pale)
+				end
+			end
+			-- And a hexagon round its middle.
+			local b = a + TAU / 6
+			MeshKit.bar(mesh, math.cos(a) * 0.25 * r, math.sin(a) * 0.25 * r, math.cos(b) * 0.25 * r, math.sin(b) * 0.25 * r, 0.05 * r, z, deepest * 0.7, true, pale)
+		end
+	elseif style == "sunstone" then
+		-- A carved calendar: rings of stone and gold, a sun in the middle.
+		local rock: Look = { c = look.stone or STEEL, finish = "matte", even = true }
+		local dark: Look = { c = mix(rock.c, BLACK, 0.6), finish = "matte", even = true }
+		local out = half * 0.62
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(0.05 * r, lip * 0.97, out - 0.16, out - 0.06, 0.02, 1), 44, dark)
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(0.4 * r, 0.45 * r, out - 0.1, out, 0.012, 1), 40, metal)
+		for i = 0, 11 do
+			-- Slabs round the edge, every third one gold, with a gap where one fell out.
+			local a = i / 12 * TAU
+			if i ~= 7 then
+				blade(mesh, a, 0, 0.5 * r, lip * 0.95, out - 0.05, { 0, 0.2 * r, 0.1, 1, 0.32 * r, 0.1 }, if i % 3 == 0 then metal else rock)
+			end
+		end
+		for i = 0, 7 do
+			local a = i / 8 * TAU + 0.2
+			blade(mesh, a, 0, 0.14 * r, 0.39 * r, out - 0.03, { 0, 0.11 * r, 0.09, 1, 0.012 * r, 0.05 }, if i % 2 == 0 then bright else metal)
+		end
+	elseif style == "steel" then
+		for i = 0, 7 do
+			local a = i / 8 * TAU
+			blade(mesh, a, 0, 0.1 * r, far, z, { 0, 0.13 * r, deepest, 0.4, 0.15 * r, deepest * 0.9, 0.75, 0.13 * r, deepest * 0.7, 1, 0.27 * r, deepest }, metal)
+		end
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(0.28 * r, 0.36 * r, -half * 0.3, half * 0.86, 0.02), 28, bright)
 	else
-		-- Five split spokes, dished towards the hub.
+		-- Five split spokes.
 		for i = 0, 4 do
 			local a = i / 5 * TAU + math.pi / 2
 			for _, side in { 1, -1 } do
-				spoke(a + side * 0.15, 0.12 * r, lip * 0.98, 0.16 * r, 0.1 * r, half * 0.62, half * 0.86, metal)
+				blade(mesh, a + side * 0.09, side * 0.15, 0.1 * r, far, z, { 0, 0.13 * r, deepest * 0.8, 0.5, 0.085 * r, deepest * 0.8, 1, 0.1 * r, deepest }, metal)
 			end
-			spoke(a, 0.1 * r, 0.42 * r, 0.24 * r, 0.1 * r, half * 0.66, half * 0.55, deep)
+			blade(mesh, a, 0, 0.1 * r, 0.42 * r, z - 0.02, { 0, 0.22 * r, deepest * 0.8, 1, 0.06 * r, deepest * 0.6 }, deep)
 		end
 	end
 	-- Hub, cap and bolts.
-	local cap = if look.solid then half * 0.8 else half + 0.03
-	MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(0.004, 0.17 * r, -cap, cap, 0.03), 20, metal)
-	MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(0.004, 0.085 * r, -cap - 0.025, cap + 0.025, 0.02), 14, deep)
+	local cap = if look.solid then half * 0.86 else half + 0.03
+	MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(0.004, 0.17 * r, -cap, cap, 0.03), 24, metal)
+	MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(0.1 * r, 0.125 * r, -cap - 0.012, cap + 0.012, 0.01), 24, bright)
+	MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(0.004, 0.085 * r, -cap - 0.025, cap + 0.025, 0.02), 16, deep)
 	if not look.wire then
 		for i = 0, 4 do
 			local a = (i + 0.5) / 5 * TAU + math.pi / 2
-			MeshKit.disc(mesh, math.cos(a) * 0.125 * r, math.sin(a) * 0.125 * r, 0.036 * r, 0, 2 * cap + 0.03, deep)
+			MeshKit.disc(mesh, math.cos(a) * 0.145 * r, math.sin(a) * 0.145 * r, 0.03 * r, 0, 2 * cap + 0.03, deep)
 		end
 	end
 end
@@ -389,6 +604,79 @@ local function plate(mesh: Mesh, line: { number }, from: number, to: number, z: 
 	end
 end
 
+-- Paint that runs into the ride's second colour towards its tail and its sills.
+local function washOf(spec: Vehicles.Vehicle, colors: Palette): ((x: number, y: number, z: number, c: Rgb) -> Rgb)?
+	local fade = spec.fade
+	local form: Vehicles.Form? = nil
+	for _, sh in spec.shapes do
+		form = form or sh.form
+	end
+	if not fade or not form then
+		return nil
+	end
+	local f = form :: Vehicles.Form
+	local to = mix(BLACK, rgb(fade), Vehicles.glowScale(fade))
+	local dark = mix(to, BLACK, 0.45)
+	local low = f.sill
+	return function(x, y, _, c)
+		local u = (x - f.tail) / (f.nose - f.tail)
+		-- A slanting edge, like the wind took the colour along.
+		local t = smooth(0.62, 0.02, u - (y - low) * 0.09)
+		t = math.max(t, 0.55 * smooth(low + 0.34, low - 0.02, y))
+		return mix(c, if c == colors.shade then dark else to, t)
+	end
+end
+
+-- What a real car has on its sides: mirrors, a frame round the windows and, with `doors`, the
+-- gaps round a door and its handle.
+local function trimmings(mesh: Mesh, spec: Vehicles.Vehicle, form: Vehicles.Form, window: Vehicles.Loft, flank: number, colors: Palette, paint: Look, doors: boolean)
+	local top, bottom = MeshKit.rounded(window.top), window.bottom
+	local x0, x1 = bottom[1], bottom[#bottom - 1]
+	local bend = paint.bend
+	local trim: Look = { c = { 0.13, 0.13, 0.16 }, finish = "metal", bend = bend }
+	local gap: Look = { c = mix(colors.shade, BLACK, 0.62), finish = "matte", bend = bend }
+	for _, side in { 1, -1 } do
+		for _, l in { top, bottom } do
+			for i = 3, #l, 2 do
+				if math.abs(l[i] - l[i - 2]) + math.abs(l[i + 1] - l[i - 1]) > 0.01 then
+					MeshKit.bar(mesh, l[i - 2], l[i - 1], l[i], l[i + 1], 0.034, side * flank, 0.045, false, trim)
+				end
+			end
+		end
+		local belt = MeshKit.lineAt(bottom, x1 - 0.2)
+		if doors and x1 - x0 > 0.9 and x1 - x0 < 3 then
+			local front, back = x1 - 0.22, math.max(x0 + 0.12, x1 - 1.45)
+			local foot = form.sill + 0.13
+			local a, b = MeshKit.lineAt(bottom, front) - 0.03, MeshKit.lineAt(bottom, back) - 0.03
+			if a - foot > 0.3 then
+				local at = side * (flank - 0.002)
+				MeshKit.bar(mesh, front, a, front + 0.04, foot + 0.1, 0.017, at, 0.016, true, gap)
+				MeshKit.bar(mesh, front + 0.04, foot + 0.1, front - 0.06, foot, 0.017, at, 0.016, true, gap)
+				MeshKit.bar(mesh, front - 0.06, foot, back + 0.1, foot, 0.017, at, 0.016, true, gap)
+				MeshKit.bar(mesh, back + 0.1, foot, back, foot + 0.12, 0.017, at, 0.016, true, gap)
+				MeshKit.bar(mesh, back, foot + 0.12, back, b, 0.017, at, 0.016, true, gap)
+				MeshKit.bar(mesh, back + 0.09, b - 0.1, back + 0.29, b - 0.1, 0.04, side * (flank + 0.012), 0.045, false, { c = mix(paint.c, WHITE, 0.12), finish = "metal", bend = bend })
+			end
+		end
+		if #spec.wheels > 3 then
+			continue -- a locomotive has no mirrors
+		end
+		-- A mirror on a thin arm at the foot of the windscreen.
+		local x, y = x1 - 0.2, belt + 0.1
+		local out = if bend then select(3, bend(x, y, flank)) else flank
+		MeshKit.limb(mesh, {
+			{ x = x, y = y - 0.04, z = side * (out - 0.05), r = 0.022, side = 0.03 },
+			{ x = x - 0.02, y = y + 0.01, z = side * (out + 0.09), r = 0.018, side = 0.03 },
+		}, { c = trim.c, finish = "metal" }, 6)
+		MeshKit.loft(mesh, {
+			{ s = -0.07, low = -0.05, high = 0.05, w = 0.085 },
+			{ s = -0.02, low = -0.055, high = 0.055, w = 0.085 },
+			{ s = 0.05, low = -0.045, high = 0.04, w = 0.07 },
+			{ s = 0.1, low = -0.025, high = 0.01, w = 0.04 },
+		}, { x = x - 0.03, y = y + 0.04, a = 0, z = side * (out + 0.13) }, 0.045, { c = paint.c, finish = "paint", wash = paint.wash })
+	end
+end
+
 -- Lines `by` studs further apart.
 local function wider(line: { number }, by: number): { number }
 	local out = table.clone(line)
@@ -396,6 +684,51 @@ local function wider(line: { number }, by: number): { number }
 		out[i] += by
 	end
 	return out
+end
+
+-- A car cut out of ice, and who sits in it.
+local function iceBody(spec: Vehicles.Vehicle, colors: Palette, body: Mesh, glass: Mesh, drivers: { Shape }, headFor: ({ number }, Vehicles.Room?) -> Mesh, dress: RideFigure.Colors)
+	local places: { number } = {}
+	for _, w in spec.wheels do
+		table.insert(places, w.x)
+		table.insert(places, w.r - 1)
+		table.insert(places, w.r)
+	end
+	IceBody.paint(body, glass, {
+		body = colors.body,
+		deep = rgb(spec.fade or spec.body),
+		frost = mix(colors.accent, WHITE, 0.82),
+		glow = colors.accent,
+		dark = colors.dark,
+		glass = colors.glass,
+	}, places, Vehicles.trackWidth(spec.wide or 1))
+	local helmet = drivers[2]
+	if helmet then
+		local r = (helmet.w or 0.5) / 2
+		local z = IceBody.side(helmet.x, helmet.y) - r * 1.12 - 0.08
+		for _, side in { 1, -1 } do
+			RideFigure.driver(body, headFor(helmet.neck or { helmet.x, helmet.y - r }, helmet.room), helmet.x, helmet.y, math.max(r + 0.1, z) * side, r, dress, 0.72)
+		end
+	end
+end
+
+-- A car built of stone, and who sits in it.
+local function stoneBody(spec: Vehicles.Vehicle, colors: Palette, body: Mesh, glass: Mesh, drivers: { Shape }, headFor: ({ number }, Vehicles.Room?) -> Mesh, dress: RideFigure.Colors)
+	StoneBody.paint(body, glass, {
+		stone = colors.body,
+		gold = colors.accent,
+		moss = rgb(spec.fade or spec.body),
+		dark = colors.dark,
+		screen = colors.screen,
+		tail = colors.tail,
+	})
+	local helmet = drivers[2]
+	if helmet then
+		local r = (helmet.w or 0.5) / 2
+		for _, side in { 1, -1 } do
+			RideFigure.driver(body, headFor(helmet.neck or { helmet.x, helmet.y - r }, helmet.room), helmet.x, helmet.y, (StoneBody.CABIN - r - 0.16) * side, r, dress, StoneBody.CABIN - 0.12)
+		end
+	end
 end
 
 -- Makes the ride. `colors` are its paints and `rim` the band on its wheels. `rest` is called
@@ -420,8 +753,9 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 		table.insert(heads, { mesh = mesh, neck = neck, room = room })
 		return mesh
 	end
+	local leathers = spec.leathers
 	local dress: RideFigure.Colors = {
-		accent = colors.accent,
+		accent = if leathers then rgb(leathers.pads) else colors.accent,
 		rider = colors.rider,
 		suit = colors.suit,
 		visor = colors.visor,
@@ -463,6 +797,9 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 	end
 	local drivers: { Shape } = {}
 	local form: Vehicles.Form? = nil
+	local shadows: { [Vehicles.Form]: (x: number, y: number, z: number) -> number } = {}
+	local wash = if spec.fade then washOf(spec, colors) else nil
+	local bounce: Rgb? = if #spec.wheels > 0 then mix(BLACK, colors.accent, 0.8) else nil
 
 	for i, sh in spec.shapes do
 		pause()
@@ -480,6 +817,12 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			continue
 		elseif sh.role == "window" or sh.role == "glass" then
 			continue
+		end
+		if spec.ice then
+			continue -- shared/IceBody cuts its own
+		end
+		if spec.stone then
+			continue -- shared/StoneBody builds its own
 		end
 		if sh.c == "top" or sh.c == "front" then
 			continue -- painted-on light and shade: this version has its own
@@ -502,14 +845,30 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 		if sh.c == "accent" and (sh.layer or 1) >= 3 and sh.kind == "bar" and thin <= GLOW_LINE then
 			finish = "lamp"
 		end
+		if sh.lit then
+			finish = "lamp"
+		end
 		local look: Look = { c = c, finish = finish, bend = bend }
+		if bend and sh.form then
+			look.shadow = shadows[sh.form] or shadeOf(sh.form, spec.wheels)
+			shadows[sh.form] = look.shadow :: any
+			look.bounce = bounce
+			if sh.c == "body" or sh.c == "shade" then
+				look.wash = wash
+			end
+		end
 		local mesh = if sh.neck then headFor(sh.neck, sh.room) elseif sh.c == "glass" then glass elseif sh.c == "accent" or sh.c == "light" or sh.c == "tail" then lights else body
 		local loft, strip = sh.loft, sh.plate
 		if loft then
 			if not first(loft, z, sh.layer or 1) then
 				continue
 			end
-			local top, bottom = MeshKit.rounded(loft.top), MeshKit.rounded(loft.bottom)
+			if loft.bell then
+				BellMesh.draw(mesh, loft.bell, z, c)
+				continue
+			end
+			local top = if loft.sharp then loft.top else MeshKit.rounded(loft.top)
+			local bottom = if loft.sharp then loft.bottom else MeshKit.rounded(loft.bottom)
 			local opening: MeshKit.Opening? = nil
 			local extra: { number }? = nil
 			if window and not sh.z and holds(loft, window) and (sh.layer or 1) < 3 then
@@ -526,10 +885,24 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 				extra = ends
 			end
 			local round = if sh.studs then math.min(BIKE_ROUND, depth * 0.46) else BODY_ROUND
-			if (sh.layer or 1) >= 3 then
+			if loft.soft then
+				round = loft.soft
+			elseif (sh.layer or 1) >= 3 then
 				round = 0.02 -- a panel lying on the body
+			elseif loft.sharp then
+				round = math.min(SHARP_ROUND, depth * 0.24)
 			end
 			MeshKit.loft(mesh, MeshKit.profile(top, bottom, depth / 2, extra), { x = 0, y = 0, a = 0, z = z }, round, look, opening)
+		elseif sh.tube then
+			if first(sh.tube, z, sh.layer or 1) then
+				local joints: { MeshKit.Joint } = {}
+				local points = sh.tube.points
+				for k = 1, #points, 3 do
+					local thick = points[k + 2]
+					table.insert(joints, { x = points[k], y = points[k + 1], z = z, r = thick / 2, side = math.min(depth, math.max(thick, 0.1)) / 2 })
+				end
+				MeshKit.limb(mesh, joints, look, 12)
+			end
 		elseif strip then
 			if first(strip, z, sh.layer or 1) then
 				plate(mesh, MeshKit.rounded(strip.on), strip.from, strip.to, z, depth, strip.lift + PLATE_LIFT, sh.c, colors, look)
@@ -554,12 +927,20 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			}, { x = sh.x, y = sh.y, a = 0, z = z }, 0.02, look)
 		elseif sh.kind == "ball" then
 			local r = (sh.w or 1) / 2
-			MeshKit.ball(mesh, sh.x, sh.y, z, r, r, r, look, 24)
+			MeshKit.ball(mesh, sh.x, sh.y, z, r, r, r, look, if r < 0.12 then 12 else 24)
 		else
 			MeshKit.disc(mesh, sh.x, sh.y, sh.w or 1, z, depth, look)
 		end
 	end
 	pause()
+	if spec.ice then
+		iceBody(spec, colors, body, glass, drivers, headFor, dress)
+		pause()
+	end
+	if spec.stone then
+		stoneBody(spec, colors, body, glass, drivers, headFor, dress)
+		pause()
+	end
 
 	-- Wheels, each turning by itself, and the arches over a car's.
 	local solid = spec.solidWheels == true
@@ -567,7 +948,7 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 	local track = Vehicles.trackWidth(wide)
 	local arches = false
 	for _, sh in spec.shapes do
-		arches = arches or sh.role == "arch"
+		arches = arches or (sh.role == "arch" and not spec.ice and not spec.stone)
 	end
 	local made: { [string]: Piece } = {}
 	for i, w in spec.wheels do
@@ -585,7 +966,14 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 		if not one then
 			local mesh = MeshKit.new()
 			local oneSided = solid and wide > 1
-			wheel(mesh, w.r, width, { rim = rim, hub = colors[hubKey], solid = oneSided, wire = not solid and width < 0.3 })
+			wheel(mesh, w.r, width, {
+				rim = rim,
+				hub = colors[hubKey],
+				solid = oneSided,
+				wire = not solid and width < 0.3,
+				style = spec.rim or "split",
+				stone = if spec.stone then colors.body else nil,
+			})
 			one = piece("Wheel", mesh) :: Piece
 			made[key] = one
 			pause()
@@ -610,14 +998,30 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 					MeshKit.hoop(w.r + 0.05, w.r + 0.15, math.min(a, b), math.max(a, b), 0.04),
 					math.rad(-6),
 					math.rad(186),
-					{ c = colors.body, finish = "paint" }
+					{ c = colors.body, finish = "paint", wash = wash }
+				)
+			end
+		end
+		if solid and wide > 1 and not spec.stone then
+			-- A brake caliper, seen between the spokes. It stays put while the wheel turns.
+			local mid, half = (track - width) / 2, width / 2
+			for _, side in { 1, -1 } do
+				local a, b = (mid + half * 0.05) * side, (mid + half * 0.34) * side
+				MeshKit.arch(
+					body,
+					w.x,
+					w.r - 1,
+					MeshKit.hoop(w.r * 0.46, w.r * 0.74, math.min(a, b), math.max(a, b), 0.02),
+					math.rad(128),
+					math.rad(206),
+					{ c = mix(colors.accent, WHITE, 0.08), finish = "gloss" }
 				)
 			end
 		end
 	end
 
 	-- The cabin: dark inside, glass in the opening, and a crew of two.
-	if window and form then
+	if window and form and not spec.ice and not spec.stone then
 		local bend = bends[form] or bendOf(form)
 		local top, bottom = MeshKit.rounded(window.top), window.bottom
 		local flank = cabinDepth / 2
@@ -646,6 +1050,9 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 				end,
 			})
 		end
+		if opened then
+			trimmings(body, spec, form, window, flank, colors, { c = colors.body, finish = "paint", bend = bend, wash = wash }, spec.spirit == nil and form.belt < math.huge)
+		end
 		local helmet = drivers[2]
 		if helmet then
 			local r = (helmet.w or 0.5) / 2
@@ -655,7 +1062,11 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			for _, side in { 1, -1 } do
 				local head = headFor(neck, helmet.room)
 				if opened then
-					RideFigure.driver(body, head, helmet.x, helmet.y, z * side, r, dress)
+					local door = math.huge
+					for k = 0, 4 do
+						door = math.min(door, select(3, bend(helmet.x + r * 0.3 * k, helmet.y - r * (1.7 + 0.3 * k), flank)))
+					end
+					RideFigure.driver(body, head, helmet.x, helmet.y, z * side, r, dress, door - 0.12)
 				else
 					RideFigure.helmet(head, helmet.x, helmet.y, z * side, r, dress, true)
 				end

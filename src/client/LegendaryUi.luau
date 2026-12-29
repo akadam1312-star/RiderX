@@ -16,6 +16,7 @@ local Look = require("./Look")
 local Market = require(ReplicatedStorage.Shared.Market)
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local Season = require(ReplicatedStorage.Shared.Season)
 local ShardsUi = require("./ShardsUi")
 local Theme = require("./Theme")
@@ -217,12 +218,11 @@ local function buildCard(hud: Hud.Hud, parent: Frame, v: Vehicles.Vehicle, order
 	}
 	paintTag(card)
 	table.insert(cards, card)
-	f.MouseEnter:Connect(function()
+	Motion.pointed(f, function()
 		card.hovered = true
-	end)
-	f.MouseLeave:Connect(function()
+	end, function()
 		card.hovered = false
-	end)
+	end, action)
 	-- Big cards buy through their button only, so a stray click never spends shards.
 	f.Activated:Connect(function()
 		if not card.big then
@@ -310,6 +310,7 @@ local function arrange()
 			part.Visible = c.big
 		end
 		c.status.Visible = not c.big
+		c.frame.Selectable = not c.big -- a controller goes to the button on a big card
 	end
 end
 
@@ -442,6 +443,18 @@ local function fillPreviews()
 			end
 		end
 	end
+	-- Swap in the real models as they are made (see ShopUi).
+	local ids: { string } = {}
+	for _, big in { true, false } do
+		for _, c in cards do
+			if c.view and BikeView.refreshStatic(c.view) then
+				return
+			elseif c.big == big and c.slot.Visible then
+				table.insert(ids, c.vehicle.id)
+			end
+		end
+	end
+	RideModels.show(ids)
 end
 
 -- Every frame while the tab is showing.
@@ -473,7 +486,11 @@ function LegendaryUi.step(dt: number)
 		if view and (c.big or c.hovered) then
 			local t = clock + c.order * 1.7
 			local turn = CFrame.Angles(0, math.sin(t * 0.9) * 0.75, 0)
-			BikeView.placeStatic(view, CFrame.new(0, math.sin(t * 2.4) * 0.06, 0) * turn, 1, t)
+			local at = CFrame.new(0, math.sin(t * 2.4) * 0.06, 0) * turn
+			BikeView.placeStatic(view, at, 1, t)
+			BikeView.showWorn(view, at, dt)
+		elseif view then
+			BikeView.hideWorn(view)
 		end
 	end
 end

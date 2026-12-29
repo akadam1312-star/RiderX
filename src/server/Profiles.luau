@@ -31,10 +31,13 @@ local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
 local Rivals = require(ReplicatedStorage.Shared.Rivals)
+local ScoreLines = require(ReplicatedStorage.Shared.ScoreLines)
 local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Streak = require(ReplicatedStorage.Shared.Streak)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
 
 export type Profile = ProfileData.Profile
@@ -46,7 +49,9 @@ export type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	recentInfinite: { number },
 	infiniteOffer: InfiniteOffer.State,
+	firstRide: boolean, -- due the PICK YOUR FIRST RIDE card
 	xp: number,
 	boxes: number, -- loot boxes ready to open
 	ownedFx: { string },
@@ -58,6 +63,9 @@ export type ProfileView = {
 	settings: { [string]: Settings.Value }, -- every setting, defaults filled in
 	stars: { [string]: number }, -- best star rating per level
 	dailyStars: { [string]: number }, -- best stars on the latest daily levels
+	weekly: { id: string, best: number }, -- this week's race and your best score in it
+	streak: Streak.State,
+	nextLevel: string?, -- the first one they haven't beaten
 	challenges: Challenges.Progress,
 	levelCount: number,
 	tutorialDone: boolean, -- finished the tutorial at least once
@@ -374,6 +382,15 @@ function Profiles.countNudge(player: Player)
 	end
 end
 
+-- The PICK YOUR FIRST RIDE card is on the player's screen.
+function Profiles.showFirstRide(player: Player)
+	local p = profiles[player]
+	if p and ProfileData.firstRide(p, Profiles.balance(p, player.UserId)) then
+		p.firstRideShown = true
+		Profiles.save(player)
+	end
+end
+
 -- Pay the goal of the TRY INFINITE card if an infinite run reached it. Returns the shards paid.
 function Profiles.payInfiniteOffer(player: Player, score: number): number
 	local p = profiles[player]
@@ -382,6 +399,17 @@ function Profiles.payInfiniteOffer(player: Player, score: number): number
 		Profiles.save(player)
 	end
 	return paid
+end
+
+-- Remember the score of an infinite run, best or not, for the lines on the track. The next
+-- save takes it along.
+function Profiles.noteInfinite(player: Player, score: number)
+	local p = profiles[player]
+	if p then
+		p.infiniteRuns += 1
+		ScoreLines.record(p.recentInfinite, math.clamp(math.floor(score), 0, MAX_SCORE))
+		unsaved[player] = true
+	end
 end
 
 -- Record an infinite mode score. Returns true if it beat the saved high score.
@@ -394,6 +422,35 @@ function Profiles.submitInfinite(player: Player, score: number): boolean
 	Leaderboards.submit(player, Leaderboard.INFINITE, p.bestInfinite)
 	Profiles.save(player)
 	return true
+end
+
+-- Record a weekly race score. Returns whether it beat the week's best, what that was, and
+-- the shards its goals paid.
+function Profiles.submitWeekly(player: Player, id: string, score: number): (boolean, number, number)
+	local p = profiles[player]
+	if not p then
+		return false, 0, 0
+	end
+	local isBest, before, paid = ProfileData.rateWeekly(p, id, score)
+	if isBest then
+		Profiles.save(player)
+	end
+	return isBest, before, paid
+end
+
+-- Pay the prize of a week that is over (0: no prize). Returns false if it was settled already.
+function Profiles.settleWeek(player: Player, id: string, shards: number): boolean
+	local p = profiles[player]
+	if not p or not ProfileData.settleWeek(p, id, shards) then
+		return false
+	end
+	Profiles.save(player)
+	return true
+end
+
+-- Is this the saved profile, rather than a blank one because the store couldn't be read?
+function Profiles.isLoaded(player: Player): boolean
+	return profiles[player] ~= nil and synced[player] == true
 end
 
 local function pay(p: Profile, kind: ProfileData.PaidKind, id: string, price: number)
@@ -588,6 +645,8 @@ function Profiles.debugResetShards(player: Player)
 	p.dailyStars = {}
 	p.dailyShards = {}
 	p.raceShards = {}
+	p.weekly = {}
+	p.streak = Streak.new()
 	p.infiniteShards = 0
 	p.offerShards = 0
 	p.bonus = math.min(MAX_BONUS, spent) -- keep owned rides paid for
@@ -808,6 +867,37 @@ function Profiles.debugResetChallenges(player: Player)
 	Profiles.save(player)
 end
 
+-- The player rode today. Returns the shards their streak paid: 0 after the day's first ride.
+function Profiles.rideStreak(player: Player): number
+	local p = profiles[player]
+	local paid = if p then Streak.ride(p.streak, os.time()) else 0
+	if paid > 0 then
+		Profiles.save(player)
+	end
+	return paid
+end
+
+-- Remember the notification that is waiting to be sent ("" = none).
+function Profiles.setReminder(player: Player, id: string)
+	local p = profiles[player]
+	if p and p.streak.reminder ~= id then
+		p.streak.reminder = id
+		Profiles.save(player)
+	end
+end
+
+-- Debug: as if the last ride was a day earlier, so the next one is a new day of the streak
+-- (bumps the epoch so other servers' saves don't merge the real day back).
+function Profiles.debugStreakDay(player: Player)
+	local p = profiles[player]
+	if p and p.streak.count > 0 then
+		p.epoch += 1
+		p.streak.day -= 1
+		p.streak.began -= 1
+		Profiles.save(player)
+	end
+end
+
 local function settingsView(p: Profile): { [string]: Settings.Value }
 	local out: { [string]: Settings.Value } = {}
 	for name in Settings.DEFAULTS do
@@ -829,6 +919,12 @@ local function recentDailies(p: Profile): { [string]: number }
 	return out
 end
 
+local function weeklyView(p: Profile): { id: string, best: number }
+	local id = Weekly.current(workspace:GetServerTimeNow())
+	local e = p.weekly[id]
+	return { id = id, best = if e then e.best else 0 }
+end
+
 function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 	local p = profiles[player]
 	if not p then
@@ -842,7 +938,9 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		equipped = p.equipped,
 		collected = p.collected,
 		bestInfinite = p.bestInfinite,
+		recentInfinite = table.clone(p.recentInfinite),
 		infiniteOffer = ProfileData.offerState(p),
+		firstRide = ProfileData.firstRide(p, Profiles.balance(p, player.UserId)),
 		xp = p.xp,
 		boxes = Profiles.boxesReady(p),
 		ownedFx = table.clone(p.ownedFx),
@@ -854,7 +952,10 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		settings = settingsView(p),
 		stars = table.clone(p.stars),
 		dailyStars = recentDailies(p),
+		weekly = weeklyView(p),
 		challenges = Challenges.copy(p.challenges),
+		streak = table.clone(p.streak),
+		nextLevel = ProfileData.nextLevel(p),
 		levelCount = #LevelRegistry.ORDER,
 		tutorialDone = progress.tutorialDone,
 		levelsDone = progress.levels,

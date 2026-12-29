@@ -33,6 +33,7 @@ export type Kit = { pieces: { Piece }, colors: { Color3 } } -- `colors`: its mai
 local RideModels = {}
 
 local BUDGET = 0.004 -- seconds of work a frame
+local BUDGET_WINDOWS = 0.009 -- the same while a panel full of rides is open
 local GLASS = 0.66 -- how see-through windows are
 local MOST_FAILURES = 2 -- after this many rides couldn't be made, stop trying
 
@@ -41,13 +42,16 @@ local waiting: { string } = {} -- rides to make, first come first served
 local asked: { [string]: boolean } = {}
 local working = false
 local failures = 0
+local hurryUntil = 0 -- os.clock() until which it may take more of each frame
+local idle = false -- in the menu: nothing else needs the time
+local urgent: { [string]: boolean } = {} -- needed out on the track; the others wait for a menu or a panel
 
 local function toColor(c: MeshKit.Rgb): Color3
 	return Color3.new(math.clamp(c[1], 0, 1), math.clamp(c[2], 0, 1), math.clamp(c[3], 0, 1))
 end
 
 -- One mesh as a MeshPart. Errors if Roblox won't make it.
-local function makePart(mesh: MeshKit.Mesh, rest: () -> ()): MeshPart
+function RideModels.makePart(mesh: MeshKit.Mesh, rest: () -> ()): MeshPart
 	local editable = AssetService:CreateEditableMesh()
 	if not editable then
 		error("no memory left for meshes")
@@ -97,10 +101,21 @@ local function makePart(mesh: MeshKit.Mesh, rest: () -> ()): MeshPart
 	return AssetService:CreateMeshPartAsync(Content.fromObject(editable), options)
 end
 
+-- Only there to be seen, and glowing by itself.
+function RideModels.dress(part: MeshPart)
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon -- the light on it is in its colours
+	part.Color = Color3.new(1, 1, 1)
+end
+
 local function makeKit(spec: Vehicles.Vehicle): Kit
 	local started = os.clock()
 	local function rest()
-		if os.clock() - started > BUDGET then
+		if os.clock() - started > (if os.clock() < hurryUntil then BUDGET_WINDOWS else BUDGET) then
 			task.wait()
 			started = os.clock()
 		end
@@ -119,14 +134,8 @@ local function makeKit(spec: Vehicles.Vehicle): Kit
 		local size = Vector3.new(p.size[1], p.size[2], p.size[3])
 		local template = made[p.mesh]
 		if not template then
-			template = makePart(p.mesh, rest)
-			template.Anchored = true
-			template.CanCollide = false
-			template.CanQuery = false
-			template.CanTouch = false
-			template.CastShadow = false
-			template.Material = Enum.Material.Neon -- the light on it is in its colours
-			template.Color = Color3.new(1, 1, 1)
+			template = RideModels.makePart(p.mesh, rest)
+			RideModels.dress(template)
 			template.Transparency = if p.glass then GLASS else 0
 			template.Size = size
 			made[p.mesh] = template
@@ -154,7 +163,18 @@ local function work()
 	working = true
 	task.spawn(function()
 		while #waiting > 0 and failures < MOST_FAILURES do
-			local id = table.remove(waiting, 1) :: string
+			-- What the track needs first; the rest only while someone may be looking at windows.
+			local at = if idle or os.clock() < hurryUntil then 1 else nil
+			for i, id in waiting do
+				if urgent[id] then
+					at = i
+					break
+				end
+			end
+			if not at then
+				break
+			end
+			local id = table.remove(waiting, at) :: string
 			local spec = Vehicles.get(id)
 			if spec then
 				local ok, result = pcall(makeKit, spec)
@@ -184,16 +204,64 @@ function RideModels.load(id: string, soon: boolean?)
 	if kits[id] or failures >= MOST_FAILURES then
 		return
 	end
+	if soon then
+		urgent[id] = true
+	end
 	if asked[id] then
 		local at = if soon then table.find(waiting, id) else nil
 		if at then
 			table.remove(waiting, at)
 			table.insert(waiting, 1, id)
 		end
+		work()
 		return
 	end
 	asked[id] = true
 	table.insert(waiting, if soon then 1 else #waiting + 1, id)
+	work()
+end
+
+-- The menu is open (or has closed): use the time to make every ride the shop shows, so they
+-- are ready when it opens.
+function RideModels.setIdle(value: boolean)
+	idle = value
+	if not value or failures >= MOST_FAILURES or not RideModels.inWindows() then
+		return
+	end
+	for _, v in Vehicles.LIST do
+		if v.rarity ~= "Secret" and not asked[v.id] then
+			asked[v.id] = true
+			table.insert(waiting, v.id)
+		end
+	end
+	work()
+end
+
+-- A panel is showing windows with these rides: make the ones that aren't ready first, in this
+-- order, and faster than while riding. Call it every frame the panel is open.
+function RideModels.show(ids: { string })
+	if failures >= MOST_FAILURES or not RideModels.inWindows() then
+		return
+	end
+	hurryUntil = os.clock() + 0.25
+	local place = 1
+	for _, id in ids do
+		if kits[id] then
+			continue
+		end
+		local at = table.find(waiting, id)
+		if at then
+			if at ~= place then
+				table.remove(waiting, at)
+				table.insert(waiting, place, id)
+			end
+			place += 1
+		elseif not asked[id] then
+			asked[id] = true
+			table.insert(waiting, place, id)
+			place += 1
+		end
+	end
 	work()
 end
 

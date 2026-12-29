@@ -17,7 +17,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local DebugUi = require("./DebugUi")
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
+local FilmUi = require("./FilmUi")
 local Friends = require(ReplicatedStorage.Shared.Friends)
+local Device = require("./Device")
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
 local Invite = require("./Invite")
@@ -25,11 +27,13 @@ local Look = require("./Look")
 local Motion = require("./Motion")
 local Music = require("./Music")
 local Remotes = require("./Remotes")
+local RideModels = require("./RideModels")
 local SafeTop = require(ReplicatedStorage.Shared.SafeTop)
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local SpectateUi = require("./SpectateUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local StreakUi = require("./StreakUi")
 local Theme = require("./Theme")
 local TopBar = require("./TopBar")
 local UiMotion = require(ReplicatedStorage.Shared.UiMotion)
@@ -74,10 +78,12 @@ local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
 	{ name = "LevelsButton", feature = "levels" },
 	{ name = "DebugButton" },
 	{ name = SpectateUi.BUTTON },
+	{ name = FilmUi.BUTTON },
 }
 local TOP_ALLOWED: { [string]: () -> boolean } = {
 	DebugButton = DebugUi.isAllowed,
 	[SpectateUi.BUTTON] = SpectateUi.isAllowed,
+	[FilmUi.BUTTON] = FilmUi.isAllowed,
 }
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Entries of the column that just open an existing panel, by the panel's name. Keep it
@@ -86,10 +92,10 @@ local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlo
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel", feature = "levels" },
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel", feature = "inventory" },
 	{ text = "ACHIEVEMENTS", sub = "And daily and weekly challenges", panel = "AchievementsPanel", feature = "achievements" },
-	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
+	{ text = "LEADERBOARD", sub = "And this week's race", panel = "LeaderboardPanel", feature = "leaderboard" },
 	{ text = "RACE", sub = "Race the whole server, or duel", panel = "RacePanel", feature = "race" },
 }
--- The cards on the right, away from the column: invite, shop, daily levels, settings.
+-- The cards on the right, away from the column: streak, invite, shop, daily levels, settings.
 local RIGHT_X, RIGHT_WIDTH = 0.7, 0.265
 
 local SPECTATE_CARD = "Spectate"
@@ -154,6 +160,7 @@ local back: TextButton? = nil
 local playSub: TextLabel? = nil
 local cards: { Card } = {}
 local callbacks: Callbacks
+local streakCard: TextButton? = nil
 local dailyCards: { TextButton } = {} -- today's easier and harder level, on the right
 local dailyIds: { string } = {}
 local dailyTimer: TextLabel? = nil
@@ -537,7 +544,7 @@ local function layoutTop(visible: boolean)
 		local b = hudRef.gui:FindFirstChild(entry.name) :: GuiObject?
 		if b then
 			local isAllowed = TOP_ALLOWED[entry.name]
-			local show = has(entry.feature) and (isAllowed == nil or isAllowed())
+			local show = has(entry.feature) and (isAllowed == nil or isAllowed()) and not Device.isPad() -- nothing can press them
 			b.Visible = visible and show and not Hud.isRecording(hudRef)
 			if show then
 				Motion.moveHome(b, top + UDim2.new(0, 0, row * Hud.TOP_PITCH.Y.Scale, row * Hud.TOP_PITCH.Y.Offset))
@@ -585,6 +592,15 @@ end
 function MenuUi.refreshRideHud()
 	if not opened then
 		setRideHud(true)
+	end
+end
+
+-- The player went over to another device. Leaves the rest of the riding screen alone: an end
+-- screen may have put it away.
+function MenuUi.followDevice()
+	if not opened then
+		hudRef.phaseButton.Visible = hudRef.isTouch and hudRef.meter.Visible and not Hud.isRecording(hudRef)
+		layoutTop(true)
 	end
 end
 
@@ -1039,6 +1055,31 @@ function MenuUi.refreshDaily()
 	end
 end
 
+local function setText(b: TextButton, name: string, text: string)
+	local l = b:FindFirstChild(name, true) :: TextLabel?
+	if l then
+		l.Text = text
+	end
+end
+
+-- Show which day of your streak today is and what it pays.
+function MenuUi.refreshStreak()
+	if streakCard then
+		local title, sub = StreakUi.summary()
+		setText(streakCard, "Label", title)
+		setText(streakCard, "Sub", sub)
+		StreakUi.drawPips(streakCard)
+	end
+end
+
+-- The line on the LEVELS card: the first level you haven't beaten (nil = none left).
+function MenuUi.setNextLevel(name: string?)
+	local b = column and column:FindFirstChild("LevelPanel")
+	if b then
+		setText(b :: TextButton, "Sub", if name then `Next up: {name}` else "Every one beaten. Go for the stars")
+	end
+end
+
 -- Two cards on the right, away from the column: these are courses of the day, not another
 -- menu entry.
 local function buildDaily(parent: Instance)
@@ -1072,6 +1113,7 @@ local function buildDaily(parent: Instance)
 			task.wait(1)
 			if opened and math.ceil(DailyLevels.secondsLeft(workspace:GetServerTimeNow()) / 60) ~= dailyMinute then
 				MenuUi.refreshDaily()
+				MenuUi.refreshStreak() -- it may have become a new day
 			end
 		end
 	end)
@@ -1161,6 +1203,13 @@ local function layoutCards()
 end
 
 -- The server said this is the owner of the game: show their SPECTATE card and button.
+-- FILM, for the owner while riding (client/FilmUi).
+function MenuUi.showFilm()
+	if not opened then
+		layoutTop(true)
+	end
+end
+
 function MenuUi.showSpectate()
 	layoutCards()
 	if not opened then
@@ -1323,6 +1372,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		true
 	)
 	GlassFx.breakable(play)
+	play:SetAttribute(Hud.PAD_FIRST, true)
 	play.Activated:Connect(function(input: InputObject)
 		launch(play, input, cb.play)
 	end)
@@ -1375,9 +1425,17 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		end
 	end)
 
-	-- Only the owner of the game ever sees this one.
-	local spectatePos = UDim2.fromScale(RIGHT_X, 0.08)
-	local spectate = card(col, SPECTATE_CARD, "SPECTATE", nil, nil, UDim2.fromScale(RIGHT_WIDTH, 0.075), spectatePos, false)
+	local streakPos = UDim2.fromScale(RIGHT_X, 0.075)
+	local streak = card(col, "StreakPanel", "DAILY STREAK", "", nil, UDim2.fromScale(RIGHT_WIDTH, 0.085), streakPos, false)
+	cards[#cards].feature = "levels"
+	cards[#cards].place = "right"
+	StreakUi.addPips(streak)
+	streakCard = streak
+	opens(streak, "StreakPanel")
+
+	-- Only the owner of the game ever sees this one, beside the others.
+	local spectatePos = UDim2.fromScale(0.545, 0.175)
+	local spectate = card(col, SPECTATE_CARD, "SPECTATE", nil, nil, UDim2.fromScale(0.14, 0.085), spectatePos, false)
 	cards[#cards].place = "right"
 	spectate.Activated:Connect(function()
 		if opened then
@@ -1415,6 +1473,9 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		label.TextXAlignment = Enum.TextXAlignment.Center
 		label.Size = UDim2.fromScale(0.8, 0.68)
 		label.Position = UDim2.fromScale(0.1, 0.16)
+		Device.bind(function()
+			label.Text = Device.label("BACK", Device.BACK)
+		end)
 	end
 
 	-- A finger counts as the cursor while it is down.
@@ -1482,6 +1543,10 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	menuButton.Parent = hud.gui
 	Motion.button(menuButton)
 	Hud.skinButton(menuButton)
+	menuButton.Selectable = false -- not part of any screen: a controller has its own button for it
+	Device.bind(function()
+		menuButton.Text = Device.label("MENU", Device.MENU)
+	end)
 	menuButton.Activated:Connect(function()
 		cb.menu()
 	end)
@@ -1504,11 +1569,13 @@ end
 -- `playName` is what PLAY will ride.
 function MenuUi.open(playName: string)
 	setOpen(true)
+	RideModels.setIdle(true)
 	impact = nil
 	Hud.closePanels(hudRef)
 	setRideHud(false)
 	MenuUi.setPlayName(playName)
 	MenuUi.refreshDaily()
+	MenuUi.refreshStreak()
 	if root then
 		root.Visible = true
 	end
@@ -1552,6 +1619,7 @@ function MenuUi.close()
 		return
 	end
 	setOpen(false)
+	RideModels.setIdle(false)
 	Hud.closePanels(hudRef)
 	moveCounters(false)
 	if back then
@@ -1617,6 +1685,11 @@ end
 
 function MenuUi.isOpen(): boolean
 	return opened
+end
+
+-- What holds the menu's cards.
+function MenuUi.screen(): Frame?
+	return root
 end
 
 return MenuUi

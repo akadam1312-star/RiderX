@@ -292,7 +292,8 @@ function RideFigure.rider(body: Mesh, head: Mesh, hip: { number }, hand: { numbe
 end
 
 -- A driver from the chest up, the head at (x, y) with radius `r`: seat, harness and a wheel.
-function RideFigure.driver(body: Mesh, head: Mesh, x: number, y: number, z: number, r: number, c: Colors)
+-- `most`: how far out the door lets an arm reach.
+function RideFigure.driver(body: Mesh, head: Mesh, x: number, y: number, z: number, r: number, c: Colors, most: number)
 	RideFigure.helmet(head, x, y, z, r, c, true)
 	local chest = y - r * 2.3
 	MeshKit.limb(body, {
@@ -316,9 +317,12 @@ function RideFigure.driver(body: Mesh, head: Mesh, x: number, y: number, z: numb
 	-- Arms to the steering wheel.
 	local wx, wy = x + r * 2.3, chest + r * 0.35
 	for _, side in { 1, -1 } do
+		local function out(by: number, thick: number): number
+			return math.clamp(z + side * r * by, thick - most, most - thick)
+		end
 		MeshKit.limb(body, {
-			{ x = x - r * 0.2, y = chest + r * 0.5, z = z + side * r * 1.15, r = r * 0.38, side = r * 0.38 },
-			{ x = x + r * 0.9, y = chest - r * 0.35, z = z + side * r * 1.2, r = r * 0.32, side = r * 0.32 },
+			{ x = x - r * 0.2, y = chest + r * 0.5, z = out(1.15, r * 0.38), r = r * 0.38, side = r * 0.38 },
+			{ x = x + r * 0.9, y = chest - r * 0.35, z = out(1.2, r * 0.32), r = r * 0.32, side = r * 0.32 },
 			{ x = wx - r * 0.25, y = wy, z = z + side * r * 0.75, r = r * 0.24, side = r * 0.24 },
 		}, { c = c.suit, finish = "cloth" }, 12)
 		MeshKit.ball(body, wx, wy + r * 0.05, z + side * r * 0.75, r * 0.3, r * 0.34, r * 0.28, { c = c.accent, finish = "cloth" }, 10)

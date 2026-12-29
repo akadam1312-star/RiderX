@@ -14,7 +14,9 @@ local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
-local FinishUi = require("./FinishUi")
+local CrashTips = require(ReplicatedStorage.Shared.CrashTips)
+local FailReplay = require(ReplicatedStorage.Shared.FailReplay)
+local FilmSpots = require(ReplicatedStorage.Shared.FilmSpots)
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Fx = require("./Fx")
 local GlassFx = require("./GlassFx")
@@ -22,19 +24,19 @@ local Graphics = require("./Graphics")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
+local Guide = require(ReplicatedStorage.Shared.Guide)
+local Device = require("./Device")
 local Hud = require("./Hud")
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
-local InfiniteEndUi = require("./InfiniteEndUi")
 local InfiniteOffer = require(ReplicatedStorage.Shared.InfiniteOffer)
-local InfiniteOfferUi = require("./InfiniteOfferUi")
 local InputCodec = require(ReplicatedStorage.Shared.InputCodec)
 local HoldReadout = require("./HoldReadout")
 local InputController = require("./InputController")
 local LeaderboardUi = require("./LeaderboardUi")
 local LevelNudge = require(ReplicatedStorage.Shared.LevelNudge)
-local LevelNudgeUi = require("./LevelNudgeUi")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local NextGoal = require(ReplicatedStorage.Shared.NextGoal)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local LevelView = require("./LevelView")
@@ -42,27 +44,26 @@ local MapSketch = require(ReplicatedStorage.Shared.MapSketch)
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local MenuUi = require("./MenuUi")
 local Music = require("./Music")
+local PadMenu = require("./PadMenu")
 local RaceUi = require("./RaceUi")
 local WinFx = require("./WinFx")
 local BoxOpening = require("./BoxOpening")
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local RaceView = require("./RaceView")
+local RunLink = require(ReplicatedStorage.Shared.RunLink)
 local Recording = require("./Recording")
 local Playback = require(ReplicatedStorage.Shared.Playback)
+local PlayerStats = require(ReplicatedStorage.Shared.PlayerStats)
 local Prediction = require(ReplicatedStorage.Shared.Prediction)
-local AchievementsUi = require("./AchievementsUi")
 local Challenges = require(ReplicatedStorage.Shared.Challenges)
-local ChallengesUi = require("./ChallengesUi")
-local DebugUi = require("./DebugUi")
-local InventoryUi = require("./InventoryUi")
 local Remotes = require("./Remotes")
+local RunTape = require(ReplicatedStorage.Shared.RunTape)
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
-local ShardsUi = require("./ShardsUi")
-local SettingsUi = require("./SettingsUi")
-local ShopUi = require("./ShopUi")
-local SpectateUi = require("./SpectateUi")
+local ScoreLines = require(ReplicatedStorage.Shared.ScoreLines)
+local ScoreLineView = require("./ScoreLineView")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Streak = require(ReplicatedStorage.Shared.Streak)
 local TapGuide = require(ReplicatedStorage.Shared.TapGuide)
 local TapView = require("./TapView")
 local Theme = require("./Theme")
@@ -70,29 +71,76 @@ local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
+
+-- One table each for things that go together, here and below: Luau allows 200 locals in a
+-- file, and Roblox won't run it with more (`luau.mjs check` tells).
+local Panels = {
+	AchievementsUi = require("./AchievementsUi"),
+	ChallengesUi = require("./ChallengesUi"),
+	Clips = require("./Clips"),
+	DebugUi = require("./DebugUi"),
+	FilmUi = require("./FilmUi"),
+	FinishUi = require("./FinishUi"),
+	FirstRideUi = require("./FirstRideUi"),
+	GuideView = require("./GuideView"),
+	InfiniteEndUi = require("./InfiniteEndUi"),
+	InfiniteOfferUi = require("./InfiniteOfferUi"),
+	InventoryUi = require("./InventoryUi"),
+	LevelNudgeUi = require("./LevelNudgeUi"),
+	RivalUi = require("./RivalUi"),
+	SettingsUi = require("./SettingsUi"),
+	ShardsUi = require("./ShardsUi"),
+	ShareUi = require("./ShareUi"),
+	ShopUi = require("./ShopUi"),
+	SpectateUi = require("./SpectateUi"),
+	StreakUi = require("./StreakUi"),
+}
 
 local RunController = {}
 
-local HISTORY_TICKS = 300 -- how far back the client can rewind
-local CRASH_RETRY_DELAY = 1.2
-local RESULT_TIMEOUT = 4
--- The view of a map behind the map select.
-local FLY_SPEED = 55 -- studs/s
-local FLY_RUN_UP = 60 -- studs before the part its tile shows
-local FLY_LOOK = 60 -- studs ahead to look for ground when over a gap
-local FLY_FOLLOW = 3.5 -- how fast the view follows the ground up and down (per second)
-local FLY_DISTANCE = 115
-local FLY_LOWER = 0.13 -- how far below the track to look, as a share of the distance
-local MIN_RETRY_DELAY = 0.35
-local START_RETRY = 1.5 -- re-send RequestStart if the server hasn't answered by then
+-- Numbers to tune.
+local K = {
+	HISTORY_TICKS = 300, -- how far back the client can rewind
+	CRASH_RETRY_DELAY = 1.2,
+	RESULT_TIMEOUT = 4,
+	-- The view of a map behind the map select.
+	FLY_SPEED = 55, -- studs/s
+	FLY_RUN_UP = 60, -- studs before the part its tile shows
+	FLY_LOOK = 60, -- studs ahead to look for ground when over a gap
+	FLY_FOLLOW = 3.5, -- how fast the view follows the ground up and down (per second)
+	FLY_DISTANCE = 115,
+	FLY_LOWER = 0.13, -- how far below the track to look, as a share of the distance
+	MIN_RETRY_DELAY = 0.35,
+	LOOK_TICKS = 150, -- how much of its ride to work out per frame, while the crash plays
+	-- The rider that shows the way after a few crashes at one spot (shared/Guide).
+	GUIDE_SETTLE = 1.2, -- seconds before a press skips it, so pressing to ride again doesn't
+	GUIDE_REST = 0.5, -- seconds it stays after it's done
+	START_RETRY = 1.5, -- re-send RequestStart if the server hasn't answered by then
+	MILESTONE = 25,
+	TAIL = 1.6, -- seconds filmed after the crash or the finish
+	WIN_TAIL = 6, -- and with a win animation
+	WATCH_IDLE = 3, -- seconds after a run before it says they're between runs
+	FILM_STILL = 0.35, -- seconds it stands there at least
+	SLOW_MO_DISTANCE = 52, -- the camera comes closer for it
+	CANNON_WAIT = 2.5, -- seconds in a cannon before it says how to fire
+}
 
 local levelId = LevelRegistry.DEFAULT_ID
 local level = LevelRegistry.get(levelId) :: Track.CompiledLevel
 local opening = Infinite.opening() -- behind the main menu, and until an infinite run starts
 local infiniteGen: Infinite.Generator? = nil -- builds the infinite course page by page
-local clearedShown = 0 -- section points already popped this run
-local distShown = 0 -- distance points already popped this run
-local goalShown = false -- said that the offer's goal is reached, this run
+-- Infinite: what has been shown this run, and the scores to beat.
+local marks = {
+	cleared = 0, -- section points already popped this run
+	dist = 0, -- distance points already popped this run
+	milestone = 0, -- the last round score (MILESTONE, twice that...) cheered this run
+	record = false, -- said that the high score is beaten, this run
+	goal = false, -- said that the offer's goal is reached, this run
+	best = 0, -- your own scores, as they were at the start of the run (showScoreLines)
+	recent = {} :: { number },
+	friend = nil :: ScoreLines.Friend?, -- the friend to go after in infinite
+}
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
 local lastLevelId = levelId -- the last level you were on (never infinite or a daily level)
@@ -118,11 +166,29 @@ local pressesAtEnd = 0
 local awaitingStart = false
 local requestedAt = -math.huge
 
+local tape: RunTape.Tape? = nil -- the end of your run
+-- Riding it again for a clip (client/Clips). It goes through `predictor` like a run of your
+-- own, with no `runId`. The run stays over: `result` is still the one of the real thing.
+type Take = { ride: RunTape.Take, presses: number, wrapAt: number? }
+local take: Take? = nil
+
 local ghostData: Types.GhostData? = nil
 local bestTicks: number? = nil
 -- Bests and ghosts the server has sent, per level, so switching back shows them again.
 type Best = { ghost: Types.GhostData?, ticks: number? }
 local bests: { [string]: Best } = {}
+
+-- Crashing again and again at one spot.
+local stuck = {
+	crashes = Guide.newCrashes(), -- on this level, by spot
+	here = 0, -- at the spot of the last crash, that one included
+	clip = nil :: Guide.Clip?, -- the way past that spot, to show before the next run
+	from = nil :: number?, -- os.clock() when it came on screen
+	over = nil :: number?, -- and when it was done
+}
+-- The run from a friend's link that you're racing now. On a level your own runs are ordinary
+-- ones; infinite is ridden on the road of theirs.
+local rival: RunLink.Offer? = nil
 
 -- Profile from the server: shards, rides, and which shards are banked per level.
 type ProfileView = {
@@ -131,7 +197,10 @@ type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	weekly: LeaderboardUi.Week, -- this week's race
+	recentInfinite: { number },
 	infiniteOffer: InfiniteOffer.State,
+	firstRide: boolean, -- due the PICK YOUR FIRST RIDE card
 	xp: number,
 	boxes: number,
 	ownedFx: { string },
@@ -143,6 +212,8 @@ type ProfileView = {
 	stars: { [string]: number }, -- best star rating per level
 	dailyStars: { [string]: number }, -- best stars on today's daily levels
 	challenges: Challenges.Progress,
+	streak: Streak.State,
+	nextLevel: string?, -- the first level not beaten yet
 	levelCount: number,
 	tutorialDone: boolean,
 	levelsDone: number,
@@ -161,7 +232,17 @@ type Watching = {
 	over: { at: number, reason: string? }?, -- their run ended; the next one hasn't begun
 }
 local watching: Watching? = nil
-local WATCH_IDLE = 3 -- seconds after a run before it says they're between runs
+
+-- Filming (client/FilmUi, only for the owner).
+local filming = {
+	run = false, -- this run started halfway and counts for nothing
+	wait = nil :: number?, -- since when it has been standing there, until you hold
+	paused = false, -- the panel stopped the run; closing it starts another
+	slowMo = nil :: FailReplay.Replay?, -- the crash again, in slow motion
+	seen = false, -- this run's crash has had its replay
+	presses = 0,
+	held = nil :: Types.RunResult?, -- waits for that replay
+}
 
 local hud: Hud.Hud
 local bike: BikeView.BikeView = nil :: any
@@ -175,7 +256,7 @@ local function requestStart()
 	end
 	requestedAt = now
 	awaitingStart = true
-	Remotes.RequestStart:FireServer(levelId)
+	Remotes.RequestStart:FireServer(levelId, rival ~= nil)
 end
 
 local function serverTime(): number
@@ -205,26 +286,67 @@ local function dailyIsOver(): boolean
 	return dailyTier ~= nil and not (prof and prof.debug) and not DailyLevels.isOpen(levelId, serverTime())
 end
 
+-- Infinite mode or the weekly race: they ride the same.
 local function isInfinite(): boolean
-	return levelId == Infinite.ID
+	return Weekly.isEndless(levelId)
+end
+
+local function endlessName(): string
+	return if levelId == Infinite.ID then Infinite.NAME else Weekly.NAME
+end
+
+-- A weekly race whose week is over: the server won't start it any more.
+local function weeklyIsOver(): boolean
+	return Weekly.parse(levelId) ~= nil and not Weekly.isOpen(levelId, serverTime())
 end
 
 local function clearEndScreens()
-	InfiniteOfferUi.close()
-	LevelNudgeUi.close()
-	FinishUi.clear()
-	InfiniteEndUi.clear()
+	Panels.FirstRideUi.close()
+	take = nil
+	Panels.Clips.clear()
+	filming.slowMo = nil
+	filming.held = nil
+	Panels.InfiniteOfferUi.close()
+	Panels.LevelNudgeUi.close()
+	Panels.ShareUi.clear()
+	Panels.FinishUi.clear()
+	Panels.InfiniteEndUi.clear()
+end
+
+-- The scores to beat in the infinite run that starts now. Your own stay as they were at
+-- the start of it.
+local function showScoreLines()
+	local against = rival
+	if against then
+		-- On a friend's road only their score counts.
+		ScoreLineView.set(ScoreLines.goals(0, {}, { name = against.name, score = against.score }))
+	else
+		ScoreLineView.set(ScoreLines.goals(marks.best, marks.recent, if levelId == Infinite.ID then marks.friend else nil))
+	end
+end
+
+-- Shards already yours, drawn faint. On a friend's infinite road none of them count.
+local function bankedShards(): { number }
+	local prof, def = profile, level.def
+	if rival and isInfinite() then
+		local all: { number } = {}
+		for i in def.shards or {} do
+			table.insert(all, i)
+		end
+		return all
+	end
+	return if prof then prof.collected[levelId] or {} else {}
 end
 
 local function showLevel(lv: Track.CompiledLevel)
 	level = lv
+	ScoreLineView.clear()
 	if levelView then
 		LevelView.destroy(levelView)
 	end
 	local view = LevelView.build(lv)
 	levelView = view
-	local prof = profile
-	view.banked = if prof then prof.collected[levelId] or {} else {}
+	view.banked = bankedShards()
 end
 
 -- Swap the player's ride (and the ghost's) for `vehicleId`.
@@ -254,6 +376,15 @@ local function showVehicle()
 	setVehicle(Recording.ride() or (if w then w.vehicle elseif prof then prof.equipped else Vehicles.STARTER_ID))
 end
 
+local function dropClip()
+	local view = levelView
+	if stuck.from and view then
+		LevelView.showBoards(view, true)
+	end
+	stuck.clip, stuck.from, stuck.over = nil, nil, nil
+	Panels.GuideView.close()
+end
+
 -- Stop spectating. Whatever comes next loads its own level.
 local function stopWatching()
 	if not watching then
@@ -261,24 +392,36 @@ local function stopWatching()
 	end
 	watching = nil
 	Remotes.Spectate:FireServer("stop")
-	SpectateUi.show(nil)
+	Panels.SpectateUi.show(nil)
 	hud.phaseButton.Visible = hud.isTouch and not MenuUi.isOpen()
 	showVehicle()
 end
 
 local stayOnLevel = false -- after a race, a click rides the same level again
 
--- `waitForServer`: a race level; the server starts the run itself at GO.
-local function loadLevel(id: string, waitForServer: boolean?)
+-- `waitForServer`: a race level; the server starts the run itself at GO. `against`: the
+-- shared run to race there.
+local function loadLevel(id: string, waitForServer: boolean?, against: RunLink.Offer?)
 	stopWatching()
+	rival = against
+	if against then
+		Panels.RivalUi.setGhost(against)
+	else
+		Panels.RivalUi.clearGhost()
+	end
 	stayOnLevel = false
+	filming.run = false
+	filming.wait = nil
+	filming.paused = false
+	Panels.FilmUi.levelChanged()
 	flyover = nil
 	startState = nil
 	CameraController.standBack()
 	WinFx.stop()
+	dropClip()
 	clearEndScreens()
-	if id == Infinite.ID then
-		-- The course is built once the server sends the seed (a new one every run). They all
+	if Weekly.isEndless(id) then
+		-- The course is built once the server sends the seed (in infinite a new one every run). They all
 		-- open the same way, so from the main menu this changes nothing on screen.
 		levelId = id
 		dailyTier = nil
@@ -304,12 +447,13 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	bestTicks = if b then b.ticks else nil
 	runId = nil
 	predictor = nil
+	tape = nil
 	endedAt = nil
 	result = nil
 	BikeView.reset(bike)
 	BikeView.setVisible(bike, true) -- the map select hides it
 	BikeView.setVisible(ghostBike, false)
-	local name = if isInfinite() then Infinite.NAME else level.def.name
+	local name = if isInfinite() then endlessName() else level.def.name
 	Hud.setLevelName(hud, name)
 	LeaderboardUi.focus(levelId)
 	requestedAt = -math.huge
@@ -320,8 +464,12 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	startState = BikeSim.newState(level)
 	local tip: string? = if level.def.cues then nil else "Hold to ride" -- the tutorial shows it
 	local prof = profile
-	if isInfinite() and prof and prof.infiniteOffer == "open" then
+	if against then
+		tip = `Beat {against.name}: {RunLink.goal(id, against.score, against.ticks)}`
+	elseif id == Infinite.ID and prof and prof.infiniteOffer == "open" then
 		tip = `Reach {InfiniteOffer.TARGET} points for {InfiniteOffer.SHARDS} shards`
+	elseif Weekly.parse(id) then
+		tip = "Same track for everyone, all week"
 	end
 	if dailyTier then
 		for _, d in DailyLevels.on(DailyLevels.dayOf(serverTime())) do
@@ -363,14 +511,19 @@ local function openMenu()
 	MenuUi.open(playName)
 end
 
--- Leave the menu and ride `id`: the camera pulls back from the ride into the run.
-local function playFromMenu(id: string)
+-- Leave the menu and ride `id`, against a shared run if there is one: the camera pulls back
+-- from the ride into the run.
+local function leaveMenu(id: string, against: RunLink.Offer?)
 	MenuUi.close()
 	RaceUi.leave()
-	loadLevel(id)
+	loadLevel(id, false, against)
 	if not GuiService.ReducedMotionEnabled then
 		CameraController.launch()
 	end
+end
+
+local function playFromMenu(id: string)
+	leaveMenu(id, nil)
 end
 
 -- Fly past `id` behind the map select, from just before the part that its tile shows.
@@ -380,41 +533,42 @@ local function startFlyover(id: string)
 		return
 	end
 	showLevel(map)
-	local x = math.max(map.def.startX, MapSketch.frame(map).x0 - FLY_RUN_UP)
+	local x = math.max(map.def.startX, MapSketch.frame(map).x0 - K.FLY_RUN_UP)
 	flyover = { x = x, y = Track.heightAt(map, x, 0) or 0, state = BikeSim.newState(map) }
 	CameraController.snap()
 end
 
 local function flyPast(f: Flyover, dt: number)
-	f.x += FLY_SPEED * dt
+	f.x += K.FLY_SPEED * dt
 	if f.x > level.def.finishX then
 		f.x = level.def.startX
 		f.y = Track.heightAt(level, f.x, 0) or f.y
 		CameraController.snap()
 	end
 	-- Follow the ground, or what's coming after a gap.
-	local ground = Track.heightAt(level, f.x, 0) or Track.heightAt(level, f.x + FLY_LOOK, 0)
+	local ground = Track.heightAt(level, f.x, 0) or Track.heightAt(level, f.x + K.FLY_LOOK, 0)
 	if ground then
-		f.y += (ground - f.y) * (1 - math.exp(-FLY_FOLLOW * dt))
+		f.y += (ground - f.y) * (1 - math.exp(-K.FLY_FOLLOW * dt))
 	end
-	local distance = math.max(FLY_DISTANCE, (CameraFrame.target(level, f.x, f.y, true)))
+	local distance = math.max(K.FLY_DISTANCE, (CameraFrame.target(level, f.x, f.y, true)))
 	-- The tiles cover the bottom of the screen, so the track sits above the middle.
-	CameraController.update(f.x, f.y, dt, nil, distance, distance * FLY_LOWER)
+	CameraController.update(f.x, f.y, dt, nil, distance, distance * K.FLY_LOWER)
 	local view = levelView
 	if view then
 		LevelView.update(view, f.state, level, CameraController.focusX(), f.y, os.clock())
 	end
 end
 
-local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, raceId: unknown)
+local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, raceId: unknown, film: unknown)
 	-- A start that was still on its way when the menu opened.
-	if MenuUi.isOpen() or watching then
+	if MenuUi.isOpen() or watching or filming.paused then
 		return
 	end
 	if typeof(id) ~= "number" or typeof(startedLevel) ~= "string" then
 		return
 	end
 	WinFx.stop()
+	dropClip()
 	clearEndScreens()
 	if startedLevel ~= levelId then
 		-- The server can start a race run on another level; otherwise it's stale.
@@ -427,16 +581,53 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		if not Infinite.isSeed(seed) then
 			return
 		end
-		-- A fresh course every run; more pages arrive from the server as the bike goes.
-		local lv, gen = Infinite.newCourse(seed :: number)
+		-- A fresh course every run (the weekly race: the same one); more pages arrive from the server as the bike goes.
+		local lv, gen
+		if typeof(film) == "table" then
+			local f = film :: any
+			lv, gen = FilmSpots.course(seed :: number, f.section, f.pages)
+			marks.cleared = (Infinite.clearedPoints(gen.layout, f.state.maxX))
+			marks.dist = Infinite.distancePoints(f.state.maxX)
+		else
+			lv, gen = Infinite.newCourse(seed :: number)
+			marks.cleared = 0
+			marks.dist = 0
+		end
 		infiniteGen = gen
-		clearedShown = 0
-		distShown = 0
-		goalShown = false
+		marks.goal = false
+		marks.milestone = 0
+		if typeof(film) == "table" then -- don't cheer for points it starts with
+			marks.milestone = (marks.cleared + marks.dist + (film :: any).state.score) // K.MILESTONE * K.MILESTONE
+		end
+		marks.record = false
 		showLevel(lv)
+		local prof = profile
+		local weekly = levelId ~= Infinite.ID
+		if prof and not weekly then
+			marks.best, marks.recent = prof.bestInfinite, prof.recentInfinite
+		else
+			-- The weekly race is a course of its own, with only its own best to beat.
+			marks.best, marks.recent = if prof and prof.weekly.id == levelId then prof.weekly.best else 0, {}
+		end
+		showScoreLines()
 	end
 	runId = id
-	predictor = Prediction.new(level, HISTORY_TICKS)
+	local mine = Prediction.new(level, K.HISTORY_TICKS)
+	predictor = mine
+	filming.run = typeof(film) == "table"
+	filming.wait = nil
+	filming.seen = false
+	if filming.run then
+		local from = (film :: any).state :: Types.BikeState
+		mine.state = BikeSim.clone(from)
+		table.clear(mine.history)
+		mine.history[from.tick] = BikeSim.clone(from)
+		filming.wait = os.clock()
+	end
+	if raceId == nil then
+		Panels.FilmUi.runStarted()
+	end
+	tape = RunTape.new(mine.state)
 	table.clear(pending)
 	pendingFirst = 1
 	accumulator = 0
@@ -448,6 +639,9 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 	CameraController.snap()
 	Fx.clear()
 	Hud.hideMessage(hud)
+	if filming.run and not Recording.isOn() then
+		Hud.showMessage(hud, "", "Hold to go")
+	end
 end
 
 -- Where the bike is drawn and how fast it's going, for effects.
@@ -466,7 +660,7 @@ local function crashLine(reason: string?): string?
 	end
 	local p, view = predictor, levelView
 	local lost = 0
-	if p and view and not isInfinite() then
+	if p and view and not isInfinite() and not filming.run then
 		for _, i in p.state.shards do
 			if not table.find(view.banked, i) then
 				lost += 1
@@ -476,7 +670,15 @@ local function crashLine(reason: string?): string?
 	-- The tutorial says what to do better; that matters more than anything else here.
 	local help = if reason and level.def.crashTips then level.def.crashTips[reason] else nil
 	if help then
-		return if UserInputService.TouchEnabled and help.touchText then help.touchText else help.text
+		return Device.words(help.text, help.touchText)
+	end
+	-- Elsewhere too, unless there are shards to tell about; but the second time in a row that
+	-- it goes wrong at one spot, how to get past it comes first.
+	if p and p.state.status == "crashed" and (lost == 0 or stuck.here >= 2) then
+		local better = CrashTips.get(level, p.state)
+		if better then
+			return Device.words(better.text, better.touchText)
+		end
 	end
 	if lost == 0 then
 		return reason
@@ -485,8 +687,23 @@ local function crashLine(reason: string?): string?
 	return if reason then `{reason}  ·  {tip}` else tip
 end
 
+-- Remember where you crashed. The third time at one spot, a rider will show the way.
+local function countCrash()
+	stuck.here = 0
+	local p = predictor
+	if not p or watching or rival or filming.run or Panels.FilmUi.isCounting() or isInfinite() or RaceUi.isRacing() or level.def.checkpoints or Recording.isOn() then
+		return
+	end
+	stuck.here = Guide.crashed(stuck.crashes, levelId, p.state.x)
+	stuck.clip = if Guide.isDue(stuck.here) then Guide.clip(level, p.state.x) else nil
+end
+
 local function onCrash(reason: string?)
-	if isInfinite() and not watching then
+	if take then
+		return -- no news, and in the way
+	end
+	countCrash()
+	if isInfinite() and not watching and not filming.run then
 		Hud.hold(hud) -- the XP and shards land during the end screen
 	end
 	Hud.showMessage(hud, "CRASHED", crashLine(reason), "crash")
@@ -501,6 +718,12 @@ local function crashFx()
 end
 
 local wasInFront = false -- leading the race, last frame
+
+local cannon = {
+	told = false,
+	gadget = nil :: number?,
+	since = 0,
+}
 
 local function handleEvent(e: Types.SimEvent)
 	Sfx.onEvent(e)
@@ -554,13 +777,27 @@ local function handleEvent(e: Types.SimEvent)
 		local x, y, _, vx = bikePose()
 		Fx.pickup(x, y, vx, "teal")
 		Hud.popPoints(hud, "PHASE READY")
+	elseif e.kind == "Gadget" then
+		local view = levelView
+		if view then
+			LevelView.gadgetHit(view, e.index)
+		end
+		local x, y, _, vx = bikePose()
+		if e.what == "chase" then
+			Hud.popPoints(hud, "RUN!")
+		elseif e.what ~= "enter" then
+			Fx.pickup(x, y, vx, "teal")
+		end
+		if e.what == "fire" or e.what == "boost" then
+			CameraController.impact(Impact.phase(), if vx >= 0 then -1 else 1, 0)
+		end
 	elseif e.kind == "ZoneFull" then
 		Hud.popPoints(hud, "ZONE MAXED")
-	elseif e.kind == "Finish" then
+	elseif e.kind == "Finish" and not take then
 		local go = RaceUi.goTime()
 		local ticks = if go then math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE)) else e.ticks
 		Hud.showMessage(hud, Hud.formatTime(ticks), "FINISHED", "win")
-		if not RaceUi.isRacing() and not watching then
+		if not RaceUi.isRacing() and not watching and not filming.run then
 			Hud.hold(hud) -- the XP and shards land during the finish sequence
 		end
 	end
@@ -580,10 +817,15 @@ local function onSnapshot(id: unknown, server: unknown)
 		return
 	end
 	local fixed = p.state
+	local recorded = tape
+	if recorded then
+		RunTape.fix(recorded, authoritative.tick, fixed.tick, p.history, not wasRunning and fixed.status == "running")
+	end
 	local lying = bike.debris ~= nil and fixed.down == 0
 	if fixed.status == "running" and (lying or not wasRunning) then
 		-- We predicted a crash the server didn't agree with; carry on.
 		endedAt = nil
+		dropClip()
 		BikeView.reset(bike)
 		clearEndScreens()
 		Hud.hideMessage(hud)
@@ -617,15 +859,47 @@ local function playWin(kind: WinFx.Kind, underHud: boolean?)
 	WinFx.play(kind, { bike = bike, level = level, x = s.x, y = s.y, angle = s.angle, underHud = underHud })
 end
 
+local function offerClip(res: Types.RunResult)
+	if RunTape.isGreat(res) and levelId ~= LevelRegistry.DEFAULT_ID and not RaceUi.isRacing() and not Recording.isOn() then
+		Panels.Clips.offer()
+	end
+end
+
 local function onRunResult(id: unknown, r: unknown)
 	if id ~= runId or typeof(r) ~= "table" then
 		return
 	end
 	local res = r :: Types.RunResult
+	local toCome = Panels.FilmUi.isSlowMo() and not filming.seen and not RaceUi.isRacing()
+	if res.kind == "crash" and (filming.slowMo or toCome) then
+		-- After the slow motion. The ride may not have crashed here yet.
+		filming.held = res
+		local mine = predictor
+		if mine and mine.state.status == "running" then
+			mine.state.status = "crashed"
+			endedAt = os.clock()
+		end
+		return
+	end
 	result = res
 	resultAt = os.clock()
 	if typeof(res.bestTicks) == "number" then
 		bestTicks = res.bestTicks
+	end
+	if res.film then
+		-- No numbers to hand over: just say it and go again.
+		local mine = predictor
+		if mine and mine.state.status == "running" then
+			mine.state.status = "crashed"
+			endedAt = os.clock()
+		end
+		if res.kind == "crash" then
+			Hud.showMessage(hud, "CRASHED", res.reason, "crash")
+		elseif res.kind == "invalid" then
+			Hud.showMessage(hud, "RUN ENDED", res.reason)
+		end
+		pressesAtEnd = InputController.pressCount()
+		return
 	end
 	local xpGained = if typeof(res.xpGained) == "number" then res.xpGained else 0
 	hud.friendXp = if typeof(res.friendXp) == "number" then res.friendXp else 0
@@ -638,7 +912,7 @@ local function onRunResult(id: unknown, r: unknown)
 		Hud.gain(hud, "xp", xpGained)
 		Hud.gain(hud, "shards", shardsGained)
 	end
-	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
+	local tap = Device.press()
 	-- The server can end a run it couldn't follow while the bike is still going here. Stop
 	-- it, or you'd ride on in a run that no longer counts.
 	local p = predictor
@@ -651,14 +925,28 @@ local function onRunResult(id: unknown, r: unknown)
 		if breakdown then
 			local how = res.reason or "Run over"
 			local paid = if typeof(res.offerShards) == "number" then res.offerShards else 0
-			local goal = InfiniteOffer.line(if profile then profile.infiniteOffer else "none", res.score, paid)
-			local press = if res.tryLevel then `{tap} to go on` else `{tap} to ride again`
-			InfiniteEndUi.play(
+			local goal: string?
+			if levelId == Infinite.ID then
+				goal = InfiniteOffer.line(if profile then profile.infiniteOffer else "none", res.score, paid)
+			else
+				goal = Weekly.line(res.bestScore or res.score, res.score, if typeof(res.weeklyShards) == "number" then res.weeklyShards else 0)
+			end
+			local against = rival
+			if against then
+				breakdown.previousBest = against.score -- the mark on the dial is theirs
+			end
+			local press = if res.tryLevel and not against then `{tap} to go on` else `{tap} to ride again`
+			Panels.InfiniteEndUi.play(
 				{ breakdown = breakdown, xp = xpGained, shards = shardsGained },
 				how,
 				if goal then `{goal}  ·  {press}` else press,
-				res.standing
+				res.standing,
+				if against then against.name else nil
 			)
+			offerClip(res)
+			if levelId == Infinite.ID and not Recording.isOn() then
+				Panels.ShareUi.show(levelId)
+			end
 		end
 		pressesAtEnd = InputController.pressCount()
 		return
@@ -666,18 +954,27 @@ local function onRunResult(id: unknown, r: unknown)
 	-- The end sequence has a button for the next level; anywhere else a line says it.
 	local nextId = LevelRegistry.nextId(levelId)
 	local nextLevel = if nextId then LevelRegistry.get(nextId) else nil
-	local nextName = if nextLevel then LevelNudge.shortName(nextLevel.def.name) else nil
+	local against = rival
+	local verdict, won = nil, true
+	if against and res.kind == "finish" and res.ticks then
+		verdict, won = RunLink.verdict(against, res.score, res.ticks)
+		stayOnLevel = not won -- a press tries again until you've beaten them
+	end
+	local nextName = if nextLevel and won then LevelNudge.shortName(nextLevel.def.name) else nil
 	local retryHint = if otherDaily()
 		then `{tap} for today's other daily level`
 		elseif nextName then (if fullShow then nil else `{tap} for next level`)
 		else `{tap} to ride again`
 	if res.kind == "finish" and res.ticks then
+		Guide.forget(stuck.crashes)
 		local title = if res.isBest then `NEW BEST  {Hud.formatTime(res.ticks)}` else Hud.formatTime(res.ticks)
 		local hints: { string } = {}
 		local stars = if typeof(res.stars) == "number" then res.stars else 1
 		local timeBonus = if typeof(res.timeBonus) == "number" then res.timeBonus else 0
 		local th = Stars.thresholds(levelId)
-		if stars < Stars.MAX then
+		if verdict then
+			table.insert(hints, verdict)
+		elseif stars < Stars.MAX then
 			-- What the next star needs, so it's clear what to chase.
 			table.insert(hints, `{if stars >= 2 then th.three else th.two} for {Stars.text(stars + 1)}`)
 		end
@@ -695,7 +992,7 @@ local function onRunResult(id: unknown, r: unknown)
 			local win = equippedWin()
 			local showWin = win ~= "basic" and not GuiService.ReducedMotionEnabled
 			Hud.showMessage(hud, title, "", mood)
-			FinishUi.play({
+			Panels.FinishUi.play({
 				score = res.score,
 				timeBonus = timeBonus,
 				stars = stars,
@@ -705,8 +1002,12 @@ local function onRunResult(id: unknown, r: unknown)
 				shards = shardsGained,
 				raised = showWin,
 			}, hint, res.standing, nextName)
+			offerClip(res)
 			if showWin then
 				playWin(win, true)
+			end
+			if MapVote.isMap(levelId) and not Recording.isOn() then
+				Panels.ShareUi.show(levelId)
 			end
 		else
 			local points = if timeBonus > 0 then `{res.score} pts + {timeBonus} time` else `{res.score} pts`
@@ -733,6 +1034,9 @@ local function onInfinitePage(id: unknown, pageCount: unknown, score: unknown)
 	Infinite.extend(level, gen, score)
 	local view = levelView
 	if view then
+		if rival then
+			view.banked = bankedShards()
+		end
 		LevelView.refresh(view, level)
 	end
 end
@@ -764,7 +1068,7 @@ local function announceUnlock(features: { string })
 	end
 	local color = Skin.colors().outline
 	Sfx.play("chime", 1.1, 0.6)
-	AchievementsUi.banner({
+	Panels.AchievementsUi.banner({
 		kind = "NEW ON THE MENU",
 		name = Unlocks.title(features),
 		desc = pitch,
@@ -795,6 +1099,9 @@ local function onProfile(data: unknown)
 		equipped = d.equipped,
 		collected = if typeof(d.collected) == "table" then d.collected else {},
 		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
+		firstRide = d.firstRide == true,
+		weekly = LeaderboardUi.readWeek(d.weekly),
+		recentInfinite = if typeof(d.recentInfinite) == "table" then d.recentInfinite else {},
 		infiniteOffer = if typeof(d.infiniteOffer) == "string" then (d.infiniteOffer :: InfiniteOffer.State) else "none",
 		xp = if typeof(d.xp) == "number" then d.xp else 0,
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
@@ -807,6 +1114,8 @@ local function onProfile(data: unknown)
 		stars = if typeof(d.stars) == "table" then d.stars else {},
 		dailyStars = if typeof(d.dailyStars) == "table" then d.dailyStars else {},
 		challenges = Challenges.sanitize(d.challenges),
+		streak = Streak.sanitize(d.streak),
+		nextLevel = if typeof(d.nextLevel) == "string" and LevelRegistry.get(d.nextLevel) then d.nextLevel else nil,
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		tutorialDone = d.tutorialDone == true,
 		levelsDone = if typeof(d.levelsDone) == "number" then d.levelsDone else 0,
@@ -824,12 +1133,18 @@ local function onProfile(data: unknown)
 	Hud.setShards(hud, view.shards)
 	Hud.setXp(hud, view.xp)
 	Hud.setLevelStars(hud, view.stars)
-	ShopUi.refresh(view)
-	InventoryUi.refresh(view)
-	AchievementsUi.refresh(view)
+	Hud.setNextLevel(hud, view.nextLevel)
+	Panels.FinishUi.setGoal(NextGoal.pick(view, serverTime()))
+	Panels.ShopUi.refresh(view)
+	Panels.InventoryUi.refresh(view)
+	Panels.AchievementsUi.refresh(view)
 	MenuUi.refreshDaily()
-	ChallengesUi.refresh(view.challenges)
-	DebugUi.setAllowed(view.debug)
+	LeaderboardUi.refresh(view.weekly)
+	Panels.ChallengesUi.refresh(view.challenges)
+	Panels.StreakUi.refresh(view.streak)
+	MenuUi.refreshStreak()
+	MenuUi.setNextLevel(if view.nextLevel then (LevelRegistry.get(view.nextLevel) :: Track.CompiledLevel).def.name else nil)
+	Panels.DebugUi.setAllowed(view.debug)
 	showUnlocked(view.unlocked, {
 		tutorialDone = view.tutorialDone,
 		levels = view.levelsDone,
@@ -841,7 +1156,7 @@ local function onProfile(data: unknown)
 	MenuUi.setPlayName(playName)
 	local lv = levelView
 	if lv and not watching then
-		lv.banked = view.collected[levelId] or {}
+		lv.banked = bankedShards()
 	end
 	showVehicle()
 end
@@ -859,7 +1174,7 @@ local function watchPlayer(player: Player)
 	CameraController.snap()
 	Fx.clear()
 	hud.phaseButton.Visible = false -- it wouldn't do anything
-	SpectateUi.show(player.UserId)
+	Panels.SpectateUi.show(player.UserId)
 	Hud.setLevelName(hud, "Spectating")
 	Hud.showMessage(hud, string.upper(player.DisplayName), "Between runs. The next one shows here")
 	Remotes.Spectate:FireServer("watch", player.UserId)
@@ -877,7 +1192,7 @@ local function onWatchedRun(w: Watching, data: unknown)
 	local id: string = d.levelId
 	local lv: Track.CompiledLevel?
 	local gen: Infinite.Generator? = nil
-	if id ~= Infinite.ID then
+	if not Weekly.isEndless(id) then
 		lv = LevelRegistry.get(id)
 	elseif Infinite.isSeed(d.seed) then
 		lv, gen = Infinite.rebuild(d.seed, d.pages)
@@ -905,24 +1220,24 @@ local function onWatchedRun(w: Watching, data: unknown)
 	startState = nil
 	accumulator = 0
 	-- Joining halfway: don't pop the points they already had.
-	clearedShown = if gen then (Infinite.clearedPoints(gen.layout, d.state.maxX)) else 0
-	distShown = Infinite.distancePoints(d.state.maxX)
+	marks.cleared = if gen then (Infinite.clearedPoints(gen.layout, d.state.maxX)) else 0
+	marks.dist = Infinite.distancePoints(d.state.maxX)
+	marks.milestone = math.huge -- someone else's run
 	ghostData = nil
 	bestTicks = nil
 	endedAt = nil
 	result = nil
 	showVehicle()
 	BikeView.reset(bike)
-	BikeView.setVisible(bike, true)
 	CameraController.snap()
 	Fx.clear()
 	Hud.hideMessage(hud)
-	Hud.setLevelName(hud, if gen then Infinite.NAME else lv.def.name)
+	Hud.setLevelName(hud, if gen then endlessName() else lv.def.name)
 end
 
 local function onSpectate(kind: unknown, a: unknown, b: unknown)
 	if kind == "allowed" then
-		SpectateUi.setAllowed()
+		Panels.SpectateUi.setAllowed()
 		MenuUi.showSpectate()
 		return
 	end
@@ -945,6 +1260,16 @@ local function onSpectate(kind: unknown, a: unknown, b: unknown)
 	elseif kind == "gone" and a == w.id then
 		openMenu()
 		Hud.showNotice(hud, `{w.name} left`)
+	end
+end
+
+local function onFriendScore(name: unknown, score: unknown)
+	if typeof(name) ~= "string" or typeof(score) ~= "number" then
+		return
+	end
+	marks.friend = { name = name, score = score }
+	if isInfinite() and runId and not watching then
+		showScoreLines()
 	end
 end
 
@@ -974,6 +1299,7 @@ end
 local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
 	accumulator = math.min(accumulator + dt * tapGuide.rate, 0.25)
 	local events: { Types.SimEvent } = {}
+	local recorded = tape
 	while accumulator >= Config.DT and p.state.status == "running" do
 		accumulator -= Config.DT
 		local input = 0
@@ -987,6 +1313,9 @@ local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
 		local wasAirborne, vx, vy = not before.grounded, before.vx, before.vy
 		Prediction.step(p, input, events)
 		local after = p.state
+		if recorded then
+			RunTape.add(recorded, input, after)
+		end
 		if wasAirborne and after.grounded then
 			landSpeed = Impact.closing(vx, vy, after.angle)
 		end
@@ -1032,9 +1361,81 @@ local function stepWatched(w: Watching, dt: number)
 		end
 	end
 	local over = w.over
-	if over and os.clock() - over.at > WATCH_IDLE then
+	if over and os.clock() - over.at > K.WATCH_IDLE then
 		w.over = nil
 		Hud.showMessage(hud, string.upper(w.name), over.reason or "Between runs. The next one shows here")
+	end
+end
+
+-- Put the ride back where the clip begins. It waits there until Roblox is filming.
+local function startTake()
+	local recorded = tape
+	if not recorded then
+		return
+	end
+	WinFx.stop()
+	clearEndScreens()
+	Hud.hideMessage(hud)
+	local ride = RunTape.play(recorded, level)
+	take = { ride = ride, presses = InputController.pressCount(), wrapAt = nil }
+	predictor = ride.predictor
+	runId = nil
+	accumulator = 0
+	endedAt = nil
+	local s = ride.predictor.state
+	marks.cleared = if infiniteGen then (Infinite.clearedPoints(infiniteGen.layout, s.maxX)) else 0
+	marks.dist = Infinite.distancePoints(s.maxX)
+	if levelView then
+		levelView.banked = {} -- show the shards as they were
+	end
+	BikeView.reset(bike)
+	BikeView.setVisible(bike, true)
+	CameraController.snap()
+	Fx.clear()
+end
+
+-- The clip is made, or it isn't going to be. Whatever comes next starts with a press, as it
+-- does after any run.
+local function endTake()
+	take = nil
+	Panels.Clips.clear()
+	endedAt = endedAt or os.clock()
+	pressesAtEnd = InputController.pressCount()
+	local prof = profile
+	if levelView then
+		levelView.banked = if prof then prof.collected[levelId] or {} else {}
+	end
+end
+
+local function stepTake(t: Take, dt: number)
+	if InputController.pressCount() ~= t.presses then
+		endTake()
+		pressesAtEnd -= 1 -- this press goes on, like on any end screen
+		return
+	elseif not Panels.Clips.isFilming() then
+		return
+	end
+	local ride = t.ride
+	if not ride.over then
+		local events: { Types.SimEvent } = {}
+		RunTape.step(ride, dt, events)
+		accumulator = ride.accumulator
+		landSpeed = ride.landSpeed
+		for _, e in events do
+			handleEvent(e)
+		end
+	elseif not t.wrapAt then
+		local now = os.clock()
+		endedAt = now
+		local win = equippedWin()
+		if ride.predictor.state.status == "finished" and win ~= "basic" and not GuiService.ReducedMotionEnabled then
+			playWin(win, true)
+			t.wrapAt = now + K.WIN_TAIL
+		else
+			t.wrapAt = now + K.TAIL
+		end
+	elseif os.clock() >= t.wrapAt then
+		Panels.Clips.wrap()
 	end
 end
 
@@ -1052,7 +1453,7 @@ local function showInfiniteOffer()
 	clearEndScreens()
 	Hud.hideMessage(hud)
 	local name = if isInfinite() then "" else level.def.name
-	InfiniteOfferUi.open(string.upper(string.match(name, "^Level %d+") or "Level"))
+	Panels.InfiniteOfferUi.open(string.upper(string.match(name, "^Level %d+") or "Level"))
 end
 
 -- Show the TRY INFINITE card if the player is due it, in place of going on. Once only.
@@ -1067,15 +1468,117 @@ local function offerInfinite(): boolean
 	return true
 end
 
+local function showFirstRide()
+	clearEndScreens()
+	Hud.hideMessage(hud)
+	local name = if isInfinite() then "" else level.def.name
+	Panels.FirstRideUi.open(string.upper(string.match(name, "^Level %d+") or "Level"), if profile then profile.shards else 0)
+end
+
+-- Show the PICK YOUR FIRST RIDE card if the player is due it, in place of going on. Once only.
+local function offerFirstRide(): boolean
+	local prof = profile
+	if not prof or not prof.firstRide or dailyTier or Recording.isOn() or levelId == LevelRegistry.DEFAULT_ID then
+		return false
+	end
+	prof.firstRide = false
+	Remotes.Shop:FireServer("firstRide")
+	showFirstRide()
+	return true
+end
+
+-- On to the next level after that card, on the new ride if one was picked.
+local function goOnFromCard()
+	-- From the debug menu there may be no finished level to go on from.
+	local res = result
+	if endedAt and res and res.kind == "finish" and not isInfinite() and not MenuUi.isOpen() then
+		goOn()
+	end
+end
+
+local function pickFirstRide(id: string)
+	local v = Vehicles.get(id)
+	local prof = profile
+	if not v or not prof then
+		return
+	end
+	Remotes.Shop:FireServer("buy", id)
+	-- Ride off on it right away. If the server says no, its next profile puts the old one back.
+	prof.equipped = id
+	showVehicle()
+	goOnFromCard()
+	Sfx.play("chime", 1.1, 0.6)
+	Panels.AchievementsUi.banner({
+		kind = "YOUR NEW RIDE",
+		name = v.name,
+		desc = "There are more in the shop, on the menu",
+		color = Skin.colors().outline,
+		back = Skin.colors().panel,
+	})
+end
+
+-- Have the rider show the way past the spot where you keep crashing, before the next run.
+local function showTheWay(): boolean
+	local c = stuck.clip
+	if not c then
+		return false
+	end
+	Guide.look(c, math.huge) -- whatever is left to work out
+	if c.stage ~= "ready" then
+		stuck.clip = nil
+		return false
+	end
+	stuck.from = os.clock()
+	pressesAtEnd = InputController.pressCount()
+	Hud.hideMessage(hud)
+	Panels.GuideView.open(hud)
+	local view = levelView
+	if view then
+		LevelView.showBoards(view, false)
+	end
+	BikeView.setVisible(bike, false)
+	BikeView.reset(ghostBike)
+	Fx.clear()
+	CameraController.snap()
+	return true
+end
+
+-- Draw it: the rider, the level at that moment, and what to press.
+local function drawClip(c: Guide.Clip, dt: number)
+	local wasPhasing = c.state.phaseTime > 0
+	Guide.play(c, dt)
+	local s = c.state
+	local x, y, angle, t = Guide.pose(c)
+	BikeView.setVisible(ghostBike, true)
+	BikeView.update(ghostBike, x, y, angle, 0, s.phaseTime > 0, dt)
+	if s.phaseTime > 0 and not wasPhasing then
+		Fx.phaseStart(x, y, s.vx, Impact.phase(), nil)
+		Sfx.play("phaseStart")
+	end
+	local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, t)
+	CameraController.update(x, y, dt, nil, wantDistance, wantLower)
+	local view = levelView
+	if view then
+		LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), t)
+	end
+	Panels.GuideView.update(c, x, y, dt)
+	if c.stage == "over" and not stuck.over then
+		stuck.over = os.clock()
+	end
+end
+
 -- Point a new player who crashed early in infinite at `id`, in place of riding again.
 local function showLevelNudge(id: string)
 	clearEndScreens()
 	Hud.hideMessage(hud)
-	LevelNudgeUi.open(id)
+	Panels.LevelNudgeUi.open(id)
 end
 
 local function nudge(res: Types.RunResult): boolean
 	local id = res.tryLevel
+	if rival then
+		return false
+	end
 	if typeof(id) ~= "string" or not LevelRegistry.get(id) or not isInfinite() or Recording.isOn() then
 		return false
 	end
@@ -1085,51 +1588,137 @@ local function nudge(res: Types.RunResult): boolean
 	return true
 end
 
+-- FILM was opened: stop riding, so nothing happens behind the panel.
+local function pauseForFilm()
+	filming.paused = true
+	awaitingStart = false
+	if runId and endedAt == nil then
+		Remotes.Film:FireServer("pause")
+		Panels.FilmUi.brokenOff()
+	end
+	clearEndScreens()
+	dropClip()
+	Hud.hideMessage(hud)
+	runId = nil
+end
+
+local function resumeFromFilm()
+	if filming.paused then
+		filming.paused = false
+		endedAt = nil
+		result = nil
+		requestedAt = -math.huge
+		requestStart()
+	end
+end
+
+-- The slow motion replay of a crash, if that's on: from the crash until the result shows.
+local function stepSlowMo(p: Prediction.Predictor, dt: number)
+	local replay = filming.slowMo
+	if not replay then
+		if filming.seen or p.state.status ~= "crashed" or endedAt == nil then
+			return
+		elseif not Panels.FilmUi.isSlowMo() or watching or RaceUi.isRacing() then
+			return
+		end
+		replay = FailReplay.new(p.history, p.state.tick)
+		filming.slowMo = replay
+		filming.seen = true
+	end
+	local beat: FailReplay.Beat? = "done"
+	if replay then
+		local wasPlaying = FailReplay.isPlaying(replay)
+		beat = FailReplay.step(replay, dt)
+		if wasPlaying and InputController.pressCount() ~= filming.presses then
+			beat = "done" -- a press skips the rest
+		end
+	end
+	if beat == "start" then
+		filming.presses = InputController.pressCount()
+		WinFx.stop()
+		Fx.clear()
+		BikeView.reset(bike)
+		Hud.hideMessage(hud)
+	elseif beat == "hit" then
+		BikeView.explode(bike)
+		crashFx()
+		Sfx.play("crash")
+	elseif beat == "done" then
+		filming.slowMo = nil
+		if not bike.debris then
+			BikeView.explode(bike)
+		end
+		pressesAtEnd = InputController.pressCount()
+		local held = filming.held
+		filming.held = nil
+		if held then
+			onRunResult(runId, held)
+		else
+			Hud.showMessage(hud, "CRASHED", crashLine(p.state.crashReason), "crash")
+		end
+	end
+end
+
 local function maybeRetry()
-	if watching then
+	if watching or take or filming.paused or filming.slowMo then
 		return
 	end
 	local now = os.clock()
-	if (awaitingStart or endedAt) and dailyIsOver() and not MenuUi.isOpen() then
-		-- Midnight UTC passed: back to the menu, where the new pair is waiting.
+	if (awaitingStart or endedAt) and (dailyIsOver() or weeklyIsOver()) and not MenuUi.isOpen() then
+		-- Midnight UTC passed: back to the menu, where the new pair (or race) is waiting.
 		if awaitingStart or result == nil or now - resultAt > 4 then
+			local news = if dailyTier then "New daily levels are out!" else "A new weekly race is out!"
 			awaitingStart = false
 			endedAt = nil
 			openMenu()
-			Hud.showNotice(hud, "New daily levels are out!")
+			Hud.showNotice(hud, news)
 		end
 		return
 	end
 	if awaitingStart then
-		if now - requestedAt > START_RETRY then
+		if now - requestedAt > K.START_RETRY then
 			requestStart() -- the request or its answer was lost (or hit the server cooldown)
 		end
 		return
 	end
 	local ended = endedAt
-	if ended == nil or InfiniteOfferUi.isOpen() or LevelNudgeUi.isOpen() then
+	if ended == nil or Panels.FirstRideUi.isOpen() or Panels.InfiniteOfferUi.isOpen() or Panels.LevelNudgeUi.isOpen() then
+		return
+	end
+	local from = stuck.from
+	if from then
+		if now - from < K.GUIDE_SETTLE then
+			pressesAtEnd = InputController.pressCount()
+		end
+		local over = stuck.over
+		if InputController.pressCount() ~= pressesAtEnd or (over and now - over > K.GUIDE_REST) then
+			requestStart()
+		end
 		return
 	end
 	local res = result
 	local pressed = InputController.pressCount() ~= pressesAtEnd
 	if res then
 		local sinceResult = now - resultAt
-		local autoRetry = not isInfinite() and res.kind ~= "finish" and sinceResult > CRASH_RETRY_DELAY
+		local autoRetry = (filming.run or not isInfinite()) and res.kind ~= "finish" and sinceResult > K.CRASH_RETRY_DELAY
 		if res.kind == "finish" and RaceUi.isRacing() then
 			return -- wait for the race to end
-		elseif pressed and sinceResult > MIN_RETRY_DELAY and InfiniteEndUi.skip() then
+		elseif pressed and sinceResult > K.MIN_RETRY_DELAY and Panels.InfiniteEndUi.skip() then
 			-- The first press shows the full score; the next one rides again.
 			pressesAtEnd = InputController.pressCount()
-		elseif pressed and sinceResult > MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel then
-			if not offerInfinite() then
+		elseif pressed and sinceResult > K.MIN_RETRY_DELAY and res.kind == "finish" and not stayOnLevel and not filming.run then
+			local prof = profile
+			if Panels.RivalUi.isWaiting() and levelId == LevelRegistry.DEFAULT_ID and prof and prof.tutorialDone then
+				openMenu() -- the card with a friend's run is there
+			elseif not offerFirstRide() and not offerInfinite() then
 				goOn()
 			end
-		elseif autoRetry or (pressed and sinceResult > MIN_RETRY_DELAY) then
-			if not nudge(res) then
+		elseif autoRetry or (pressed and sinceResult > K.MIN_RETRY_DELAY) then
+			if not showTheWay() and not nudge(res) then
 				requestStart()
 			end
 		end
-	elseif now - ended > RESULT_TIMEOUT then
+	elseif now - ended > K.RESULT_TIMEOUT then
 		requestStart() -- server result never arrived; start fresh anyway
 	end
 end
@@ -1137,10 +1726,32 @@ end
 local function onRender(dt: number)
 	local p = predictor
 	local id = runId
-	if p and id and p.state.status == "running" then
+	local still = filming.wait
+	if still and os.clock() - still > K.FILM_STILL and InputController.isHolding() then
+		still = nil
+		filming.wait = nil
+		Hud.hideMessage(hud)
+	end
+	if p and id and p.state.status == "running" and not still then
 		stepSimulation(p, id, dt)
+		if p.state.maxX > level.def.startX + PlayerStats.MOVED then
+			Panels.FilmUi.moved()
+		end
 	else
 		InputController.consumePhase() -- presses between runs don't carry into the next one
+	end
+	local ahead = stuck.clip
+	if ahead and ahead.stage == "looking" then
+		Guide.look(ahead, K.LOOK_TICKS)
+	end
+	if take then
+		stepTake(take, dt)
+	end
+	if p and id and not filming.paused then
+		stepSlowMo(p, dt)
+		if p.state.status == "crashed" then
+			Panels.FilmUi.crashed()
+		end
 	end
 	maybeRetry()
 	local watched = watching
@@ -1163,20 +1774,45 @@ local function onRender(dt: number)
 	end
 
 	local s = if p then p.state else nil
-	if p and s then
+	local showing = if stuck.from then stuck.clip else nil
+	if showing then
+		drawClip(showing, dt)
+	elseif p and s then
 		-- Interpolate between the last two ticks for smooth motion at any frame rate.
 		local prev = p.history[s.tick - 1] or s
+		local alpha = if s.status == "running" then accumulator / Config.DT else 1
+		local replay = filming.slowMo
+		local slow = replay ~= nil and FailReplay.isPlaying(replay)
+		if replay and slow then
+			prev, s, alpha = FailReplay.pose(replay)
+		end
 		if prev.down > 0 then
 			prev = s -- just put back at a checkpoint: be there, don't slide there
+		elseif math.abs(s.x - prev.x) > 20 then
+			prev = s -- through a portal
 		end
-		local alpha = if s.status == "running" then accumulator / Config.DT else 1
 		local x = prev.x + (s.x - prev.x) * alpha
 		local y = prev.y + (s.y - prev.y) * alpha
 		local angle = prev.angle + BikeSim.wrapAngle(s.angle - prev.angle) * alpha
 		if not WinFx.isPlaying() then -- a win animation has the bike and camera
 			BikeView.update(bike, x, y, angle, BikeSim.displayChain(s), s.phaseTime > 0, dt)
 			local wantDistance, wantLower = CameraFrame.target(level, x, y, s.grounded, s.tick * Config.DT)
+			if slow then
+				wantDistance = math.min(wantDistance, K.SLOW_MO_DISTANCE)
+			end
 			CameraController.update(x, y, dt, math.sqrt(s.vx * s.vx + s.vy * s.vy), wantDistance, wantLower)
+		end
+		-- Sitting in a cannon, not knowing what to do: say it once.
+		if s.gadget and not cannon.told and not watching and not slow then
+			local g = (level.def.gadgets or {})[s.gadget]
+			if s.gadget ~= cannon.gadget then
+				cannon.gadget, cannon.since = s.gadget, os.clock()
+			elseif g and g.kind == "cannon" and os.clock() - cannon.since > K.CANNON_WAIT then
+				cannon.told = true
+				Hud.popPoints(hud, if InputController.isHolding() then "LET GO TO FIRE" else "HOLD, THEN LET GO")
+			end
+		elseif not s.gadget then
+			cannon.gadget = nil
 		end
 		Fx.update(dt, {
 			x = x,
@@ -1196,7 +1832,9 @@ local function onRender(dt: number)
 		if g then
 			gx, gy, ga = Ghost.poseAt(g, s.tick + alpha)
 		end
-		if gx and not WinFx.isPlaying() and not Recording.isOn() then
+		Panels.RivalUi.render(s.tick + alpha, not take and not WinFx.isPlaying() and not watched, dt)
+		-- One kind of ghost at a time: yours stays home when you race someone else's.
+		if gx and not take and not rival and not RaceView.hasGhosts() and not WinFx.isPlaying() and not Recording.isOn() and not filming.run then
 			BikeView.setVisible(ghostBike, true)
 			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
 		else
@@ -1212,6 +1850,8 @@ local function onRender(dt: number)
 			LevelView.update(view, s, level, CameraController.focusX(), CameraController.focusY(), simTime)
 		end
 	end
+	local ready = profile ~= nil and (profile :: ProfileView).tutorialDone
+	Panels.RivalUi.show(ready and MenuUi.isOpen() and not RaceUi.isCalling() and not Hud.isAnyPanelOpen(hud))
 	local levelIndex = table.find(LevelRegistry.ORDER, levelId)
 	local levelNumber = MusicMix.levelNumber(levelId, if levelIndex then levelIndex - 1 else nil) -- ORDER[1] is the tutorial
 	local musicMode: MusicConfig.Mode = if RaceUi.isRacing()
@@ -1233,21 +1873,48 @@ local function onRender(dt: number)
 	if isInfinite() and gen and s then
 		-- Pop the points for each section you get past.
 		local cleared = Infinite.clearedPoints(gen.layout, s.maxX)
-		if cleared > clearedShown then
-			Hud.popPoints(hud, `+{cleared - clearedShown}  CLEARED`)
-			clearedShown = cleared
+		if cleared > marks.cleared then
+			Hud.popPoints(hud, `+{cleared - marks.cleared}  CLEARED`)
+			marks.cleared = cleared
 		end
 		local dist = Infinite.distancePoints(s.maxX)
-		if dist > distShown then
-			Hud.popPoints(hud, `+{dist - distShown}  {dist * Config.Score.distanceMeters} m`)
-			distShown = dist
+		if dist > marks.dist then
+			Hud.popPoints(hud, `+{dist - marks.dist}  {dist * Config.Score.distanceMeters} m`)
+			marks.dist = dist
 		end
 		local score = s.score + cleared + dist
 		infScore = score
-		if not goalShown and score >= InfiniteOffer.TARGET and not watched and prof and prof.infiniteOffer == "open" then
-			goalShown = true
+		-- A cheer at every 25 points, and once when you pass your own high score.
+		local best = if prof and not watched and not rival and not filming.run and levelId == Infinite.ID then prof.bestInfinite else 0
+		if score >= marks.milestone + K.MILESTONE then
+			marks.milestone = score // K.MILESTONE * K.MILESTONE
+			if s.status == "running" then
+				Hud.popPoints(hud, `{marks.milestone} POINTS!`)
+				if levelView then
+					LevelView.celebrate(levelView, 3)
+				end
+			end
+		end
+		if not marks.record and best > 0 and score > best and s.status == "running" then
+			marks.record = true
+			Sfx.play("chime", 1.2, 0.6)
+			Panels.AchievementsUi.banner({
+				kind = "NEW HIGH SCORE",
+				name = `You passed {best}`,
+				desc = "Keep going!",
+				color = Theme.shard,
+				back = Skin.colors().panel,
+			})
+		end
+		if Recording.isOn() or take or filming.run then
+			ScoreLineView.clear() -- back with the next run
+		elseif not watched and not filming.slowMo then
+			ScoreLineView.update(level, gen.layout, score, s.score, s.maxX, CameraController.focusX(), CameraController.focusY(), dt)
+		end
+		if levelId == Infinite.ID and not rival and not marks.goal and score >= InfiniteOffer.TARGET and not watched and not filming.run and prof and prof.infiniteOffer == "open" then
+			marks.goal = true
 			Sfx.play("chime", 1.1, 0.6)
-			AchievementsUi.banner({
+			Panels.AchievementsUi.banner({
 				kind = "GOAL REACHED",
 				name = `{InfiniteOffer.TARGET} points`,
 				desc = `+{InfiniteOffer.SHARDS} shards when this run ends`,
@@ -1265,34 +1932,41 @@ local function onRender(dt: number)
 		end
 		raceTicks = raceFinishTicks or math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE))
 	end
-	local infBest = if prof and not watched then prof.bestInfinite else 0
+	local infBest = 0
+	if prof and not watched then
+		infBest = if levelId == Infinite.ID then prof.bestInfinite elseif prof.weekly.id == levelId then prof.weekly.best else 0
+	end
 	Hud.update(hud, s, bestTicks, if isInfinite() then infBest else nil, infScore, raceTicks)
 	local bikePos: Vector3? = if s and not WinFx.isPlaying() then bike.pivot.Position else nil
 	Hud.followBike(hud, s, bikePos, dt)
+	Panels.FilmUi.update(level, p ~= nil and not MenuUi.isOpen() and not watched and not go and hud.score.Visible)
 	TapView.update(hud, if s and not watched then TapGuide.step(tapGuide, level.def, s, InputController.isHolding(), dt) else nil, dt)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
-	HoldReadout.update(Recording.isAllowed() and not Recording.isOn() and not MenuUi.isOpen() and not watched, s)
+	HoldReadout.update(Recording.isAllowed() and not Recording.isOn() and not Panels.FilmUi.isCounting() and not MenuUi.isOpen() and not watched, s)
 end
 
 function RunController.start()
 	hud = Hud.new(UserInputService.TouchEnabled)
 	InputController.start()
 	InputController.bindPhaseButton(hud.phaseButton)
-	InputController.bindPressButton(FinishUi.build(hud))
-	InfiniteEndUi.build(hud, CameraController.shake)
-	InfiniteOfferUi.build(hud, {
+	InputController.bindPressButton(Panels.FinishUi.build(hud))
+	Panels.InfiniteEndUi.build(hud, CameraController.shake)
+	Panels.InfiniteOfferUi.build(hud, {
 		play = function()
 			playFromMenu(Infinite.ID)
 		end,
-		later = function()
-			-- From the debug menu there may be no finished level to go on from.
-			local res = result
-			if endedAt and res and res.kind == "finish" and not isInfinite() and not MenuUi.isOpen() then
-				goOn()
-			end
+		later = goOnFromCard,
+	})
+	Panels.FirstRideUi.build(hud, { pick = pickFirstRide, later = goOnFromCard })
+	Panels.Clips.build(hud, {
+		start = startTake,
+		over = function(title: string, about: string)
+			endTake()
+			local press = `{Device.press()} to ride on`
+			Hud.showMessage(hud, title, if about ~= "" then `{about}  ·  {press}` else press)
 		end,
 	})
-	LevelNudgeUi.build(hud, {
+	Panels.LevelNudgeUi.build(hud, {
 		play = playFromMenu,
 		again = function()
 			-- From the debug menu there may be no infinite run to follow.
@@ -1302,18 +1976,27 @@ function RunController.start()
 		end,
 	})
 	setVehicle(Vehicles.STARTER_ID)
-	ShardsUi.build(hud)
-	ShopUi.build(hud)
-	InventoryUi.build(hud)
-	AchievementsUi.build(hud)
-	ChallengesUi.build(hud)
-	LeaderboardUi.build(hud)
-	Remotes.Achievement.OnClientEvent:Connect(function(id: unknown)
-		if typeof(id) == "string" and #id <= 32 then
-			AchievementsUi.popup(id)
+	Panels.ShardsUi.build(hud)
+	Panels.ShopUi.build(hud)
+	Panels.InventoryUi.build(hud)
+	Panels.AchievementsUi.build(hud)
+	Panels.ChallengesUi.build(hud)
+	Panels.StreakUi.build(hud)
+	Remotes.Streak.OnClientEvent:Connect(function(count: unknown, shards: unknown)
+		if typeof(count) == "number" and typeof(shards) == "number" then
+			Panels.StreakUi.paid(count, shards)
 		end
 	end)
-	DebugUi.build(hud, {
+	LeaderboardUi.build(hud, function(id: string)
+		Hud.closePanels(hud)
+		playFromMenu(id)
+	end)
+	Remotes.Achievement.OnClientEvent:Connect(function(id: unknown)
+		if typeof(id) == "string" and #id <= 32 then
+			Panels.AchievementsUi.popup(id)
+		end
+	end)
+	Panels.DebugUi.build(hud, {
 		playWin = function(kind: WinFx.Kind)
 			playWin(kind)
 		end,
@@ -1332,6 +2015,12 @@ function RunController.start()
 		testMapSelect = RaceUi.testSelect,
 		testRaceCall = RaceUi.testCall,
 		testInfiniteOffer = showInfiniteOffer,
+		testFirstRide = showFirstRide,
+		testClip = function()
+			if tape and result and endedAt and not MenuUi.isOpen() then
+				Panels.Clips.offer(true)
+			end
+		end,
 		testLevelNudge = function()
 			showLevelNudge(LevelRegistry.ORDER[3])
 		end,
@@ -1348,9 +2037,26 @@ function RunController.start()
 			end)
 		end
 	end)
-	SpectateUi.build(hud, { watch = watchPlayer, stop = openMenu })
+	Panels.SpectateUi.build(hud, { watch = watchPlayer, stop = openMenu })
+	Panels.FilmUi.build(hud, {
+		canOpen = function(): string?
+			return if RaceUi.isRacing() then "Not during a race" elseif watching then "Stop spectating first" else nil
+		end,
+		opened = pauseForFilm,
+		closed = resumeFromFilm,
+		toggleClean = function()
+			Recording.toggle()
+		end,
+	})
+	Remotes.Film.OnClientEvent:Connect(function(kind: unknown)
+		if kind == "allowed" then
+			Panels.FilmUi.setAllowed()
+			MenuUi.showFilm()
+		end
+	end)
 	Music.start()
-	SettingsUi.build(hud)
+	Panels.SettingsUi.build(hud)
+	Panels.ShareUi.build(hud)
 	Graphics.bind(function()
 		if levelView then
 			LevelView.repaint(levelView)
@@ -1371,8 +2077,28 @@ function RunController.start()
 	Remotes.Ghost.OnClientEvent:Connect(onGhost)
 	Remotes.Profile.OnClientEvent:Connect(onProfile)
 	Remotes.Notice.OnClientEvent:Connect(onNotice)
+	Remotes.FriendScore.OnClientEvent:Connect(onFriendScore)
 	Remotes.InfinitePage.OnClientEvent:Connect(onInfinitePage)
 	Remotes.Spectate.OnClientEvent:Connect(onSpectate)
+	Panels.RivalUi.build(hud, function(o: RunLink.Offer)
+		leaveMenu(o.levelId, o)
+	end)
+	Remotes.RunLink.OnClientEvent:Connect(function(data: unknown)
+		if typeof(data) == "string" then
+			Panels.ShareUi.answer(data)
+			return
+		end
+		local o = Panels.RivalUi.parse(data)
+		if not o then
+			return
+		end
+		Panels.RivalUi.set(o)
+		local prof = profile
+		if prof and not prof.tutorialDone then
+			Hud.showNotice(hud, `{o.name}'s run waits for you after the tutorial`)
+		end
+	end)
+	Remotes.RunLink:FireServer("ready")
 	Remotes.RacePos.OnClientEvent:Connect(function(list: unknown)
 		if typeof(list) == "table" then
 			RaceView.set(list :: { Types.RiderPos })
@@ -1447,6 +2173,17 @@ function RunController.start()
 			if prof then
 				Hud.setSkin(hud, prof.equippedSkin)
 				showVehicle()
+			end
+		end,
+	})
+
+	Hud.followDevice(hud, MenuUi.followDevice)
+	PadMenu.start(hud, {
+		menu = openMenu,
+		back = function()
+			-- Not in the middle of a run: a slip of the thumb would end it.
+			if watching or (endedAt and result and not RaceUi.isRacing()) then
+				openMenu()
 			end
 		end,
 	})

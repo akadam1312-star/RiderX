@@ -8,8 +8,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Device = require("./Device")
 local DuelUi = require("./DuelUi")
 local Hud = require("./Hud")
+local LeaderboardUi = require("./LeaderboardUi")
 local Look = require("./Look")
 local MapSelectUi = require("./MapSelectUi")
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
@@ -75,6 +77,16 @@ local function setStatus(text: string)
 			then text
 			else `Server race every {R.autoEvery // 60} min: win with {Stars.text(Stars.MAX)} for {R.rewardShards} shards`
 	end
+end
+
+-- For a controller, which can't move to a card while it is driving: Y says yes to what is
+-- on screen, B says no. False if nothing is being asked.
+local answerCard: (yes: boolean) -> boolean = function()
+	return false
+end
+
+function RaceUi.answer(yes: boolean): boolean
+	return answerCard(yes)
 end
 
 local function refreshJoin()
@@ -200,7 +212,7 @@ local function onState(kind: unknown, data: unknown)
 		local count = tonumber(d.count) or 1
 		local startsIn = tonumber(d.startsIn)
 		setStatus(if count < 2
-			then "Waiting for another racer..."
+			then `Starting in {startsIn or 0}  ·  nobody else yet, so you race ghosts`
 			else `{count} racers  ·  starting in {startsIn or 0}`)
 		hideCall()
 		refreshJoin()
@@ -210,9 +222,9 @@ local function onState(kind: unknown, data: unknown)
 				hudRef,
 				if startsIn then `You're in! The race starts in {startsIn} s` else "You're in! Waiting for another rider"
 			)
-		elseif count >= 2 and startsIn and startsIn <= 5 then
+		elseif startsIn and startsIn <= 5 then
 			-- You may be in the middle of a run, so say it's about to be cut short.
-			if not warned then
+			if not warned and not Hud.isAnyPanelOpen(hudRef) then
 				warned = true
 				Hud.showNotice(hudRef, `The race starts in {startsIn} s`)
 			end
@@ -384,11 +396,12 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 	Look.quiet(
 		panel,
 		"Pitch",
-		"The whole server is called to join, and you all vote on the map. First to the finish wins.",
+		"The whole server is called to join and votes on the map. Ghosts fill the empty places.",
 		UDim2.fromScale(0.9, 0.04),
 		UDim2.fromScale(0.05, 0.115),
 		Look.SUB
 	)
+	Hud.panelLink(hud, panel, "WEEKLY RACE", "LeaderboardPanel", UDim2.fromScale(0.27, 0.08), UDim2.fromScale(0.7, 0.02), LeaderboardUi.focusWeekly)
 	local join, joinEdge = Look.newButton(
 		panel,
 		"Join",
@@ -509,7 +522,7 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		Look.newButton(call, "Join", "JOIN", UDim2.fromScale(0.42, 0.38), UDim2.fromScale(0.06, 0.52), Theme.giver, true)
 	local skipCall =
 		Look.newButton(call, "Skip", "NOT NOW", UDim2.fromScale(0.42, 0.38), UDim2.fromScale(0.52, 0.52), Look.STEEL, false)
-	joinCall.Activated:Connect(function()
+	local function takeCall()
 		if callIsTest then
 			hideCall()
 			Hud.showNotice(hudRef, "You're in! (just a test)")
@@ -518,9 +531,34 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		hideCall()
 		answered = true
 		Remotes.Race:FireServer("join")
-	end)
+	end
+	joinCall.Activated:Connect(takeCall)
 	skipCall.Activated:Connect(hideCall)
 	callFrame = call
+
+	answerCard = function(yes: boolean): boolean
+		if invite.Visible then
+			answer(if yes then "accept" else "decline")
+		elseif call.Visible then
+			if yes then
+				takeCall()
+			else
+				hideCall()
+			end
+		else
+			return false
+		end
+		return true
+	end
+	for _, b in { accept, decline, joinCall, skipCall } do
+		b.Selectable = false
+	end
+	Device.bind(function()
+		accept.Text = Device.label("ACCEPT", Device.YES)
+		decline.Text = Device.label("NO THANKS", Device.BACK)
+		joinCall.Text = Device.label("JOIN", Device.YES)
+		skipCall.Text = Device.label("NOT NOW", Device.BACK)
+	end)
 
 	Remotes.RaceState.OnClientEvent:Connect(onState)
 end
@@ -528,6 +566,12 @@ end
 -- True while in a race (from the countdown until the result).
 function RaceUi.isRacing(): boolean
 	return racing
+end
+
+-- Is the card that calls you to a race up?
+function RaceUi.isCalling(): boolean
+	local frame = callFrame
+	return frame ~= nil and frame.Visible
 end
 
 -- When this race's GO was (nil outside a race), for the race clock.

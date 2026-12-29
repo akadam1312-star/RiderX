@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Accretion = require(ReplicatedStorage.Shared.Accretion)
 local BikeView = require("./BikeView")
 local Brush = require("./Brush")
+local RideModels = require("./RideModels")
 local CutStorm = require(ReplicatedStorage.Shared.CutStorm)
 local DragonRide = require(ReplicatedStorage.Shared.DragonRide)
 local HellPit = require(ReplicatedStorage.Shared.HellPit)
@@ -265,6 +266,20 @@ function WinPreviewView.fill(rig: Rig, t: number): boolean
 	end
 	rig.wanted = nil
 	setRide(rig, wanted)
+	WinPreviewView.show(rig, t)
+	return true
+end
+
+-- Redraw it once its ride's real model has been made; at rest nothing else would.
+function WinPreviewView.refresh(rig: Rig, t: number): boolean
+	local bike = rig.bike
+	if not bike or not bike.waiting then
+		return false
+	end
+	RideModels.show({ bike.vehicleId })
+	if not RideModels.get(bike.vehicleId) then
+		return false
+	end
 	WinPreviewView.show(rig, t)
 	return true
 end

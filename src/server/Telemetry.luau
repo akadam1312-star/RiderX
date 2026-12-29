@@ -22,6 +22,7 @@ local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Profiles = require("./Profiles")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 
 local CURRENCY = "Shards"
 local LEVELS = "levels" -- key of the onboarding funnel in Session.steps
@@ -40,8 +41,8 @@ export type Ride = {
 	levelId: string,
 	level: Track.CompiledLevel,
 	state: Types.BikeState,
-	layout: { Infinite.Placed }?, -- infinite only
-	score: number, -- infinite only
+	layout: { Infinite.Placed }?, -- infinite and weekly races only
+	score: number, -- the same
 }
 
 local Telemetry = {}
@@ -234,6 +235,10 @@ function Telemetry.rideEnded(player: Player, ride: Ride, gaveUp: string?)
 	if id == Infinite.ID then
 		local section = PlayerStats.section(ride.layout or {}, state.x)
 		event(player, "Infinite run", ride.score, PlayerStats.scoreGroup(ride.score), section, why)
+		return
+	end
+	if Weekly.parse(id) then
+		event(player, "Weekly race run", ride.score, PlayerStats.scoreGroup(ride.score), PlayerStats.section(ride.layout or {}, state.x), why)
 		return
 	end
 	local tries = (s.tries[id] or 0) + 1

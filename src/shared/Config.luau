@@ -8,7 +8,7 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v1.60"
+Config.BUILD = "v1.83"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
@@ -67,6 +67,18 @@ Config.Zone = {
 	maxRise = 38, -- a lifting zone can't throw you upward faster than this
 }
 
+-- Gadgets (LevelDef.gadgets, shared/Gadgets).
+Config.Gadget = {
+	cannonCatch = 5.5, -- this close to the pivot and you're in the barrel
+	cannonHold = 10, -- ticks you have to hold before letting go fires it
+	rearmTicks = 20, -- ticks in the air before another cannon can catch you
+	ropeShortest = 9,
+	ropeTicks = 6, -- ticks in the air before you can grab a rope
+	ropeKeep = 0.85, -- share of your speed that always goes into the swing
+	ropeMaxSpeed = 105,
+	boostAccel = 700,
+}
+
 -- Crumbling track: a plank falls this long after a wheel first touches it, and grows
 -- back this long after falling. Riding at normal speed you're always off it in time.
 Config.Crumble = {
@@ -121,6 +133,12 @@ Config.Net = {
 
 Config.Race = {
 	queueWait = 15, -- seconds the queue waits for more racers once two have joined
+	-- Too few riders? Recorded runs of real players fill the race up (server/GhostPool).
+	ghostFill = 4, -- riders and ghosts together
+	ghostRiders = 2, -- with more real riders than this there are no ghosts
+	ghostWait = 15, -- seconds you wait for real riders before racing ghosts
+	pickedAlone = 0.8, -- seconds after your pick that the map is settled, if you're the only rider
+	ghostWaitAlone = 4, -- ...if there's nobody else on the server who could join
 	callTime = 20, -- seconds the "join this race" card stays on everyone's screen
 	callCooldown = 60, -- at least this long between the calls of two races players start
 	autoEvery = 600, -- seconds between the server races that start by themselves
@@ -141,6 +159,14 @@ Config.Race = {
 	inviteTime = 30, -- seconds a duel invite stays open
 	winXp = 100, -- bonus XP for winning a race (half for second)
 	posEvery = 0.1, -- seconds between rider position updates
+}
+
+-- "Your streak is waiting" notifications (server/StreakReminder). Off, with no button in the
+-- game, until `messageId` is filled in: docs/streak-reminders.md says how to get one. The text
+-- lives on the Creator Dashboard and can use {day} and {shards}.
+Config.Reminder = {
+	messageId = "",
+	secret = "REMINDER_KEY", -- name of the Open Cloud key in the game's secrets store
 }
 
 Config.Ghost = {

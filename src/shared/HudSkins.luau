@@ -7,7 +7,7 @@ local Season = require("./Season")
 
 local HudSkins = {}
 
-export type Id = "" | "nature" | "water" | "laser" | "goop" | "molten" | "thunder" | "arcade" | "cosmos" | "christmas"
+export type Id = "" | "nature" | "water" | "laser" | "goop" | "molten" | "thunder" | "arcade" | "cosmos" | "clockwork" | "reaper" | "seraph" | "dragon" | "christmas"
 
 export type Rgb = { number } -- 0..255 each
 
@@ -149,6 +149,60 @@ HudSkins.LIST = {
 			bright = { 255, 220, 245 },
 			panel = { 6, 4, 18 },
 			button = { 26, 16, 54 },
+		},
+	},
+	-- The dear ones, to save up for: a machine, a monster, a pair of wings and a dragon round
+	-- the bar, and the busiest worlds.
+	{
+		id = "clockwork",
+		name = "Clockwork",
+		price = 250,
+		blurb = "Golden wheels turn as you charge, and it strikes midnight when full",
+		palette = {
+			outline = { 238, 172, 72 },
+			edge = { 158, 108, 44 },
+			bright = { 255, 238, 190 },
+			panel = { 8, 9, 20 },
+			button = { 34, 28, 42 },
+		},
+	},
+	{
+		id = "reaper",
+		name = "Soul Reaper",
+		price = 350,
+		blurb = "A scythe full of souls. He laughs when it's full, then eats them",
+		palette = {
+			outline = { 96, 240, 160 },
+			edge = { 92, 116, 100 },
+			bright = { 240, 230, 200 },
+			panel = { 5, 11, 11 },
+			button = { 20, 34, 32 },
+		},
+	},
+	{
+		id = "seraph",
+		name = "Seraph",
+		price = 450,
+		blurb = "Wings open feather by feather, then a halo lights up",
+		palette = {
+			outline = { 255, 176, 160 },
+			edge = { 178, 128, 150 },
+			bright = { 255, 246, 220 },
+			panel = { 16, 10, 28 },
+			button = { 52, 36, 72 },
+		},
+	},
+	{
+		id = "dragon",
+		name = "Dragon Pearl",
+		price = 600,
+		blurb = "A jade dragon hunts the pearl, catches it, and races round the bar",
+		palette = {
+			outline = { 255, 92, 66 },
+			edge = { 176, 112, 48 },
+			bright = { 255, 226, 140 },
+			panel = { 16, 4, 8 },
+			button = { 58, 14, 22 },
 		},
 	},
 	{

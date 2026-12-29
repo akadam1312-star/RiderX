@@ -36,7 +36,7 @@ type Corner = { x: number, y: number, across: number }
 
 local Shatter = {}
 
-Shatter.SHARDS = 32 -- always this many pieces, so they can be pooled
+Shatter.SHARDS = 32 -- this many pieces unless fewer are asked for, so they can be pooled
 Shatter.CRACKS = 3 * Shatter.SHARDS -- never more than this
 Shatter.TRIANGLES = 4 * Shatter.SHARDS -- the pieces never split into more than this
 Shatter.CRACK_TIME = 0.09 -- seconds for the cracks to reach the edge
@@ -73,8 +73,11 @@ local function cut(poly: { Corner }, a: Point, b: Point, index: number): { Corne
 	return out
 end
 
--- Break a `w` by `h` pane hit at (ix, iy). The same seed gives the same cracks.
-function Shatter.new(seed: number, w: number, h: number, ix: number, iy: number): Break
+-- Break a `w` by `h` pane hit at (ix, iy). The same seed gives the same cracks. `count` asks
+-- for fewer pieces than usual.
+function Shatter.new(seed: number, w: number, h: number, ix: number, iy: number, count: number?): Break
+	local wanted = math.min(count or Shatter.SHARDS, Shatter.SHARDS)
+	local splinters = math.min(SPLINTERS, wanted // 2)
 	w, h = math.max(w, 1), math.max(h, 1)
 	local function rand(k: number): number
 		local v = math.sin(seed * 12.9898 + k * 78.233) * 43758.5453
@@ -92,8 +95,8 @@ function Shatter.new(seed: number, w: number, h: number, ix: number, iy: number)
 	local seeds: { Point } = {}
 	local turn = rand(1) * math.pi
 	local r = short * 0.2 -- the same for all, so their cracks meet right at the impact
-	for i = 1, SPLINTERS do
-		local a = turn + (i + 0.7 * (rand(i + 1) - 0.5)) / SPLINTERS * 2 * math.pi
+	for i = 1, splinters do
+		local a = turn + (i + 0.7 * (rand(i + 1) - 0.5)) / splinters * 2 * math.pi
 		-- One outside the pane is folded back in.
 		local x, y = impact.x + math.cos(a) * r, impact.y + math.sin(a) * r
 		if math.abs(x) > w / 2 then
@@ -105,7 +108,7 @@ function Shatter.new(seed: number, w: number, h: number, ix: number, iy: number)
 		table.insert(seeds, { x = x, y = y })
 	end
 	local k = 100
-	while #seeds < Shatter.SHARDS do
+	while #seeds < wanted do
 		local best: Point = { x = 0, y = 0 }
 		local bestGap = -1
 		for _ = 1, TRIES do
