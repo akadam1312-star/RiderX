@@ -15,6 +15,7 @@ local CameraFrame = require(ReplicatedStorage.Shared.CameraFrame)
 local BikeView = require("./BikeView")
 local CameraController = require("./CameraController")
 local CrashTips = require(ReplicatedStorage.Shared.CrashTips)
+local Clips = require("./Clips")
 local FinishUi = require("./FinishUi")
 local FirstRideUi = require("./FirstRideUi")
 local Friends = require(ReplicatedStorage.Shared.Friends)
@@ -62,6 +63,7 @@ local ChallengesUi = require("./ChallengesUi")
 local DebugUi = require("./DebugUi")
 local InventoryUi = require("./InventoryUi")
 local Remotes = require("./Remotes")
+local RunTape = require(ReplicatedStorage.Shared.RunTape)
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local ShardsUi = require("./ShardsUi")
@@ -134,6 +136,14 @@ local resultAt = 0
 local pressesAtEnd = 0
 local awaitingStart = false
 local requestedAt = -math.huge
+
+local tape: RunTape.Tape? = nil -- the end of your run
+-- Riding it again for a clip (client/Clips). It goes through `predictor` like a run of your
+-- own, with no `runId`. The run stays over: `result` is still the one of the real thing.
+type Take = { ride: RunTape.Take, presses: number, wrapAt: number? }
+local take: Take? = nil
+local TAIL = 1.6 -- seconds filmed after the crash or the finish
+local WIN_TAIL = 6 -- and with a win animation
 
 local ghostData: Types.GhostData? = nil
 local bestTicks: number? = nil
@@ -247,6 +257,8 @@ end
 
 local function clearEndScreens()
 	FirstRideUi.close()
+	take = nil
+	Clips.clear()
 	InfiniteOfferUi.close()
 	LevelNudgeUi.close()
 	FinishUi.clear()
@@ -359,6 +371,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	bestTicks = if b then b.ticks else nil
 	runId = nil
 	predictor = nil
+	tape = nil
 	endedAt = nil
 	result = nil
 	BikeView.reset(bike)
@@ -505,7 +518,9 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		showScoreLines()
 	end
 	runId = id
-	predictor = Prediction.new(level, HISTORY_TICKS)
+	local mine = Prediction.new(level, HISTORY_TICKS)
+	predictor = mine
+	tape = RunTape.new(mine.state)
 	table.clear(pending)
 	pendingFirst = 1
 	accumulator = 0
@@ -574,6 +589,9 @@ local function countCrash()
 end
 
 local function onCrash(reason: string?)
+	if take then
+		return -- no news, and in the way
+	end
 	countCrash()
 	if isInfinite() and not watching then
 		Hud.hold(hud) -- the XP and shards land during the end screen
@@ -664,7 +682,7 @@ local function handleEvent(e: Types.SimEvent)
 		end
 	elseif e.kind == "ZoneFull" then
 		Hud.popPoints(hud, "ZONE MAXED")
-	elseif e.kind == "Finish" then
+	elseif e.kind == "Finish" and not take then
 		local go = RaceUi.goTime()
 		local ticks = if go then math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE)) else e.ticks
 		Hud.showMessage(hud, Hud.formatTime(ticks), "FINISHED", "win")
@@ -688,6 +706,10 @@ local function onSnapshot(id: unknown, server: unknown)
 		return
 	end
 	local fixed = p.state
+	local recorded = tape
+	if recorded then
+		RunTape.fix(recorded, authoritative.tick, fixed.tick, p.history, not wasRunning and fixed.status == "running")
+	end
 	local lying = bike.debris ~= nil and fixed.down == 0
 	if fixed.status == "running" and (lying or not wasRunning) then
 		-- We predicted a crash the server didn't agree with; carry on.
@@ -724,6 +746,12 @@ local function playWin(kind: WinFx.Kind, underHud: boolean?)
 		return
 	end
 	WinFx.play(kind, { bike = bike, level = level, x = s.x, y = s.y, angle = s.angle, underHud = underHud })
+end
+
+local function offerClip(res: Types.RunResult)
+	if RunTape.isGreat(res) and levelId ~= LevelRegistry.DEFAULT_ID and not RaceUi.isRacing() and not Recording.isOn() then
+		Clips.offer()
+	end
 end
 
 local function onRunResult(id: unknown, r: unknown)
@@ -773,6 +801,7 @@ local function onRunResult(id: unknown, r: unknown)
 				if goal then `{goal}  ·  {press}` else press,
 				res.standing
 			)
+			offerClip(res)
 		end
 		pressesAtEnd = InputController.pressCount()
 		return
@@ -820,6 +849,7 @@ local function onRunResult(id: unknown, r: unknown)
 				shards = shardsGained,
 				raised = showWin,
 			}, hint, res.standing, nextName)
+			offerClip(res)
 			if showWin then
 				playWin(win, true)
 			end
@@ -1103,6 +1133,7 @@ end
 local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
 	accumulator = math.min(accumulator + dt * tapGuide.rate, 0.25)
 	local events: { Types.SimEvent } = {}
+	local recorded = tape
 	while accumulator >= Config.DT and p.state.status == "running" do
 		accumulator -= Config.DT
 		local input = 0
@@ -1116,6 +1147,9 @@ local function stepSimulation(p: Prediction.Predictor, id: number, dt: number)
 		local wasAirborne, vx, vy = not before.grounded, before.vx, before.vy
 		Prediction.step(p, input, events)
 		local after = p.state
+		if recorded then
+			RunTape.add(recorded, input, after)
+		end
 		if wasAirborne and after.grounded then
 			landSpeed = Impact.closing(vx, vy, after.angle)
 		end
@@ -1164,6 +1198,78 @@ local function stepWatched(w: Watching, dt: number)
 	if over and os.clock() - over.at > WATCH_IDLE then
 		w.over = nil
 		Hud.showMessage(hud, string.upper(w.name), over.reason or "Between runs. The next one shows here")
+	end
+end
+
+-- Put the ride back where the clip begins. It waits there until Roblox is filming.
+local function startTake()
+	local recorded = tape
+	if not recorded then
+		return
+	end
+	WinFx.stop()
+	clearEndScreens()
+	Hud.hideMessage(hud)
+	local ride = RunTape.play(recorded, level)
+	take = { ride = ride, presses = InputController.pressCount(), wrapAt = nil }
+	predictor = ride.predictor
+	runId = nil
+	accumulator = 0
+	endedAt = nil
+	local s = ride.predictor.state
+	clearedShown = if infiniteGen then (Infinite.clearedPoints(infiniteGen.layout, s.maxX)) else 0
+	distShown = Infinite.distancePoints(s.maxX)
+	if levelView then
+		levelView.banked = {} -- show the shards as they were
+	end
+	BikeView.reset(bike)
+	BikeView.setVisible(bike, true)
+	CameraController.snap()
+	Fx.clear()
+end
+
+-- The clip is made, or it isn't going to be. Whatever comes next starts with a press, as it
+-- does after any run.
+local function endTake()
+	take = nil
+	Clips.clear()
+	endedAt = endedAt or os.clock()
+	pressesAtEnd = InputController.pressCount()
+	local prof = profile
+	if levelView then
+		levelView.banked = if prof then prof.collected[levelId] or {} else {}
+	end
+end
+
+local function stepTake(t: Take, dt: number)
+	if InputController.pressCount() ~= t.presses then
+		endTake()
+		pressesAtEnd -= 1 -- this press goes on, like on any end screen
+		return
+	elseif not Clips.isFilming() then
+		return
+	end
+	local ride = t.ride
+	if not ride.over then
+		local events: { Types.SimEvent } = {}
+		RunTape.step(ride, dt, events)
+		accumulator = ride.accumulator
+		landSpeed = ride.landSpeed
+		for _, e in events do
+			handleEvent(e)
+		end
+	elseif not t.wrapAt then
+		local now = os.clock()
+		endedAt = now
+		local win = equippedWin()
+		if ride.predictor.state.status == "finished" and win ~= "basic" and not GuiService.ReducedMotionEnabled then
+			playWin(win, true)
+			t.wrapAt = now + WIN_TAIL
+		else
+			t.wrapAt = now + TAIL
+		end
+	elseif os.clock() >= t.wrapAt then
+		Clips.wrap()
 	end
 end
 
@@ -1314,7 +1420,7 @@ local function nudge(res: Types.RunResult): boolean
 end
 
 local function maybeRetry()
-	if watching then
+	if watching or take then
 		return
 	end
 	local now = os.clock()
@@ -1385,6 +1491,9 @@ local function onRender(dt: number)
 	local ahead = clip
 	if ahead and ahead.stage == "looking" then
 		Guide.look(ahead, LOOK_TICKS)
+	end
+	if take then
+		stepTake(take, dt)
 	end
 	maybeRetry()
 	local watched = watching
@@ -1457,7 +1566,7 @@ local function onRender(dt: number)
 		if g then
 			gx, gy, ga = Ghost.poseAt(g, s.tick + alpha)
 		end
-		if gx and not WinFx.isPlaying() and not Recording.isOn() then
+		if gx and not take and not WinFx.isPlaying() and not Recording.isOn() then
 			BikeView.setVisible(ghostBike, true)
 			BikeView.update(ghostBike, gx, gy, ga, 0, false, dt)
 		else
@@ -1527,7 +1636,7 @@ local function onRender(dt: number)
 				back = Skin.colors().panel,
 			})
 		end
-		if Recording.isOn() then
+		if Recording.isOn() or take then
 			ScoreLineView.clear() -- back with the next run
 		elseif not watched then
 			ScoreLineView.update(level, gen.layout, score, s.score, s.maxX, CameraController.focusX(), CameraController.focusY(), dt)
@@ -1578,6 +1687,14 @@ function RunController.start()
 		later = goOnFromCard,
 	})
 	FirstRideUi.build(hud, { pick = pickFirstRide, later = goOnFromCard })
+	Clips.build(hud, {
+		start = startTake,
+		over = function(title: string, about: string)
+			endTake()
+			local press = `{Device.press()} to ride on`
+			Hud.showMessage(hud, title, if about ~= "" then `{about}  ·  {press}` else press)
+		end,
+	})
 	LevelNudgeUi.build(hud, {
 		play = playFromMenu,
 		again = function()
@@ -1622,6 +1739,11 @@ function RunController.start()
 		testRaceCall = RaceUi.testCall,
 		testInfiniteOffer = showInfiniteOffer,
 		testFirstRide = showFirstRide,
+		testClip = function()
+			if tape and result and endedAt and not MenuUi.isOpen() then
+				Clips.offer(true)
+			end
+		end,
 		testLevelNudge = function()
 			showLevelNudge(LevelRegistry.ORDER[3])
 		end,

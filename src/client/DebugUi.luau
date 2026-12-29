@@ -27,6 +27,7 @@ export type Callbacks = {
 	testRaceCall: () -> (),
 	testInfiniteOffer: () -> (),
 	testFirstRide: () -> (),
+	testClip: () -> (),
 	testLevelNudge: () -> (),
 }
 
@@ -178,6 +179,12 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 	-- Picking a ride on it really buys that one.
 	add("SHOW FIRST RIDE CARD", function()
 		cb.testFirstRide()
+	end)
+
+	-- The button that otherwise comes after a great run, for the run that just ended.
+	add("SHOW SHARE CLIP BUTTON", function()
+		Hud.closePanels(hud)
+		cb.testClip()
 	end)
 
 	add("SHOW NEXT LEVEL CARD", function()
