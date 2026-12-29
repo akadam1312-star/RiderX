@@ -20,6 +20,7 @@ local Config = require("./Config")
 local DailyLevels = require("./DailyLevels")
 local EasterEggs = require("./EasterEggs")
 local HudSkins = require("./HudSkins")
+local FirstRide = require("./FirstRide")
 local InfiniteOffer = require("./InfiniteOffer")
 local LevelNudge = require("./LevelNudge")
 local LevelRegistry = require("./LevelRegistry")
@@ -43,6 +44,7 @@ export type Profile = {
 	infiniteOffered: boolean, -- the TRY INFINITE card was shown (shared/InfiniteOffer)
 	offerShards: number, -- shards its goal has paid
 	nudged: number, -- times the "play your next level" card was shown (shared/LevelNudge)
+	firstRideShown: boolean, -- the PICK YOUR FIRST RIDE card was shown (shared/FirstRide)
 	xp: number, -- total XP (sets the player level)
 	opened: number, -- loot boxes opened
 	boxShards: number, -- shards won from loot boxes (only ever grows)
@@ -90,6 +92,7 @@ function ProfileData.new(): Profile
 		infiniteOffered = false,
 		offerShards = 0,
 		nudged = 0,
+		firstRideShown = false,
 		xp = 0,
 		opened = 0,
 		boxShards = 0,
@@ -175,6 +178,7 @@ function ProfileData.sanitize(value: unknown): Profile
 	p.infiniteOffered = t.infiniteOffered == true
 	p.offerShards = count(t.offerShards, MAX_SCORE) or 0
 	p.nudged = count(t.nudged, LevelNudge.TIMES) or 0
+	p.firstRideShown = t.firstRideShown == true
 	if typeof(t.collected) == "table" then
 		for levelId, list in t.collected do
 			local level = typeof(levelId) == "string" and LevelRegistry.get(levelId)
@@ -397,6 +401,16 @@ function ProfileData.countNudge(p: Profile): boolean
 	return true
 end
 
+-- Is the player due the PICK YOUR FIRST RIDE card? `shards` is what they have to spend.
+function ProfileData.firstRide(p: Profile, shards: number): boolean
+	return FirstRide.isDue({
+		levels = ProfileData.progress(p).levels,
+		owned = p.owned,
+		shards = shards,
+		shown = p.firstRideShown,
+	})
+end
+
 -- Open every menu feature the player has earned by now. Returns the new ones.
 function ProfileData.unlockMenu(p: Profile): { string }
 	local new = Unlocks.newlyMet(ProfileData.progress(p), p.unlocked)
@@ -538,6 +552,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.infiniteOffered = stored.infiniteOffered or mine.infiniteOffered
 	out.offerShards = math.max(stored.offerShards, mine.offerShards)
 	out.nudged = math.max(stored.nudged, mine.nudged)
+	out.firstRideShown = stored.firstRideShown or mine.firstRideShown
 	out.opened = math.max(stored.opened, mine.opened)
 	out.boxShards = math.max(stored.boxShards, mine.boxShards)
 	for _, name in Achievements.STORED_STATS do

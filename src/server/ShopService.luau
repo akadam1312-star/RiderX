@@ -141,6 +141,11 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		Profiles.countNudge(player)
 		return
 	end
+	if action == "firstRide" then
+		-- So did the one to pick a first ride. Picking one is an ordinary "buy".
+		Profiles.showFirstRide(player)
+		return
+	end
 	if throttled(player) then
 		return
 	end
