@@ -8,8 +8,11 @@
 -- Race: the first to join the queue opens a race, and everyone on the server gets a card
 -- to join it. Once two players are in, it waits a few seconds for more, then starts. With
 -- enough riders on the server one also opens by itself every Config.Race.autoEvery
--- seconds; winning one of those with 3 stars pays shards (see `raceBonus`). Duel: challenge one player in the server; if they accept, the two of you
--- race. Either way everyone first picks a map (shared/MapVote settles which one it is),
+-- seconds; winning one of those with 3 stars pays shards (see `raceBonus`). A race with only
+-- one or two riders is filled up with ghosts: recorded runs of real players on that map
+-- (server/GhostPool), so there's always someone to race. They ride from GO like everyone
+-- else and take a place in the standings, but never change what a race pays.
+-- Duel: challenge one player in the server; if they accept, the two of you race. Either way everyone first picks a map (shared/MapVote settles which one it is),
 -- then comes the countdown.
 
 local Players = game:GetService("Players")
@@ -17,11 +20,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local AchievementService = require("./AchievementService")
+local BestTimes = require("./BestTimes")
 local BikeSim = require(ReplicatedStorage.Shared.BikeSim)
 local Config = require(ReplicatedStorage.Shared.Config)
 local DuelService = require("./DuelService")
 local FriendService = require("./FriendService")
 local Friends = require(ReplicatedStorage.Shared.Friends)
+local GhostPick = require(ReplicatedStorage.Shared.GhostPick)
+local GhostPool = require("./GhostPool")
+local GhostRun = require(ReplicatedStorage.Shared.GhostRun)
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local Profiles = require("./Profiles")
@@ -32,8 +39,16 @@ local ShopService = require("./ShopService")
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Telemetry = require("./Telemetry")
 local Types = require(ReplicatedStorage.Shared.Types)
+local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 
 local R = Config.Race
+
+type RaceGhost = {
+	name: string, -- as shown: "Bob's ghost"
+	vehicle: string,
+	ticks: number, -- when it finishes, from GO
+	ride: GhostRun.Player,
+}
 
 type Race = {
 	id: number,
@@ -46,6 +61,7 @@ type Race = {
 	startAt: number, -- os.clock() of GO (set when the countdown starts)
 	started: boolean,
 	duel: boolean,
+	ghosts: { RaceGhost },
 	pair: { Player }, -- a duel's two riders, also after one has left
 	server: boolean, -- it opened by itself: winning can pay shards
 	starters: number, -- riders at GO
@@ -62,7 +78,8 @@ type Invite = { from: Player, at: number }
 local RaceService = {}
 
 local queue: { Player } = {}
-local startsAt: number? = nil -- os.clock() when the queue becomes a race; nil while it needs more riders
+local startsAt: number? = nil -- os.clock() when the queue becomes a race
+local solo = false -- ...and it's only waiting in case someone joins the one rider in it
 local auto = false -- the open race is one that started by itself
 local callAt: number? = nil -- when to call everyone to the open race; nil if none is open
 local lastCall = -math.huge -- when the last race was opened to everyone
@@ -100,12 +117,32 @@ local function closeCall()
 	told = {}
 	callAt = nil
 	auto = false
+	solo = false
 	startsAt = nil
 	for p in list do
 		if p.Parent then
 			send(p, "callEnd", {})
 		end
 	end
+end
+
+-- Races are for anyone past the tutorial, also before RACE is on their menu: they get the
+-- card like everyone else.
+local function canRace(player: Player): boolean
+	return Profiles.hasFeature(player, "levels")
+end
+
+-- One rider in the queue: how long to wait for others before they race ghosts.
+local function waitAlone(player: Player)
+	local wait = R.ghostWaitAlone
+	for _, p in Players:GetPlayers() do
+		if p ~= player and not raceOf[p] and canRace(p) then
+			wait = R.ghostWait
+			break
+		end
+	end
+	solo = true
+	startsAt = os.clock() + wait
 end
 
 local function removeFromQueue(player: Player)
@@ -116,17 +153,11 @@ local function removeFromQueue(player: Player)
 			if #queue == 0 then
 				closeCall()
 			elseif #queue < 2 then
-				startsAt = nil
+				waitAlone(queue[1])
 			end
 		end
 		sendQueue()
 	end
-end
-
--- Races are for anyone past the tutorial, also before RACE is on their menu: they get the
--- card like everyone else.
-local function canRace(player: Player): boolean
-	return Profiles.hasFeature(player, "levels")
 end
 
 -- Tell everyone who doesn't know yet and is free to join. Runs every second while a race
@@ -187,6 +218,7 @@ local function createRace(list: { Player }, duel: boolean, server: boolean)
 		startAt = math.huge,
 		started = false,
 		duel = duel,
+		ghosts = {},
 		pair = if duel then table.clone(list) else {},
 		server = server,
 		starters = 0,
@@ -224,6 +256,61 @@ local function sendPicks(race: Race)
 	end
 end
 
+-- Too few riders in this race, so ghosts join it?
+local function wantsGhosts(race: Race): boolean
+	return not race.duel and #race.players <= R.ghostRiders
+end
+
+-- Yields. Read what `addGhosts` needs while the map is being shown.
+local function fetchGhosts(race: Race)
+	for _, p in race.players do
+		task.spawn(BestTimes.load, p, race.levelId)
+	end
+	GhostPool.fetch(race.levelId)
+end
+
+local function newGhost(name: string, vehicle: string, ticks: number, run: GhostRun.Run?): RaceGhost?
+	local ride = if run then GhostRun.unpack(run) else nil
+	return if ride
+		then { name = name, vehicle = if Vehicles.get(vehicle) then vehicle else Vehicles.STARTER_ID, ticks = ticks, ride = ride }
+		else nil
+end
+
+-- Fill the race up with ghosts about as fast as its riders. With none on this map yet, a
+-- rider on their own gets their own best run.
+local function addGhosts(race: Race)
+	if #race.ghosts > 0 or not wantsGhosts(race) then
+		return
+	end
+	local skip: { [number]: boolean } = {}
+	local total, known = 0, 0
+	for _, p in race.players do
+		skip[p.UserId] = true
+		local best = BestTimes.get(p, race.levelId)
+		if best then
+			total += best.ticks
+			known += 1
+		end
+	end
+	local pace = if known > 0 then total / known else nil
+	for _, e: GhostPick.Entry in GhostPool.choose(race.levelId, pace, R.ghostFill - #race.players, skip) do
+		local ghost = newGhost(`{e.name}'s ghost`, e.vehicle, e.ticks, e.run)
+		if ghost then
+			table.insert(race.ghosts, ghost)
+		end
+	end
+	local alone = if #race.players == 1 then race.players[1] else nil
+	local best = if alone then BestTimes.get(alone, race.levelId) else nil
+	if #race.ghosts == 0 and alone and best then
+		local prof = Profiles.get(alone)
+		local vehicle = if prof then prof.equipped else Vehicles.STARTER_ID
+		local ghost = newGhost("Your best run", vehicle, best.ticks, GhostRun.fromGhost(best.ghost))
+		if ghost then
+			table.insert(race.ghosts, ghost)
+		end
+	end
+end
+
 -- Time's up: settle on a map and show it.
 local function settleMap(race: Race)
 	sendPicks(race)
@@ -239,6 +326,9 @@ local function settleMap(race: Race)
 	race.levelId = levelId
 	race.phase = "reveal"
 	race.phaseEnds = os.clock() + R.revealTime
+	if wantsGhosts(race) then
+		task.spawn(fetchGhosts, race)
+	end
 	for _, p in race.players do
 		send(p, "chosen", { levelId = levelId, why = why, seconds = R.revealTime })
 	end
@@ -256,6 +346,11 @@ end
 
 local function startCountdown(race: Race)
 	race.phase = "go"
+	addGhosts(race)
+	local riders = names(race.players)
+	for _, g in race.ghosts do
+		table.insert(riders, g.name)
+	end
 	race.startAt = os.clock() + R.countdown
 	race.endsAt = race.startAt + R.maxTime
 	local level = LevelRegistry.get(race.levelId)
@@ -266,7 +361,7 @@ local function startCountdown(race: Race)
 			levelId = race.levelId,
 			levelName = levelName,
 			seconds = R.countdown,
-			riders = names(race.players),
+			riders = riders,
 			duel = race.duel,
 			score = duelScore(race, p),
 		})
@@ -275,9 +370,24 @@ end
 
 local function standings(race: Race): { Types.RaceStanding }
 	local out: { Types.RaceStanding } = {}
+	local ghosts = table.clone(race.ghosts)
+	table.sort(ghosts, function(a: RaceGhost, b: RaceGhost): boolean
+		return a.ticks < b.ticks
+	end)
+	-- Ghosts always finish, so their times are known from the start.
+	local nextGhost = 1
+	local function ghostsBefore(ticks: number)
+		while nextGhost <= #ghosts and ghosts[nextGhost].ticks < ticks do
+			local g = ghosts[nextGhost]
+			table.insert(out, { place = 0, name = g.name, ticks = g.ticks, x = 0 })
+			nextGhost += 1
+		end
+	end
 	for _, p in race.finishOrder do
+		ghostsBefore(race.finishTicks[p])
 		table.insert(out, { place = 0, name = p.DisplayName, ticks = race.finishTicks[p], x = race.furthest[p] })
 	end
+	ghostsBefore(math.huge)
 	local rest: { Player } = {}
 	for _, p in race.players do
 		if race.finishTicks[p] == nil then
@@ -310,7 +420,8 @@ local function endRace(race: Race)
 	recordDuel(race)
 	local table_ = standings(race)
 	for i, p in race.finishOrder do
-		local bonus = if i == 1 then R.winXp elseif i == 2 then R.winXp // 2 else 0
+		-- Riding against ghosts only has no win XP, or it could be farmed.
+		local bonus = if race.starters < 2 then 0 elseif i == 1 then R.winXp elseif i == 2 then R.winXp // 2 else 0
 		if bonus > 0 and p.Parent then
 			Profiles.addXp(p, bonus + Friends.extraXp(bonus, FriendService.count(p)))
 			ShopService.sendProfile(p)
@@ -381,7 +492,10 @@ local function leaveRace(player: Player)
 		races[race.id] = nil
 		raceOf[last] = nil
 		send(last, "left", { notice = `{player.DisplayName} left, so the race is off` })
-	elseif allFinished(race) or (race.started and #race.players == 1 and #race.finishOrder == 0) then
+	elseif
+		allFinished(race)
+		or (race.started and #race.players == 1 and #race.finishOrder == 0 and #race.ghosts == 0)
+	then
 		-- Nobody left to wait for, or everyone else left: the last rider wins by default.
 		endRace(race)
 	end
@@ -399,12 +513,18 @@ local function onRunEnd(player: Player, levelId: string, s: Types.BikeState, run
 		local before = math.max(0, math.floor((runStart - race.startAt) * Config.TICK_RATE + 0.5))
 		race.finishTicks[player] = before + (s.finishTick or s.tick)
 		table.insert(race.finishOrder, player)
+		local first = #race.finishOrder == 1 -- of the riders who are really here
 		local place = #race.finishOrder
-		local note = if place == 1 then raceBonus(race, player, s) else nil
+		for _, g in race.ghosts do
+			if g.ticks < race.finishTicks[player] then
+				place += 1
+			end
+		end
+		local note = if place == 1 and race.starters >= 2 then raceBonus(race, player, s) else nil
 		for _, p in race.players do
 			send(p, "finished", { name = player.DisplayName, place = place, note = if p == player then note else nil })
 		end
-		if place == 1 then
+		if first then
 			-- Only a real race counts as a win (a solo race can't happen: it needs two).
 			local unlocked = #race.players >= 2 and AchievementService.onRaceWin(player)
 			if unlocked or race.bonus > 0 then
@@ -452,6 +572,9 @@ local function onPick(player: Player, levelId: unknown)
 	if race and race.phase == "select" and MapVote.isMap(levelId) and race.picks[player] ~= levelId then
 		race.picks[player] = levelId :: string
 		race.picksChanged = true
+		if #race.players == 1 then
+			race.phaseEnds = math.min(race.phaseEnds, os.clock() + R.pickedAlone) -- nobody to wait for
+		end
 	end
 end
 
@@ -504,8 +627,13 @@ local function onRace(player: Player, action: unknown, arg: unknown)
 			callAt = math.max(now, lastCall + R.callCooldown)
 			callEveryone()
 		end
-		if #queue >= 2 and not startsAt then
-			startsAt = now + R.queueWait
+		if not auto then
+			if #queue == 1 then
+				waitAlone(player)
+			elseif solo or not startsAt then
+				solo = false
+				startsAt = now + R.queueWait
+			end
 		end
 		sendQueue()
 	elseif action == "leave" then
@@ -558,6 +686,23 @@ local function sendPositions(race: Race)
 			})
 		end
 	end
+	local tick = (os.clock() - race.startAt) * Config.TICK_RATE
+	for i, g in race.ghosts do
+		local pose = GhostRun.at(g.ride, tick)
+		if pose then
+			table.insert(list, {
+				id = -i,
+				name = g.name,
+				vehicle = g.vehicle,
+				x = pose.x,
+				y = pose.y,
+				angle = pose.angle,
+				phasing = pose.phasing,
+				chain = pose.chain,
+				ghost = true,
+			})
+		end
+	end
 	for _, p in race.players do
 		Remotes.RacePos:FireClient(p, list)
 	end
@@ -565,9 +710,9 @@ end
 
 local function step()
 	local now = os.clock()
-	-- Queue: start once its time is up, or the race is full.
+	-- Queue: start once its time is up, or the race is full. One rider races ghosts.
 	local due = startsAt ~= nil and now >= startsAt
-	if #queue >= 2 and (due or #queue >= R.maxRacers) then
+	if #queue >= 1 and (due or #queue >= R.maxRacers) then
 		local list = {}
 		for i = 1, math.min(#queue, R.maxRacers) do
 			table.insert(list, queue[i])
@@ -576,15 +721,7 @@ local function step()
 		auto = false
 		createRace(list, false, server)
 	elseif due then
-		-- Only a race that started by itself gets here: too few wanted in.
-		auto = false
-		startsAt = nil
-		if #queue == 0 then
-			closeCall()
-		else
-			Remotes.Notice:FireClient(queue[1], "Nobody else joined yet. You're first in line for the next race")
-			sendQueue()
-		end
+		closeCall() -- one that opened by itself, and nobody wanted in
 	end
 	for _, race in races do
 		if race.phase == "select" then
@@ -604,6 +741,10 @@ local function step()
 		if not race.started and now >= race.startAt then
 			race.started = true
 			race.starters = #race.players
+			addGhosts(race) -- if they weren't there yet at the countdown
+			if race.starters == 1 and #race.ghosts == 0 then
+				Remotes.Notice:FireClient(race.players[1], "No ghosts on this map yet. Finish it and yours is the first")
+			end
 			for _, p in race.players do
 				RunManager.startRaceRun(p, race.levelId, race.id)
 			end

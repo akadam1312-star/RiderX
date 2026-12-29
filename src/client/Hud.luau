@@ -866,6 +866,15 @@ function Hud.openPanel(hud: Hud, panel: Frame)
 end
 
 -- Close every panel.
+function Hud.isAnyPanelOpen(hud: Hud): boolean
+	for _, panel in Hud.panels(hud) do
+		if Hud.isPanelOpen(panel) then
+			return true
+		end
+	end
+	return false
+end
+
 function Hud.closePanels(hud: Hud)
 	for _, panel in Hud.panels(hud) do
 		if Hud.isPanelOpen(panel) then

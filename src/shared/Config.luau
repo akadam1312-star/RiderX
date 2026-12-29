@@ -133,6 +133,12 @@ Config.Net = {
 
 Config.Race = {
 	queueWait = 15, -- seconds the queue waits for more racers once two have joined
+	-- Too few riders? Recorded runs of real players fill the race up (server/GhostPool).
+	ghostFill = 4, -- riders and ghosts together
+	ghostRiders = 2, -- with more real riders than this there are no ghosts
+	ghostWait = 15, -- seconds you wait for real riders before racing ghosts
+	pickedAlone = 0.8, -- seconds after your pick that the map is settled, if you're the only rider
+	ghostWaitAlone = 4, -- ...if there's nobody else on the server who could join
 	callTime = 20, -- seconds the "join this race" card stays on everyone's screen
 	callCooldown = 60, -- at least this long between the calls of two races players start
 	autoEvery = 600, -- seconds between the server races that start by themselves

@@ -385,6 +385,7 @@ export type RiderPos = {
 	angle: number,
 	phasing: boolean,
 	chain: number, -- flips in the current chain, for the wheel fire
+	ghost: boolean?, -- a recorded run; its id is negative
 }
 
 export type RaceStanding = {
