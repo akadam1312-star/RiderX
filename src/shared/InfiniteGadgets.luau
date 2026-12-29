@@ -181,7 +181,7 @@ return {
 		often = OFTEN,
 		build = function(k)
 			LevelKit.flat(k, 60)
-			GadgetPieces.cannonGap(k, 14, 2.8)
+			GadgetPieces.cannonGap(k, 22, 3)
 			LevelKit.flat(k, 20)
 		end,
 	},
@@ -272,7 +272,7 @@ return {
 		often = OFTEN,
 		build = function(k)
 			LevelKit.flat(k, 60)
-			GadgetPieces.cannonSaws(k, 2, 2.8)
+			GadgetPieces.cannonSaws(k, 2, 3)
 			LevelKit.flat(k, 20)
 		end,
 	},
@@ -306,7 +306,7 @@ return {
 		often = OFTEN,
 		build = function(k)
 			LevelKit.flat(k, 60)
-			GadgetPieces.cannonSaws(k, 3, 2.4)
+			GadgetPieces.cannonSaws(k, 3, 3)
 			LevelKit.flat(k, 20)
 		end,
 	},
