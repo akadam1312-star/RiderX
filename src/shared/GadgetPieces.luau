@@ -20,11 +20,12 @@ function GadgetPieces.cannonShot(k: Kit, far: number, up: number, period: number
 	LevelKit.flat(k, 110)
 end
 
--- Out of one cannon into the next.
+-- Out of one cannon into the next. The second hangs about as high as the first can shoot
+-- that far out, so aiming a little high or low still gets you in.
 function GadgetPieces.cannonRelay(k: Kit, period: number)
 	view(k, k.x - 60, k.x + 330, 140)
-	LevelKit.cannon(k, 5, 2, 8, 56, period, 115)
-	LevelKit.cannon(k, 125, 14, 8, 56, period, 120, 0.35)
+	LevelKit.cannon(k, 5, 2, 25, 56, period, 115)
+	LevelKit.cannon(k, 125, 36, 8, 56, period, 120, 0.35)
 	LevelKit.pit(k, 240, 60, 0)
 	LevelKit.flat(k, 110)
 end
@@ -91,7 +92,7 @@ end
 -- Shoot yourself out of a cannon into a ring, and out of the next one over the spikes.
 function GadgetPieces.cannonRing(k: Kit, r: number, period: number)
 	view(k, k.x - 60, k.x + 360, 140)
-	LevelKit.cannon(k, 5, 2, 5, 60, period, 115)
+	LevelKit.cannon(k, 5, 2, 20, 56, period, 115)
 	LevelKit.portal(k, 118, 34, r, 160, 20, 25, 85)
 	LevelKit.pit(k, 262, 60, -30)
 	LevelKit.landing(k, 90, 30)
@@ -110,8 +111,8 @@ end
 -- A cannon that has to shoot you through a hole between two spiked blocks.
 function GadgetPieces.cannonGap(k: Kit, opening: number, period: number)
 	view(k, k.x - 60, k.x + 230, 130)
-	LevelKit.cannon(k, 5, 2, 8, 62, period, 120)
-	LevelKit.slot(k, 80, 34, opening)
+	LevelKit.cannon(k, 5, 2, 20, 48, period, 120)
+	LevelKit.slot(k, 80, 44, opening)
 	LevelKit.pit(k, 125, 60, 0)
 	LevelKit.flat(k, 150)
 end
@@ -174,16 +175,18 @@ function GadgetPieces.chase(k: Kit, speed: number, hard: boolean?)
 	view(k, x0 - 60, k.x - 60, 140)
 end
 
--- A cannon with saws going up and down in the way: fire when it's clear.
+-- A cannon with saws going up and down in the way: fire when it's clear. The saws keep
+-- time with the barrel, so every swing has the same good moments and you can learn them.
 function GadgetPieces.cannonSaws(k: Kit, count: number, period: number)
 	view(k, k.x - 60, k.x + 230, 130)
-	LevelKit.cannon(k, 5, 2, 14, 50, period, 120)
+	local r = if count > 2 then 6 else 7
+	LevelKit.cannon(k, 5, 2, 22, 52, period, 120)
 	for i = 1, count do
-		LevelKit.obstacle(k, 38 + i * 30, 30, {
+		LevelKit.obstacle(k, 38 + i * 30, 22, {
 			kind = "saw",
-			hx = 7,
+			hx = r,
 			spin = 6,
-			motion = { dx = 0, dy = 24, period = 2.3 + 0.4 * i, phase = i * 0.4 },
+			motion = { dx = 0, dy = 16, period = period, phase = 0.27 + 0.08 * i },
 		})
 	end
 	LevelKit.pit(k, 135, 60, 0)

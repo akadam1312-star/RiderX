@@ -36,7 +36,7 @@ end
 
 local function none() end
 
-local AIM_DOTS = 9
+local AIM_DOTS = 14
 local AIM_STEP = 0.09 -- seconds of flight between them
 
 local function cannon(g: Types.CannonDef, index: number, parent: Instance, make: Maker): View
@@ -46,7 +46,7 @@ local function cannon(g: Types.CannonDef, index: number, parent: Instance, make:
 	make(GadgetArt.barrel(), CFrame.identity, color, "Barrel", barrel)
 	local dots: { BasePart } = {}
 	for i = 1, AIM_DOTS do
-		local size = 1.5 - 0.09 * i
+		local size = 1.5 - 0.06 * i
 		local made = make({ LevelArt.make.disc(0, 0, size / 2, { tone = "lit", z = 0 }) }, CFrame.identity, color, "Aim", parent)
 		table.insert(dots, made[1])
 	end
@@ -67,7 +67,7 @@ local function cannon(g: Types.CannonDef, index: number, parent: Instance, make:
 				local s = 0.09 + i * AIM_STEP
 				dot.CFrame = CFrame.new(g.x + vx * s, g.y + vy * s - Config.Physics.gravity * s * s / 2, -1)
 					* CFrame.Angles(0, math.pi / 2, 0)
-				dot.Transparency = if loaded then 0.1 + 0.06 * i else 0.45 + 0.05 * i
+				dot.Transparency = if loaded then 0.1 + 0.04 * i else 0.45 + 0.03 * i
 			end
 		end,
 	}
