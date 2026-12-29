@@ -101,7 +101,7 @@ src/shared   pure Luau, used by both sides
   Market         the hourly legendary market: which three are in, how prices climb
   Progression    XP per run, level curve, loot box rewards
   FinishShow     level end sequence: how the points, time bonus, XP and shards move
-  BoxShow        loot box opening: how the crate, its pieces and the prize move
+  BoxShow        loot box opening: how the crate, its glass, its pieces and the prize move
   Ghost, InputCodec, LevelRegistry, MapSketch, MapVote, Net, Types
 src/server
   RunManager     authoritative runs: replays client inputs, scores, ends runs, banks shards
@@ -128,7 +128,7 @@ src/server
   DuelService    duel records between players, friends who join from a duel invite
 src/client
   RunController  input -> prediction -> HUD/effects; rewinds on server mismatch
-  BikeView, LevelView, Hud, FinishUi, ShopUi, ShardsUi, BoxOpening, DebugUi, RaceUi, DuelUi, MapSelectUi, RaceView, CameraController,
+  BikeView, LevelView, Hud, FinishUi, ShopUi, ShardsUi, BoxOpening, CrateView, DebugUi, RaceUi, DuelUi, MapSelectUi, RaceView, CameraController,
   InputController, Theme, Skin, World
   (LevelView builds the level in 100-stud tiles around the camera and drops the ones
   behind it, so long courses never hold more than a screen or two of parts)

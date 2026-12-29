@@ -18,6 +18,7 @@ local Sparks = require(ReplicatedStorage.Shared.Sparks)
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
+local Triangle = require("./Triangle")
 
 local GlassFx = {}
 
@@ -204,27 +205,13 @@ end
 -- Add the two right-angled wedges that make up the triangle a, b, c. Returns how many
 -- wedges are in use.
 local function addTriangle(piece: Piece, used: number, a: Vector3, b: Vector3, c: Vector3): number
-	local ab, ac, bc = b - a, c - a, c - b
-	if ab:Cross(ac).Magnitude < 1e-3 then
-		return used -- a sliver with no direction to face
-	end
-	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
-	-- Put the longest side at the bottom (b to c).
-	if abd > acd and abd > bcd then
-		c, a = a, c
-	elseif acd > bcd and acd > abd then
-		a, b = b, a
-	end
-	ab, ac, bc = b - a, c - a, c - b
-	local right = ac:Cross(ab).Unit
-	local up = bc:Cross(right).Unit
-	local back = bc.Unit
-	local height = math.abs(ab:Dot(up))
 	local one, two = wedges[used + 1], wedges[used + 2]
-	one.Size = Vector3.new(THICK, height, math.abs(ab:Dot(back)))
-	two.Size = Vector3.new(THICK, height, math.abs(ac:Dot(back)))
-	table.insert(piece.glass, { part = one, offset = CFrame.fromMatrix((a + b) / 2, right, up, back) })
-	table.insert(piece.glass, { part = two, offset = CFrame.fromMatrix((a + c) / 2, -right, up, -back) })
+	local atOne, atTwo = Triangle.fit(one, two, a, b, c, THICK)
+	if not atOne or not atTwo then
+		return used
+	end
+	table.insert(piece.glass, { part = one, offset = atOne })
+	table.insert(piece.glass, { part = two, offset = atTwo })
 	return used + 2
 end
 
