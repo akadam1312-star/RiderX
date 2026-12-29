@@ -29,6 +29,7 @@ local Rivals = require("./Rivals")
 local ScoreLines = require("./ScoreLines")
 local Settings = require("./Settings")
 local Stars = require("./Stars")
+local Streak = require("./Streak")
 local Unlocks = require("./Unlocks")
 local Vehicles = require("./Vehicles")
 local Weekly = require("./Weekly")
@@ -70,6 +71,7 @@ export type Profile = {
 	weekly: { [string]: Weekly.Entry }, -- weekly race id -> best score and the shards it paid
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 	challenges: Challenges.Progress, -- daily and weekly challenges, and the shards they paid
+	streak: Streak.State, -- days ridden in a row, and the shards that paid
 	unlocked: { string }, -- menu features opened so far (shared/Unlocks), only ever grows
 	rivals: Rivals.Records, -- duel record against each player
 }
@@ -121,6 +123,7 @@ function ProfileData.new(): Profile
 		weekly = {},
 		eggs = {},
 		challenges = Challenges.new(),
+		streak = Streak.new(),
 		unlocked = {},
 		rivals = {},
 	}
@@ -265,6 +268,7 @@ function ProfileData.sanitize(value: unknown): Profile
 	p.settings = Settings.sanitize(t.settings)
 	p.rivals = Rivals.sanitize(t.rivals)
 	p.challenges = Challenges.sanitize(t.challenges)
+	p.streak = Streak.sanitize(t.streak)
 	if typeof(t.stars) == "table" then
 		for id, value in t.stars do
 			local n = count(value, Stars.MAX)
@@ -319,7 +323,7 @@ end
 
 -- Shards to spend, given the shards bought with Robux.
 function ProfileData.balance(p: Profile, purchased: number): number
-	local total = p.bonus + p.boxShards + p.infiniteShards + p.offerShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + purchased
+	local total = p.bonus + p.boxShards + p.infiniteShards + p.offerShards + ProfileData.achievementTotal(p) + Challenges.earned(p.challenges) + p.streak.paid + purchased
 	for _, list in p.collected do
 		total += #list
 	end
@@ -447,18 +451,23 @@ function ProfileData.payInfiniteOffer(p: Profile, score: number): number
 	return p.offerShards
 end
 
--- The level to point the player at after an infinite run of `score`: the first one they
--- haven't beaten. nil if they don't need telling.
-function ProfileData.nudgeLevel(p: Profile, score: number): string?
-	if not LevelNudge.isDue({ levels = ProfileData.progress(p).levels, shown = p.nudged }, score) then
-		return nil
-	end
+-- The first level the player hasn't beaten, or nil if they have beaten them all.
+function ProfileData.nextLevel(p: Profile): string?
 	for _, id in LevelRegistry.ORDER do
 		if not table.find(p.cleared, id) then
 			return id
 		end
 	end
 	return nil
+end
+
+-- The level to point the player at after an infinite run of `score`: their next one. nil if
+-- they don't need telling.
+function ProfileData.nudgeLevel(p: Profile, score: number): string?
+	if not LevelNudge.isDue({ levels = ProfileData.progress(p).levels, shown = p.nudged }, score) then
+		return nil
+	end
+	return ProfileData.nextLevel(p)
 end
 
 -- That card is on screen. Returns false if it has been shown often enough.
@@ -697,6 +706,7 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 	out.settings = table.clone(choices.settings)
 	out.rivals = Rivals.merge(stored.rivals, mine.rivals)
 	out.challenges = Challenges.merge(stored.challenges, mine.challenges)
+	out.streak = Streak.merge(stored.streak, mine.streak)
 	return out
 end
 

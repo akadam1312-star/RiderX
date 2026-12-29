@@ -41,6 +41,7 @@ local LeaderboardUi = require("./LeaderboardUi")
 local LevelNudge = require(ReplicatedStorage.Shared.LevelNudge)
 local LevelNudgeUi = require("./LevelNudgeUi")
 local LevelRegistry = require(ReplicatedStorage.Shared.LevelRegistry)
+local NextGoal = require(ReplicatedStorage.Shared.NextGoal)
 local MusicMix = require(ReplicatedStorage.Shared.MusicMix)
 local MusicConfig = require(ReplicatedStorage.Shared.MusicConfig)
 local LevelView = require("./LevelView")
@@ -73,6 +74,8 @@ local SettingsUi = require("./SettingsUi")
 local ShopUi = require("./ShopUi")
 local SpectateUi = require("./SpectateUi")
 local Stars = require(ReplicatedStorage.Shared.Stars)
+local Streak = require(ReplicatedStorage.Shared.Streak)
+local StreakUi = require("./StreakUi")
 local TapGuide = require(ReplicatedStorage.Shared.TapGuide)
 local TapView = require("./TapView")
 local Theme = require("./Theme")
@@ -179,6 +182,8 @@ type ProfileView = {
 	stars: { [string]: number }, -- best star rating per level
 	dailyStars: { [string]: number }, -- best stars on today's daily levels
 	challenges: Challenges.Progress,
+	streak: Streak.State,
+	nextLevel: string?, -- the first level not beaten yet
 	levelCount: number,
 	tutorialDone: boolean,
 	levelsDone: number,
@@ -955,6 +960,8 @@ local function onProfile(data: unknown)
 		stars = if typeof(d.stars) == "table" then d.stars else {},
 		dailyStars = if typeof(d.dailyStars) == "table" then d.dailyStars else {},
 		challenges = Challenges.sanitize(d.challenges),
+		streak = Streak.sanitize(d.streak),
+		nextLevel = if typeof(d.nextLevel) == "string" and LevelRegistry.get(d.nextLevel) then d.nextLevel else nil,
 		levelCount = if typeof(d.levelCount) == "number" then d.levelCount else 1,
 		tutorialDone = d.tutorialDone == true,
 		levelsDone = if typeof(d.levelsDone) == "number" then d.levelsDone else 0,
@@ -972,12 +979,17 @@ local function onProfile(data: unknown)
 	Hud.setShards(hud, view.shards)
 	Hud.setXp(hud, view.xp)
 	Hud.setLevelStars(hud, view.stars)
+	Hud.setNextLevel(hud, view.nextLevel)
+	FinishUi.setGoal(NextGoal.pick(view, serverTime()))
 	ShopUi.refresh(view)
 	InventoryUi.refresh(view)
 	AchievementsUi.refresh(view)
 	MenuUi.refreshDaily()
 	LeaderboardUi.refresh(view.weekly)
 	ChallengesUi.refresh(view.challenges)
+	StreakUi.refresh(view.streak)
+	MenuUi.refreshStreak()
+	MenuUi.setNextLevel(if view.nextLevel then (LevelRegistry.get(view.nextLevel) :: Track.CompiledLevel).def.name else nil)
 	DebugUi.setAllowed(view.debug)
 	showUnlocked(view.unlocked, {
 		tutorialDone = view.tutorialDone,
@@ -1710,6 +1722,12 @@ function RunController.start()
 	InventoryUi.build(hud)
 	AchievementsUi.build(hud)
 	ChallengesUi.build(hud)
+	StreakUi.build(hud)
+	Remotes.Streak.OnClientEvent:Connect(function(count: unknown, shards: unknown)
+		if typeof(count) == "number" and typeof(shards) == "number" then
+			StreakUi.paid(count, shards)
+		end
+	end)
 	LeaderboardUi.build(hud, function(id: string)
 		Hud.closePanels(hud)
 		playFromMenu(id)

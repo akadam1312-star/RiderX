@@ -20,6 +20,7 @@ local Profiles = require("./Profiles")
 local Purchases = require("./Purchases")
 local Remotes = require("./Remotes")
 local ShardPacks = require(ReplicatedStorage.Shared.ShardPacks)
+local StreakReminder = require("./StreakReminder")
 local Telemetry = require("./Telemetry")
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
 local WinAnims = require(ReplicatedStorage.Shared.WinAnims)
@@ -147,6 +148,10 @@ local function onShop(player: Player, action: unknown, vehicleId: unknown, value
 		return
 	end
 	if throttled(player) then
+		return
+	end
+	if action == "remind" then
+		StreakReminder.onAnswered(player)
 		return
 	end
 	if action == "open" then
@@ -312,6 +317,10 @@ local DEBUG_ACTIONS: { [string]: (Player) -> string } = {
 		Profiles.debugResetChallenges(player)
 		return "Challenges start again from zero"
 	end,
+	streakDay = function(player)
+		Profiles.debugStreakDay(player)
+		return "Your next ride is a new streak day"
+	end,
 	resetAll = function(player)
 		Profiles.debugResetAll(player)
 		return "Profile reset"
@@ -367,6 +376,7 @@ function ShopService.start()
 	end
 	Players.PlayerRemoving:Connect(function(player: Player)
 		lastRequest[player] = nil
+		StreakReminder.forget(player)
 		Profiles.release(player)
 		Purchases.forget(player)
 	end)

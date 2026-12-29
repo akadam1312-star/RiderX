@@ -48,6 +48,8 @@ export type Hud = {
 	finishStars: { TextLabel }, -- the three stars over the finish message
 	starRow: Frame, -- what holds them
 	levelStars: { [string]: TextLabel }, -- star row on each level picker button
+	levelPicks: { [string]: TextButton }, -- the buttons themselves
+	nextLevel: string?, -- the one marked as next (Hud.setNextLevel)
 	popup: TextLabel,
 	messageToken: number, -- bumped on every show and hide, so an old fade can't clear a new message
 	subPulse: Tween, -- the "hold to ride" line breathing
@@ -426,6 +428,8 @@ function Hud.new(isTouch: boolean): Hud
 		finishStars = finishStars,
 		starRow = starRow,
 		levelStars = {},
+		levelPicks = {},
+		nextLevel = nil,
 		popup = popup,
 		messageToken = 0,
 		subPulse = Motion.loop(subMessage, 0.9, { TextTransparency = 0.45 }),
@@ -1027,6 +1031,44 @@ end
 
 local LEVEL_COLUMNS = 4
 
+-- The marked level is painted like PLAY and says NEXT where its stars will be.
+local function paintPick(hud: Hud, id: string)
+	local b, row = hud.levelPicks[id], hud.levelStars[id]
+	if not b then
+		return
+	end
+	local isNext = id == hud.nextLevel
+	Look.paint(b, Skin.colors().outline, isNext)
+	if isNext then
+		if row then
+			row.Text = "NEXT"
+			row.TextColor3 = Look.INK
+			row.FontFace = Look.LOUD
+		end
+		return
+	end
+	b:SetAttribute("Bg", Look.STEEL)
+	b.BackgroundColor3 = Look.STEEL
+	b.TextColor3 = Theme.text
+	if row then
+		row.Font = Enum.Font.GothamBlack
+		row.TextColor3 = Theme.star
+	end
+end
+
+-- Mark the first level the player hasn't beaten on the picker (nil = all beaten). Call it
+-- after Hud.setLevelStars, which draws stars on every level.
+function Hud.setNextLevel(hud: Hud, id: string?)
+	local old = hud.nextLevel
+	hud.nextLevel = id
+	if old and old ~= id then
+		paintPick(hud, old)
+	end
+	if id then
+		paintPick(hud, id)
+	end
+end
+
 -- Fill the level picker, a scrolling grid that takes any number of levels. `onPick` gets
 -- the chosen level id; the panel closes itself.
 function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string) -> ())
@@ -1100,14 +1142,20 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 			hud.levelStars[entry.id] = row
 			drawLevelStars(row, 0)
 		end
+		hud.levelPicks[entry.id] = b
+		b:SetAttribute("Bg", Look.STEEL)
 		Skin.bind(function(colors)
 			stroke.Color = colors.outline
+			if entry.id == hud.nextLevel then
+				paintPick(hud, entry.id)
+			end
 		end)
 		Motion.button(b, { hover = 1.06 })
 		Motion.pointed(b, function()
-			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL:Lerp(Skin.colors().outline, 0.45) })
+			local lit = if entry.id == hud.nextLevel then Color3.new(1, 1, 1) else Skin.colors().outline
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = (b:GetAttribute("Bg") :: Color3):Lerp(lit, 0.45) })
 		end, function()
-			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = Look.STEEL })
+			Motion.tween(b, Motion.QUICK, { BackgroundColor3 = b:GetAttribute("Bg") :: Color3 })
 		end)
 		GlassFx.breakable(b)
 		b.Activated:Connect(function(input: InputObject)
@@ -1121,6 +1169,16 @@ function Hud.buildLevelSelect(hud: Hud, entries: { LevelEntry }, onPick: (string
 		table.insert(buttons, b)
 	end
 	Hud.onPanelOpen(hud.levelPanel, function()
+		-- Start at the row with the next level, with the one before it still in view.
+		local index = 1
+		for i, entry in entries do
+			if entry.id == hud.nextLevel then
+				index = i
+			end
+		end
+		local row = (index - 1) // LEVEL_COLUMNS
+		local pitch = grid.CellSize.Y.Offset + grid.CellPadding.Y.Offset
+		scroll.CanvasPosition = Vector2.new(0, math.max(row - 1, 0) * pitch)
 		Motion.cascade(buttons, UDim2.fromScale(0, 0.9))
 	end)
 	hud.levelsButton.Activated:Connect(function()

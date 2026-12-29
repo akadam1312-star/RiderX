@@ -36,6 +36,7 @@ return {
 	Achievement = get(Net.Names.Achievement),
 	Leaderboard = get(Net.Names.Leaderboard),
 	Challenge = get(Net.Names.Challenge),
+	Streak = get(Net.Names.Streak),
 	Spectate = get(Net.Names.Spectate),
 	FriendScore = get(Net.Names.FriendScore),
 }

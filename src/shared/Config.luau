@@ -155,6 +155,14 @@ Config.Race = {
 	posEvery = 0.1, -- seconds between rider position updates
 }
 
+-- "Your streak is waiting" notifications (server/StreakReminder). Off, with no button in the
+-- game, until `messageId` is filled in: docs/streak-reminders.md says how to get one. The text
+-- lives on the Creator Dashboard and can use {day} and {shards}.
+Config.Reminder = {
+	messageId = "",
+	secret = "REMINDER_KEY", -- name of the Open Cloud key in the game's secrets store
+}
+
 Config.Ghost = {
 	sampleEvery = 2, -- record one ghost frame every N ticks
 	posScale = 20, -- quantisation: 1/20 stud
