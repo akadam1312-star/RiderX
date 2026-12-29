@@ -96,12 +96,14 @@ function InfiniteOfferUi.build(hud: Hud.Hud, cb: Callbacks)
 			cb.play()
 		end
 	end)
-	later.Activated:Connect(function()
+	local function skip()
 		if ready() then
 			InfiniteOfferUi.close()
 			cb.later()
 		end
-	end)
+	end
+	later.Activated:Connect(skip)
+	Hud.setBack(p, skip)
 	local shine = Motion.sheenLoop(play, 2.6)
 	p:GetAttributeChangedSignal("Open"):Connect(function()
 		if Hud.isPanelOpen(p) and not Motion.reduced() then

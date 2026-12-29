@@ -14,13 +14,17 @@ Saving personal bests needs a published place with **Enable Studio Access to API
 
 ## Controls
 
-| | PC | Mobile |
-|---|---|---|
-| Accelerate (ground) / flip (air) | Hold left mouse (or W / Up) | Hold anywhere |
-| Phase | Space | PHASE button |
-| Retry / next level | Click | Tap |
-| Pick a level | LEVELS button (top right) | LEVELS button |
-| Everything else (shop, achievements, settings...) | MENU button (top left) | MENU button |
+| | PC | Mobile | Controller |
+|---|---|---|---|
+| Accelerate (ground) / flip (air) | Hold left mouse (or W / Up) | Hold anywhere | Hold A or the right trigger |
+| Phase | Space | PHASE button | X, either bumper or the left trigger |
+| Retry / next level | Click | Tap | A |
+| Pick a level | LEVELS button (top right) | LEVELS button | LEVELS on the menu |
+| Everything else (shop, achievements, settings...) | MENU button (top left) | MENU button | View (B once a run is over) |
+| In the menus | Click | Tap | Stick or D-pad and A, B back, LB / RB other tab, right stick scrolls |
+| Race call or duel invite | Click | Tap | Y yes, B no |
+
+`client/Device` says what the player is using right now and has the words for it ("Click", "Tap", "Press A"); use it for any text that names a button. `client/PadMenu` keeps the controller's selection on the screen on top. A new panel made with `Hud.panel` works with a controller without doing anything.
 
 ## What works
 

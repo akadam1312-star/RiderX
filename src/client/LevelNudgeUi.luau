@@ -109,12 +109,14 @@ function LevelNudgeUi.build(hud: Hud.Hud, cb: Callbacks)
 			cb.play(target)
 		end
 	end)
-	again.Activated:Connect(function()
+	local function skip()
 		if ready() then
 			LevelNudgeUi.close()
 			cb.again()
 		end
-	end)
+	end
+	again.Activated:Connect(skip)
+	Hud.setBack(panel, skip)
 	local shine = Motion.sheenLoop(play, 2.6)
 	panel:GetAttributeChangedSignal("Open"):Connect(function()
 		if Hud.isPanelOpen(panel) and not Motion.reduced() then

@@ -18,6 +18,7 @@ local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local DebugUi = require("./DebugUi")
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
 local Friends = require(ReplicatedStorage.Shared.Friends)
+local Device = require("./Device")
 local GlassFx = require("./GlassFx")
 local Hud = require("./Hud")
 local Invite = require("./Invite")
@@ -538,7 +539,7 @@ local function layoutTop(visible: boolean)
 		local b = hudRef.gui:FindFirstChild(entry.name) :: GuiObject?
 		if b then
 			local isAllowed = TOP_ALLOWED[entry.name]
-			local show = has(entry.feature) and (isAllowed == nil or isAllowed())
+			local show = has(entry.feature) and (isAllowed == nil or isAllowed()) and not Device.isPad() -- nothing can press them
 			b.Visible = visible and show and not Hud.isRecording(hudRef)
 			if show then
 				Motion.moveHome(b, top + UDim2.new(0, 0, row * Hud.TOP_PITCH.Y.Scale, row * Hud.TOP_PITCH.Y.Offset))
@@ -586,6 +587,15 @@ end
 function MenuUi.refreshRideHud()
 	if not opened then
 		setRideHud(true)
+	end
+end
+
+-- The player went over to another device. Leaves the rest of the riding screen alone: an end
+-- screen may have put it away.
+function MenuUi.followDevice()
+	if not opened then
+		hudRef.phaseButton.Visible = hudRef.isTouch and hudRef.meter.Visible and not Hud.isRecording(hudRef)
+		layoutTop(true)
 	end
 end
 
@@ -1324,6 +1334,7 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		true
 	)
 	GlassFx.breakable(play)
+	play:SetAttribute(Hud.PAD_FIRST, true)
 	play.Activated:Connect(function(input: InputObject)
 		launch(play, input, cb.play)
 	end)
@@ -1416,6 +1427,9 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 		label.TextXAlignment = Enum.TextXAlignment.Center
 		label.Size = UDim2.fromScale(0.8, 0.68)
 		label.Position = UDim2.fromScale(0.1, 0.16)
+		Device.bind(function()
+			label.Text = Device.label("BACK", Device.BACK)
+		end)
 	end
 
 	-- A finger counts as the cursor while it is down.
@@ -1483,6 +1497,10 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	menuButton.Parent = hud.gui
 	Motion.button(menuButton)
 	Hud.skinButton(menuButton)
+	menuButton.Selectable = false -- not part of any screen: a controller has its own button for it
+	Device.bind(function()
+		menuButton.Text = Device.label("MENU", Device.MENU)
+	end)
 	menuButton.Activated:Connect(function()
 		cb.menu()
 	end)
@@ -1620,6 +1638,11 @@ end
 
 function MenuUi.isOpen(): boolean
 	return opened
+end
+
+-- What holds the menu's cards.
+function MenuUi.screen(): Frame?
+	return root
 end
 
 return MenuUi

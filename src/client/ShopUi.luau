@@ -367,12 +367,11 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		equipped = false,
 	}
 	table.insert(cards, card)
-	b.MouseEnter:Connect(function()
+	Motion.pointed(b, function()
 		card.hovered = true
 		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD_HOVER }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = 0 }):Play()
-	end)
-	b.MouseLeave:Connect(function()
+	end, function()
 		card.hovered = false
 		TweenService:Create(b, QUICK, { BackgroundColor3 = b:GetAttribute("Bg") :: Color3? or Look.CARD }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = LIGHT }):Play()
@@ -434,6 +433,7 @@ local function buildFxCard(hud: Hud.Hud, grid: GuiObject, a: WinAnims.WinAnim, i
 	-- Touch screens have no hover: tapping the window plays it (and tapping again stops).
 	local tap = Instance.new("TextButton")
 	tap.Name = "Tap"
+	tap.Selectable = false -- a controller plays it by being on the button below
 	tap.Size = UDim2.fromScale(1, 1)
 	tap.BackgroundTransparency = 1
 	tap.Text = ""
@@ -465,14 +465,13 @@ local function buildFxCard(hud: Hud.Hud, grid: GuiObject, a: WinAnims.WinAnim, i
 	}
 	table.insert(fxCards, card)
 
-	f.MouseEnter:Connect(function()
+	Motion.pointed(f, function()
 		startPreview(card, "hover")
-	end)
-	f.MouseLeave:Connect(function()
+	end, function()
 		if card.playing == "hover" then
 			stopPreview(card)
 		end
-	end)
+	end, action)
 	tap.Activated:Connect(function()
 		if card.playing == "tap" then
 			stopPreview(card)
@@ -542,6 +541,17 @@ function ShopUi.build(hud: Hud.Hud)
 		end)
 	end
 	tabMarker = Look.tabLine(panel)
+	Hud.setTabs(panel, function(by: number): GuiObject
+		local at = 1
+		for i, t in TABS do
+			if t.id == currentTab then
+				at = i
+			end
+		end
+		local id = TABS[(at - 1 + by) % #TABS + 1].id
+		setTab(id)
+		return tabButtons[id]
+	end, tabButtons[TABS[1].id])
 
 	-- RIDES: loot boxes and the grid.
 	local open = Look.newButton(

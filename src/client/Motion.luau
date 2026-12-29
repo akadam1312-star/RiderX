@@ -283,6 +283,24 @@ function Motion.button(b: GuiButton, options: ButtonOptions?): () -> ()
 	return reset
 end
 
+-- Calls `enter` when the cursor comes over `obj` and `leave` when it goes. For a controller
+-- the same happens when `button` (`obj` itself if there's none) is selected.
+function Motion.pointed(obj: GuiObject, enter: () -> (), leave: () -> (), button: GuiObject?)
+	obj.MouseEnter:Connect(function()
+		enter()
+	end)
+	obj.MouseLeave:Connect(function()
+		leave()
+	end)
+	local b = button or obj
+	b.SelectionGained:Connect(function()
+		enter()
+	end)
+	b.SelectionLost:Connect(function()
+		leave()
+	end)
+end
+
 -- A neon edge with a bright patch of light that runs round it. Returns the loop, not started.
 function Motion.runningEdge(stroke: UIStroke, dim: Color3, bright: Color3, seconds: number): Tween
 	stroke.Color = Color3.new(1, 1, 1)

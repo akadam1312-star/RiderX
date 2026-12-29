@@ -172,8 +172,11 @@ for _, id in LevelRegistry.ORDER do
 	end
 end
 for picture in pictures do
-	for _, touch in { false, true } do
-		local sheet = LessonArt.sheet(touch)
+	for device = 1, 3 do
+		local sheet = LessonArt.sheet(device == 2)
+		if device == 3 then
+			sheet.pad = { hold = "CROSS", phase = "SQUARE" }
+		end
 		for i = 0, 60 do
 			local skin = HudSkins.LIST[i % #HudSkins.LIST + 1].id
 			LessonArt.paint(sheet, picture, skin, LessonArt.length(picture) * i / 60)

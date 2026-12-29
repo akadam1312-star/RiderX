@@ -6,8 +6,8 @@
 
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
+local Device = require("./Device")
 local Graphics = require("./Graphics")
 local LessonArt = require(ReplicatedStorage.Shared.LessonArt)
 local Look = require("./Look")
@@ -43,6 +43,22 @@ local VIEW = 80 -- the camera's usual distance (CameraController)
 local SEEN = 110 -- studs from the middle of the view that a board can be seen at
 local LOW_EVERY = 1 / 15 -- with low graphics, seconds from one drawing of a picture to the next
 local HALF_PI = math.pi / 2
+
+-- Words that change with what the player plays with, for as long as they're there.
+local following: { [TextLabel]: () -> () } = {}
+Device.bind(function()
+	for _, draw in following do
+		draw()
+	end
+end)
+
+local function follow(l: TextLabel, draw: () -> ())
+	following[l] = draw
+	l.Destroying:Connect(function()
+		following[l] = nil
+	end)
+	draw()
+end
 
 local function part(name: string, size: Vector3, cframe: CFrame, color: Color3, transparency: number, parent: Instance): Part
 	local p = Instance.new("Part")
@@ -86,8 +102,7 @@ local function surface(p: BasePart, w: number, h: number): SurfaceGui
 end
 
 function LessonView.board(def: Types.LessonDef, parent: Instance): Board
-	local touch = UserInputService.TouchEnabled
-	local line = if touch and def.touchText then def.touchText else def.text
+	local line = def.text
 	local height = if line then HEIGHT else HEIGHT - LINE
 	local at = CFrame.new(def.x0 + OVER - BIKE, 0, Z)
 	local p = part("Lesson", Vector3.new(WIDTH / PIXELS, height / PIXELS, 0.1), at, World.colors.skyTop, 1, parent)
@@ -112,7 +127,9 @@ function LessonView.board(def: Types.LessonDef, parent: Instance): Board
 		text.Name = "Line"
 		text.Position = UDim2.fromOffset(WIDTH / 2, height - PAD - LINE / 2)
 		text.Size = UDim2.fromOffset(WIDTH - 60, LINE - 8)
-		text.Text = WorldSkins.hint(Skin.id(), line)
+		follow(text, function()
+			text.Text = WorldSkins.hint(Skin.id(), Device.words(line, def.touchText))
+		end)
 	end
 
 	local picture = Instance.new("Frame")
@@ -121,7 +138,7 @@ function LessonView.board(def: Types.LessonDef, parent: Instance): Board
 	picture.Position = UDim2.fromOffset(PAD, PAD + TITLE)
 	picture.Size = UDim2.fromOffset(LessonArt.W, LessonArt.H)
 	picture.Parent = card
-	return { def = def, part = p, picture = picture, sheet = LessonArt.sheet(touch), cells = {}, labels = {}, paintAt = 0 }
+	return { def = def, part = p, picture = picture, sheet = LessonArt.sheet(false), cells = {}, labels = {}, paintAt = 0 }
 end
 
 -- Move the board along with the view and draw its picture, if it can be seen.
@@ -139,6 +156,7 @@ function LessonView.update(b: Board, cameraX: number, cameraY: number, t: number
 		return
 	end
 	b.paintAt = if Graphics.isLow() then now + LOW_EVERY else 0
+	b.sheet.touch, b.sheet.pad = Device.isTouch(), Device.padKeys()
 	LessonArt.paint(b.sheet, b.def.picture, Skin.id(), t, GuiService.ReducedMotionEnabled)
 	PhaseBar.show(b.picture, b.sheet.canvas, b.cells)
 	for i, w in b.sheet.words do
@@ -161,7 +179,7 @@ function LessonView.update(b: Board, cameraX: number, cameraY: number, t: number
 end
 
 -- A word standing in the world, `tall` studs high.
-local function sign(text: string, x: number, y: number, tall: number, color: Color3, parent: Instance)
+local function sign(text: string, x: number, y: number, tall: number, color: Color3, parent: Instance): TextLabel
 	local wide = tall * 6
 	local p = part("LessonWord", Vector3.new(wide, tall, 0.1), CFrame.new(x, y, -3), color, 1, parent)
 	local l = label(surface(p, wide * PIXELS, tall * PIXELS), Look.TITLE)
@@ -169,6 +187,7 @@ local function sign(text: string, x: number, y: number, tall: number, color: Col
 	l.Size = UDim2.fromScale(1, 1)
 	l.TextColor3 = color
 	l.Text = text
+	return l
 end
 
 -- A lit stretch of track: a glowing strip on the ground, arrows along it, and the key to press.
@@ -205,9 +224,11 @@ function LessonView.cue(level: Track.CompiledLevel, c: Types.CueDef, parent: Ins
 			)
 		end
 	end
-	if not UserInputService.TouchEnabled then -- on a phone a hand taps the button instead
-		sign(c.text, c.x1, height(c.x1) + 8, 4, color, parent) -- where the ride stops and waits for it
-	end
+	local l = sign(c.text, c.x1, height(c.x1) + 8, 4, color, parent) -- where the ride stops and waits for it
+	follow(l, function()
+		l.Visible = not Device.isTouch() -- on a phone a hand taps the button instead
+		l.Text = Device.words(c.text)
+	end)
 end
 
 -- The bike as a line drawing, the size of the real one.

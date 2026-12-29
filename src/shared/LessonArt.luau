@@ -8,6 +8,7 @@
 -- To add a picture: a painter in PICTURES, its length and its still moment.
 
 local BarArt = require("./BarArt")
+local Gamepad = require("./Gamepad")
 local TapArt = require("./TapArt")
 local WorldSkins = require("./WorldSkins")
 
@@ -15,7 +16,9 @@ type Rgb = { number }
 type Canvas = BarArt.Canvas
 
 export type Word = { x: number, y: number, size: number, text: string, color: Rgb, alpha: number }
-export type Sheet = { canvas: Canvas, words: { Word }, touch: boolean, pal: WorldSkins.Palette }
+-- What to draw as the thing to press: a mouse and keyboard, a finger (`touch`) or the buttons
+-- of a controller (`pad`, their names).
+export type Sheet = { canvas: Canvas, words: { Word }, touch: boolean, pad: Gamepad.Keys?, pal: WorldSkins.Palette }
 
 local LessonArt = {}
 
@@ -223,12 +226,33 @@ local function spikes(s: Sheet, x: number, n: number)
 	end
 end
 
--- The thing to hold: a mouse, or a finger on a phone.
+-- A round button of a controller with its name on it.
+local function padButton(s: Sheet, y: number, name: string, press: number)
+	local c = s.canvas
+	local ink = s.pal.giver
+	local lit = press > 0.5
+	if lit then
+		for i = 1, 4 do
+			dot(c, KEY_X, y, 124 + 13 * i, ink, 0.09)
+		end
+	end
+	dot(c, KEY_X, y + 9, 128, DARK, 1)
+	local top = y - 5 + 9 * press
+	dot(c, KEY_X, top, 124, INK, 1)
+	dot(c, KEY_X, top, 124, ink, 0.12 + 0.88 * press)
+	ring(c, KEY_X, top, 118, 118, if lit then WHITE else ink, 1, 5, 118)
+	word(s, KEY_X, top, if #name > 2 then 28 else 70, name, if lit then { 5, 9, 13 } else WHITE)
+end
+
+-- The thing to hold: a mouse, a finger on a phone, or a controller's button.
 local function holdButton(s: Sheet, down: boolean, t: number)
 	local c = s.canvas
 	local ink = if down then s.pal.giver else GREY
 	local y = 92
-	if s.touch then
+	local pad = s.pad
+	if pad then
+		padButton(s, y, pad.hold, if down then 1 else 0)
+	elseif s.touch then
 		ring(c, KEY_X, 72, 178, 104, WHITE, 0.9, 6, 16)
 		if down then
 			for i = 0, 1 do
@@ -266,6 +290,11 @@ local function phaseButton(s: Sheet, press: number)
 	local ink = s.pal.giver
 	local lit = press > 0.5
 	local text: Rgb = if lit then { 5, 9, 13 } else WHITE
+	local pad = s.pad
+	if pad then
+		padButton(s, 112, pad.phase, press)
+		return
+	end
 	if s.touch then
 		local y, size = 96, 156 - 12 * press
 		TapArt.ripple(c, KEY_X, y, 78, 104, press, 6, ink)

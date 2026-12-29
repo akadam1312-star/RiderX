@@ -238,12 +238,11 @@ local function buildRideCard(scroll: ScrollingFrame, v: Vehicles.Vehicle, order:
 		equipped = false,
 	}
 	table.insert(rideCards, card)
-	b.MouseEnter:Connect(function()
+	Motion.pointed(b, function()
 		card.hovered = true
 		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD_HOVER }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = 0 }):Play()
-	end)
-	b.MouseLeave:Connect(function()
+	end, function()
 		card.hovered = false
 		TweenService:Create(b, QUICK, { BackgroundColor3 = Look.CARD }):Play()
 		TweenService:Create(light, QUICK, { BackgroundTransparency = LIGHT }):Play()
@@ -294,6 +293,7 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 	end
 	local tap = Instance.new("TextButton")
 	tap.Name = "Tap"
+	tap.Selectable = false -- a controller plays it by being on the button below
 	tap.Size = UDim2.fromScale(1, 1)
 	tap.BackgroundTransparency = 1
 	tap.Text = ""
@@ -346,12 +346,11 @@ local function buildWinCard(grid: Instance, id: string, order: number)
 		Motion.tween(light, Motion.QUICK, { BackgroundTransparency = if on then 0 else LIGHT })
 		Motion.tween(Motion.scaleOf(f), if on then Motion.BOUNCE else Motion.QUICK, { Scale = if on then 1.02 else 1 })
 	end
-	f.MouseEnter:Connect(function()
+	Motion.pointed(f, function()
 		play(true)
-	end)
-	f.MouseLeave:Connect(function()
+	end, function()
 		play(false)
-	end)
+	end, action)
 	tap.Activated:Connect(function()
 		play(not card.playing)
 	end)
@@ -391,6 +390,17 @@ function InventoryUi.build(hud: Hud.Hud)
 		end)
 	end
 	tabMarker = Look.tabLine(panel)
+	Hud.setTabs(panel, function(by: number): GuiObject
+		local at = 1
+		for i, t in TABS do
+			if t.id == currentTab then
+				at = i
+			end
+		end
+		local id = TABS[(at - 1 + by) % #TABS + 1].id
+		setTab(id)
+		return tabButtons[id]
+	end, tabButtons[TABS[1].id])
 
 	-- RIDES: a card for every ride, shown only once you own it. Recolors get their own.
 	local hint = Look.quiet(panel, "Hint", "TAP A RIDE TO RIDE IT", UDim2.fromScale(0.365, 0.03), UDim2.fromScale(0.61, 0.141), Look.SUB)

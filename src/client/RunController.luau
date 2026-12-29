@@ -26,6 +26,7 @@ local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local Ghost = require(ReplicatedStorage.Shared.Ghost)
 local Guide = require(ReplicatedStorage.Shared.Guide)
 local GuideView = require("./GuideView")
+local Device = require("./Device")
 local Hud = require("./Hud")
 local Impact = require(ReplicatedStorage.Shared.Impact)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
@@ -46,6 +47,7 @@ local MapSketch = require(ReplicatedStorage.Shared.MapSketch)
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
 local MenuUi = require("./MenuUi")
 local Music = require("./Music")
+local PadMenu = require("./PadMenu")
 local RaceUi = require("./RaceUi")
 local WinFx = require("./WinFx")
 local BoxOpening = require("./BoxOpening")
@@ -522,14 +524,14 @@ local function crashLine(reason: string?): string?
 	-- The tutorial says what to do better; that matters more than anything else here.
 	local help = if reason and level.def.crashTips then level.def.crashTips[reason] else nil
 	if help then
-		return if UserInputService.TouchEnabled and help.touchText then help.touchText else help.text
+		return Device.words(help.text, help.touchText)
 	end
 	-- Elsewhere too, unless there are shards to tell about; but the second time in a row that
 	-- it goes wrong at one spot, how to get past it comes first.
 	if p and p.state.status == "crashed" and (lost == 0 or crashesHere >= 2) then
 		local better = CrashTips.get(level, p.state)
 		if better then
-			return if UserInputService.TouchEnabled and better.touchText then better.touchText else better.text
+			return Device.words(better.text, better.touchText)
 		end
 	end
 	if lost == 0 then
@@ -724,7 +726,7 @@ local function onRunResult(id: unknown, r: unknown)
 		Hud.gain(hud, "xp", xpGained)
 		Hud.gain(hud, "shards", shardsGained)
 	end
-	local tap = if UserInputService.TouchEnabled then "Tap" else "Click"
+	local tap = Device.press()
 	-- The server can end a run it couldn't follow while the bike is still going here. Stop
 	-- it, or you'd ride on in a run that no longer counts.
 	local p = predictor
@@ -1698,6 +1700,17 @@ function RunController.start()
 			if prof then
 				Hud.setSkin(hud, prof.equippedSkin)
 				showVehicle()
+			end
+		end,
+	})
+
+	Hud.followDevice(hud, MenuUi.followDevice)
+	PadMenu.start(hud, {
+		menu = openMenu,
+		back = function()
+			-- Not in the middle of a run: a slip of the thumb would end it.
+			if watching or (endedAt and result and not RaceUi.isRacing()) then
+				openMenu()
 			end
 		end,
 	})

@@ -130,6 +130,7 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 	badge.ZIndex = 12
 	local tap = Instance.new("TextButton")
 	tap.Name = "Tap"
+	tap.Selectable = false -- a controller plays it by being on the button below
 	tap.Size = UDim2.fromScale(1, 1)
 	tap.BackgroundTransparency = 1
 	tap.Text = ""
@@ -187,14 +188,13 @@ local function buildCard(list: SkinCards, skin: HudSkins.Skin, order: number)
 	window:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	fit()
 
-	f.MouseEnter:Connect(function()
+	Motion.pointed(f, function()
 		play(list, card, "hover")
-	end)
-	f.MouseLeave:Connect(function()
+	end, function()
 		if card.playing == "hover" then
 			rest(card)
 		end
-	end)
+	end, action)
 	tap.Activated:Connect(function()
 		if card.playing == "tap" then
 			rest(card)
