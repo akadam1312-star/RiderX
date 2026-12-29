@@ -578,6 +578,9 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		infiniteGen = gen
 		goalShown = false
 		milestoneShown = 0
+		if typeof(film) == "table" then -- don't cheer for points it starts with
+			milestoneShown = (clearedShown + distShown + (film :: any).state.score) // MILESTONE * MILESTONE
+		end
 		recordShown = false
 		showLevel(lv)
 		local prof = profile
