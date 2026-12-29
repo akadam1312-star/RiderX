@@ -204,7 +204,7 @@ function Hud.new(isTouch: boolean): Hud
 		name = "Title",
 		size = UDim2.new(0.3, 0, 0.035, 0),
 		position = UDim2.fromScale(0.02, 0.805), -- the top left corner is under Roblox's buttons
-		text = `{string.upper(Config.GAME_NAME)}  {Config.BUILD}`,
+		text = string.upper(Config.GAME_NAME),
 		align = Enum.TextXAlignment.Left,
 	})
 	local levelName = label(gui, {
@@ -989,9 +989,7 @@ Hud.OFF_CAMERA = {
 	XpBar = true,
 	MenuButton = true,
 	LevelsButton = true,
-	DebugButton = true,
 	SpectateButton = true,
-	FilmButton = true,
 } :: { [string]: boolean }
 
 -- MenuUi.refreshRideHud shows and hides the pieces afterwards. The phase bar moves in from

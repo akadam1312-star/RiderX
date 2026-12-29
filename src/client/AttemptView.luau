@@ -1,6 +1,7 @@
 --!strict
 -- "ATTEMPT 12", standing in the world where a run starts, like Geometry Dash: it's there
--- as you set off and stays behind as you ride, so nothing is added to the riding screen.
+-- as you set off and stays behind as you ride. Once it's behind you, client/FilmUi shows
+-- the number small under the score.
 -- The number comes from shared/Attempts (through client/FilmUi).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,13 +18,21 @@ local WIDE, TALL = 40, 4.8 -- studs; the words fit a vertical crop too
 local Z = -2.6 -- behind the road and everything on it
 local REACH, STEP = 20, 4 -- the road under the words
 
+local GONE = 62 -- studs past the words, they're off the screen
+
 local sign: Part? = nil
+local goneAt = 0 -- where the ride is by then
 
 function AttemptView.clear()
 	if sign then
 		sign:Destroy()
 		sign = nil
 	end
+end
+
+-- Whether the words can still be seen by someone riding at `x`.
+function AttemptView.isNear(x: number): boolean
+	return sign ~= nil and x < goneAt
 end
 
 -- For a run that starts at (x, y).
@@ -62,6 +71,7 @@ function AttemptView.show(level: Track.CompiledLevel, x: number, y: number, text
 	label.Parent = gui
 	p.Parent = workspace
 	sign = p
+	goneAt = middle + GONE - AHEAD
 end
 
 return AttemptView

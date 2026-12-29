@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local DailyCourses = require(ReplicatedStorage.Shared.DailyCourses)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
+local HoldReadout = require("./HoldReadout")
 local Hud = require("./Hud")
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local Look = require("./Look")
@@ -70,7 +71,7 @@ local BOX_PREVIEWS: { { label: string, reward: Progression.Reward } } = {
 	{ label = "MYTHIC RECOLOR", reward = { kind = "ride", id = "dreadwake-albino" } },
 }
 
-local button: TextButton? = nil
+local open: () -> () = function() end
 
 local function winLabel(kind: WinFx.Kind): string
 	local a = WinAnims.get(kind)
@@ -78,9 +79,6 @@ local function winLabel(kind: WinFx.Kind): string
 end
 
 function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
-	local b = Hud.topButton(hud, "DebugButton", "DEBUG")
-	b.Visible = false
-	button = b
 	local panel = Hud.panel(hud, "DebugPanel")
 	panel.Size = UDim2.fromScale(0.46, 0.62)
 	-- Their own frame, so that the grid doesn't lay out the panel's backdrop too.
@@ -209,9 +207,19 @@ function DebugUi.build(hud: Hud.Hud, cb: Callbacks)
 		self.Text = dailies[dailyIndex].label
 	end)
 
-	b.Activated:Connect(function()
-		Hud.togglePanel(hud, panel)
+	-- What the game thinks is held (client/HoldReadout), for when the car drives by itself.
+	add("SHOW HELD KEYS: OFF", function(self)
+		self.Text = `SHOW HELD KEYS: {if HoldReadout.toggle() then "ON" else "OFF"}`
 	end)
+
+	open = function()
+		Hud.openPanel(hud, panel)
+	end
+end
+
+-- There is no button for it on screen: it's in client/FilmUi's hidden panel.
+function DebugUi.open()
+	open()
 end
 
 local isAllowed = false
@@ -222,13 +230,6 @@ end
 
 function DebugUi.setAllowed(allowed: boolean)
 	isAllowed = allowed
-	local menuOpen = button and button.Parent and button.Parent:FindFirstChild("MainMenu")
-	if button then
-		-- Stays hidden under the main menu; closing the menu shows it.
-		local gui = button.Parent
-		local recording = gui ~= nil and gui:GetAttribute("Recording") == true
-		button.Visible = allowed and not recording and not (menuOpen and menuOpen:GetAttribute("Open") == true)
-	end
 end
 
 return DebugUi

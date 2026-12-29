@@ -7,7 +7,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
-local Config = require(ReplicatedStorage.Shared.Config)
 local InputController = require("./InputController")
 local Look = require("./Look")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -19,6 +18,7 @@ local REFRESH = 0.1 -- seconds between updates
 local label: TextLabel? = nil
 local heldSince: number? = nil
 local nextAt = 0
+local on = false
 
 local function build(): TextLabel?
 	local me = Players.LocalPlayer
@@ -45,6 +45,12 @@ local function build(): TextLabel?
 	return l
 end
 
+-- Off until it's asked for in the debug menu. Returns whether it's on now.
+function HoldReadout.toggle(): boolean
+	on = not on
+	return on
+end
+
 function HoldReadout.update(shown: boolean, s: Types.BikeState?)
 	local now = os.clock()
 	local held = InputController.heldNames()
@@ -53,8 +59,7 @@ function HoldReadout.update(shown: boolean, s: Types.BikeState?)
 	elseif heldSince == nil then
 		heldSince = now
 	end
-	local me = Players.LocalPlayer
-	if not shown or (me and table.find(Config.CREW, string.lower(me.Name))) then -- they film, and this would be in every shot
+	if not shown or not on then
 		if label then
 			label.Visible = false
 		end
