@@ -1084,7 +1084,7 @@ local function airship(): { Shape }
 	return arm("body", points)
 end
 -- A glowing hoop round it.
-local function hoop(u: number): { Shape }
+local function rib(u: number): { Shape }
 	local x, thick = AIRSHIP_BACK + AIRSHIP_LONG * u, airshipAt(u) + 0.05
 	local list = arm("accent", { x - 0.045, AIRSHIP_Y, thick, x + 0.045, AIRSHIP_Y, thick })
 	for _, sh in list do
@@ -2424,7 +2424,7 @@ local LIST: { Vehicle } = {
 					{ -3.0, 0.0, -2.7, -0.42, 2.7, -0.42, 2.95, -0.15 }
 				),
 				slim(airship(), 0.72),
-				slim(add(add(hoop(0.36), hoop(0.52)), add(hoop(0.7), hoop(0.86))), 0.74),
+				slim(add(add(rib(0.36), rib(0.52)), add(rib(0.7), rib(0.86))), 0.74),
 			},
 			panels = {
 				hull("shade", { -2.85, -0.12, 0, -0.16, 2.88, -0.1 }, { -2.85, -0.3, -2.7, -0.42, 2.7, -0.42, 2.88, -0.24 }),
