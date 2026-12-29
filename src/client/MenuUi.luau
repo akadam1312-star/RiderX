@@ -15,9 +15,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
-local DebugUi = require("./DebugUi")
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
-local FilmUi = require("./FilmUi")
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Device = require("./Device")
 local GlassFx = require("./GlassFx")
@@ -76,14 +74,10 @@ local RIDE_HUD = {
 -- when a ride starts. `feature`: only there once it is unlocked (shared/Unlocks).
 local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
 	{ name = "LevelsButton", feature = "levels" },
-	{ name = "DebugButton" },
 	{ name = SpectateUi.BUTTON },
-	{ name = FilmUi.BUTTON },
 }
 local TOP_ALLOWED: { [string]: () -> boolean } = {
-	DebugButton = DebugUi.isAllowed,
-	[SpectateUi.BUTTON] = SpectateUi.isAllowed,
-	[FilmUi.BUTTON] = FilmUi.isAllowed,
+	[SpectateUi.BUTTON] = SpectateUi.isWatching,
 }
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Entries of the column that just open an existing panel, by the panel's name. Keep it
@@ -97,8 +91,6 @@ local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlo
 }
 -- The cards on the right, away from the column: streak, invite, shop, daily levels, settings.
 local RIGHT_X, RIGHT_WIDTH = 0.7, 0.265
-
-local SPECTATE_CARD = "Spectate"
 
 local SUB_TEXT = Look.SUB
 local STREAKS_IN, STREAKS_OUT = UDim2.fromScale(0.74, 0.5), UDim2.fromScale(0.78, 0.5)
@@ -1180,7 +1172,7 @@ local function layoutCards()
 		if b.Name == "Back" then
 			continue
 		end
-		b.Visible = has(c.feature) and (b.Name ~= SPECTATE_CARD or SpectateUi.isAllowed())
+		b.Visible = has(c.feature)
 		if b.Visible and c.place == "column" then
 			row += 1
 			Motion.moveHome(b, rowHome(row))
@@ -1202,16 +1194,8 @@ local function layoutCards()
 	end
 end
 
--- The server said this is the owner of the game: show their SPECTATE card and button.
--- FILM, for the owner while riding (client/FilmUi).
-function MenuUi.showFilm()
-	if not opened then
-		layoutTop(true)
-	end
-end
-
-function MenuUi.showSpectate()
-	layoutCards()
+-- Spectating started or stopped: its STOP button comes or goes.
+function MenuUi.spectating()
 	if not opened then
 		layoutTop(true)
 	end
@@ -1432,16 +1416,6 @@ function MenuUi.build(hud: Hud.Hud, cb: Callbacks)
 	StreakUi.addPips(streak)
 	streakCard = streak
 	opens(streak, "StreakPanel")
-
-	-- Only the owner of the game ever sees this one, beside the others.
-	local spectatePos = UDim2.fromScale(0.545, 0.175)
-	local spectate = card(col, SPECTATE_CARD, "SPECTATE", nil, nil, UDim2.fromScale(0.14, 0.085), spectatePos, false)
-	cards[#cards].place = "right"
-	spectate.Activated:Connect(function()
-		if opened then
-			SpectateUi.begin()
-		end
-	end)
 
 	-- Level with PLAY, so the two sides line up.
 	local shopSize, shopPos = UDim2.fromScale(RIGHT_WIDTH, 0.115), UDim2.fromScale(RIGHT_X, 0.275)

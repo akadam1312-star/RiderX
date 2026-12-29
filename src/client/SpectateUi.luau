@@ -1,7 +1,7 @@
 --!strict
--- What the owner of the game sees of spectating: the SPECTATE button (while riding, and as
--- a card on the main menu) and, while watching, a bar with the rider's name and arrows to
--- the next one. Nobody else ever gets them, and the server refuses anyone else anyway
+-- What the owner of the game sees of spectating: while watching, a STOP button and a bar
+-- with the rider's name and arrows to the next one. It starts from client/FilmUi's hidden
+-- panel, so nothing on their screen gives it away. Nobody else ever gets them, and the server refuses anyone else anyway
 -- (server/SpectateService). Watching itself is in RunController.
 
 local Players = game:GetService("Players")
@@ -27,7 +27,6 @@ local allowed = false
 local watching: number? = nil -- user id
 local hudRef: Hud.Hud
 local callbacks: Callbacks
-local button: TextButton
 local bar: Frame
 local nameLabel: TextLabel
 local countLabel: TextLabel
@@ -94,6 +93,10 @@ function SpectateUi.isAllowed(): boolean
 	return allowed
 end
 
+function SpectateUi.isWatching(): boolean
+	return watching ~= nil
+end
+
 function SpectateUi.setAllowed()
 	allowed = true
 end
@@ -106,7 +109,6 @@ end
 function SpectateUi.show(userId: number?)
 	local was = watching
 	watching = userId
-	button.Text = if userId then "STOP" else "SPECTATE"
 	placeBar()
 	refresh()
 	if userId and not was then
@@ -119,13 +121,11 @@ end
 function SpectateUi.build(hud: Hud.Hud, cb: Callbacks)
 	hudRef = hud
 	callbacks = cb
-	button = Hud.topButton(hud, SpectateUi.BUTTON, "SPECTATE")
+	local button = Hud.topButton(hud, SpectateUi.BUTTON, "STOP")
 	button.Visible = false
 	button.Activated:Connect(function()
 		if watching then
 			cb.stop()
-		else
-			SpectateUi.begin()
 		end
 	end)
 

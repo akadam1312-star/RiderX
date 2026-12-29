@@ -302,6 +302,12 @@ local function endRun(player: Player, d: PlayerData, run: Run, invalidReason: st
 			isBest = false,
 			film = true,
 		}
+		if over.kind == "finish" and not Weekly.isEndless(run.levelId) then
+			-- For the end screen only.
+			local ticks = s.finishTick or s.tick
+			local rate = Stars.rate(run.levelId, s.score, ticks)
+			over.ticks, over.stars, over.timeBonus = ticks, rate.stars, rate.timeBonus
+		end
 		Remotes.Snapshot:FireClient(player, run.id, s)
 		Remotes.RunResult:FireClient(player, run.id, over)
 		return

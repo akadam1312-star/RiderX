@@ -394,6 +394,7 @@ local function stopWatching()
 	watching = nil
 	Remotes.Spectate:FireServer("stop")
 	Panels.SpectateUi.show(nil)
+	MenuUi.spectating()
 	hud.phaseButton.Visible = hud.isTouch and not MenuUi.isOpen()
 	showVehicle()
 end
@@ -626,7 +627,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		filming.wait = os.clock()
 	end
 	if raceId == nil then
-		Panels.FilmUi.runStarted(level, mine.state.x, mine.state.y)
+		Panels.FilmUi.runStarted(level, mine.state.x, mine.state.y, filming.run)
 	else
 		Panels.FilmUi.showing(level)
 	end
@@ -642,9 +643,6 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 	CameraController.snap()
 	Fx.clear()
 	Hud.hideMessage(hud)
-	if filming.run and not Recording.isOn() then
-		Hud.showMessage(hud, "", "Hold to go")
-	end
 end
 
 -- Where the bike is drawn and how fast it's going, for effects.
@@ -893,16 +891,37 @@ local function onRunResult(id: unknown, r: unknown)
 		bestTicks = res.bestTicks
 	end
 	if res.film then
-		-- No numbers to hand over: just say it and go again.
+		-- Nothing to hand over, but it has to look like any other run.
 		local mine = predictor
 		if mine and mine.state.status == "running" then
-			mine.state.status = "crashed"
+			mine.state.status = if res.kind == "finish" then "finished" else "crashed"
 			endedAt = os.clock()
 		end
 		if res.kind == "crash" then
 			Hud.showMessage(hud, "CRASHED", res.reason, "crash")
 		elseif res.kind == "invalid" then
 			Hud.showMessage(hud, "RUN ENDED", res.reason)
+		elseif res.ticks and res.stars and not isInfinite() then
+			local th = Stars.thresholds(levelId)
+			local win = equippedWin()
+			local showWin = win ~= "basic" and not GuiService.ReducedMotionEnabled
+			local nextId = LevelRegistry.nextId(levelId)
+			local nextLevel = if nextId then LevelRegistry.get(nextId) else nil
+			local nextName = if nextLevel then LevelNudge.shortName(nextLevel.def.name) else nil
+			Hud.showMessage(hud, Hud.formatTime(res.ticks), "", nil)
+			Panels.FinishUi.play({
+				score = res.score,
+				timeBonus = res.timeBonus or 0,
+				stars = res.stars,
+				two = th.two,
+				three = th.three,
+				xp = 0,
+				shards = 0,
+				raised = showWin,
+			}, if nextName then "" else `{Device.press()} to ride again`, nil, nextName)
+			if showWin then
+				playWin(win, true)
+			end
 		end
 		pressesAtEnd = InputController.pressCount()
 		return
@@ -1181,6 +1200,7 @@ local function watchPlayer(player: Player)
 	Fx.clear()
 	hud.phaseButton.Visible = false -- it wouldn't do anything
 	Panels.SpectateUi.show(player.UserId)
+	MenuUi.spectating()
 	Hud.setLevelName(hud, "Spectating")
 	Hud.showMessage(hud, string.upper(player.DisplayName), "Between runs. The next one shows here")
 	Remotes.Spectate:FireServer("watch", player.UserId)
@@ -1244,7 +1264,6 @@ end
 local function onSpectate(kind: unknown, a: unknown, b: unknown)
 	if kind == "allowed" then
 		Panels.SpectateUi.setAllowed()
-		MenuUi.showSpectate()
 		return
 	end
 	local w = watching
@@ -1945,6 +1964,7 @@ local function onRender(dt: number)
 	Hud.update(hud, s, bestTicks, if isInfinite() then infBest else nil, infScore, raceTicks)
 	local bikePos: Vector3? = if s and not WinFx.isPlaying() then bike.pivot.Position else nil
 	Hud.followBike(hud, s, bikePos, dt)
+	Panels.FilmUi.update(if s and not MenuUi.isOpen() and not watched and not go and hud.score.Visible then s.x else nil)
 	TapView.update(hud, if s and not watched then TapGuide.step(tapGuide, level.def, s, InputController.isHolding(), dt) else nil, dt)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
 	HoldReadout.update(Recording.isAllowed() and not Recording.isOn() and not Panels.FilmUi.isFilming() and not MenuUi.isOpen() and not watched, s)
@@ -2044,6 +2064,9 @@ function RunController.start()
 	end)
 	Panels.SpectateUi.build(hud, { watch = watchPlayer, stop = openMenu })
 	Panels.FilmUi.build(hud, {
+		isRiding = function(): boolean
+			return not MenuUi.isOpen()
+		end,
 		canOpen = function(): string?
 			return if RaceUi.isRacing() then "Not during a race" elseif watching then "Stop spectating first" else nil
 		end,
@@ -2056,7 +2079,6 @@ function RunController.start()
 	Remotes.Film.OnClientEvent:Connect(function(kind: unknown)
 		if kind == "allowed" then
 			Panels.FilmUi.setAllowed()
-			MenuUi.showFilm()
 		end
 	end)
 	Music.start()

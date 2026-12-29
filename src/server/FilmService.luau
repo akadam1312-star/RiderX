@@ -19,6 +19,7 @@ local Owner = require("./Owner")
 local Remotes = require("./Remotes")
 local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
+local Stars = require(ReplicatedStorage.Shared.Stars)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Weekly = require(ReplicatedStorage.Shared.Weekly)
 
@@ -34,6 +35,8 @@ type Data = {
 local FilmService = {}
 
 local allowed: { [Player]: Data } = {}
+local SCORE_SHARE = 0.6 -- of the points for two stars, by the end of a level
+
 local rng = Random.new()
 
 -- Section `index` of infinite, on a road that stays the same until another is picked.
@@ -50,6 +53,12 @@ local function partSpot(levelId: string, index: number): Spot?
 	local level = LevelRegistry.get(levelId)
 	local part = if level then FilmSpots.parts(level)[index] else nil
 	local state = if level and part then FilmSpots.place(level, part.start, FilmSpots.SPEED) else nil
+	if state and level and part then
+		-- About the points someone has by there, or the 0 gives the cut away.
+		local def = level.def
+		local along = math.clamp((part.start - def.startX) / (def.finishX - def.startX), 0, 1)
+		state.score = math.ceil(Stars.thresholds(levelId).two * SCORE_SHARE * along)
+	end
 	return if state then { levelId = levelId, pages = {}, state = state } else nil
 end
 

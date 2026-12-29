@@ -1,7 +1,9 @@
 --!strict
--- Filming tools, for the owner of the game (and debug users): one FILM button while riding
--- that opens a panel. It also keeps the attempt counter that everyone sees
--- (client/AttemptView), because this is where its number can be changed.
+-- Filming tools, for the owner of the game (and debug users). Their screen must look like
+-- any other player's, so a viewer believes the video: nothing on it leads here. While
+-- riding, F or three quick taps on the score open the panel, which has the debug menu and
+-- spectating too. This also keeps the attempt counter that everyone sees (in the world:
+-- client/AttemptView; small under the score: here), because its number is changed here.
 --   ATTEMPT       tap the number to type any other, or - and +. The button beside it goes
 --                 through OFF, COUNTS UP and STAYS (for retaking a shot).
 --   START FROM    just before any tricky part, or a moment before your last crash
@@ -14,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AttemptView = require("./AttemptView")
 local Attempts = require(ReplicatedStorage.Shared.Attempts)
+local DebugUi = require("./DebugUi")
 local FilmSpots = require(ReplicatedStorage.Shared.FilmSpots)
 local Hud = require("./Hud")
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
@@ -22,9 +25,13 @@ local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local Skin = require("./Skin")
 local Theme = require("./Theme")
+local SpectateUi = require("./SpectateUi")
 local Track = require(ReplicatedStorage.Shared.Track)
+local UserInputService = game:GetService("UserInputService")
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 
 export type Callbacks = {
+	isRiding: () -> boolean, -- not in the main menu
 	canOpen: () -> string?, -- why not, or nil
 	opened: () -> (),
 	closed: () -> (), -- by hand or by picking a start
@@ -33,7 +40,14 @@ export type Callbacks = {
 
 local FilmUi = {}
 
-FilmUi.BUTTON = "FilmButton"
+local OPEN_KEY = Enum.KeyCode.F
+local TAPS, TAP_TIME = 3, 0.9 -- on the score, within so many seconds
+local SCORE_WIDE, SCORE_LOW = 0.09, 0.14 -- its place: from the middle, and from the top
+
+-- The counter sits under the score, inside a vertical crop from the middle of the screen
+-- and clear of what TikTok puts over its edges. Infinite's score is bigger, with
+-- the points for a section popping up under it.
+local COUNTER_Y, COUNTER_Y_INFINITE = 0.108, 0.262
 
 local MODE_TEXT: { [Attempts.Mode]: string } = { off = "OFF", up = "COUNTS UP", stay = "STAYS" }
 
@@ -48,6 +62,7 @@ local hasCrash = false -- there's a crash on this level to go back to
 local hudRef: Hud.Hud
 local panel: Frame
 local list: ScrollingFrame
+local counter: TextLabel
 local callbacks: Callbacks
 local redraw: () -> () = function() end
 local starts: { [string]: TextButton } = {}
@@ -75,18 +90,28 @@ function FilmUi.isFilming(): boolean
 	return attempts.byHand
 end
 
--- A run of your own started, at (x, y).
-function FilmUi.runStarted(current: Track.CompiledLevel, x: number, y: number)
+-- A run of your own started, at (x, y). `halfway`: further along, for filming. No words
+-- there: a clip cut in at that point should look like the middle of a normal run.
+function FilmUi.runStarted(current: Track.CompiledLevel, x: number, y: number, halfway: boolean)
 	Attempts.started(attempts, current.def.id)
 	-- The tutorial can't be lost, so there are no tries to count.
-	AttemptView.show(current, x, y, if current.def.checkpoints then "" else Attempts.text(attempts))
+	counter.Text = if current.def.checkpoints then "" else Attempts.text(attempts)
+	AttemptView.show(current, x, y, if halfway then "" else counter.Text)
 	redraw()
 end
 
 -- `current` is on screen now, or a run started that isn't an attempt.
 function FilmUi.showing(current: Track.CompiledLevel)
 	level = current
+	counter.Text = ""
 	AttemptView.clear()
+end
+
+-- Once a frame. `x`: where the ride is, or nil when the riding screen isn't up.
+function FilmUi.update(x: number?)
+	local lv = level
+	counter.Visible = x ~= nil and counter.Text ~= "" and not AttemptView.isNear(x)
+	counter.Position = UDim2.fromScale(0.5, if lv and Weekly.isEndless(lv.def.id) then COUNTER_Y_INFINITE else COUNTER_Y)
 end
 
 function FilmUi.finished()
@@ -127,9 +152,6 @@ local function pick(id: string)
 		Remotes.Film:FireServer("crash")
 	else
 		Remotes.Film:FireServer("part", lv.def.id, tonumber(id))
-	end
-	if spot == START and id ~= START then
-		Hud.showNotice(hudRef, "Filming: runs from here don't count for anything")
 	end
 	spot = id
 	redraw()
@@ -278,7 +300,8 @@ local function switch(name: string, about: string, y: number, onTap: () -> ()): 
 end
 
 local function buildList()
-	Look.text(panel, "StartFrom", "START FROM", UDim2.fromScale(0.44, 0.055), UDim2.fromScale(0.52, 0.17))
+	Look.text(panel, "StartFrom", "START FROM", UDim2.fromScale(0.44, 0.05), UDim2.fromScale(0.52, 0.145))
+	Look.quiet(panel, "About", "It waits there until you hold. Those runs don't count", UDim2.fromScale(0.45, 0.034), UDim2.fromScale(0.52, 0.202), Look.SUB)
 	list = Instance.new("ScrollingFrame")
 	list.Name = "Starts"
 	list.Size = UDim2.fromScale(0.46, 0.7)
@@ -323,13 +346,48 @@ function FilmUi.build(hud: Hud.Hud, cb: Callbacks)
 	hudRef = hud
 	callbacks = cb
 
-	local button = Hud.topButton(hud, FilmUi.BUTTON, "FILM")
-	button.Visible = false
-	button.Activated:Connect(function()
-		if FilmUi.isOpen() then
+	counter = Instance.new("TextLabel")
+	counter.Name = "Attempt"
+	counter.AnchorPoint = Vector2.new(0.5, 0)
+	counter.Size = UDim2.fromScale(0.24, 0.036)
+	counter.BackgroundTransparency = 1
+	counter.FontFace = Look.NAME
+	counter.TextScaled = true
+	counter.TextColor3 = Theme.text
+	counter.Text = ""
+	counter.Visible = false
+	counter.Parent = hud.gui
+
+	local function toggle()
+		if Hud.isAnyPanelOpen(hud) then
 			Hud.closePanels(hud)
-		else
+		elseif cb.isRiding() then
 			open()
+		end
+	end
+	local taps, firstTap = 0, 0
+	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+		if not allowed then
+			return
+		elseif input.KeyCode == OPEN_KEY then
+			if not processed then
+				toggle()
+			end
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local screen = hud.gui.AbsoluteSize
+			if math.abs(input.Position.X / screen.X - 0.5) > SCORE_WIDE or input.Position.Y / screen.Y > SCORE_LOW then
+				taps = 0
+				return
+			end
+			local now = os.clock()
+			if taps == 0 or now - firstTap > TAP_TIME then
+				taps, firstTap = 0, now
+			end
+			taps += 1
+			if taps >= TAPS then
+				taps = 0
+				toggle()
+			end
 		end
 	end)
 	-- With a clean screen there's nothing to see in the corner, but it still opens the panel.
@@ -354,6 +412,18 @@ function FilmUi.build(hud: Hud.Hud, cb: Callbacks)
 	panel.Size = UDim2.fromScale(0.66, 0.78)
 	Look.text(panel, "Title", "FILM", UDim2.fromScale(0.5, 0.07), UDim2.fromScale(0.03, 0.035)).FontFace = Look.TITLE
 	Look.header(panel, 0.2, 0.13)
+	local debugButton = Look.newButton(panel, "Debug", "DEBUG", UDim2.fromScale(0.17, 0.08), UDim2.fromScale(0.58, 0.03), Look.SUB, false)
+	debugButton.Activated:Connect(function()
+		if FilmUi.isOpen() then
+			DebugUi.open()
+		end
+	end)
+	local spectate = Look.newButton(panel, "Spectate", "SPECTATE", UDim2.fromScale(0.2, 0.08), UDim2.fromScale(0.77, 0.03), Look.SUB, false)
+	spectate.Activated:Connect(function()
+		if FilmUi.isOpen() then
+			SpectateUi.begin()
+		end
+	end)
 	local drawAttempts = buildAttempts()
 	local drawSlow = switch("SLOW-MO FAILS", "Every crash plays again, slowly", 0.59, function()
 		slowMo = not slowMo
@@ -368,6 +438,8 @@ function FilmUi.build(hud: Hud.Hud, cb: Callbacks)
 	buildList()
 
 	redraw = function()
+		debugButton.Visible = DebugUi.isAllowed()
+		spectate.Visible = SpectateUi.isAllowed()
 		drawAttempts()
 		drawSlow(slowMo)
 		drawClean(Hud.isRecording(hud))
