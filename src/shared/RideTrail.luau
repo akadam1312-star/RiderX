@@ -2,10 +2,10 @@
 -- The light a ride leaves behind it, as threads. Every ride leaves three plain ones while it
 -- phases; a legendary has a weave of its own, and so do the mythics after a perfect landing:
 --  * vortex: two ribbons wound round each other.    * regent: a chain of cut diamonds.
---  * aurora: curtains of northern light.              * moonliner: brush strokes of moonlight.
---  * shadow: a circuit, and scan lines breaking up.   * sakura: two silk ribbons and petals.
+--  * aurora: a peacock's train, waving.               * moonliner: brush strokes of moonlight.
+--  * shadow: sword strokes, crossing.                 * sakura: two silk ribbons and petals.
 --  * sunlance: a pulsing beam between two rays.       * grimsleigh: torn wisps of mist.
---  * riptide: lightning.                              * gingerdread: a striped candy cane.
+--  * riptide: the levels of a song.                   * gingerdread: a striped candy cane.
 --  * cinder: licking flames and embers.               * mythics: a braid of both their fires.
 --  * apogee: a comet's tail, two orbits round it.
 --  * dunebaron: dunes with sand blowing off them.
@@ -136,12 +136,11 @@ RideTrail.STYLES = {
 		strand("wave", 0.38, 0.18, 15, 0.45, 0.32, "tip", 0, 0.66),
 		sheet(-0.1, 1.35, "tip", 0.9),
 	}),
-	shadow = cored(0.06, nil, {
-		strand("step", 0.72, 0.52, 17, 0, 0.045, "main", 0.6, 0),
-		strand("step", 0.72, 0.52, 17, 0, 0.14, "main", 0, 0.7, true),
-		strand("step", 0.6, 0.55, 14, 3.4, 0.035, "tip", 0.35, 0.05),
-		dashed(strand("flat", 0.4, 0, 14, 0, 0.1, "tip", 0.1, 0.5), 0.45),
-		dashed(strand("flat", 1.05, 0, 19, 0.4, 0.13, "main", 0, 0.6), 0.55),
+	shadow = cored(0.06, "spark", {
+		dashed(strand("wave", 0.65, 0.6, 26, 0, 0.045, "main", 0.9, 0), 0.12),
+		dashed(strand("wave", 0.65, 0.6, 26, 0.5, 0.045, "main", 0.9, 0), 0.12),
+		ribbon("wave", 0.65, 0.6, 26, 0, 0.09, "main", 0.05, 0.35),
+		ribbon("wave", 0.65, 0.6, 26, 0.5, 0.09, "tip", 0.05, 0.35),
 		sheet(-0.1, 1.3, "tip", 0.88),
 	}),
 	sunlance = style("star", {
@@ -153,13 +152,12 @@ RideTrail.STYLES = {
 		ribbon("wave", 0.5, 0.56, 20, 0, 0.5, "tip", 0, 0.68),
 	}),
 	riptide = style("spark", {
-		strand("bolt", 0.55, 0.68, 13, 0, 0.065, "main", 0.95, 0),
-		strand("bolt", 0.55, 0.68, 13, 0, 0.18, "main", 0.1, 0.42),
-		strand("bolt", 0.45, 0.6, 11, 4.37, 0.035, "tip", 0.7, 0),
-		ribbon("bolt", 0.52, 0.64, 13, 0, 0.5, "tip", 0, 0.62),
-		dashed(strand("bolt", 0.55, 0.75, 10, 9.1, 0.035, "main", 0.8, 0.05, true), 0.5),
-		strand("flat", 0, 0, 1, 0, 0.07, "main", 0.7, 0.1),
-		sheet(-0.1, 1.2, "tip", 0.88),
+		filled(-0.1, "step", 0.6, 0.62, 12, 0, "tip", 0, 0.5),
+		filled(-0.1, "step", 0.42, 0.45, 9, 5.3, "main", 0.05, 0.5),
+		strand("step", 0.6, 0.62, 12, 0, 0.05, "main", 0.8, 0),
+		strand("step", 0.42, 0.45, 9, 5.3, 0.035, "main", 0.6, 0.1, true),
+		strand("flat", -0.06, 0, 1, 0, 0.05, "main", 0.7, 0.1),
+		sheet(-0.1, 1.2, "tip", 0.9),
 	}),
 	cinder = cored(0.07, "ember", {
 		filled(-0.12, "flame", 0.62, 0.74, 12, 0, "tip", 0, 0.5),

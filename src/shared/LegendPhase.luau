@@ -3,10 +3,10 @@
 -- wheel fire (shared/FireColors), on top of the usual flicker and afterimages. Mythics turn
 -- into a whole spirit instead (shared/PhaseSpirit); these stay close to the car on purpose.
 --  * spiral (Vortex GT): two threads of air corkscrew round it.
---  * ribbons (Aurora V12): northern lights wave off its roof.
---  * scan (Shadow Interceptor): it is a hologram, scanned line by line.
+--  * train (Aurora Plume): a peacock's train of light opens behind it.
+--  * cuts (Shadow Ronin): a sword flashes across it, stroke after stroke.
 --  * lance (Sunlance): a spear of light on the nose, pushing bow waves aside.
---  * arcs (Riptide): lightning crawls over the body.
+--  * beat (Bassline): sound rolls off the back over jumping levels.
 --  * burner (Cinder Rally): an afterburner.
 --  * sand (Dune Baron): a dust devil chases it.
 --  * chevrons (Violet Regent): its chevrons glide off the back.
@@ -23,7 +23,7 @@
 local Kit = require("./SpiritKit")
 local Vehicles = require("./Vehicles")
 
-export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles" | "thunder"
+export type Style = "spiral" | "lance" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles" | "thunder" | "train" | "cuts" | "beat"
 -- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
 -- bone = the main colour, white-hot.
 export type Stroke = Kit.Stroke
@@ -46,10 +46,10 @@ local LegendPhase = {}
 -- By ride id; a recolor does what its ride does, in its own colours.
 LegendPhase.STYLES = {
 	vortex = "spiral",
-	aurora = "ribbons",
-	shadow = "scan",
+	aurora = "train",
+	shadow = "cuts",
 	sunlance = "lance",
-	riptide = "arcs",
+	riptide = "beat",
 	cinder = "burner",
 	dunebaron = "sand",
 	regent = "chevrons",
@@ -160,40 +160,59 @@ PAINT.spiral = function(t: number, _: Pen, p: Pen)
 	end
 end
 
-PAINT.ribbons = function(t: number, _: Pen, p: Pen)
-	local n = 18
-	for k = 0, 3 do
+PAINT.train = function(t: number, _: Pen, p: Pen)
+	-- Two rows of feathers, swaying together, each with an eye on it.
+	local n = 11
+	for i = 0, n - 1 do
+		local u = i / (n - 1)
+		local long = if i % 2 == 0 then 5.1 else 4.1
+		local a = PI - 0.25 - 1.45 * u + 0.05 * math.sin(3.2 * t - 5 * u)
+		local shine = 0.75 + 0.25 * math.sin(6 * t - 7 * u)
+		local fx, fy = -1.2, MIDDLE + 0.3
+		local px, py = fx + 1.5 * math.cos(a), fy + 1.5 * math.sin(a)
+		for k = 1, 4 do
+			local v = k / 4
+			local b = a + 0.13 * v * v
+			local r = 1.5 + (long - 1.5) * v
+			local x, y = fx + r * math.cos(b), fy + r * math.sin(b)
+			line(p, px, py, x, y, FAR, 0.04 + 0.05 * v, (0.35 + 0.5 * v) * shine, if i % 2 == 0 then "accent" else "fine", k == 1)
+			px, py = x, y
+		end
+		dot(p, px, py, FAR + 0.02, 0.95, 0.4 * shine, "fine", true)
+		dot(p, px, py, FAR + 0.04, 0.6, 0.85 * shine, "accent")
+		dot(p, px, py, FAR + 0.06, 0.25, shine, "bone")
+	end
+end
+
+PAINT.cuts = function(t: number, p: Pen, air: Pen)
+	-- Each cut is drawn from one end to the other and fades from where it began.
+	local n = 9
+	for cut = 0, 2 do
+		local beat = t / 0.54 + cut / 3
+		local roll, f = math.floor(beat) * 3 + cut, beat % 1
+		local tilt = (0.2 + 0.4 * hash(roll, 1)) * (if roll % 2 == 0 then 1 else -1)
+		local cx, cy = 1.6 * (hash(roll, 2) - 0.5), MIDDLE + 0.45 + 0.7 * hash(roll, 3)
+		local half = 3.3 + 0.6 * hash(roll, 4)
+		local c, s = math.cos(tilt), math.sin(tilt)
 		local px, py = 0, 0
 		for i = 0, n do
 			local u = i / n
-			local x = -0.6 - 5.6 * u
-			local y = 1.35 - 0.36 * k + 0.35 * u + (0.08 + 0.5 * u) * math.sin(5.5 * u - 6.5 * t + 0.55 * k)
+			local along, bow = half * (2 * u - 1), 0.55 * swell(u)
+			local x, y = cx + along * c - bow * s, cy + along * s + bow * c
 			if i > 0 then
-				local fade = swell((i - 0.3) / (n + 0.4))
-				line(p, px, py, x, y, FAR, 0.04 + 0.11 * fade, fade * (0.95 - 0.14 * k), if k == 0 then "bone" elseif k == 1 then "accent" else "fine", k == 3)
+				local mid = (i - 0.5) / n
+				local age = f - 0.22 * mid
+				local lit = if age <= 0 then 0 else math.min(1, age / 0.06) * math.max(0, 1 - age / 0.62) ^ 1.5
+				local fat = swell(mid) ^ 0.7
+				line(p, px, py, x, y, 1, 0.05 + 0.26 * fat, 0.55 * lit, "accent", true)
+				line(p, px, py, x, y, 1.03, 0.03 + 0.09 * fat, lit, "bone")
 			end
 			px, py = x, y
 		end
 	end
-end
-
--- About how long a car is at a height, either side of its middle.
-local function halfAt(y: number): number
-	local k = math.clamp((y - 0.2) / 1.2, 0, 1)
-	return 3.05 - 1.9 * k * k * (3 - 2 * k)
-end
-
-PAINT.scan = function(t: number, p: Pen, _: Pen)
-	for i = 0, 8 do
-		local u = (0.55 * t + i / 9) % 1
-		local y = -0.8 + 2.2 * u
-		put(p, -0.15, y, 1, 0, 2 * halfAt(y), 0.06, 0.7 * swell(u), if i % 3 == 0 then "bone" else "accent", i % 3 == 1)
-	end
-	-- The beam that does the scanning, back and forth, and what it leaves behind.
-	for i = 0, 3 do
-		local along = 2.9 * math.sin(3.4 * (t - 0.035 * i))
-		local top = 1.55 - 0.11 * along * along
-		put(p, along, (top - 0.9) / 2, 1, PI / 2, top + 0.9, 0.12 - 0.02 * i, 0.95 * 0.5 ^ i, if i == 0 then "bone" else "fine")
+	for i = 1, 10 do -- sparks off the steel
+		local u = (t * (1.3 + 0.5 * hash(i, 1)) + hash(i, 2)) % 1
+		put(air, -1.5 - 4.4 * u, MIDDLE + (hash(i, 3) - 0.4) * (0.6 + 2 * u), FAR, 0.5 * (0.4 - hash(i, 3)), 0.55 - 0.3 * u, 0.07, 0.9 * swell(u), if i % 2 == 0 then "accent" else "fine", i > 6)
 	end
 end
 
@@ -219,31 +238,30 @@ PAINT.lance = function(t: number, _: Pen, p: Pen)
 	end
 end
 
-PAINT.arcs = function(t: number, p: Pen, _: Pen)
-	local n = 7
-	for arc = 0, 2 do
-		-- A new bolt each time the last one has died away, never all at once.
-		local beat = t / 0.3 + arc / 3
-		local roll, f = math.floor(beat) * 3 + arc, beat % 1
-		local from = TAU * hash(roll, 1)
-		local over = (0.9 + 0.8 * hash(roll, 2)) * (if hash(roll, 3) < 0.5 then -1 else 1)
-		local glow = swell(f) ^ 0.6
-		for layer = 0, 1 do
-			local px, py = 0, 0
-			for i = 0, n do
-				local a = from + over * i / n
-				local out = 1 + (if i == 0 or i == n then 0 else 0.34 * (hash(roll, 4 + i) - 0.4))
-				local x, y = 3.2 * out * math.cos(a), MIDDLE + 1.15 * out * math.sin(a)
-				if i > 0 then
-					if layer == 0 then
-						line(p, px, py, x, y, 1, 0.24, 0.3 * glow, "fine", true)
-					else
-						line(p, px, py, x, y, 1.03, 0.09, glow, "bone")
-					end
-				end
-				px, py = x, y
+PAINT.beat = function(t: number, _: Pen, p: Pen)
+	-- Waves of sound, opening out behind it.
+	local n = 9
+	for wave = 0, 2 do
+		local f = (1.6 * t + wave / 3) % 1
+		local r = 0.9 + 3.1 * f
+		local px, py = 0, 0
+		for i = 0, n do
+			local u = i / n
+			local a = PI + 0.95 * (u - 0.5) * 2 * 0.75
+			local x, y = -2.2 + r * math.cos(a), MIDDLE + 0.75 + r * math.sin(a)
+			if i > 0 then
+				local fade = swell((i - 0.5) / n) ^ 0.6
+				line(p, px, py, x, y, FAR, 0.06 + 0.12 * fade * (1 - 0.5 * f), fade * swell(f) ^ 0.7, if wave == 0 then "bone" elseif wave == 1 then "accent" else "fine")
 			end
+			px, py = x, y
 		end
+	end
+	-- Levels jumping up from behind the bodywork, in time.
+	local kick = math.exp(-4 * (3.2 * t % 1))
+	for i = 0, 12 do
+		local x = 1.9 - 0.42 * i
+		local up = 0.25 + 0.75 * math.abs(math.sin(4.1 * t + 1.9 * i) * math.sin(2.3 * t + 0.7 * i)) + 0.35 * kick * hash(i, 1)
+		put(p, x, (if x < -0.75 then 1.95 else 1.15) + 0.6 * up, FAR, PI / 2, 1.2 * up, 0.24, 0.95, if i % 3 == 0 then "bone" elseif i % 3 == 1 then "accent" else "fine", i % 2 == 1)
 	end
 end
 
@@ -306,7 +324,7 @@ end
 
 PAINT.moon = function(t: number, _: Pen, p: Pen)
 	local function orbit(a: number): (number, number)
-		return 4.1 * math.cos(a), MIDDLE + 0.65 + 0.35 * math.cos(a) + 0.8 * math.sin(a)
+		return 4.7 * math.cos(a), MIDDLE + 1.35 + 0.35 * math.cos(a) + 1.1 * math.sin(a)
 	end
 	local at = -3.6 * t
 	local function depth(a: number): number
@@ -335,7 +353,7 @@ PAINT.moon = function(t: number, _: Pen, p: Pen)
 		line(p, mx + inner * math.cos(a0), my + inner * math.sin(a0), mx + inner * math.cos(a1), my + inner * math.sin(a1), z, fat, 1, "bone")
 	end
 	for i = 1, 6 do
-		local x, y = -4.4 + 1.7 * i + 0.5 * hash(i, 1), MIDDLE + (if i % 2 == 0 then 1.55 else 1.95) + 0.3 * hash(i, 2)
+		local x, y = -4.4 + 1.7 * i + 0.5 * hash(i, 1), MIDDLE + (if i % 2 == 0 then 2.6 else 3.0) + 0.3 * hash(i, 2)
 		dot(p, x - 1.4, y, FAR, 0.13 + 0.06 * hash(i, 3), 0.5 + 0.45 * math.sin(5 * t + 2.3 * i), "bone", i > 3)
 	end
 end

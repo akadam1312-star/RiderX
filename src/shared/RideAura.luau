@@ -2,11 +2,11 @@
 -- What the legendaries wear all the time, not only while phasing: a few little things that
 -- come off the ride, in the colours of its wheel fire (shared/FireColors).
 --  * coil (Vortex GT): a small whirl of air behind it.  * gems (Violet Regent): cut stones go round it.
---  * lights (Aurora V12): twinkles rise off its roof.   * moon (Moonliner): a crescent and stars follow it.
---  * pixels (Shadow Interceptor): it breaks up into      * petals (Sakura Drift): cherry blossom
---    squares at the back.                                  falls from it.
+--  * plumes (Aurora Plume): white feathers drift off it. * moon (Moonliner): a crescent and stars follow it.
+--  * blades (Shadow Ronin): the glint of a sword, here     * petals (Sakura Drift): cherry blossom
+--    and there, and sparks off it.                         falls from it.
 --  * glints (Sunlance): sparkles run along it.          * souls (Grim Sleigh): little marsh lights.
---  * static (Riptide): small bolts jump off it.         * icing (Gingerdread): sugar stars.
+--  * notes (Bassline): music comes out of it.           * icing (Gingerdread): sugar stars.
 --  * embers (Cinder Rally) and grains (Dune Baron).   * orbits (Apogee): small planets go round it.
 --  * storm (Thunderhead): a little thundercloud rains on whoever is behind, and strikes when
 --    it lands a perfect flip.
@@ -33,7 +33,7 @@ local RideTrail = require("./RideTrail")
 local Vehicles = require("./Vehicles")
 
 export type Style =
-	"coil" | "lights" | "pixels" | "glints" | "static" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm"
+	"coil" | "glints" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm" | "plumes" | "blades" | "notes"
 	| "maple"
 export type Stroke = Kit.Stroke
 -- One line of the ride's silhouette, in studs from its middle.
@@ -70,10 +70,10 @@ local RideAura = {}
 -- By ride id; a recolor wears what its ride wears, unless it has one of its own.
 RideAura.STYLES = {
 	vortex = "coil",
-	aurora = "lights",
-	shadow = "pixels",
+	aurora = "plumes",
+	shadow = "blades",
 	sunlance = "glints",
-	riptide = "static",
+	riptide = "notes",
 	cinder = "embers",
 	dunebaron = "grains",
 	regent = "gems",
@@ -257,11 +257,11 @@ function PAINT.coil(s, p)
 end
 
 -- Twinkles: each comes and goes where it is and drifts off.
-local function twinkles(s: State, p: Sheet, n: number, name: AuraShapes.Name, size: number, lift: number, tints: { Kit.Tint })
+local function twinkles(s: State, p: Sheet, n: number, name: AuraShapes.Name, size: number, lift: number, tints: { Kit.Tint }, up: number?)
 	for i = 1, n do
 		local u, roll = turnOf(s, i, n, 1.5)
 		local ox = -2.7 + 4.2 * hash(roll, 1)
-		local oy = 0.55 + 0.75 * swell((ox + 3.2) / 5.2) + 0.25 * hash(roll, 2)
+		local oy = 0.55 + 0.75 * swell((ox + 3.2) / 5.2) + 0.25 * hash(roll, 2) + (up or 0)
 		local x, y = shed(s, u, ox, oy, wake(s, 0.2, 4), lift * (0.6 + 0.6 * hash(roll, 3)))
 		x += 0.12 * math.sin(4 * s.flow + 2 * i)
 		local gleam = 0.7 + 0.3 * math.sin(11 * s.flow + 2.4 * i)
@@ -269,21 +269,45 @@ local function twinkles(s: State, p: Sheet, n: number, name: AuraShapes.Name, si
 	end
 end
 
-function PAINT.lights(s, p)
-	twinkles(s, p, 11, "star", 0.46, 1.3, { "accent", "fine", "bone" })
+-- Leaves and petals turn over as they fall.
+local function tumble(o: Stroke, t: number, k: number)
+	o.turnX = 2.3 * t * (0.6 + 0.6 * hash(k, 11)) + TAU * hash(k, 12)
+	o.turnY = 0.7 * math.sin(1.7 * t + 5 * hash(k, 13))
 end
 
-function PAINT.pixels(s, p)
-	for i = 1, 14 do
-		local u, roll = turnOf(s, i, 14, 0.8)
-		-- They leave on a grid, the way a picture breaks up.
-		local ox = -2.9 + 0.3 * math.floor(3 * hash(roll, 1))
-		local oy = -0.2 + 0.3 * math.floor(4 * hash(roll, 2))
-		local x, y = shed(s, u, ox, oy, wake(s, 1.4, 5), 0.5 * (hash(roll, 3) - 0.3))
-		local o = take(p, if roll % 3 == 0 then "bone" elseif roll % 3 == 1 then "accent" else "fine", i > 9)
-		local size = (0.2 + 0.2 * hash(roll, 4)) * (1 - 0.5 * u)
-		o.x, o.y, o.z, o.angle, o.len, o.width = x, y, -0.4 * s.reach, s.lean, size, size
-		light(p, o, live(u, 0.1, 0.5) * (if hash(math.floor(14 * s.flow), i) < 0.2 then 0.3 else 0.95))
+function PAINT.plumes(s, p)
+	for i = 1, 8 do
+		local u, roll = turnOf(s, i, 8, 2)
+		local x, y = shed(s, u, -3.6 + 2.2 * hash(roll, 1), 0.9 + 1.5 * hash(roll, 2), wake(s, 0.8, 5.5), -0.9)
+		-- It rocks from side to side on its way down.
+		local rock = math.sin(5 * u + roll)
+		x += 0.4 * u * rock
+		local o = shape(p, "feather", if i % 3 == 0 then "accent" else "bone", x, y, -0.4 * s.reach, 0.68 + 0.2 * hash(roll, 3), s.lean + PI + 0.7 * rock + 0.8 * (hash(roll, 4) - 0.5), live(u, 0.08, 0.3), i > 5)
+		o.heat = 0.3
+		o.turnX = 0.7 * math.sin(4 * u + 3 * roll)
+	end
+	twinkles(s, p, 7, "star", 0.34, 0.9, { "bone", "accent", "fine" })
+end
+
+function PAINT.blades(s, p)
+	local x0, y0, a = past(s, 0)
+	local c, sn = math.cos(a), math.sin(a)
+	for i = 1, 4 do
+		local u, roll = turnOf(s, i, 4, 1.7)
+		local v = math.clamp(u / 0.3, 0, 1) -- a quick cut, then a rest
+		local tilt = (0.35 + 0.5 * hash(roll, 1)) * (if roll % 2 == 0 then 1 else -1)
+		local slide = 1.4 * (v - 0.5)
+		local ox = -1.6 + 3.4 * hash(roll, 2) + slide * math.cos(tilt)
+		local oy = 0.5 + 0.9 * hash(roll, 3) + slide * math.sin(tilt)
+		local o = shape(p, "slash", if i % 2 == 0 then "bone" else "accent", x0 + ox * c - oy * sn, y0 + ox * sn + oy * c, s.reach * (if i % 2 == 0 then 1.05 else -0.4), 0.5 + 0.85 * swell(v), a + tilt, swell(v) ^ 0.5, i == 4)
+		o.heat = 0.6 * swell(v)
+	end
+	for i = 1, 9 do
+		local u, roll = turnOf(s, i, 9, 0.75)
+		local x, y = shed(s, u, -2.8 + 1.2 * hash(roll, 1), -0.1 + 1.1 * hash(roll, 2), wake(s, 1, 5), 1.1 * (hash(roll, 3) - 0.35))
+		local o = take(p, if roll % 3 == 0 then "bone" elseif roll % 3 == 1 then "accent" else "fine", i > 5)
+		o.x, o.y, o.z, o.angle, o.len, o.width = x, y, -0.4 * s.reach, s.lean + 0.7 * (0.35 - hash(roll, 3)), 0.5 * (1 - 0.5 * u), 0.07
+		light(p, o, live(u, 0.1, 0.6))
 	end
 end
 
@@ -299,21 +323,28 @@ function PAINT.glints(s, p)
 	twinkles(s, p, 8, "star", 0.4, 0.7, { "bone", "accent", "accent" })
 end
 
-function PAINT.static(s, p)
-	local x0, y0, a = past(s, 0)
-	for i = 1, 4 do
-		local u, roll = turnOf(s, i, 4, 1)
-		local v = u / 0.45 -- a short flash, then a rest
-		local at = TAU * hash(roll, 1)
-		local ox, oy = 3.0 * math.cos(at), MIDDLE + 1.05 * math.sin(at)
-		local c, sn = math.cos(a), math.sin(a)
-		local o = shape(p, "bolt", if i % 2 == 0 then "bone" else "accent", x0 + ox * c - oy * sn, y0 + ox * sn + oy * c, s.reach * (if i % 2 == 0 then 1.05 else -0.4), 0.55 + 0.25 * hash(roll, 2), a + math.atan2(1.8 * math.sin(at), math.cos(at)) - PI / 2, swell(v) ^ 0.5, i == 4)
-		o.heat = 0.5 * swell(v)
+function PAINT.notes(s, p)
+	-- Everything on it keeps time: two beats a second.
+	local beat = math.exp(-5 * (2 * s.flow % 1))
+	for i = 1, 6 do
+		local u, roll = turnOf(s, i, 6, 1.5)
+		local x, y = shed(s, u, -3 + 2.4 * hash(roll, 1), 1.9 + 0.5 * hash(roll, 2), wake(s, 0.8, 5.5), 1.2)
+		y += 0.22 * math.sin(7 * u + 2 * roll)
+		local o = shape(p, "note", if i % 3 == 0 then "bone" elseif i % 3 == 1 then "accent" else "fine", x, y, -0.4 * s.reach, (0.4 + 0.14 * hash(roll, 3)) * (1 + 0.2 * beat), 0.3 * math.sin(6 * u + roll), live(u, 0.15, 0.4), i > 4)
+		o.heat = 0.5 * beat
 	end
-	for i = 1, 7 do
-		local u, roll = turnOf(s, i, 7, 0.8)
-		local x, y = shed(s, u, -2.6 + 1.2 * hash(roll, 1), 0.1 + 0.9 * hash(roll, 2), wake(s, 0.8, 5), 0.6 * (hash(roll, 3) - 0.5))
-		shape(p, "star", if i % 2 == 0 then "bone" else "accent", x, y, -0.4 * s.reach, 0.32, s.lean, live(u, 0.1, 0.6), i > 4)
+	-- Sound going out from both speakers.
+	local x0, y0, a = past(s, 0)
+	local c, sn = math.cos(a), math.sin(a)
+	for i = 1, 4 do
+		local u = (2 * s.flow + (if i > 2 then 0.5 else 0)) % 1
+		local ox = if i % 2 == 0 then -2.62 else -1.43
+		shape(p, "ring", if i > 2 then "accent" else "bone", x0 + ox * c - 1.32 * sn, y0 + ox * sn + 1.32 * c, s.reach + 0.05, 0.3 + 0.55 * u, 0, 0.9 * live(u, 0.15, 0.7), i > 2)
+	end
+	for i = 1, 5 do
+		local u, roll = turnOf(s, i, 5, 0.9)
+		local x, y = shed(s, u, -2.8, 0.2 + 1.4 * hash(roll, 1), wake(s, 0.8, 5), 0.4)
+		dot(p, if i % 2 == 0 then "bone" else "accent", x, y, -0.4 * s.reach, 0.13, 0.9 * live(u, 0.15, 0.5), i > 3)
 	end
 end
 
@@ -371,10 +402,10 @@ function PAINT.gems(s, p)
 end
 
 function PAINT.moon(s, p)
-	local x, y = shed(s, 1, -2.2, 1.95, wake(s, 0.3, 1.4), 0)
+	local x, y = shed(s, 1, -4.1, 3.3, wake(s, 0.3, 1.2), 0) -- off the airship's tail
 	y += 0.12 * math.sin(1.9 * s.flow)
 	shape(p, "crescent", "bone", x, y, -0.4 * s.reach, 0.46, 0.5 + 0.12 * math.sin(1.3 * s.flow), 0.95)
-	twinkles(s, p, 9, "star", 0.34, 0.5, { "bone", "accent", "fine" })
+	twinkles(s, p, 9, "star", 0.4, 0.6, { "bone", "accent", "fine" }, 1.4)
 end
 
 -- Three planets on orbits of their own, each drawing a piece of its path behind it. A perfect
@@ -413,12 +444,6 @@ function PAINT.orbits(s, p)
 		end
 	end
 	twinkles(s, p, 3, "star", 0.36, 0.6, { "bone", "fine" })
-end
-
--- Leaves and petals turn over as they fall.
-local function tumble(o: Stroke, t: number, k: number)
-	o.turnX = 2.3 * t * (0.6 + 0.6 * hash(k, 11)) + TAU * hash(k, 12)
-	o.turnY = 0.7 * math.sin(1.7 * t + 5 * hash(k, 13))
 end
 
 function PAINT.petals(s, p)
