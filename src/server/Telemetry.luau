@@ -19,6 +19,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local PlayerStats = require(ReplicatedStorage.Shared.PlayerStats)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
+local Owner = require("./Owner")
 local Profiles = require("./Profiles")
 local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -51,7 +52,7 @@ local sessions: { [Player]: Session } = {}
 
 local function counts(player: Player): boolean
 	local isOwner = game.CreatorType == Enum.CreatorType.User and game.CreatorId == player.UserId
-	return not RunService:IsStudio() and not isOwner and table.find(Config.DEBUG_USER_IDS, player.UserId) == nil
+	return not RunService:IsStudio() and not isOwner and not Owner.isCrew(player) and table.find(Config.DEBUG_USER_IDS, player.UserId) == nil
 end
 
 -- Statistics must never break a run or a purchase.

@@ -16,6 +16,7 @@ local FriendService = require("./FriendService")
 local HudSkins = require(ReplicatedStorage.Shared.HudSkins)
 local LegendaryMarket = require("./LegendaryMarket")
 local Market = require(ReplicatedStorage.Shared.Market)
+local Owner = require("./Owner")
 local Profiles = require("./Profiles")
 local Purchases = require("./Purchases")
 local Remotes = require("./Remotes")
@@ -32,7 +33,7 @@ local lastRequest: { [Player]: number } = {}
 local buying: { [Player]: boolean } = {} -- a legendary purchase is on its way
 
 function ShopService.isDebugUser(player: Player): boolean
-	return RunService:IsStudio() or table.find(Config.DEBUG_USER_IDS, player.UserId) ~= nil
+	return RunService:IsStudio() or Owner.isCrew(player) or table.find(Config.DEBUG_USER_IDS, player.UserId) ~= nil
 end
 
 function ShopService.sendProfile(player: Player)

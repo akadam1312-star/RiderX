@@ -1,5 +1,5 @@
 --!strict
--- Lets the owner of the game, and nobody else, watch the other players on the server ride.
+-- Lets the owner of the game and Config.CREW, and nobody else, watch the other players on the server ride.
 -- (In Studio everyone can, to try it.) The rider isn't told and nothing changes for them.
 -- Who may watch is decided here; anyone else who asks gets no answer.
 --

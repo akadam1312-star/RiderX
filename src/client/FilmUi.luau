@@ -1,6 +1,7 @@
 --!strict
 -- Filming tools, for the owner of the game (and debug users): one FILM button while riding
--- that opens a panel, and the ATTEMPT counter it can put on screen.
+-- that opens a panel. It also keeps the attempt counter that everyone sees
+-- (client/AttemptView), because this is where its number can be changed.
 --   ATTEMPT       tap the number to type any other, or - and +. The button beside it goes
 --                 through OFF, COUNTS UP and STAYS (for retaking a shot).
 --   START FROM    just before any tricky part, or a moment before your last crash
@@ -11,6 +12,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local AttemptView = require("./AttemptView")
 local Attempts = require(ReplicatedStorage.Shared.Attempts)
 local FilmSpots = require(ReplicatedStorage.Shared.FilmSpots)
 local Hud = require("./Hud")
@@ -33,11 +35,6 @@ local FilmUi = {}
 
 FilmUi.BUTTON = "FilmButton"
 
--- The counter sits under the score, inside a vertical crop from the middle of the screen
--- and clear of what TikTok puts over its edges. Infinite's score is bigger, with
--- the points for a section popping up under it.
-local COUNTER_Y, COUNTER_Y_INFINITE = 0.115, 0.262
-
 local MODE_TEXT: { [Attempts.Mode]: string } = { off = "OFF", up = "COUNTS UP", stay = "STAYS" }
 
 local START, CRASH = "start", "crash" -- the places in the list that aren't a part
@@ -50,7 +47,6 @@ local hasCrash = false -- there's a crash on this level to go back to
 
 local hudRef: Hud.Hud
 local panel: Frame
-local counter: TextLabel
 local list: ScrollingFrame
 local callbacks: Callbacks
 local redraw: () -> () = function() end
@@ -74,23 +70,27 @@ function FilmUi.isSlowMo(): boolean
 	return allowed and slowMo
 end
 
-function FilmUi.isCounting(): boolean
-	return attempts.mode ~= "off"
+-- A number was set for filming: keep help and readouts out of the picture.
+function FilmUi.isFilming(): boolean
+	return attempts.byHand
 end
 
-local function drawCounter()
-	counter.Text = Attempts.text(attempts)
-end
-
--- A run started.
-function FilmUi.runStarted()
-	local up = Attempts.started(attempts)
-	drawCounter()
-	if up then
-		Motion.pop(counter, 1.5)
-		Motion.flashText(counter)
-	end
+-- A run of your own started, at (x, y).
+function FilmUi.runStarted(current: Track.CompiledLevel, x: number, y: number)
+	Attempts.started(attempts, current.def.id)
+	-- The tutorial can't be lost, so there are no tries to count.
+	AttemptView.show(current, x, y, if current.def.checkpoints then "" else Attempts.text(attempts))
 	redraw()
+end
+
+-- `current` is on screen now, or a run started that isn't an attempt.
+function FilmUi.showing(current: Track.CompiledLevel)
+	level = current
+	AttemptView.clear()
+end
+
+function FilmUi.finished()
+	Attempts.finished(attempts)
 end
 
 -- The run was broken off by opening the panel.
@@ -108,18 +108,12 @@ end
 
 -- Another level (or the menu): runs start at the start again.
 function FilmUi.levelChanged()
+	AttemptView.clear()
 	hasCrash = false
 	if spot ~= START then
 		spot = START
 		Remotes.Film:FireServer("off")
 	end
-end
-
--- Once a frame. `shown`: riding, with the normal riding screen up.
-function FilmUi.update(current: Track.CompiledLevel, shown: boolean)
-	level = current
-	counter.Visible = shown and attempts.mode ~= "off"
-	counter.Position = UDim2.fromScale(0.5, if current.def.id == Infinite.ID then COUNTER_Y_INFINITE else COUNTER_Y)
 end
 
 local function pick(id: string)
@@ -242,12 +236,10 @@ local function buildAttempts()
 			Attempts.nextMode(attempts) -- whoever sets a number wants to see it
 		end
 		Attempts.set(attempts, n)
-		drawCounter()
 		redraw()
 	end
 	mode.Activated:Connect(function()
 		Attempts.nextMode(attempts)
-		drawCounter()
 		redraw()
 	end)
 	less.Activated:Connect(function()
@@ -330,18 +322,6 @@ end
 function FilmUi.build(hud: Hud.Hud, cb: Callbacks)
 	hudRef = hud
 	callbacks = cb
-
-	counter = Instance.new("TextLabel")
-	counter.Name = "Attempt"
-	counter.AnchorPoint = Vector2.new(0.5, 0)
-	counter.Size = UDim2.fromScale(0.28, 0.062)
-	counter.BackgroundTransparency = 1
-	counter.FontFace = Look.NAME
-	counter.TextScaled = true
-	counter.TextColor3 = Theme.text
-	counter.Text = ""
-	counter.Visible = false
-	counter.Parent = hud.gui
 
 	local button = Hud.topButton(hud, FilmUi.BUTTON, "FILM")
 	button.Visible = false

@@ -8,11 +8,17 @@ local Config = {}
 Config.GAME_NAME = "PhaseFlipper"
 
 -- Shown next to the title in the HUD, so it is easy to tell which build Studio is running.
-Config.BUILD = "v1.83"
+Config.BUILD = "v1.84"
 
 -- Roblox user ids allowed to open the debug menu (checked on the server). In Studio
 -- the menu always works, for testing.
 Config.DEBUG_USER_IDS = {} :: { number }
+
+-- Roblox usernames, in lower case, that may do everything the game's owner may: the debug
+-- menu, FILM, spectating, recording mode (server/Owner checks). A username belongs to one
+-- account, and Roblox never gives a used one to somebody else, but after a name change the
+-- new name has to go here. This is the account adam films with.
+Config.CREW = { "adamsalt" }
 
 Config.TICK_RATE = 60
 Config.DT = 1 / Config.TICK_RATE
