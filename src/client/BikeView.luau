@@ -691,6 +691,10 @@ function BikeView.new(isGhost: boolean, vehicleId: string?, parent: Instance?, b
 		paint.accent = paint.accent or main
 		paint.fine = paint.fine or rgb(fire.tip)
 		paint.bone = paint.bone or main:Lerp(WHITE, 0.75)
+		paint.hot = paint.hot or main:Lerp(WHITE, 0.9)
+		if spec.stone then
+			paint.hide = rgb(RideAura.stone(spec.id))
+		end
 	end
 
 	-- A wheel of radius r sits at y = r - R so it still meets the ground.

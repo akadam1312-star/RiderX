@@ -7,7 +7,7 @@
 --  * sunlance: a pulsing beam between two rays.       * grimsleigh: torn wisps of mist.
 --  * riptide: lightning.                              * gingerdread: a striped candy cane.
 --  * cinder: licking flames and embers.               * mythics: a braid of both their fires.
---  * dunebaron: dunes with sand blowing off them.
+--  * dunebaron: dunes with sand blowing off them.   * colossus: a golden frieze of pyramids.
 -- All of them stay between LOW and HIGH and last no longer than LONGEST, like the plain ones:
 -- they are finer, not bigger. Pure maths so it can be tested headless. client/Wake hangs one
 -- Trail on each thread, client/BikeView draws the specks that come off.
@@ -27,6 +27,7 @@ export type Weave =
 	| "flame" -- swells and falls off sharply, never the same height twice
 	| "dune" -- the same but soft, and even
 	| "rope" -- a stripe on a turning rope: only its front half is seen
+	| "stairs" -- up in level steps and down again, like the side of a pyramid
 	| "pulse" -- straight, with beads of light running along it
 
 export type Strand = {
@@ -50,7 +51,7 @@ export type Strand = {
 	detail: boolean, -- left out with low graphics
 }
 
-export type Mote = "petal" | "ember" | "grain" | "star" | "sprinkle" | "spark"
+export type Mote = "chip" | "petal" | "ember" | "grain" | "star" | "sprinkle" | "spark"
 
 export type Style = { strands: { Strand }, mote: Mote? }
 
@@ -102,6 +103,12 @@ end
 local function filled(floor: number, weave: Weave, y: number, swing: number, long: number, at: number, color: Color, white: number, clear: number, detail: boolean?): Strand
 	local s = strand(weave, y, swing, long, at, THIN, color, white, clear, detail)
 	s.floor = floor
+	return s
+end
+
+-- It fades out at its full height, instead of thinning.
+local function unworn(s: Strand): Strand
+	s.ends = 0.85
 	return s
 end
 
@@ -193,6 +200,12 @@ RideTrail.STYLES = {
 		ribbon("wave", 0.65, 0.55, 18, 0.55, 0.15, "tip", 0.1, 0.35),
 		sheet(0, 1.25, "main", 0.89),
 	}),
+	colossus = style("chip", {
+		unworn(strand("stairs", 0.56, 0.52, 24, 0, 0.055, "main", 0.85, 0)),
+		unworn(filled(0.04, "stairs", 0.56, 0.52, 24, 0, "main", 0.05, 0.45)),
+		unworn(strand("flat", -0.06, 0, 1, 0, 0.055, "main", 0.8, 0)),
+		unworn(strand("flat", 1.28, 0, 1, 0, 0.03, "main", 0.6, 0.1)),
+	}),
 	grimsleigh = style("ember", {
 		strand("drift", 0.05, 0.08, 17, 0, 0.06, "main", 0.75, 0.05),
 		ribbon("drift", 0.55, 0.5, 18, 0.2, 0.16, "main", 0.05, 0.5),
@@ -257,6 +270,15 @@ local function weave(s: Strand, beat: number, seed: number): (number, number)
 	elseif s.weave == "dune" then
 		local f = beat % 1
 		return -math.cos(math.pi * (if f < 0.68 then f / 0.68 else 1 + (f - 0.68) / 0.32)), wide
+	elseif s.weave == "stairs" then
+		-- Three heights: the ground, a step and the top, which is widest. Any finer and it
+		-- would be gone between two frames.
+		local f = math.abs(beat % 1 - 0.5) * 2 -- 0 in the middle of the pyramid, 1 between two
+		local up = 0
+		for _, edge in { 0.36, 0.7 } do
+			up += math.clamp((edge - f) / 0.03 + 0.5, 0, 1) / 2
+		end
+		return 2 * up - 1, wide
 	elseif s.weave == "wave" then
 		return math.sin(a), wide
 	elseif s.weave == "twist" then
@@ -410,6 +432,8 @@ local function draw(s: State, i: number, u: number)
 		a.len, a.width, a.angle = 0.24 * size, 0.09, spin
 	elseif kind == "spark" then
 		a.len, a.width, a.angle = 0.36 * size, 0.045, math.atan2(s.vy[i], s.vx[i])
+	elseif kind == "chip" then
+		a.len, a.width, a.angle = 0.2 * size, 0.16 * size, 0.5 * spin
 	elseif kind == "ember" then
 		a.len, a.width, a.angle = 0.14 * size, 0.14 * size, spin
 	else

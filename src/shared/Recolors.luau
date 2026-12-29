@@ -55,6 +55,7 @@ Recolors.BY_RIDE = {
 	regent = { key = "rose", name = "Rose Regent", body = { 225, 95, 130 }, accent = { 255, 220, 165 }, rims = { 235, 175, 125 }, fade = { 130, 30, 90 } },
 	moonliner = { key = "sunliner", name = "Sunliner", body = { 235, 110, 25 }, accent = { 255, 220, 110 }, rims = { 235, 180, 70 }, fade = { 150, 25, 35 } },
 	sakura = { key = "maple", name = "Maple Drift", body = { 178, 34, 18 }, accent = { 255, 196, 84 }, rims = { 235, 150, 45 }, fade = { 245, 122, 16 } },
+	colossus = { key = "marble", name = "Marble Colossus", body = { 206, 204, 200 }, accent = { 45, 105, 245 }, rims = { 235, 180, 70 }, fade = { 92, 116, 60 } },
 	grimsleigh = { key = "midnight", name = "Midnight Sleigh", body = { 34, 32, 62 }, accent = { 255, 70, 60 }, rims = { 235, 70, 60 }, fade = { 110, 20, 40 } },
 	gingerdread = { key = "burnt", name = "Burnt Gingerdread", body = { 44, 30, 30 }, accent = { 255, 95, 130 }, rims = { 235, 85, 120 }, fade = { 120, 24, 50 } },
 	-- Mythic

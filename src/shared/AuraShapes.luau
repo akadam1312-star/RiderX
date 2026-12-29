@@ -24,6 +24,11 @@ export type Name =
 	| "dial" -- a circle of short dashes inside a thin one
 	| "rays" -- the light behind it all
 	| "emblem" -- one big maple leaf, in outline
+	| "arcstone" -- a fifth of a carved stone wheel, round the wheel's middle
+	| "arcsign" -- the gold let into it
+	| "block" -- a cut stone, a little narrower at the bottom
+	| "blocksign" -- the square spiral carved into that
+	| "chunk" -- a piece broken off
 
 export type Shape = {
 	mesh: MeshKit.Mesh, -- round its own middle
@@ -35,6 +40,7 @@ local AuraShapes = {}
 
 AuraShapes.NAMES = {
 	"leaf", "petal", "star", "gem", "flame", "crescent", "bubble", "bolt", "candy", "swoosh", "ring", "wreath", "dial", "rays", "emblem",
+	"arcstone", "arcsign", "block", "blocksign", "chunk",
 } :: { Name }
 
 local PI, TAU = math.pi, 2 * math.pi
@@ -290,6 +296,90 @@ function DRAW.emblem(m)
 		tri(m, polar(r, a), polar(0.014, a - PI / 2), polar(0.014, a + PI / 2), 0.75)
 	end
 	quad(m, { -0.17, 0.016, 0 }, { -0.17, -0.016, 0 }, { -0.7, -0.09, 0 }, { -0.71, -0.055, 0 }, 1)
+end
+
+-- A slab of stone with this outline (anticlockwise), `deep` studs thick, its edges cut off at a
+-- slant: light on the upper ones, dark on the lower.
+local function slab(m: MeshKit.Mesh, edge: { P }, deep: number, cut: number, face: number)
+	local mx, my, n = 0, 0, #edge
+	for _, p in edge do
+		mx += p[1] / n
+		my += p[2] / n
+	end
+	local inner: { P } = {}
+	for i, p in edge do
+		local dx, dy = mx - p[1], my - p[2]
+		local k = cut / math.max(math.sqrt(dx * dx + dy * dy), 0.01)
+		inner[i] = { p[1] + dx * k, p[2] + dy * k, deep / 2 }
+	end
+	for i = 1, n do
+		local j = i % n + 1
+		local p, q = edge[i], edge[j]
+		local up = (p[1] - q[1]) / math.max(math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2), 0.01)
+		quad(m, { p[1], p[2], deep / 2 - cut }, { q[1], q[2], deep / 2 - cut }, inner[j], inner[i], 0.72 + 0.28 * up)
+		quad(m, { p[1], p[2], -deep / 2 }, { q[1], q[2], -deep / 2 }, { q[1], q[2], deep / 2 - cut }, { p[1], p[2], deep / 2 - cut }, 0.42 + 0.16 * up)
+		tri(m, { mx, my, deep / 2 }, inner[i], inner[j], face)
+	end
+end
+
+local ARC = 0.52 -- half the angle a piece of the wheel covers
+
+function DRAW.arcstone(m)
+	-- In four slabs side by side, so it bends; its ends are broken.
+	local cuts = 4
+	for i = 1, cuts do
+		local a, b = -ARC + 2 * ARC * (i - 1) / cuts, -ARC + 2 * ARC * i / cuts
+		local c, d = if i == 1 then a + 0.1 else a, if i == cuts then b - 0.13 else b
+		slab(m, { polar(0.62, c), polar(1, a), polar(1, d), polar(0.62, b) }, 0.2, 0.045, if i % 2 == 0 then 0.78 else 0.7)
+	end
+end
+
+function DRAW.arcsign(m)
+	local z = 0.115
+	local function strip(r0: number, r1: number, from: number, to: number, tone: number)
+		band(m, from, to, 6, function()
+			return r0, r1
+		end, tone)
+	end
+	strip(0.92, 0.945, -0.42, 0.38, 0.9)
+	strip(0.665, 0.685, -0.38, 0.4, 0.9)
+	-- An eye between two steps.
+	for i = 0, 7 do
+		local a, b = i / 8 * TAU, (i + 1) / 8 * TAU
+		tri(m, { 0.8, 0 }, { 0.8 + 0.055 * math.cos(a), 0.09 * math.sin(a) }, { 0.8 + 0.055 * math.cos(b), 0.09 * math.sin(b) }, 1)
+	end
+	for side = -1, 1, 2 do
+		strip(0.73, 0.75, math.min(side * 0.17, side * 0.36), math.max(side * 0.17, side * 0.36), 1)
+		strip(0.79, 0.81, math.min(side * 0.17, side * 0.31), math.max(side * 0.17, side * 0.31), 1)
+		strip(0.85, 0.87, math.min(side * 0.17, side * 0.26), math.max(side * 0.17, side * 0.26), 1)
+	end
+	for i = 3, #m.pos, 3 do
+		m.pos[i] = z
+	end
+end
+
+function DRAW.block(m)
+	slab(m, { { -0.86, -0.7 }, { 0.84, -0.72 }, { 0.93, -0.6 }, { 1, 0.56 }, { 0.9, 0.7 }, { -0.8, 0.72 }, { -0.98, 0.6 }, { -0.95, -0.58 } }, 0.6, 0.12, 0.76)
+end
+
+function DRAW.blocksign(m)
+	-- A line that turns square corners inwards.
+	local line = { -0.5, -0.42, 0.5, -0.42, 0.5, 0.4, -0.28, 0.4, -0.28, -0.16, 0.24, -0.16, 0.24, 0.14, -0.02, 0.14 }
+	local half, z = 0.055, 0.33
+	for i = 3, #line, 2 do
+		local x0, y0 = math.min(line[i - 2], line[i]) - half, math.min(line[i - 1], line[i + 1]) - half
+		local x1, y1 = math.max(line[i - 2], line[i]) + half, math.max(line[i - 1], line[i + 1]) + half
+		quad(m, { x0, y0, z }, { x1, y0, z }, { x1, y1, z }, { x0, y1, z }, 1)
+	end
+end
+
+function DRAW.chunk(m)
+	local edge: { P } = { { -0.9, -0.2, 0 }, { -0.3, -0.8, 0 }, { 0.6, -0.65, 0 }, { 0.95, 0.1, 0 }, { 0.35, 0.8, 0 }, { -0.6, 0.6, 0 } }
+	for i = 1, #edge do
+		local p, q = edge[i], edge[i % #edge + 1]
+		tri(m, { 0.1, 0.05, 0.6 }, p, q, 0.55 + 0.4 * ((i * 3) % 5) / 5)
+		tri(m, { -0.1, 0, -0.6 }, p, q, 0.5 + 0.35 * ((i * 2) % 5) / 5)
+	end
 end
 
 local made: { [string]: Shape } = {}
