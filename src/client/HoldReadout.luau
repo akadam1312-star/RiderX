@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local InputController = require("./InputController")
 local Look = require("./Look")
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -52,7 +53,8 @@ function HoldReadout.update(shown: boolean, s: Types.BikeState?)
 	elseif heldSince == nil then
 		heldSince = now
 	end
-	if not shown then
+	local me = Players.LocalPlayer
+	if not shown or (me and table.find(Config.CREW, string.lower(me.Name))) then -- they film, and this would be in every shot
 		if label then
 			label.Visible = false
 		end

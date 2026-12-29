@@ -341,6 +341,7 @@ end
 local function showLevel(lv: Track.CompiledLevel)
 	level = lv
 	ScoreLineView.clear()
+	Panels.FilmUi.showing(level)
 	if levelView then
 		LevelView.destroy(levelView)
 	end
@@ -625,7 +626,9 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		filming.wait = os.clock()
 	end
 	if raceId == nil then
-		Panels.FilmUi.runStarted()
+		Panels.FilmUi.runStarted(level, mine.state.x, mine.state.y)
+	else
+		Panels.FilmUi.showing(level)
 	end
 	tape = RunTape.new(mine.state)
 	table.clear(pending)
@@ -691,7 +694,7 @@ end
 local function countCrash()
 	stuck.here = 0
 	local p = predictor
-	if not p or watching or rival or filming.run or Panels.FilmUi.isCounting() or isInfinite() or RaceUi.isRacing() or level.def.checkpoints or Recording.isOn() then
+	if not p or watching or rival or filming.run or Panels.FilmUi.isFilming() or isInfinite() or RaceUi.isRacing() or level.def.checkpoints or Recording.isOn() then
 		return
 	end
 	stuck.here = Guide.crashed(stuck.crashes, levelId, p.state.x)
@@ -883,6 +886,9 @@ local function onRunResult(id: unknown, r: unknown)
 	end
 	result = res
 	resultAt = os.clock()
+	if res.kind == "finish" then
+		Panels.FilmUi.finished()
+	end
 	if typeof(res.bestTicks) == "number" then
 		bestTicks = res.bestTicks
 	end
@@ -1939,10 +1945,9 @@ local function onRender(dt: number)
 	Hud.update(hud, s, bestTicks, if isInfinite() then infBest else nil, infScore, raceTicks)
 	local bikePos: Vector3? = if s and not WinFx.isPlaying() then bike.pivot.Position else nil
 	Hud.followBike(hud, s, bikePos, dt)
-	Panels.FilmUi.update(level, p ~= nil and not MenuUi.isOpen() and not watched and not go and hud.score.Visible)
 	TapView.update(hud, if s and not watched then TapGuide.step(tapGuide, level.def, s, InputController.isHolding(), dt) else nil, dt)
 	Hud.updateHint(hud, level.def.hints, if s then s.x else -math.huge, s ~= nil and s.status == "running")
-	HoldReadout.update(Recording.isAllowed() and not Recording.isOn() and not Panels.FilmUi.isCounting() and not MenuUi.isOpen() and not watched, s)
+	HoldReadout.update(Recording.isAllowed() and not Recording.isOn() and not Panels.FilmUi.isFilming() and not MenuUi.isOpen() and not watched, s)
 end
 
 function RunController.start()
