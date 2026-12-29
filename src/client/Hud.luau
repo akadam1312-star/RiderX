@@ -983,7 +983,6 @@ Hud.OFF_CAMERA = {
 	Timer = true,
 	Best = true,
 	PhaseLabel = true,
-	PhaseButton = true,
 	Hint = true,
 	Shards = true,
 	PlayerLevel = true,
@@ -992,6 +991,7 @@ Hud.OFF_CAMERA = {
 	LevelsButton = true,
 	DebugButton = true,
 	SpectateButton = true,
+	FilmButton = true,
 } :: { [string]: boolean }
 
 -- MenuUi.refreshRideHud shows and hides the pieces afterwards. The phase bar moves in from
@@ -1015,7 +1015,7 @@ function Hud.setRunHud(hud: Hud, shown: boolean)
 	for _, obj in riding do
 		obj.Visible = shown and not (recording and Hud.OFF_CAMERA[obj.Name])
 	end
-	hud.phaseButton.Visible = shown and hud.isTouch and not recording
+	hud.phaseButton.Visible = shown and hud.isTouch -- filming on a phone still needs it
 end
 
 export type LevelEntry = { id: string, name: string }

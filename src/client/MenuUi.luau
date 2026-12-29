@@ -17,6 +17,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local DailyLevels = require(ReplicatedStorage.Shared.DailyLevels)
 local DebugUi = require("./DebugUi")
 local EasterEggs = require(ReplicatedStorage.Shared.EasterEggs)
+local FilmUi = require("./FilmUi")
 local Friends = require(ReplicatedStorage.Shared.Friends)
 local Device = require("./Device")
 local GlassFx = require("./GlassFx")
@@ -77,10 +78,12 @@ local TOP_BUTTONS: { { name: string, feature: Unlocks.Feature? } } = {
 	{ name = "LevelsButton", feature = "levels" },
 	{ name = "DebugButton" },
 	{ name = SpectateUi.BUTTON },
+	{ name = FilmUi.BUTTON },
 }
 local TOP_ALLOWED: { [string]: () -> boolean } = {
 	DebugButton = DebugUi.isAllowed,
 	[SpectateUi.BUTTON] = SpectateUi.isAllowed,
+	[FilmUi.BUTTON] = FilmUi.isAllowed,
 }
 local ABOVE_SHADE = { "Shards", "PlayerLevel", "XpBar" }
 -- Entries of the column that just open an existing panel, by the panel's name. Keep it
@@ -1200,6 +1203,13 @@ local function layoutCards()
 end
 
 -- The server said this is the owner of the game: show their SPECTATE card and button.
+-- FILM, for the owner while riding (client/FilmUi).
+function MenuUi.showFilm()
+	if not opened then
+		layoutTop(true)
+	end
+end
+
 function MenuUi.showSpectate()
 	layoutCards()
 	if not opened then

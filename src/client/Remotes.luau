@@ -40,4 +40,5 @@ return {
 	RunLink = get(Net.Names.RunLink),
 	Spectate = get(Net.Names.Spectate),
 	FriendScore = get(Net.Names.FriendScore),
+	Film = get(Net.Names.Film),
 }

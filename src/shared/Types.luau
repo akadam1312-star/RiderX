@@ -372,6 +372,7 @@ export type RunResult = {
 	offerShards: number?, -- infinite: shards paid by the "try infinite" goal (included in shardsGained)
 	weeklyShards: number?, -- weekly race: shards paid by its goals (included in shardsGained)
 	tryLevel: string?, -- infinite: the level to point a new player at after a short run (shared/LevelNudge)
+	film: boolean?, -- a filming run that started halfway (server/FilmService): nothing was counted
 	standing: Standing?, -- infinite, today's daily levels and the weekly race, once the leaderboard has loaded
 }
 
