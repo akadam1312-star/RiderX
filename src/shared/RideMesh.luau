@@ -42,6 +42,7 @@ local TAU = 2 * math.pi
 local SLICES = 8 -- pieces a body is cut into along its length: they fade and fly apart by themselves
 local BODY_ROUND = 0.12 -- rounding of a car's edges, studs
 local BIKE_ROUND = 0.2
+local SHARP_ROUND = 0.12 -- a bevel, on plates with hard corners
 local GLOW_LINE = 0.135 -- accent lines up to this thick are lights, thicker ones are metal
 local ARM_OUT = 0.33
 local SHOULDER = 0.74 -- how far up a car's side its widest line is, from sill to window
@@ -118,6 +119,10 @@ function RideMesh.palette(spec: Vehicles.Vehicle): (Palette, number)
 	colors.front = body(BLACK, 0.2)
 	colors.shadeAccent = accent(BLACK, 0.3)
 	colors.glow = accent(BLACK, 0.35)
+	local leathers = spec.leathers
+	if leathers then
+		colors.rider, colors.suit, colors.visor = rgb(leathers.rider), rgb(leathers.suit), rgb(leathers.visor)
+	end
 	return colors, bodyGlow
 end
 
@@ -264,6 +269,7 @@ local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 	local lip = r * inner
 	local metal: Look = { c = look.hub, finish = "metal", even = true }
 	local deep: Look = { c = mix(look.hub, BLACK, 0.5), finish = "metal", even = true }
+	local dim: Look = { c = mix(look.hub, BLACK, 0.8), finish = "metal", even = true }
 	local bright: Look = { c = mix(look.hub, { 1, 1, 1 }, 0.35), finish = "metal", even = true }
 	-- The white band every ride rolls on, and the rim's bright lip inside it.
 	for _, side in faces do
@@ -274,10 +280,10 @@ local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(lip - 0.1 * r, lip - 0.03 * r, -half * 0.3, half * 0.72, 0.03, 1), 40, deep)
 		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.face(0.01, lip - 0.03 * r, -half * 0.9, 0, 0.02, 1), 24, { c = INSIDE, finish = "matte", even = true })
 	else
-		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(lip - 0.055 * r, lip + 0.03, -half * 0.92, half * 0.92, 0.02), 40, metal)
+		MeshKit.lathe(mesh, 0, 0, 0, MeshKit.hoop(lip - 0.055 * r, lip + 0.03, -half * 0.92, half * 0.92, 0.02), 40, if look.style == "bolt" then dim else metal)
 	end
 	local style = look.style
-	if not look.wire and style ~= "disc" then
+	if not look.wire and style ~= "disc" and style ~= "bolt" then
 		local reach = if look.solid then half * 0.26 else math.min(half * 0.8, 0.13)
 		local size = if look.solid then 0.66 else 0.46
 		for _, side in faces do
@@ -362,6 +368,31 @@ local function wheel(mesh: Mesh, r: number, w: number, look: WheelLook)
 		end
 		for _, p in { { 0.4, 0.4, 0.075 }, { 0.68, 1.7, 0.1 }, { 0.68, 3.6, 0.07 }, { 0.4, 3.2, 0.055 }, { 0.68, 5.3, 0.085 } } do
 			MeshKit.ball(mesh, p[1] * r * math.cos(p[2]), p[1] * r * math.sin(p[2]), z + deepest * 0.4, p[3] * r, p[3] * r, p[3] * r, { c = look.rim, finish = "lamp" }, 12)
+		end
+	elseif style == "bolt" then
+		-- Each spoke is a bolt of lightning: out, a step back round, and out again.
+		for i = 0, 4 do
+			local a = i / 5 * TAU + math.pi / 2
+			local function leg(r0: number, a0: number, r1: number, a1: number, t0: number, t1: number)
+				local x0, y0, x1, y1 = r0 * math.cos(a0), r0 * math.sin(a0), r1 * math.cos(a1), r1 * math.sin(a1)
+				local len = math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2)
+				local nx, ny = -(y1 - y0) / len, (x1 - x0) / len
+				local rings: { { number } } = {}
+				for k, p in { { x0, y0, t0 / 2 }, { x1, y1, t1 / 2 } } do
+					local ring: { number } = {}
+					local deep = deepest * (if k == 1 then 0.4 else 0.3) / 2
+					for _, q in { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } } do
+						table.insert(ring, p[1] + nx * q[1] * p[3])
+						table.insert(ring, p[2] + ny * q[1] * p[3])
+						table.insert(ring, z + q[2] * deep)
+					end
+					table.insert(rings, ring)
+				end
+				MeshKit.skin(mesh, rings, { c = look.hub, finish = "lamp" })
+			end
+			leg(0.08 * r, a, 0.6 * r, a + 0.24, 0.13 * r, 0.13 * r)
+			leg(0.6 * r, a + 0.3, 0.4 * r, a - 0.16, 0.1 * r, 0.1 * r)
+			leg(0.38 * r, a - 0.12, far, a + 0.06, 0.13 * r, 0.05 * r)
 		end
 	elseif style == "steel" then
 		for i = 0, 7 do
@@ -639,8 +670,9 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 		table.insert(heads, { mesh = mesh, neck = neck, room = room })
 		return mesh
 	end
+	local leathers = spec.leathers
 	local dress: RideFigure.Colors = {
-		accent = colors.accent,
+		accent = if leathers then rgb(leathers.pads) else colors.accent,
 		rider = colors.rider,
 		suit = colors.suit,
 		visor = colors.visor,
@@ -724,6 +756,9 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 		if sh.c == "accent" and (sh.layer or 1) >= 3 and sh.kind == "bar" and thin <= GLOW_LINE then
 			finish = "lamp"
 		end
+		if sh.lit then
+			finish = "lamp"
+		end
 		local look: Look = { c = c, finish = finish, bend = bend }
 		if bend and sh.form then
 			look.shadow = shadows[sh.form] or shadeOf(sh.form, spec.wheels)
@@ -739,7 +774,8 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			if not first(loft, z, sh.layer or 1) then
 				continue
 			end
-			local top, bottom = MeshKit.rounded(loft.top), MeshKit.rounded(loft.bottom)
+			local top = if loft.sharp then loft.top else MeshKit.rounded(loft.top)
+			local bottom = if loft.sharp then loft.bottom else MeshKit.rounded(loft.bottom)
 			local opening: MeshKit.Opening? = nil
 			local extra: { number }? = nil
 			if window and not sh.z and holds(loft, window) and (sh.layer or 1) < 3 then
@@ -758,6 +794,8 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			local round = if sh.studs then math.min(BIKE_ROUND, depth * 0.46) else BODY_ROUND
 			if (sh.layer or 1) >= 3 then
 				round = 0.02 -- a panel lying on the body
+			elseif loft.sharp then
+				round = math.min(SHARP_ROUND, depth * 0.24)
 			end
 			MeshKit.loft(mesh, MeshKit.profile(top, bottom, depth / 2, extra), { x = 0, y = 0, a = 0, z = z }, round, look, opening)
 		elseif sh.tube then

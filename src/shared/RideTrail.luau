@@ -9,6 +9,7 @@
 --  * cinder: licking flames and embers.               * mythics: a braid of both their fires.
 --  * apogee: a comet's tail, two orbits round it.
 --  * dunebaron: dunes with sand blowing off them.
+--  * thunderhead: a cartoon bolt, and rain.
 -- All of them stay between LOW and HIGH and last no longer than LONGEST, like the plain ones:
 -- they are finer, not bigger. Pure maths so it can be tested headless. client/Wake hangs one
 -- Trail on each thread, client/BikeView draws the specks that come off.
@@ -23,6 +24,7 @@ export type Weave =
 	| "twist" -- the same, but it thins as it goes round the back
 	| "bolt" -- straight lines between corners at random heights
 	| "zigzag" -- straight lines between even corners
+	| "saw" -- a long way down, a short step back up, like a bolt on a sign
 	| "drift" -- wanders, never quite repeating
 	| "step" -- level, then quickly to another height, like a circuit
 	| "flame" -- swells and falls off sharply, never the same height twice
@@ -217,6 +219,14 @@ RideTrail.STYLES = {
 		ribbon("rope", 0.65, 0.42, 16, 0.75, 0.25, "tip", 0, 0.05),
 		strand("flat", 0.65, 0, 1, 0, 0.62, "tip", 0, 0.82, true),
 	}),
+	thunderhead = style("spark", {
+		ribbon("saw", 0.55, 0.62, 11, 0, 0.13, "main", 0.12, 0),
+		strand("saw", 0.62, 0.62, 11, 0, 0.04, "main", 1, 0),
+		ribbon("saw", 0.42, 0.66, 11, 0.17, 0.15, "tip", 0, 0.2),
+		dashed(strand("flat", 1.2, 0, 13, 0, 0.03, "tip", 0.55, 0.1), 0.5),
+		dashed(strand("flat", 0.85, 0, 17, 0.4, 0.025, "main", 0.5, 0.2, true), 0.55),
+		dashed(strand("flat", 0.0, 0, 15, 0.7, 0.03, "tip", 0.55, 0.1), 0.5),
+	}),
 } :: { [string]: Style }
 
 local MYTHIC = cored(0.08, "ember", {
@@ -272,6 +282,9 @@ local function weave(s: Strand, beat: number, seed: number): (number, number)
 		return math.sin(a), wide * (0.62 + 0.38 * math.cos(a))
 	elseif s.weave == "zigzag" then
 		return 1 - 4 * math.abs(beat % 1 - 0.5), wide
+	elseif s.weave == "saw" then
+		local f = beat % 1
+		return if f < 0.72 then 1 - 2 * f / 0.72 else (f - 0.72) / 0.14 - 1, wide
 	elseif s.weave == "bolt" then
 		local n, f = math.floor(beat * 2), beat * 2 % 1
 		local function corner(i: number): number

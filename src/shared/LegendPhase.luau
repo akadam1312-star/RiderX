@@ -15,13 +15,15 @@
 --  * petals (Sakura Drift): a flurry of petals sweeps round it.
 --  * wisps (Grim Sleigh): marsh lights follow it.
 --  * sprinkles (Gingerdread): sugar sprinkles whirl out behind.
+--  * thunder (Thunderhead): lightning strikes it from the sky, and each strike bursts out
+--    of it as a jagged star.
 -- Everything is worked out from the time alone, relative to the ride, so it can't be outrun
 -- or pile up. Pure maths so it can be tested headless; client/BikeView draws the strokes.
 
 local Kit = require("./SpiritKit")
 local Vehicles = require("./Vehicles")
 
-export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles"
+export type Style = "spiral" | "ribbons" | "scan" | "lance" | "arcs" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles" | "thunder"
 -- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
 -- bone = the main colour, white-hot.
 export type Stroke = Kit.Stroke
@@ -56,6 +58,7 @@ LegendPhase.STYLES = {
 	sakura = "petals",
 	grimsleigh = "wisps",
 	gingerdread = "sprinkles",
+	thunderhead = "thunder",
 } :: { [string]: Style }
 
 LegendPhase.REACH = 7.5 -- studs from the ride's middle: nothing is ever drawn further out
@@ -456,6 +459,54 @@ PAINT.sprinkles = function(t: number, _: Pen, p: Pen)
 			put(p, x, y, FAR, spin, 0.42, 0.15, swell(u) ^ 0.5, TINTS[i % 3 + 1], i > 13)
 		else
 			dot(p, x, y, FAR, 0.13, 0.8 * swell(u), "bone", true)
+		end
+	end
+end
+
+PAINT.thunder = function(t: number, _: Pen, p: Pen)
+	local EVERY = 0.34 -- seconds between strikes; each lasts twice that
+	for k = 0, 1 do
+		local beat = t / (2 * EVERY) + k / 2
+		local u, roll = beat % 1, math.floor(beat) * 2 + k
+		-- A flash, a flicker and a fade.
+		local flash = math.min(1, 14 * u) * (1 - u) ^ 1.2 * (0.78 + 0.22 * math.cos(TAU * 4 * u))
+		local side = if roll % 2 == 0 then 1 else -1
+		local n = 6
+		local foot = 0.6 * side - 0.5
+		local px, py = foot, 1.1
+		local function corner(i: number): (number, number)
+			local up = i / n
+			return foot + side * 1.5 * up + (if i % 2 == 0 then 0.55 else -0.55) * (0.6 + 0.8 * hash(roll, i)), 1.1 + 5.3 * up
+		end
+		for i = 1, n do
+			local x, y = corner(i)
+			local thin = 1 - 0.6 * i / n
+			line(p, px, py, x, y, FAR, 0.6 * thin, 0.6 * flash, "fine", true)
+			line(p, px, py, x, y, FAR + 0.03, 0.28 * thin, flash, "bone")
+			if i == 2 or i == 4 then
+				-- A branch that gives up half-way.
+				local way = if hash(roll, 20 + i) < 0.5 then -1 else 1
+				local bx, by = x + way * (0.7 + 0.4 * hash(roll, 30 + i)), y - 0.35
+				line(p, x, y, bx, by, FAR + 0.02, 0.14, 0.9 * flash, "accent")
+				line(p, bx, by, bx + 0.2 * way, by - 1.0, FAR + 0.02, 0.08, 0.8 * flash, "accent", true)
+			end
+			px, py = x, y
+		end
+		-- The jagged star it bursts into, long points and short ones.
+		local points = 11
+		local v = math.min(1, u / 0.6) -- it is gone before the next one
+		local out = 1 - (1 - v) ^ 2.2
+		local glow = math.min(1, 10 * u) * (1 - v) ^ 0.8
+		local function at(i: number): (number, number)
+			local a = (i / (2 * points)) * TAU + 0.5 * roll
+			local r = if i % 2 == 0 then 2.1 + 2.4 * out + 0.7 * hash(roll, 50 + i % (2 * points)) else 1.5 + 1.9 * out
+			return -0.2 + 1.15 * r * math.cos(a), MIDDLE + 0.75 + 0.85 * r * math.sin(a)
+		end
+		local qx, qy = at(0)
+		for i = 1, 2 * points do
+			local x, y = at(i)
+			line(p, qx, qy, x, y, FAR - 0.1, 0.06 + 0.16 * (1 - v), 0.9 * glow, if i % 4 < 2 then "accent" else "fine")
+			qx, qy = x, y
 		end
 	end
 end

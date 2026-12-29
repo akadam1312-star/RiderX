@@ -11,6 +11,9 @@
 
 type RGB = { number }
 
+-- A rider's clothes; `pads` are also the helmet, gloves and boots.
+export type Leathers = { rider: RGB, suit: RGB, visor: RGB, pads: RGB }
+
 export type Recolor = {
 	key: string, -- the saved id is "<ride>-<key>": never change one
 	name: string,
@@ -18,6 +21,7 @@ export type Recolor = {
 	accent: RGB,
 	rims: RGB,
 	fade: RGB?, -- what its paint runs into towards the tail
+	leathers: Leathers?, -- if its rider changes clothes too
 }
 
 local Recolors = {}
@@ -58,6 +62,7 @@ Recolors.BY_RIDE = {
 	sakura = { key = "maple", name = "Maple Drift", body = { 178, 34, 18 }, accent = { 255, 196, 84 }, rims = { 235, 150, 45 }, fade = { 245, 122, 16 } },
 	grimsleigh = { key = "midnight", name = "Midnight Sleigh", body = { 34, 32, 62 }, accent = { 255, 70, 60 }, rims = { 235, 70, 60 }, fade = { 110, 20, 40 } },
 	gingerdread = { key = "burnt", name = "Burnt Gingerdread", body = { 44, 30, 30 }, accent = { 255, 95, 130 }, rims = { 235, 85, 120 }, fade = { 120, 24, 50 } },
+	thunderhead = { key = "heat", name = "Heat Lightning", body = { 116, 22, 84 }, accent = { 255, 140, 190 }, rims = { 255, 120, 80 }, fade = { 225, 84, 26 }, leathers = { rider = { 74, 38, 66 }, suit = { 48, 24, 48 }, visor = { 255, 200, 150 }, pads = { 205, 82, 42 } } },
 	-- Mythic
 	dreadwake = { key = "albino", name = "Albino Dreadwake", body = { 212, 216, 226 }, accent = { 255, 25, 60 }, rims = { 235, 45, 70 }, fade = { 150, 160, 190 } },
 	jadewyrm = { key = "obsidian", name = "Obsidian Wyrm", body = { 34, 29, 46 }, accent = { 190, 80, 255 }, rims = { 165, 75, 240 }, fade = { 105, 25, 150 } },

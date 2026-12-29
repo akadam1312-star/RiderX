@@ -47,6 +47,8 @@ FireColors.BY_RIDE = {
 	["grimsleigh-midnight"] = { main = { 255, 60, 55 }, tip = { 70, 55, 225 } },
 	gingerdread = { main = { 255, 160, 75 }, tip = { 255, 80, 140 } },
 	["gingerdread-burnt"] = { main = { 255, 70, 130 }, tip = { 165, 25, 60 } },
+	thunderhead = { main = { 255, 215, 40 }, tip = { 105, 45, 255 } },
+	["thunderhead-heat"] = { main = { 255, 120, 60 }, tip = { 175, 25, 175 } },
 	-- Mythic
 	dreadwake = { main = { 255, 15, 45 }, tip = { 150, 0, 50 }, second = { 135, 45, 255 } },
 	["dreadwake-albino"] = { main = { 220, 230, 250 }, tip = { 125, 140, 175 }, second = { 255, 15, 50 } },

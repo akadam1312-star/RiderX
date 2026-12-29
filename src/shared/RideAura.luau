@@ -8,6 +8,8 @@
 --  * glints (Sunlance): sparkles run along it.          * souls (Grim Sleigh): little marsh lights.
 --  * static (Riptide): small bolts jump off it.         * icing (Gingerdread): sugar stars.
 --  * embers (Cinder Rally) and grains (Dune Baron).   * orbits (Apogee): small planets go round it.
+--  * storm (Thunderhead): a little thundercloud rains on whoever is behind, and strikes when
+--    it lands a perfect flip.
 -- Those are small on purpose: at most SMALL strokes, close to the car.
 --
 -- One ride is the exception. Maple Drift, the Sakura's rare recolor, has the grandest aura in
@@ -31,7 +33,7 @@ local RideTrail = require("./RideTrail")
 local Vehicles = require("./Vehicles")
 
 export type Style =
-	"coil" | "lights" | "pixels" | "glints" | "static" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing"
+	"coil" | "lights" | "pixels" | "glints" | "static" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm"
 	| "maple"
 export type Stroke = Kit.Stroke
 -- One line of the ride's silhouette, in studs from its middle.
@@ -81,6 +83,7 @@ RideAura.STYLES = {
 	["sakura-maple"] = "maple",
 	grimsleigh = "souls",
 	gingerdread = "icing",
+	thunderhead = "storm",
 } :: { [string]: Style }
 
 RideAura.SMALL = 16 -- strokes in an ordinary legendary's
@@ -461,6 +464,49 @@ function PAINT.icing(s, p)
 			o.x, o.y, o.z, o.angle, o.len, o.width = x, y, -0.4 * s.reach, spin, 0.28, 0.1
 			light(p, o, lit)
 		end
+	end
+end
+
+-- The cloud stays upright and follows along like a kite, whatever flips the ride does.
+function PAINT.storm(s, p)
+	local x, y = shed(s, 1, 0, 0, wake(s, 2.3, 3.4), 0)
+	y = s.y + 0.55 * (y - s.y) + 3.35 + 0.1 * math.sin(1.7 * s.flow)
+	local far = -0.4 * s.reach
+	local blow = 0.35 * math.clamp(s.speed / 100, 0, 1) -- the wind leans on the rain
+	-- It strikes by itself now and then, and at once on a perfect landing.
+	local beat = s.flow / 1.9
+	local u, roll = beat % 1 * 1.9 / 0.42, math.floor(beat)
+	for _, f in s.flares do
+		if s.time - f.at < 0.6 then
+			u, roll = (s.time - f.at) / 0.6, 2 * math.floor(7 * f.at) + 1
+		end
+	end
+	-- Two flashes, the second one weaker.
+	local flash = if u < 1 then math.max(smooth(u / 0.12) * smooth((0.42 - u) / 0.2), 0.7 * smooth((u - 0.42) / 0.1) * smooth((1 - u) / 0.45)) else 0
+	local lining = shape(p, "lining", "accent", x, y, far - 0.12, 1.32 + 0.05 * flash, 0, 0.95)
+	lining.heat = flash
+	local cloud = shape(p, "cloud", "deep", x, y, far, 1.32, 0, 1)
+	cloud.heat = 0.55 * flash
+	for i = 1, 2 do
+		local on = (roll + i) % 2 == 0
+		local o = shape(p, "fork", "bone", x + (if i == 1 then -0.35 else 0.4), y - 1.7, far - 0.05, 1.4, (if i == 1 then -0.12 else 0.1) - blow, if on then flash else 0)
+		o.turnY = if i == 1 then 0 else PI
+		o.heat = 0.6 * flash
+	end
+	for i = 1, 8 do
+		local v, drop = turnOf(s, i, 8, 0.55)
+		local fall = 2.9 * v
+		local o = take(p, if i % 2 == 0 then "fine" else "bone", i > 4)
+		o.x, o.y, o.z = x - 0.95 + 1.9 * hash(drop, 1) - blow * fall * 1.4, y - 0.5 - fall, far - 0.02
+		o.angle = PI / 2 - math.atan(1.4 * blow)
+		o.len, o.width = 0.42, 0.045
+		light(p, o, 0.75 * live(v, 0.12, 0.25))
+	end
+	-- Sparks where it strikes.
+	for i = 1, 4 do
+		local v = math.clamp(u, 0, 1)
+		local a = 0.35 + 0.8 * (i - 1)
+		shape(p, "star", "bone", x + 1.3 * v * math.cos(a) - blow * 2, y - 3.05 + 0.9 * v * math.sin(a), far, 0.34 * (1 - 0.6 * v), 0, if u < 1 then live(v, 0.1, 0.6) else 0, i > 2)
 	end
 end
 
