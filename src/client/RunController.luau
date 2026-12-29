@@ -65,6 +65,8 @@ local Remotes = require("./Remotes")
 local Sfx = require("./Sfx")
 local Skin = require("./Skin")
 local ShardsUi = require("./ShardsUi")
+local ScoreLines = require(ReplicatedStorage.Shared.ScoreLines)
+local ScoreLineView = require("./ScoreLineView")
 local SettingsUi = require("./SettingsUi")
 local ShopUi = require("./ShopUi")
 local SpectateUi = require("./SpectateUi")
@@ -106,6 +108,7 @@ local distShown = 0 -- distance points already popped this run
 local milestoneShown = 0 -- the last round score (MILESTONE, twice that...) cheered this run
 local recordShown = false -- said that the high score is beaten, this run
 local MILESTONE = 25
+local friendScore: ScoreLines.Friend? = nil -- the friend to go after in infinite
 local goalShown = false -- said that the offer's goal is reached, this run
 local raceFinishTicks: number? = nil -- race clock when you crossed the line
 
@@ -152,6 +155,7 @@ type ProfileView = {
 	collected: { [string]: { number } },
 	bestInfinite: number,
 	weekly: LeaderboardUi.Week, -- this week's race
+	recentInfinite: { number },
 	infiniteOffer: InfiniteOffer.State,
 	firstRide: boolean, -- due the PICK YOUR FIRST RIDE card
 	xp: number,
@@ -249,8 +253,16 @@ local function clearEndScreens()
 	InfiniteEndUi.clear()
 end
 
+-- The scores to beat in the infinite run that starts now. Your own stay as they were at
+-- the start of it.
+local lineBest, lineRecent = 0, {} :: { number }
+local function showScoreLines()
+	ScoreLineView.set(ScoreLines.goals(lineBest, lineRecent, if levelId == Infinite.ID then friendScore else nil))
+end
+
 local function showLevel(lv: Track.CompiledLevel)
 	level = lv
+	ScoreLineView.clear()
 	if levelView then
 		LevelView.destroy(levelView)
 	end
@@ -482,6 +494,15 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		milestoneShown = 0
 		recordShown = false
 		showLevel(lv)
+		local prof = profile
+		local weekly = levelId ~= Infinite.ID
+		if prof and not weekly then
+			lineBest, lineRecent = prof.bestInfinite, prof.recentInfinite
+		else
+			-- The weekly race is a course of its own, with only its own best to beat.
+			lineBest, lineRecent = if prof and prof.weekly.id == levelId then prof.weekly.best else 0, {}
+		end
+		showScoreLines()
 	end
 	runId = id
 	predictor = Prediction.new(level, HISTORY_TICKS)
@@ -891,6 +912,7 @@ local function onProfile(data: unknown)
 		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
 		firstRide = d.firstRide == true,
 		weekly = LeaderboardUi.readWeek(d.weekly),
+		recentInfinite = if typeof(d.recentInfinite) == "table" then d.recentInfinite else {},
 		infiniteOffer = if typeof(d.infiniteOffer) == "string" then (d.infiniteOffer :: InfiniteOffer.State) else "none",
 		xp = if typeof(d.xp) == "number" then d.xp else 0,
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
@@ -1042,6 +1064,16 @@ local function onSpectate(kind: unknown, a: unknown, b: unknown)
 	elseif kind == "gone" and a == w.id then
 		openMenu()
 		Hud.showNotice(hud, `{w.name} left`)
+	end
+end
+
+local function onFriendScore(name: unknown, score: unknown)
+	if typeof(name) ~= "string" or typeof(score) ~= "number" then
+		return
+	end
+	friendScore = { name = name, score = score }
+	if isInfinite() and runId and not watching then
+		showScoreLines()
 	end
 end
 
@@ -1495,6 +1527,11 @@ local function onRender(dt: number)
 				back = Skin.colors().panel,
 			})
 		end
+		if Recording.isOn() then
+			ScoreLineView.clear() -- back with the next run
+		elseif not watched then
+			ScoreLineView.update(level, gen.layout, score, s.score, s.maxX, CameraController.focusX(), CameraController.focusY(), dt)
+		end
 		if levelId == Infinite.ID and not goalShown and score >= InfiniteOffer.TARGET and not watched and prof and prof.infiniteOffer == "open" then
 			goalShown = true
 			Sfx.play("chime", 1.1, 0.6)
@@ -1624,6 +1661,7 @@ function RunController.start()
 	Remotes.Ghost.OnClientEvent:Connect(onGhost)
 	Remotes.Profile.OnClientEvent:Connect(onProfile)
 	Remotes.Notice.OnClientEvent:Connect(onNotice)
+	Remotes.FriendScore.OnClientEvent:Connect(onFriendScore)
 	Remotes.InfinitePage.OnClientEvent:Connect(onInfinitePage)
 	Remotes.Spectate.OnClientEvent:Connect(onSpectate)
 	Remotes.RacePos.OnClientEvent:Connect(function(list: unknown)

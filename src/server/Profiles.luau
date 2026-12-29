@@ -31,6 +31,7 @@ local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Progression = require(ReplicatedStorage.Shared.Progression)
 local Purchases = require("./Purchases")
 local Rivals = require(ReplicatedStorage.Shared.Rivals)
+local ScoreLines = require(ReplicatedStorage.Shared.ScoreLines)
 local Settings = require(ReplicatedStorage.Shared.Settings)
 local Stars = require(ReplicatedStorage.Shared.Stars)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
@@ -47,6 +48,7 @@ export type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	recentInfinite: { number },
 	infiniteOffer: InfiniteOffer.State,
 	firstRide: boolean, -- due the PICK YOUR FIRST RIDE card
 	xp: number,
@@ -394,6 +396,17 @@ function Profiles.payInfiniteOffer(player: Player, score: number): number
 		Profiles.save(player)
 	end
 	return paid
+end
+
+-- Remember the score of an infinite run, best or not, for the lines on the track. The next
+-- save takes it along.
+function Profiles.noteInfinite(player: Player, score: number)
+	local p = profiles[player]
+	if p then
+		p.infiniteRuns += 1
+		ScoreLines.record(p.recentInfinite, math.clamp(math.floor(score), 0, MAX_SCORE))
+		unsaved[player] = true
+	end
 end
 
 -- Record an infinite mode score. Returns true if it beat the saved high score.
@@ -890,6 +903,7 @@ function Profiles.view(player: Player, isDebug: boolean): ProfileView?
 		equipped = p.equipped,
 		collected = p.collected,
 		bestInfinite = p.bestInfinite,
+		recentInfinite = table.clone(p.recentInfinite),
 		infiniteOffer = ProfileData.offerState(p),
 		firstRide = ProfileData.firstRide(p, Profiles.balance(p, player.UserId)),
 		xp = p.xp,
