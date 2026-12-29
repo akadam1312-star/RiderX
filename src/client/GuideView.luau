@@ -4,9 +4,9 @@
 -- ride itself is drawn by RunController with the ghost.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 
 local BarArt = require(ReplicatedStorage.Shared.BarArt)
+local Device = require("./Device")
 local Guide = require(ReplicatedStorage.Shared.Guide)
 local GuideArt = require(ReplicatedStorage.Shared.GuideArt)
 local Hud = require("./Hud")
@@ -23,7 +23,7 @@ local SMALLEST = 0.68 -- scale on small screens, so it stays readable on phones
 local WORD_WIDE, WORD_TALL = 170, 46
 local WHITE = Color3.new(1, 1, 1)
 
-type Parts = { hud: Hud.Hud, holder: Frame, title: TextLabel, sign: Frame, word: TextLabel, art: Frame }
+type Parts = { hud: Hud.Hud, holder: Frame, title: TextLabel, skip: TextLabel, sign: Frame, word: TextLabel, art: Frame }
 
 local parts: Parts? = nil
 local state = GuideArt.new()
@@ -40,7 +40,7 @@ local function write(p: Parts, press: Guide.Press)
 		then "HOLD"
 		elseif press == "letgo" then "LET GO"
 		elseif p.hud.isTouch then "TAP PHASE"
-		else "SPACE"
+		else Device.words("SPACE")
 	p.word.TextColor3 = if press == "phase" then Theme.giver:Lerp(WHITE, 0.4) else WHITE
 	p.word.TextTransparency = if press == "letgo" then 0.3 else 0
 end
@@ -56,8 +56,7 @@ local function build(hud: Hud.Hud): Parts
 	local title = Look.text(holder, "Title", "HERE'S HOW", UDim2.fromScale(0.5, 0.075), UDim2.fromScale(0.25, 0.17))
 	title.FontFace = Look.TITLE
 	title.TextXAlignment = Enum.TextXAlignment.Center
-	local touch = if UserInputService.TouchEnabled then "Tap" else "Click"
-	local skip = Look.quiet(holder, "Skip", `{touch} to skip`, UDim2.fromScale(0.3, 0.036), UDim2.fromScale(0.35, 0.255), Look.SUB)
+	local skip = Look.quiet(holder, "Skip", "", UDim2.fromScale(0.3, 0.036), UDim2.fromScale(0.35, 0.255), Look.SUB)
 	skip.TextXAlignment = Enum.TextXAlignment.Center
 
 	-- A point over the rider that the word and the drawing hang on.
@@ -75,7 +74,7 @@ local function build(hud: Hud.Hud): Parts
 	word.FontFace = Look.LOUD
 	word.TextXAlignment = Enum.TextXAlignment.Right
 	word.AnchorPoint = Vector2.new(1, 0.5)
-	return { hud = hud, holder = holder, title = title, sign = sign, word = word, art = art }
+	return { hud = hud, holder = holder, title = title, skip = skip, sign = sign, word = word, art = art }
 end
 
 function GuideView.open(hud: Hud.Hud)
@@ -84,6 +83,7 @@ function GuideView.open(hud: Hud.Hud)
 	state = GuideArt.new()
 	local colors = Skin.colors()
 	look = { color = rgb(Look.bright(colors.outline)), bright = rgb(colors.outline:Lerp(WHITE, 0.8)), phase = rgb(Theme.giver) }
+	p.skip.Text = `{Device.press()} to skip`
 	p.holder.Visible = true
 	Motion.pop(p.title, 1.4)
 end

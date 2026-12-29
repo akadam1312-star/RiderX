@@ -146,12 +146,14 @@ function FirstRideUi.build(hud: Hud.Hud, cb: Callbacks)
 		Look.newButton(p, "Later", "LATER", UDim2.fromScale(0.2, 0.08), UDim2.fromScale(1 - EDGE - 0.2, 0.86), Look.SUB, false)
 	laterEdge.Color = Look.SUB
 	laterEdge.Transparency = 0.5
-	later.Activated:Connect(function()
+	local function skip()
 		if ready() then
 			FirstRideUi.close()
 			cb.later()
 		end
-	end)
+	end
+	later.Activated:Connect(skip)
+	Hud.setBack(p, skip)
 
 	-- The rides are built the first time the card is up, one a frame, and turn while it is.
 	local clock = 0
