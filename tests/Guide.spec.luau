@@ -6,29 +6,13 @@
 local BikeSim = require("../src/shared/BikeSim")
 local Config = require("../src/shared/Config")
 local Guide = require("../src/shared/Guide")
-local InputCodec = require("../src/shared/InputCodec")
+local GuideFollow = require("./helpers/GuideFollow")
 local LevelRegistry = require("../src/shared/LevelRegistry")
 local Track = require("../src/shared/Track")
-local Types = require("../src/shared/Types")
 
 print("Guide")
 
 assert(Guide.unpack(Guide.pack("1110022311")) == "1110022311")
-
--- Does someone who does what it says, and nothing else, get past the spot too?
-local function follows(level: Track.CompiledLevel, c: Guide.Clip, from: Types.BikeState): boolean
-	local s = BikeSim.clone(from)
-	while s.status == "running" and s.x < c.spotX + 30 do
-		local tick = math.min(s.tick + 1, #c.presses)
-		local press, before = c.presses[tick], c.presses[math.max(tick - 1, 1)]
-		local input = if press == "hold" then 1 else 0
-		if press == "phase" then -- and go on holding, or not
-			input = InputCodec.at(c.inputs, tick) % 2 + (if before ~= "phase" then BikeSim.INPUT_PHASE else 0)
-		end
-		BikeSim.step(s, input, level)
-	end
-	return s.status ~= "crashed"
-end
 
 local clips, longest, total, airborne, followed = 0, 0, 0, 0, 0
 for i, id in LevelRegistry.ORDER do
@@ -38,9 +22,8 @@ for i, id in LevelRegistry.ORDER do
 		assert(Guide.clip(level, 100) == nil, "the tutorial has its own help")
 		continue
 	end
-	local length = def.finishX - def.startX
-	for part = 1, 12 do
-		local spot = def.startX + length * (part - 0.5) / 12
+	for part = 1, GuideFollow.SPOTS do
+		local spot = GuideFollow.spot(level, part)
 		local c = assert(Guide.clip(level, spot), `{id}: no working ride`)
 		while c.stage == "looking" do
 			Guide.look(c, 60)
@@ -49,7 +32,7 @@ for i, id in LevelRegistry.ORDER do
 		local from = c.state.x
 		assert(from < spot, `{id} at {spot}: starts too late`)
 		airborne += if c.state.grounded then 0 else 1
-		if follows(level, c, c.state) then
+		if GuideFollow.works(level, c, c.state) then
 			followed += 1
 		else
 			assert(i > 11, `{id} at {spot}: doing what it says crashes`)
