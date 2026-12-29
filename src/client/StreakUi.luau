@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AchievementsUi = require("./AchievementsUi")
 local Config = require(ReplicatedStorage.Shared.Config)
+local Device = require("./Device")
 local Hud = require("./Hud")
 local Look = require("./Look")
 local Motion = require("./Motion")
@@ -50,7 +51,7 @@ function StreakUi.summary(): (string, string)
 	if not t.done then
 		return title, `Ride today for {shardText(t.shards)}`
 	elseif canRemind then
-		return title, "Done today! Tap for a reminder tomorrow"
+		return title, `Done today! {Device.press()} for a reminder tomorrow`
 	end
 	return title, `Done today! Tomorrow {shardText(Streak.shardsFor(t.count + 1))}`
 end

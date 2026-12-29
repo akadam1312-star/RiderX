@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BikeView = require("./BikeView")
+local Device = require("./Device")
 local GhostRun = require(ReplicatedStorage.Shared.GhostRun)
 local Hud = require("./Hud")
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
@@ -24,6 +25,15 @@ local title: TextLabel? = nil
 local goal: TextLabel? = nil
 local offer: RunLink.Offer? = nil -- not answered yet
 local ghost: Ghost? = nil
+
+-- For a controller, like RaceUi.answer: Y takes the dare, B doesn't. False if there's no card.
+local answerCard: (yes: boolean) -> boolean = function()
+	return false
+end
+
+function RivalUi.answer(yes: boolean): boolean
+	return answerCard(yes)
+end
 
 -- What the server sent, if it is one.
 function RivalUi.parse(value: unknown): RunLink.Offer?
@@ -66,14 +76,30 @@ function RivalUi.build(hud: Hud.Hud, onRace: (RunLink.Offer) -> ())
 	local skip = Look.newButton(f, "Skip", "NOT NOW", UDim2.fromScale(0.42, 0.38), UDim2.fromScale(0.52, 0.52), Look.STEEL, false)
 	race.ZIndex = 7
 	skip.ZIndex = 7
-	race.Activated:Connect(function()
+	local function accept()
 		local o = offer
 		RivalUi.drop()
 		if o then
 			onRace(o)
 		end
-	end)
+	end
+	race.Activated:Connect(accept)
 	skip.Activated:Connect(RivalUi.drop)
+	answerCard = function(yes: boolean): boolean
+		if not f.Visible then
+			return false
+		end
+		if yes then
+			accept()
+		else
+			RivalUi.drop()
+		end
+		return true
+	end
+	Device.bind(function()
+		race.Text = Device.label("RACE IT", Device.YES)
+		skip.Text = Device.label("NOT NOW", Device.BACK)
+	end)
 	card = f
 end
 

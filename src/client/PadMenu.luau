@@ -3,7 +3,7 @@
 -- stick and D-pad, A presses); this decides which screen that happens on. The screen on top
 -- keeps the selection to itself, and while you ride nothing is selected, so that A drives.
 --   A press    B back    LB / RB other tab    right stick scroll    View main menu
---   Y / B answer a race call or a duel, also while riding
+--   Y / B answer a race call, a duel or a dare, also while riding
 -- A new panel (Hud.panel) works without doing anything here. Hud.setBack, Hud.setTabs and
 -- the PAD_FIRST attribute are there for panels that want more.
 
@@ -21,6 +21,7 @@ local Look = require("./Look")
 local MapSelectUi = require("./MapSelectUi")
 local MenuUi = require("./MenuUi")
 local RaceUi = require("./RaceUi")
+local RivalUi = require("./RivalUi")
 local Skin = require("./Skin")
 
 export type Callbacks = {
@@ -215,9 +216,11 @@ local function pressed(key: Enum.KeyCode)
 	elseif BoxOpening.isOpen() or MapSelectUi.isOpen() then
 		return -- A does everything there is to do
 	elseif key == Device.YES then
-		RaceUi.answer(true)
+		if not RaceUi.answer(true) then
+			RivalUi.answer(true)
+		end
 	elseif key == Device.BACK then
-		if RaceUi.answer(false) then
+		if RaceUi.answer(false) or RivalUi.answer(false) then
 			return
 		end
 		local panel = openPanel()
