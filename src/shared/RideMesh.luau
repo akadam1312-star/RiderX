@@ -8,6 +8,7 @@
 -- those can't be made, client/BikeView builds the blocky ride instead.
 -- Pure maths, so it can be tested and previewed headless.
 
+local BellMesh = require("./BellMesh")
 local MeshKit = require("./MeshKit")
 local RideFigure = require("./RideFigure")
 local Vehicles = require("./Vehicles")
@@ -774,6 +775,10 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 			if not first(loft, z, sh.layer or 1) then
 				continue
 			end
+			if loft.bell then
+				BellMesh.draw(mesh, loft.bell, z, c)
+				continue
+			end
 			local top = if loft.sharp then loft.top else MeshKit.rounded(loft.top)
 			local bottom = if loft.sharp then loft.bottom else MeshKit.rounded(loft.bottom)
 			local opening: MeshKit.Opening? = nil
@@ -792,7 +797,9 @@ function RideMesh.build(spec: Vehicles.Vehicle, colors: Palette, rim: Rgb, rest:
 				extra = ends
 			end
 			local round = if sh.studs then math.min(BIKE_ROUND, depth * 0.46) else BODY_ROUND
-			if (sh.layer or 1) >= 3 then
+			if loft.soft then
+				round = loft.soft
+			elseif (sh.layer or 1) >= 3 then
 				round = 0.02 -- a panel lying on the body
 			elseif loft.sharp then
 				round = math.min(SHARP_ROUND, depth * 0.24)

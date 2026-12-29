@@ -60,6 +60,7 @@ Recolors.BY_RIDE = {
 	moonliner = { key = "sunliner", name = "Sunliner", body = { 235, 110, 25 }, accent = { 255, 220, 110 }, rims = { 235, 180, 70 }, fade = { 150, 25, 35 } },
 	apogee = { key = "perigee", name = "Perigee", body = { 226, 220, 206 }, accent = { 255, 96, 40 }, rims = { 255, 140, 70 }, fade = { 236, 84, 48 } },
 	sakura = { key = "maple", name = "Maple Drift", body = { 178, 34, 18 }, accent = { 255, 196, 84 }, rims = { 235, 150, 45 }, fade = { 245, 122, 16 } },
+	medusa = { key = "pearl", name = "Pearl Medusa", body = { 226, 204, 214 }, accent = { 40, 190, 205 }, rims = { 60, 190, 205 }, fade = { 240, 120, 150 } },
 	grimsleigh = { key = "midnight", name = "Midnight Sleigh", body = { 34, 32, 62 }, accent = { 255, 70, 60 }, rims = { 235, 70, 60 }, fade = { 110, 20, 40 } },
 	gingerdread = { key = "burnt", name = "Burnt Gingerdread", body = { 44, 30, 30 }, accent = { 255, 95, 130 }, rims = { 235, 85, 120 }, fade = { 120, 24, 50 } },
 	thunderhead = { key = "heat", name = "Heat Lightning", body = { 116, 22, 84 }, accent = { 255, 140, 190 }, rims = { 255, 120, 80 }, fade = { 225, 84, 26 }, leathers = { rider = { 74, 38, 66 }, suit = { 48, 24, 48 }, visor = { 255, 200, 150 }, pads = { 205, 82, 42 } } },

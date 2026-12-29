@@ -10,6 +10,7 @@
 --  * embers (Cinder Rally) and grains (Dune Baron).   * orbits (Apogee): small planets go round it.
 --  * storm (Thunderhead): a little thundercloud rains on whoever is behind, and strikes when
 --    it lands a perfect flip.
+--  * jellies (Medusa): little jellyfish swim after it through bubbles.
 -- Those are small on purpose: at most SMALL strokes, close to the car.
 --
 -- One ride is the exception. Maple Drift, the Sakura's rare recolor, has the grandest aura in
@@ -33,7 +34,7 @@ local RideTrail = require("./RideTrail")
 local Vehicles = require("./Vehicles")
 
 export type Style =
-	"coil" | "glints" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm" | "plumes" | "blades" | "notes"
+	"coil" | "glints" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm" | "plumes" | "blades" | "notes" | "jellies"
 	| "maple"
 export type Stroke = Kit.Stroke
 -- One line of the ride's silhouette, in studs from its middle.
@@ -81,6 +82,7 @@ RideAura.STYLES = {
 	apogee = "orbits",
 	sakura = "petals",
 	["sakura-maple"] = "maple",
+	medusa = "jellies",
 	grimsleigh = "souls",
 	gingerdread = "icing",
 	thunderhead = "storm",
@@ -472,6 +474,41 @@ function PAINT.souls(s, p)
 		local u, roll = turnOf(s, i, 6, 1.1)
 		local x, y = shed(s, u, -2.8, 0.3 + 1.2 * hash(roll, 1), wake(s, 0.8, 4), 0.7)
 		dot(p, if i % 2 == 0 then "accent" else "fine", x, y, -0.4 * s.reach, 0.1, 0.85 * live(u, 0.2, 0.5), i > 3)
+	end
+end
+
+-- Clear of the arms the ride itself trails: over them, and under them.
+local PLACES = { { -3.5, 2.75 }, { -4.2, 0.35 }, { -5.5, 1.9 } }
+
+function PAINT.jellies(s, p)
+	local fast = math.clamp(s.speed / 100, 0, 1)
+	-- They swim top first: upwards when the ride stands still, after it when it goes.
+	for i = 1, 3 do
+		local beat = (s.flow / 1.15 + 0.37 * i) % 1
+		-- A quick squeeze that shoots it on, then a long glide in which it opens again.
+		local squeeze = if beat < 0.28 then smooth(beat / 0.28) else 1 - smooth((beat - 0.28) / 0.72)
+		local size = 0.86 - 0.12 * i
+		local x, y = shed(s, 1, PLACES[i][1] + 0.3 * squeeze, PLACES[i][2], wake(s, 0, 0.5) * i, 0)
+		y += 0.16 * math.sin(1.3 * s.flow + 2.2 * i) + 0.12 * squeeze * (1 - fast)
+		local way = s.lean - (0.35 + 0.85 * fast) + 0.12 * math.sin(1.1 * s.flow + 2 * i)
+		local far = -(0.4 + 0.05 * i) * s.reach
+		local arms = shape(p, "arms", if i == 2 then "accent" else "fine", x, y, far - 0.05, size * (1.5 - 0.2 * squeeze), way + 0.16 * math.sin(2.6 * s.flow + 2 * i - 1), 0.85, i == 3)
+		arms.turnY = 0.6 * math.sin(1.9 * s.flow + i)
+		local bell = shape(p, "jelly", if i == 2 then "fine" else "accent", x, y, far, size, way, 0.95, i == 3)
+		bell.turnY = 0.25 + 0.65 * squeeze -- narrower as it squeezes
+		bell.heat = 0.1 + 0.45 * squeeze
+	end
+	for i = 1, 6 do
+		local u, roll = turnOf(s, i, 6, 1.5)
+		local x, y = shed(s, u, -2.8 + 3.4 * hash(roll, 1), 0.4 + 0.9 * hash(roll, 2), wake(s, 0.2, 4.2), 1.5)
+		x += 0.12 * math.sin(7 * u + roll)
+		shape(p, "bubble", if roll % 2 == 0 then "bone" else "fine", x, y, -0.4 * s.reach, (0.13 + 0.12 * hash(roll, 3)) * (0.7 + 0.5 * u), 0, 0.9 * live(u, 0.15, 0.2), i > 3)
+	end
+	-- Specks that light up one after another, the way the sea glows at night.
+	for i = 1, 4 do
+		local u, roll = turnOf(s, i, 4, 1.2)
+		local x, y = shed(s, u, -3 + 3.6 * hash(roll, 1), 0.3 + 1.3 * hash(roll, 2), wake(s, 0.2, 4), 0.3)
+		dot(p, "bone", x, y, -0.4 * s.reach, 0.12, swell(u) ^ 2, i > 2)
 	end
 end
 
