@@ -74,6 +74,7 @@ local Track = require(ReplicatedStorage.Shared.Track)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Unlocks = require(ReplicatedStorage.Shared.Unlocks)
 local Vehicles = require(ReplicatedStorage.Shared.Vehicles)
+local Weekly = require(ReplicatedStorage.Shared.Weekly)
 
 local RunController = {}
 
@@ -148,6 +149,7 @@ type ProfileView = {
 	equipped: string,
 	collected: { [string]: { number } },
 	bestInfinite: number,
+	weekly: LeaderboardUi.Week, -- this week's race
 	infiniteOffer: InfiniteOffer.State,
 	firstRide: boolean, -- due the PICK YOUR FIRST RIDE card
 	xp: number,
@@ -223,8 +225,18 @@ local function dailyIsOver(): boolean
 	return dailyTier ~= nil and not (prof and prof.debug) and not DailyLevels.isOpen(levelId, serverTime())
 end
 
+-- Infinite mode or the weekly race: they ride the same.
 local function isInfinite(): boolean
-	return levelId == Infinite.ID
+	return Weekly.isEndless(levelId)
+end
+
+local function endlessName(): string
+	return if levelId == Infinite.ID then Infinite.NAME else Weekly.NAME
+end
+
+-- A weekly race whose week is over: the server won't start it any more.
+local function weeklyIsOver(): boolean
+	return Weekly.parse(levelId) ~= nil and not Weekly.isOpen(levelId, serverTime())
 end
 
 local function clearEndScreens()
@@ -306,8 +318,8 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	WinFx.stop()
 	dropClip()
 	clearEndScreens()
-	if id == Infinite.ID then
-		-- The course is built once the server sends the seed (a new one every run). They all
+	if Weekly.isEndless(id) then
+		-- The course is built once the server sends the seed (in infinite a new one every run). They all
 		-- open the same way, so from the main menu this changes nothing on screen.
 		levelId = id
 		dailyTier = nil
@@ -338,7 +350,7 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	BikeView.reset(bike)
 	BikeView.setVisible(bike, true) -- the map select hides it
 	BikeView.setVisible(ghostBike, false)
-	local name = if isInfinite() then Infinite.NAME else level.def.name
+	local name = if isInfinite() then endlessName() else level.def.name
 	Hud.setLevelName(hud, name)
 	LeaderboardUi.focus(levelId)
 	requestedAt = -math.huge
@@ -349,8 +361,10 @@ local function loadLevel(id: string, waitForServer: boolean?)
 	startState = BikeSim.newState(level)
 	local tip: string? = if level.def.cues then nil else "Hold to ride" -- the tutorial shows it
 	local prof = profile
-	if isInfinite() and prof and prof.infiniteOffer == "open" then
+	if id == Infinite.ID and prof and prof.infiniteOffer == "open" then
 		tip = `Reach {InfiniteOffer.TARGET} points for {InfiniteOffer.SHARDS} shards`
+	elseif Weekly.parse(id) then
+		tip = "Same track for everyone, all week"
 	end
 	if dailyTier then
 		for _, d in DailyLevels.on(DailyLevels.dayOf(serverTime())) do
@@ -457,7 +471,7 @@ local function onRunStarted(id: unknown, startedLevel: unknown, seed: unknown, r
 		if not Infinite.isSeed(seed) then
 			return
 		end
-		-- A fresh course every run; more pages arrive from the server as the bike goes.
+		-- A fresh course every run (the weekly race: the same one); more pages arrive from the server as the bike goes.
 		local lv, gen = Infinite.newCourse(seed :: number)
 		infiniteGen = gen
 		clearedShown = 0
@@ -723,7 +737,12 @@ local function onRunResult(id: unknown, r: unknown)
 		if breakdown then
 			local how = res.reason or "Run over"
 			local paid = if typeof(res.offerShards) == "number" then res.offerShards else 0
-			local goal = InfiniteOffer.line(if profile then profile.infiniteOffer else "none", res.score, paid)
+			local goal: string?
+			if levelId == Infinite.ID then
+				goal = InfiniteOffer.line(if profile then profile.infiniteOffer else "none", res.score, paid)
+			else
+				goal = Weekly.line(res.bestScore or res.score, res.score, if typeof(res.weeklyShards) == "number" then res.weeklyShards else 0)
+			end
 			local press = if res.tryLevel then `{tap} to go on` else `{tap} to ride again`
 			InfiniteEndUi.play(
 				{ breakdown = breakdown, xp = xpGained, shards = shardsGained },
@@ -869,6 +888,7 @@ local function onProfile(data: unknown)
 		collected = if typeof(d.collected) == "table" then d.collected else {},
 		bestInfinite = if typeof(d.bestInfinite) == "number" then d.bestInfinite else 0,
 		firstRide = d.firstRide == true,
+		weekly = LeaderboardUi.readWeek(d.weekly),
 		infiniteOffer = if typeof(d.infiniteOffer) == "string" then (d.infiniteOffer :: InfiniteOffer.State) else "none",
 		xp = if typeof(d.xp) == "number" then d.xp else 0,
 		boxes = if typeof(d.boxes) == "number" then d.boxes else 0,
@@ -902,6 +922,7 @@ local function onProfile(data: unknown)
 	InventoryUi.refresh(view)
 	AchievementsUi.refresh(view)
 	MenuUi.refreshDaily()
+	LeaderboardUi.refresh(view.weekly)
 	ChallengesUi.refresh(view.challenges)
 	DebugUi.setAllowed(view.debug)
 	showUnlocked(view.unlocked, {
@@ -951,7 +972,7 @@ local function onWatchedRun(w: Watching, data: unknown)
 	local id: string = d.levelId
 	local lv: Track.CompiledLevel?
 	local gen: Infinite.Generator? = nil
-	if id ~= Infinite.ID then
+	if not Weekly.isEndless(id) then
 		lv = LevelRegistry.get(id)
 	elseif Infinite.isSeed(d.seed) then
 		lv, gen = Infinite.rebuild(d.seed, d.pages)
@@ -991,7 +1012,7 @@ local function onWatchedRun(w: Watching, data: unknown)
 	CameraController.snap()
 	Fx.clear()
 	Hud.hideMessage(hud)
-	Hud.setLevelName(hud, if gen then Infinite.NAME else lv.def.name)
+	Hud.setLevelName(hud, if gen then endlessName() else lv.def.name)
 end
 
 local function onSpectate(kind: unknown, a: unknown, b: unknown)
@@ -1263,13 +1284,14 @@ local function maybeRetry()
 		return
 	end
 	local now = os.clock()
-	if (awaitingStart or endedAt) and dailyIsOver() and not MenuUi.isOpen() then
-		-- Midnight UTC passed: back to the menu, where the new pair is waiting.
+	if (awaitingStart or endedAt) and (dailyIsOver() or weeklyIsOver()) and not MenuUi.isOpen() then
+		-- Midnight UTC passed: back to the menu, where the new pair (or race) is waiting.
 		if awaitingStart or result == nil or now - resultAt > 4 then
+			local news = if dailyTier then "New daily levels are out!" else "A new weekly race is out!"
 			awaitingStart = false
 			endedAt = nil
 			openMenu()
-			Hud.showNotice(hud, "New daily levels are out!")
+			Hud.showNotice(hud, news)
 		end
 		return
 	end
@@ -1450,7 +1472,7 @@ local function onRender(dt: number)
 		local score = s.score + cleared + dist
 		infScore = score
 		-- A cheer at every 25 points, and once when you pass your own high score.
-		local best = if prof and not watched then prof.bestInfinite else 0
+		local best = if prof and not watched and levelId == Infinite.ID then prof.bestInfinite else 0
 		if score >= milestoneShown + MILESTONE then
 			milestoneShown = score // MILESTONE * MILESTONE
 			if s.status == "running" then
@@ -1471,7 +1493,7 @@ local function onRender(dt: number)
 				back = Skin.colors().panel,
 			})
 		end
-		if not goalShown and score >= InfiniteOffer.TARGET and not watched and prof and prof.infiniteOffer == "open" then
+		if levelId == Infinite.ID and not goalShown and score >= InfiniteOffer.TARGET and not watched and prof and prof.infiniteOffer == "open" then
 			goalShown = true
 			Sfx.play("chime", 1.1, 0.6)
 			AchievementsUi.banner({
@@ -1492,7 +1514,10 @@ local function onRender(dt: number)
 		end
 		raceTicks = raceFinishTicks or math.max(0, math.floor((os.clock() - go) * Config.TICK_RATE))
 	end
-	local infBest = if prof and not watched then prof.bestInfinite else 0
+	local infBest = 0
+	if prof and not watched then
+		infBest = if levelId == Infinite.ID then prof.bestInfinite elseif prof.weekly.id == levelId then prof.weekly.best else 0
+	end
 	Hud.update(hud, s, bestTicks, if isInfinite() then infBest else nil, infScore, raceTicks)
 	local bikePos: Vector3? = if s and not WinFx.isPlaying() then bike.pivot.Position else nil
 	Hud.followBike(hud, s, bikePos, dt)
@@ -1529,7 +1554,10 @@ function RunController.start()
 	InventoryUi.build(hud)
 	AchievementsUi.build(hud)
 	ChallengesUi.build(hud)
-	LeaderboardUi.build(hud)
+	LeaderboardUi.build(hud, function(id: string)
+		Hud.closePanels(hud)
+		playFromMenu(id)
+	end)
 	Remotes.Achievement.OnClientEvent:Connect(function(id: unknown)
 		if typeof(id) == "string" and #id <= 32 then
 			AchievementsUi.popup(id)

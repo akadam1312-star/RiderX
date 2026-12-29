@@ -1,9 +1,9 @@
 --!strict
--- The rules of the leaderboards: infinite mode has one for all time, and every daily level
--- has its own for its day. This is the pure part; server/Leaderboards stores them.
+-- The rules of the leaderboards: infinite mode has one for all time, every daily level has
+-- its own for its day, and every weekly race its own for its week. This is the pure part; server/Leaderboards stores them.
 --
 -- A board ranks each rider once, by their best. What it sorts on is one whole number (the
--- "value"): the points in infinite; on a daily level the points (score + time bonus) with
+-- "value"): the points in infinite and weekly races; on a daily level the points (score + time bonus) with
 -- the finish time behind them, so that of two riders on the same points the faster is
 -- ahead. The same value shares a rank.
 --
@@ -15,6 +15,7 @@
 local DailyLevels = require("./DailyLevels")
 local Infinite = require("./Infinite")
 local Types = require("./Types")
+local Weekly = require("./Weekly")
 
 export type Counts = { [number]: number } -- value -> how many riders have it as their best
 export type Entry = { id: number, value: number } -- id = user id
@@ -49,7 +50,7 @@ end
 
 -- The points in a board's value, and the time in seconds on a daily level.
 function Leaderboard.read(board: string, value: number): (number, number?)
-	if board == Leaderboard.INFINITE then
+	if Weekly.isEndless(board) then
 		return value, nil
 	end
 	local rest = value % TIME_STEPS
@@ -58,7 +59,7 @@ end
 
 -- Is this a board that can be looked at now?
 function Leaderboard.isOpen(board: string, time: number): boolean
-	return board == Leaderboard.INFINITE or DailyLevels.isOpen(board, time)
+	return board == Leaderboard.INFINITE or DailyLevels.isOpen(board, time) or Weekly.isOpen(board, time)
 end
 
 -- Counts ----------------------------------------------------------------------------

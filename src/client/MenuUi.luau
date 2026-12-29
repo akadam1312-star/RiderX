@@ -87,7 +87,7 @@ local PANEL_BUTTONS: { { text: string, sub: string, panel: string, feature: Unlo
 	{ text = "LEVELS", sub = "Pick any level you've reached", panel = "LevelPanel", feature = "levels" },
 	{ text = "INVENTORY", sub = "Everything you own, tap to equip", panel = "InventoryPanel", feature = "inventory" },
 	{ text = "ACHIEVEMENTS", sub = "And daily and weekly challenges", panel = "AchievementsPanel", feature = "achievements" },
-	{ text = "LEADERBOARD", sub = "Infinite and today's daily levels", panel = "LeaderboardPanel", feature = "leaderboard" },
+	{ text = "LEADERBOARD", sub = "And this week's race", panel = "LeaderboardPanel", feature = "leaderboard" },
 	{ text = "RACE", sub = "Race the whole server, or duel", panel = "RacePanel", feature = "race" },
 }
 -- The cards on the right, away from the column: invite, shop, daily levels, settings.

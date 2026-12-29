@@ -13,6 +13,7 @@ local DailyLevels = require("./DailyLevels")
 local Infinite = require("./Infinite")
 local LevelRegistry = require("./LevelRegistry")
 local Track = require("./Track")
+local Weekly = require("./Weekly")
 local Types = require("./Types")
 
 local PlayerStats = {}
@@ -32,6 +33,8 @@ local BEATEN_FROM = { 0, 1, 5, 10, 20, 30 } -- levels beaten, not counting the t
 function PlayerStats.levelName(levelId: string): string
 	if levelId == Infinite.ID then
 		return "Infinite"
+	elseif Weekly.parse(levelId) then
+		return Weekly.NAME -- the same name every week
 	end
 	local level = LevelRegistry.get(levelId)
 	if not level then

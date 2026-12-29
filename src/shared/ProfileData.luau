@@ -30,6 +30,7 @@ local Settings = require("./Settings")
 local Stars = require("./Stars")
 local Unlocks = require("./Unlocks")
 local Vehicles = require("./Vehicles")
+local Weekly = require("./Weekly")
 local WinAnims = require("./WinAnims")
 
 export type Profile = {
@@ -63,6 +64,7 @@ export type Profile = {
 	dailyStars: { [string]: number }, -- daily level id (one per day) -> best stars
 	dailyShards: { [string]: number }, -- daily level id -> shards it has paid
 	raceShards: { [string]: number }, -- day ("d20812") -> shards won in server races that day
+	weekly: { [string]: Weekly.Entry }, -- weekly race id -> best score and the shards it paid
 	eggs: { string }, -- menu secrets found (shared/EasterEggs)
 	challenges: Challenges.Progress, -- daily and weekly challenges, and the shards they paid
 	unlocked: { string }, -- menu features opened so far (shared/Unlocks), only ever grows
@@ -111,6 +113,7 @@ function ProfileData.new(): Profile
 		dailyStars = {},
 		dailyShards = {},
 		raceShards = {},
+		weekly = {},
 		eggs = {},
 		challenges = Challenges.new(),
 		unlocked = {},
@@ -279,6 +282,17 @@ function ProfileData.sanitize(value: unknown): Profile
 			end
 		end
 	end
+	if typeof(t.weekly) == "table" then
+		for id, value in t.weekly do
+			if typeof(id) == "string" and Weekly.parse(id) and typeof(value) == "table" then
+				p.weekly[id] = {
+					best = count(value.best, MAX_SCORE) or 0,
+					goals = count(value.goals, Weekly.MAX_GOALS) or 0,
+					prize = count(value.prize, Weekly.MAX_PRIZE),
+				}
+			end
+		end
+	end
 	return p
 end
 
@@ -305,7 +319,48 @@ function ProfileData.balance(p: Profile, purchased: number): number
 	for _, n in p.raceShards do
 		total += n
 	end
+	for _, e in p.weekly do
+		total += Weekly.earned(e)
+	end
 	return total - ProfileData.spent(p)
+end
+
+-- Record a weekly race score and pay the goals it reaches. Returns whether it beat your
+-- best of the week, that best, and the shards paid.
+function ProfileData.rateWeekly(p: Profile, id: string, score: number): (boolean, number, number)
+	local e = p.weekly[id]
+	local before = if e then e.best else 0
+	local best = math.min(math.floor(score), MAX_SCORE)
+	if best <= before then
+		return false, before, 0
+	end
+	local paid = if e then e.goals else 0
+	local goals = math.max(paid, Weekly.goalShards(best))
+	p.weekly[id] = { best = best, goals = goals, prize = if e then e.prize else nil }
+	return true, before, goals - paid
+end
+
+-- Weekly races whose places are final and that haven't been settled with this player.
+function ProfileData.unsettledWeeks(p: Profile, now: number): { string }
+	local out: { string } = {}
+	for id, e in p.weekly do
+		local week = Weekly.parse(id)
+		if week and e.prize == nil and now >= Weekly.endOf(week) + Weekly.SETTLE then
+			table.insert(out, id)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+-- Pay the prize for a week's final place (0: none). Only once; returns whether it did.
+function ProfileData.settleWeek(p: Profile, id: string, shards: number): boolean
+	local e = p.weekly[id]
+	if not e or e.prize ~= nil then
+		return false
+	end
+	e.prize = shards
+	return true
 end
 
 -- Rate a finished daily level. Returns the best stars before and after, and the shards
@@ -595,6 +650,15 @@ function ProfileData.merge(stored: Profile, mine: Profile, synced: boolean?): Pr
 		end
 		for day, n in src.raceShards do
 			out.raceShards[day] = math.max(out.raceShards[day] or 0, n)
+		end
+		for id, e in src.weekly do
+			local o = out.weekly[id]
+			local a, b = if o then o.prize else nil, e.prize
+			out.weekly[id] = {
+				best = math.max(if o then o.best else 0, e.best),
+				goals = math.max(if o then o.goals else 0, e.goals),
+				prize = if a and b then math.max(a, b) else a or b,
+			}
 		end
 	end
 	out.equipped = if table.find(out.owned, choices.equipped) then choices.equipped else mine.equipped

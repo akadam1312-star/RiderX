@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local DuelUi = require("./DuelUi")
 local Hud = require("./Hud")
+local LeaderboardUi = require("./LeaderboardUi")
 local Look = require("./Look")
 local MapSelectUi = require("./MapSelectUi")
 local MapVote = require(ReplicatedStorage.Shared.MapVote)
@@ -389,6 +390,7 @@ function RaceUi.build(hud: Hud.Hud, cb: Callbacks)
 		UDim2.fromScale(0.05, 0.115),
 		Look.SUB
 	)
+	Hud.panelLink(hud, panel, "WEEKLY RACE", "LeaderboardPanel", UDim2.fromScale(0.27, 0.08), UDim2.fromScale(0.7, 0.02), LeaderboardUi.focusWeekly)
 	local join, joinEdge = Look.newButton(
 		panel,
 		"Join",

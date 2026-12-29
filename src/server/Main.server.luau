@@ -11,6 +11,7 @@ local RunManager = require("./RunManager")
 local ShopService = require("./ShopService")
 local SpectateService = require("./SpectateService")
 local Telemetry = require("./Telemetry")
+local WeeklyService = require("./WeeklyService")
 
 -- Players ride a client-drawn bike; no characters needed.
 Players.CharacterAutoLoads = false
@@ -52,3 +53,4 @@ RunManager.start()
 RaceService.start()
 SpectateService.start()
 Leaderboards.start()
+WeeklyService.start()
