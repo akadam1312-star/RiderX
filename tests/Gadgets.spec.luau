@@ -238,5 +238,55 @@ for _, c in InfiniteGadgets do
 end
 print(`  ok  all {#InfiniteGadgets} sections can be beaten`)
 
+-- And every cannon can be fired without phasing: let go at any moment of a swing and a good
+-- part of them come down safely (or in the next cannon), some of them in a row. No flips
+-- needed. The bot above only shows that there is one right moment.
+for _, c in InfiniteGadgets do
+	local k = LevelKit.new(-40, 0)
+	LevelKit.flat(k, 100)
+	c.build(k)
+	LevelKit.flat(k, 300)
+	local def = LevelKit.build(k, "gadgets", "Gadgets", -80)
+	def.fallDepth = Infinite.FALL_DEPTH
+	def.finishX = math.huge
+	local level = Track.compile(def)
+	for i, g in def.gadgets or {} do
+		if g.kind ~= "cannon" then
+			continue
+		end
+		-- Two whole swings, begun at several times, as saws may keep another time than the barrel.
+		for _, start in { 0, 500, 1000 } do
+			local s = BikeSim.newState(level)
+			s.tick = start
+			s.gadget, s.grounded, s.x, s.y, s.maxX = i, true, g.x, g.y, g.x
+			for _ = 1, Config.Gadget.cannonHold do
+				BikeSim.step(s, HOLD, level)
+			end
+			local shots, good, row, longest = 0, 0, 0, 0
+			for _ = 1, math.floor(g.period * Config.TICK_RATE * 2), 3 do
+				local shot = BikeSim.clone(s)
+				BikeSim.step(shot, 0, level)
+				while shot.status == "running" and not shot.grounded do
+					BikeSim.step(shot, 0, level)
+				end
+				shots += 1
+				if shot.status == "running" then
+					good += 1
+					row += 3
+					longest = math.max(longest, row)
+				else
+					row = 0
+				end
+				for _ = 1, 3 do
+					BikeSim.step(s, HOLD, level)
+				end
+			end
+			assert(good / shots >= 0.35, `{c.name}: only {good} of {shots} moments to fire work without phasing`)
+			assert(longest >= 0.5 * Config.TICK_RATE, `{c.name}: never more than {longest} ticks in a row to fire in`)
+		end
+	end
+end
+print("  ok  every cannon can be fired without phasing")
+
 -- Drawing budgets.
 assert(#GadgetArt.barrel() <= 12 and #GadgetArt.ring(13) <= 60 and #GadgetArt.springs(44) <= 16, "too many parts")
