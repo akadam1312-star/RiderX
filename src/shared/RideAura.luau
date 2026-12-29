@@ -11,6 +11,8 @@
 --  * storm (Thunderhead): a little thundercloud rains on whoever is behind, and strikes when
 --    it lands a perfect flip.
 --  * jellies (Medusa): little jellyfish swim after it through bubbles.
+--  * rime (Absolute Zero): ice grows on it and snaps off, among snowflakes; a perfect landing
+--    throws up a crown of crystals.
 -- Those are small on purpose: at most SMALL strokes, close to the car.
 --
 -- One ride is the exception. Maple Drift, the Sakura's rare recolor, has the grandest aura in
@@ -34,7 +36,7 @@ local RideTrail = require("./RideTrail")
 local Vehicles = require("./Vehicles")
 
 export type Style =
-	"coil" | "glints" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm" | "plumes" | "blades" | "notes" | "jellies"
+	"coil" | "glints" | "embers" | "grains" | "gems" | "moon" | "orbits" | "petals" | "souls" | "icing" | "storm" | "plumes" | "blades" | "notes" | "jellies" | "rime"
 	| "maple"
 export type Stroke = Kit.Stroke
 -- One line of the ride's silhouette, in studs from its middle.
@@ -83,6 +85,7 @@ RideAura.STYLES = {
 	sakura = "petals",
 	["sakura-maple"] = "maple",
 	medusa = "jellies",
+	absolutezero = "rime",
 	grimsleigh = "souls",
 	gingerdread = "icing",
 	thunderhead = "storm",
@@ -569,6 +572,54 @@ function PAINT.storm(s, p)
 		local v = math.clamp(u, 0, 1)
 		local a = 0.35 + 0.8 * (i - 1)
 		shape(p, "star", "bone", x + 1.3 * v * math.cos(a) - blow * 2, y - 3.05 + 0.9 * v * math.sin(a), far, 0.34 * (1 - 0.6 * v), 0, if u < 1 then live(v, 0.1, 0.6) else 0, i > 2)
+	end
+end
+
+-- Where ice grows on the car: {x, y, which way it points}.
+local GROWTHS = { { -3.05, 0.75, 2.75 }, { -0.9, 1.42, 2.1 }, { -2.45, 1.05, 2.45 }, { 1.75, 0.72, 1.95 } }
+
+function PAINT.rime(s, p)
+	local far = -0.4 * s.reach
+	for i, g in GROWTHS do
+		-- It shoots up in steps, stands a moment, snaps off and is left behind.
+		local u, roll = turnOf(s, i, #GROWTHS, 1.7)
+		local grow = math.min(1, u / 0.34)
+		local step = (math.floor(grow * 3) + smooth((grow * 3 % 1) / 0.35)) / 3
+		local size = 0.62 * math.min(step, 1) * (0.85 + 0.35 * hash(roll, 1))
+		local off = math.clamp((u - 0.5) / 0.5, 0, 1)
+		local way = g[3] + 0.3 * (hash(roll, 2) - 0.5)
+		local x, y = shed(s, off, g[1] + size * math.cos(way), g[2] + size * math.sin(way), wake(s, 0.6, 5.5), -1.3 * off)
+		local spin = (if roll % 2 == 0 then 7 else -7) * off
+		local a = select(3, past(s, wake(s, 0.6, 5.5) * off ^ 1.25))
+		local o = shape(p, "shard", if i % 2 == 0 then "fine" else "bone", x, y, far, size, a + way + spin, live(u, 0.06, 0.22), i > 2)
+		o.heat = 0.8 * (1 - smooth(math.abs(u - 0.46) / 0.07)) -- a flash as it snaps
+	end
+	for i = 1, 5 do
+		local u, roll = turnOf(s, i, 5, 1.6)
+		local x, y = shed(s, u, -2.6 + 3.6 * hash(roll, 1), 0.7 + 0.9 * hash(roll, 2), wake(s, 0.7, 5.5), 0.4 - 1.2 * u)
+		x += 0.2 * math.sin(4 * u + roll)
+		-- Snowflakes turn like clockwork: a sixth of the way round, then they wait.
+		local beat = 3 * u + hash(roll, 3)
+		local clicks = math.floor(beat) + smooth((beat % 1) / 0.4)
+		local o = shape(p, "flake", if i % 2 == 0 then "bone" else "accent", x, y, far, 0.4 + 0.24 * hash(roll, 4), clicks * PI / 3 * (if roll % 2 == 0 then 1 else -1), live(u, 0.12, 0.35), i > 3)
+		o.turnY = 0.5 * math.sin(3 * u + roll)
+	end
+	-- A perfect landing: a crown of crystals stands up behind the car, then flies apart.
+	local since, power = 99, 0
+	for _, f in s.flares do
+		if s.time - f.at < since then
+			since, power = s.time - f.at, f.power
+		end
+	end
+	local u = math.clamp(since / 0.75, 0, 1)
+	for i = 1, 7 do
+		local a = s.lean + PI * (i - 0.5) / 7
+		local tall = (if i % 2 == 0 then 1.48 else 1.1) * power
+		local up = math.clamp(since / 0.09 - 0.25 * math.abs(i - 4) / 3, 0, 1)
+		local size = tall * up * (1 + 0.25 * swell(math.clamp(since / 0.22, 0, 1))) / 1.25 * (1 - 0.35 * u ^ 3)
+		local r = 0.9 + size + 3.2 * math.max(0, u - 0.35) ^ 1.5
+		local o = shape(p, "shard", if i % 2 == 0 then "bone" else "fine", (s.x or 0) + 1.5 * r * math.cos(a), s.y + 0.2 + r * math.sin(a), far - 0.05 * i, size, a, if u < 1 then up * smooth((1 - u) / 0.5) else 0, i % 2 == 1)
+		o.heat = 0.7 * (1 - u) ^ 3
 	end
 end
 

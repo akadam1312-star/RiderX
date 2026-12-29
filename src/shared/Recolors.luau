@@ -64,6 +64,7 @@ Recolors.BY_RIDE = {
 	grimsleigh = { key = "midnight", name = "Midnight Sleigh", body = { 34, 32, 62 }, accent = { 255, 70, 60 }, rims = { 235, 70, 60 }, fade = { 110, 20, 40 } },
 	gingerdread = { key = "burnt", name = "Burnt Gingerdread", body = { 44, 30, 30 }, accent = { 255, 95, 130 }, rims = { 235, 85, 120 }, fade = { 120, 24, 50 } },
 	thunderhead = { key = "heat", name = "Heat Lightning", body = { 116, 22, 84 }, accent = { 255, 140, 190 }, rims = { 255, 120, 80 }, fade = { 225, 84, 26 }, leathers = { rider = { 74, 38, 66 }, suit = { 48, 24, 48 }, visor = { 255, 200, 150 }, pads = { 205, 82, 42 } } },
+	absolutezero = { key = "blackice", name = "Black Ice", body = { 46, 52, 78 }, accent = { 185, 120, 255 }, rims = { 150, 105, 240 }, fade = { 14, 12, 34 } },
 	-- Mythic
 	dreadwake = { key = "albino", name = "Albino Dreadwake", body = { 212, 216, 226 }, accent = { 255, 25, 60 }, rims = { 235, 45, 70 }, fade = { 150, 160, 190 } },
 	jadewyrm = { key = "obsidian", name = "Obsidian Wyrm", body = { 34, 29, 46 }, accent = { 190, 80, 255 }, rims = { 165, 75, 240 }, fade = { 105, 25, 150 } },

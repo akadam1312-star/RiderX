@@ -45,6 +45,8 @@ FireColors.BY_RIDE = {
 	["apogee-perigee"] = { main = { 255, 100, 45 }, tip = { 255, 215, 165 } },
 	medusa = { main = { 255, 92, 104 }, tip = { 20, 205, 215 } },
 	["medusa-pearl"] = { main = { 45, 225, 225 }, tip = { 255, 110, 150 } },
+	absolutezero = { main = { 150, 235, 255 }, tip = { 60, 105, 255 } },
+	["absolutezero-blackice"] = { main = { 205, 165, 255 }, tip = { 90, 45, 235 } },
 	grimsleigh = { main = { 115, 255, 85 }, tip = { 225, 20, 40 } },
 	["grimsleigh-midnight"] = { main = { 255, 60, 55 }, tip = { 70, 55, 225 } },
 	gingerdread = { main = { 255, 160, 75 }, tip = { 255, 80, 140 } },

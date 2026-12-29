@@ -14,6 +14,8 @@
 --  * warp (Apogee): it flies through hoops of light, stars streaking by.
 --  * petals (Sakura Drift): a flurry of petals sweeps round it.
 --  * bloom (Medusa): a bell of light swims round it, its arms trailing.
+--  * frost (Absolute Zero): a snowflake stands up behind it, turning by clicks, and
+--    crystals split the air in front.
 --  * wisps (Grim Sleigh): marsh lights follow it.
 --  * sprinkles (Gingerdread): sugar sprinkles whirl out behind.
 --  * thunder (Thunderhead): lightning strikes it from the sky, and each strike bursts out
@@ -24,7 +26,7 @@
 local Kit = require("./SpiritKit")
 local Vehicles = require("./Vehicles")
 
-export type Style = "spiral" | "lance" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles" | "thunder" | "train" | "cuts" | "beat" | "bloom"
+export type Style = "spiral" | "lance" | "burner" | "sand" | "chevrons" | "moon" | "warp" | "petals" | "wisps" | "sprinkles" | "thunder" | "train" | "cuts" | "beat" | "bloom" | "frost"
 -- Tints: accent = the main colour of the ride's fire, fine = the colour of its tips,
 -- bone = the main colour, white-hot.
 export type Stroke = Kit.Stroke
@@ -58,6 +60,7 @@ LegendPhase.STYLES = {
 	apogee = "warp",
 	sakura = "petals",
 	medusa = "bloom",
+	absolutezero = "frost",
 	grimsleigh = "wisps",
 	gingerdread = "sprinkles",
 	thunderhead = "thunder",
@@ -499,6 +502,55 @@ PAINT.bloom = function(t: number, _: Pen, p: Pen)
 		local f = (0.75 * t + i / 8) % 1
 		local x = 1.8 - 6.2 * f + 0.5 * hash(i, 1)
 		dot(p, x, MIDDLE + 1.7 * (hash(i, 2) - 0.35) + 1.1 * f + 0.1 * math.sin(6 * t + i), FAR, 0.12 + 0.1 * hash(i, 3), 0.75 * swell(f), if i % 2 == 0 then "bone" else "fine", i > 4)
+	end
+end
+
+PAINT.frost = function(t: number, _: Pen, p: Pen)
+	-- The snowflake, its middle just over the roof so the car doesn't hide it: straight lines only, and it never glides. It turns a sixth of the way
+	-- round, locks, and pulses as it does.
+	local beat = t / 0.6
+	local turned = math.clamp((beat % 1 - 0.55) / 0.45, 0, 1)
+	turned = turned * turned * (3 - 2 * turned)
+	local turn = (math.floor(beat) + turned) * TAU / 6 + TAU / 12
+	local lock = math.max(0, 1 - 4 * (beat % 1)) -- just after it has clicked home
+	local cx, cy, r = 0.45, MIDDLE + 1.95, 2.85 + 0.2 * lock * p.level
+	r *= 0.55 + 0.45 * p.level
+	local function at(a: number, out: number): (number, number)
+		return cx + r * out * math.cos(a), cy + r * out * math.sin(a)
+	end
+	for i = 0, 5 do
+		local a = turn + i * TAU / 6
+		local x0, y0 = at(a, 0.3)
+		local x1, y1 = at(a, 1)
+		line(p, x0, y0, x1, y1, FAR, 0.13, 0.95, "bone")
+		for k = 1, 2 do
+			local out, long = 0.5 + 0.23 * (k - 1), (0.34 - 0.12 * (k - 1)) * r
+			local bx, by = at(a, out)
+			for side = -1, 1, 2 do
+				local b = a + side * TAU / 6
+				line(p, bx, by, bx + long * math.cos(b), by + long * math.sin(b), FAR, 0.1, 0.9, if k == 1 then "accent" else "bone", k == 1)
+			end
+		end
+		-- The plate in its middle, and a thin ring of six sides that lights up on each click.
+		local hx, hy = at(a + TAU / 6, 0.3)
+		line(p, x0, y0, hx, hy, FAR, 0.08, 0.8, "accent")
+		local ox, oy = at(a, 0.86)
+		local qx, qy = at(a + TAU / 6, 0.86)
+		line(p, ox, oy, qx, qy, FAR, 0.05, 0.25 + 0.7 * lock, "fine", true)
+	end
+	-- Crystals on the nose, like the bow of an icebreaker: each grows and is swept away.
+	for i = 1, 5 do
+		local u = (1.7 * t + 0.4 * i) % 1
+		local a = (i - 3) * 0.42
+		local out = 3.55 - 0.35 * math.abs(i - 3) + 0.5 * u
+		local size = (2.1 - 0.3 * math.abs(i - 3)) * (0.35 + 0.65 * math.min(1, 2.5 * u))
+		petal(p, 0.55 + out * math.cos(a), MIDDLE - 0.15 + 0.62 * out * math.sin(a), FAR, a * 0.7, size, 0.82, swell(u) ^ 0.4, if i % 2 == 0 then "accent" else "bone", i == 1 or i == 5)
+	end
+	-- Splinters come off behind.
+	for i = 1, 6 do
+		local u = (1.2 * t + i / 6) % 1
+		local y = MIDDLE + 1.7 * (hash(i, 1) - 0.4) * (0.6 + 0.6 * u)
+		petal(p, -2.9 - 3.4 * u, y, FAR, PI + 0.5 * (hash(i, 2) - 0.5) + 1.2 * u * (if i % 2 == 0 then 1 else -1), 1 + 0.5 * hash(i, 3), 0.8, swell(u) ^ 0.5, if i % 3 == 0 then "bone" elseif i % 3 == 1 then "accent" else "fine", i > 3)
 	end
 end
 
