@@ -88,6 +88,7 @@ local Panels = {
 	InfiniteOfferUi = require("./InfiniteOfferUi"),
 	InventoryUi = require("./InventoryUi"),
 	LevelNudgeUi = require("./LevelNudgeUi"),
+	LookupUi = require("./LookupUi"),
 	RivalUi = require("./RivalUi"),
 	SettingsUi = require("./SettingsUi"),
 	ShardsUi = require("./ShardsUi"),
@@ -2063,6 +2064,7 @@ function RunController.start()
 		end
 	end)
 	Panels.SpectateUi.build(hud, { watch = watchPlayer, stop = openMenu })
+	Panels.LookupUi.build(hud)
 	Panels.FilmUi.build(hud, {
 		isRiding = function(): boolean
 			return not MenuUi.isOpen()

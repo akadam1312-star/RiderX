@@ -41,4 +41,6 @@ return {
 	Spectate = get(Net.Names.Spectate),
 	FriendScore = get(Net.Names.FriendScore),
 	Film = get(Net.Names.Film),
+	Clicks = get(Net.Names.Clicks),
+	Lookup = get(Net.Names.Lookup),
 }

@@ -1,8 +1,8 @@
 --!strict
 -- Filming tools, for the owner of the game (and debug users). Their screen must look like
 -- any other player's, so a viewer believes the video: nothing on it leads here. While
--- riding, F or three quick taps on the score open the panel, which has the debug menu and
--- spectating too. This also keeps the attempt counter that everyone sees (in the world:
+-- riding, F or three quick taps on the score open the panel, which has the debug menu,
+-- spectating and the player lookup too (F in the main menu goes straight to that one). This also keeps the attempt counter that everyone sees (in the world:
 -- client/AttemptView; small under the score: here), because its number is changed here.
 --   ATTEMPT       tap the number to type any other, or - and +. The button beside it goes
 --                 through OFF, COUNTS UP and STAYS (for retaking a shot).
@@ -21,6 +21,7 @@ local FilmSpots = require(ReplicatedStorage.Shared.FilmSpots)
 local Hud = require("./Hud")
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
 local Look = require("./Look")
+local LookupUi = require("./LookupUi")
 local Motion = require("./Motion")
 local Remotes = require("./Remotes")
 local Skin = require("./Skin")
@@ -370,8 +371,12 @@ function FilmUi.build(hud: Hud.Hud, cb: Callbacks)
 		if not allowed then
 			return
 		elseif input.KeyCode == OPEN_KEY then
-			if not processed then
+			if processed then
+				return
+			elseif cb.isRiding() or Hud.isAnyPanelOpen(hud) then
 				toggle()
+			else
+				LookupUi.open()
 			end
 		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			local screen = hud.gui.AbsoluteSize
@@ -418,6 +423,12 @@ function FilmUi.build(hud: Hud.Hud, cb: Callbacks)
 			DebugUi.open()
 		end
 	end)
+	local lookup = Look.newButton(panel, "Players", "PLAYERS", UDim2.fromScale(0.18, 0.08), UDim2.fromScale(0.38, 0.03), Look.SUB, false)
+	lookup.Activated:Connect(function()
+		if FilmUi.isOpen() then
+			LookupUi.open()
+		end
+	end)
 	local spectate = Look.newButton(panel, "Spectate", "SPECTATE", UDim2.fromScale(0.2, 0.08), UDim2.fromScale(0.77, 0.03), Look.SUB, false)
 	spectate.Activated:Connect(function()
 		if FilmUi.isOpen() then
@@ -439,6 +450,7 @@ function FilmUi.build(hud: Hud.Hud, cb: Callbacks)
 
 	redraw = function()
 		debugButton.Visible = DebugUi.isAllowed()
+		lookup.Visible = LookupUi.isAllowed()
 		spectate.Visible = SpectateUi.isAllowed()
 		drawAttempts()
 		drawSlow(slowMo)

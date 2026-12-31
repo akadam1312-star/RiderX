@@ -221,6 +221,35 @@ function Profiles.load(player: Player): Profile
 	return p
 end
 
+export type Saved = { profile: Profile?, created: number?, updated: number? } -- the times are os.time()
+
+-- Yields. Only looks: anyone's profile, here or not, and when it was first and last saved.
+-- Returns false if the store couldn't be read.
+function Profiles.peek(userId: number): (boolean, Saved)
+	local out: Saved = { profile = nil, created = nil, updated = nil }
+	local activeStore = store
+	local ok = true
+	if activeStore and not accessDenied then
+		ok = pcall(function()
+			local value, info = activeStore:GetAsync(`profile_{userId}`)
+			if value ~= nil then
+				out.profile = ProfileData.read(value, userId)
+			end
+			if info then
+				out.created = (info :: any).CreatedTime // 1000
+				out.updated = (info :: any).UpdatedTime // 1000
+			end
+		end)
+	end
+	for player, p in profiles do
+		if player.UserId == userId then
+			out.profile = p -- newer than what's saved
+			return true, out
+		end
+	end
+	return ok, out
+end
+
 function Profiles.get(player: Player): Profile?
 	return profiles[player]
 end
