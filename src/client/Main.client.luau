@@ -7,6 +7,7 @@ end
 
 local Players = game:GetService("Players")
 
+local ClickLog = require("./ClickLog")
 local RunController = require("./RunController")
 local TextOutline = require("./TextOutline")
 
@@ -15,3 +16,4 @@ TextOutline.watch(Players.LocalPlayer:WaitForChild("PlayerGui"), true)
 TextOutline.watch(workspace)
 
 RunController.start()
+ClickLog.start(Players.LocalPlayer:WaitForChild("PlayerGui"))

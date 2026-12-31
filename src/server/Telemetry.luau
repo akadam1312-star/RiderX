@@ -17,6 +17,7 @@ local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Infinite = require(ReplicatedStorage.Shared.Infinite)
+local PlayerLogs = require("./PlayerLogs")
 local PlayerStats = require(ReplicatedStorage.Shared.PlayerStats)
 local ProfileData = require(ReplicatedStorage.Shared.ProfileData)
 local Owner = require("./Owner")
@@ -172,6 +173,7 @@ end
 
 -- Something was bought for shards. `kind` groups it ("Ride, Epic").
 function Telemetry.bought(player: Player, item: string, kind: string, price: number)
+	PlayerLogs.bought(player, item, price, false)
 	local s = sessions[player]
 	local p = Profiles.get(player)
 	if not s or not p then
@@ -197,6 +199,7 @@ end
 
 -- A shard pack was bought. `robux` is its list price.
 function Telemetry.boughtPack(player: Player, name: string, robux: number)
+	PlayerLogs.bought(player, `Shard pack: {name}`, robux, true)
 	if sessions[player] then
 		Telemetry.earned(player, `Shard pack: {name}`, Enum.AnalyticsEconomyTransactionType.IAP.Name)
 		event(player, "Bought with Robux", robux, `Shard pack: {name}`, nil, progressOf(player))
@@ -218,6 +221,26 @@ function Telemetry.rode(player: Player, levelId: string)
 	if step then
 		reach(player, s, LEVELS, step)
 	end
+end
+
+-- For the owner's player lookup, which has the owner, debug users and races in it as well.
+function Telemetry.logRide(player: Player, ride: Ride, gaveUp: string?, isRace: boolean)
+	local id, state = ride.levelId, ride.state
+	local finished = gaveUp == nil and state.status == "finished"
+	local why = gaveUp or state.crashReason or "Unknown"
+	local endless = id == Infinite.ID or Weekly.parse(id) ~= nil
+	if endless then
+		why = `ended in {PlayerStats.section(ride.layout or {}, state.x)}: {why}`
+	end
+	PlayerLogs.rideEnded(
+		player,
+		`{if isRace then "Race on " else ""}{PlayerStats.levelName(id)}`,
+		finished,
+		if endless then nil else PlayerStats.percent(ride.level, state),
+		if endless then ride.score else nil,
+		why,
+		gaveUp ~= nil
+	)
 end
 
 -- A ride that got going is over. `gaveUp`: how the player left it, or nil if it ended by
@@ -255,6 +278,7 @@ end
 
 -- The player is leaving. Call while their profile is still there.
 function Telemetry.left(player: Player)
+	PlayerLogs.left(player)
 	local s = sessions[player]
 	if not s then
 		return

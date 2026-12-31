@@ -207,15 +207,19 @@ end
 
 -- Statistics for a run that is over (see Telemetry.rideEnded).
 local function report(player: Player, run: Run, gaveUp: string?)
-	if run.moved and not run.isRace then
+	if run.moved then
 		local gen = run.gen
-		Telemetry.rideEnded(player, {
+		local ride: Telemetry.Ride = {
 			levelId = run.levelId,
 			level = run.level,
 			state = run.state,
 			layout = if gen then gen.layout else nil,
 			score = if gen then infiniteScore(run) else 0,
-		}, gaveUp)
+		}
+		Telemetry.logRide(player, ride, gaveUp, run.isRace)
+		if not run.isRace then
+			Telemetry.rideEnded(player, ride, gaveUp)
+		end
 	end
 end
 

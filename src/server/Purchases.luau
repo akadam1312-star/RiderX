@@ -87,6 +87,27 @@ function Purchases.total(userId: number): number
 	return if ledger then Receipts.total(ledger) else 0
 end
 
+-- Yields. Only looks: the shards in each pack anyone ever bought, here or not. nil if it
+-- couldn't be read.
+function Purchases.peek(userId: number): { number }?
+	local ledger = ledgers[userId]
+	local activeStore = store
+	if not ledger and activeStore then
+		local ok, value = pcall(function(): unknown
+			return (activeStore:GetAsync(key(userId)))
+		end)
+		if not ok then
+			return nil
+		end
+		ledger = Receipts.read(value)
+	end
+	local out: { number } = {}
+	for _, shards in ledger or {} do
+		table.insert(out, shards)
+	end
+	return out
+end
+
 -- Open Roblox's purchase window for a pack. Returns why not, if it can't be sold.
 function Purchases.prompt(player: Player, packId: string): string?
 	local pack = ShardPacks.get(packId)

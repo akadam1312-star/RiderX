@@ -41,6 +41,8 @@ local Remotes = {
 	Spectate = event(Net.Names.Spectate),
 	FriendScore = event(Net.Names.FriendScore),
 	Film = event(Net.Names.Film),
+	Clicks = event(Net.Names.Clicks),
+	Lookup = event(Net.Names.Lookup),
 }
 
 folder.Parent = ReplicatedStorage
